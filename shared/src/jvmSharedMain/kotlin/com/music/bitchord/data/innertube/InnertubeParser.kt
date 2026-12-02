@@ -1762,7 +1762,7 @@ object InnertubeParser {
         RegexOption.IGNORE_CASE,
     )
     /** Header words that mark a page as a release, whose rows share its credit. */
-    private val RELEASE_WORDS = setOf("album", "single", "ep")
+    private val RELEASE_WORDS = setOf("album", "álbum", "single", "ep")
     private val HEADER_RENDERERS = listOf(
         "musicResponsiveHeaderRenderer",
         "musicDetailHeaderRenderer",
@@ -1770,7 +1770,7 @@ object InnertubeParser {
     /** Header lines that name the artist, in either header shape. */
     private val HEADER_CREDIT_LINES = listOf("straplineTextOne", "subtitle")
     private val TYPE_WORDS = setOf(
-        "song", "video", "album", "single", "ep", "artist",
+        "song", "video", "album", "álbum", "single", "ep", "artist",
         "playlist", "podcast", "episode",
     )
     /**
