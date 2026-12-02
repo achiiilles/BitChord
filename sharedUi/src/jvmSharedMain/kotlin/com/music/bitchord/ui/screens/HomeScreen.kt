@@ -684,6 +684,7 @@ internal fun localizeCardSubtitle(subtitle: String): String {
     val parts = subtitle.split(delimiter)
     val songLabel = stringResource(Res.string.shelf_song_item)
     val singleLabel = stringResource(Res.string.shelf_single)
+    val albumLabel = stringResource(Res.string.shelf_album)
     val chartLabel = stringResource(Res.string.shelf_chart)
     val playlistLabel = stringResource(Res.string.playlist)
     val localizedParts = parts.map { part ->
@@ -692,6 +693,8 @@ internal fun localizeCardSubtitle(subtitle: String): String {
         when {
             trimmed.equals("Song", ignoreCase = true) || trimmed.equals("Titre", ignoreCase = true) ||
                 trimmed.equals("Bài hát", ignoreCase = true) || trimmed.equals("曲", ignoreCase = true) -> songLabel
+            trimmed.equals("Album", ignoreCase = true) || trimmed.equals("Álbum", ignoreCase = true) ||
+                trimmed.equals("アルバム", ignoreCase = true) -> albumLabel
             trimmed.equals("Single", ignoreCase = true) || trimmed.equals("Đĩa đơn", ignoreCase = true) ||
                 trimmed.equals("シングル", ignoreCase = true) -> singleLabel
             trimmed.equals("Chart", ignoreCase = true) || trimmed.equals("Bảng xếp hạng", ignoreCase = true) ||
