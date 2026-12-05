@@ -56,7 +56,9 @@ import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
@@ -93,6 +95,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -527,7 +530,7 @@ fun DetailScreen(
     // The credit line the header shows is the artist as far as the catalogue
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
-    val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    val credit = page.headerLines(songs.size).credit.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
         // An artist's clip is set below, by the lookup that finds it.
@@ -724,8 +727,10 @@ fun DetailScreen(
                 (page.subscriberCountText != null || page.monthlyListenerCount != null)
             // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
             val aboutSignature = if (isArtist && appleArt?.logoUrl != null) signature else null
-            val showAbout = (!description.isNullOrBlank() &&
-                (page.type == BrowseType.ALBUM || isArtist)) || hasStats || aboutSignature != null
+            // A release's blurb now sits in the header, with its own More/Less,
+            // so the foot of the page keeps the section for artists only.
+            val showAbout = (isArtist && !description.isNullOrBlank()) ||
+                hasStats || aboutSignature != null
             fun LazyListScope.aboutItem() {
                 if (!showAbout) return
                 item(key = "about") {
@@ -995,7 +1000,12 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
-    val (credit, meta) = page.headerLines(songs.size, songs.playtime())
+    val header = page.headerLines(songs.size, songs.playtime())
+    val credit = header.credit
+    val meta = header.meta
+    // The kind and year ride as pills above the credit instead of repeating
+    // themselves in the metadata line, as Apple Music's release pages do.
+    val pills = listOfNotNull(header.kind, header.year)
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
@@ -1010,7 +1020,7 @@ private fun ReleaseHeader(
             .fillMaxWidth()
             // Clear of the floating bar, which only a full-bleed sleeve runs under.
             .padding(top = if (bleed) 0.dp else topBarContentPadding(), bottom = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
     ) {
         if (bleed) {
             Box(
@@ -1114,12 +1124,12 @@ private fun ReleaseHeader(
         Spacer(Modifier.height(20.dp))
         Text(
             text = page.title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             // A title that opens something is drawn in the accent and
             // underlined, so it reads as a link rather than as heading text.
             color = if (onTitleClick != null) palette.accent else palette.onBackground,
             textDecoration = if (onTitleClick != null) TextDecoration.Underline else null,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -1132,8 +1142,17 @@ private fun ReleaseHeader(
                     }
                 },
         )
+        if (pills.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = HEADER_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                pills.forEach { HeaderPill(label = it, palette = palette) }
+            }
+        }
         if (credit.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = credit,
                 style = MaterialTheme.typography.titleLarge.copy(
@@ -1141,7 +1160,7 @@ private fun ReleaseHeader(
                     fontSize = 19.sp,
                 ),
                 color = palette.onBackgroundVariant,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -1163,10 +1182,38 @@ private fun ReleaseHeader(
                 text = meta,
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.onBackgroundVariant,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = HEADER_GUTTER),
+            )
+        }
+        // Apple's short blurb under the metadata: two lines, with the rest a
+        // tap away. The About section at the foot of the page no longer
+        // repeats it for a release.
+        val description = page.description?.takeIf { it.isNotBlank() }
+        if (description != null) {
+            var expanded by remember(description) { mutableStateOf(false) }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.onBackgroundVariant,
+                textAlign = TextAlign.Start,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = HEADER_GUTTER),
+            )
+            Text(
+                text = stringResource(if (expanded) R.string.less else R.string.more)
+                    .uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.onBackground,
+                modifier = Modifier
+                    .padding(horizontal = HEADER_GUTTER)
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { expanded = !expanded },
             )
         }
 
@@ -1216,21 +1263,8 @@ private fun ReleaseHeader(
                     }
                     return@Row
                 }
-                CircleIconButton(
-                    icon = BitChordIcons.Shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    onClick = onShuffle,
-                    haptic = Haptic.Resume,
-                    size = RELEASE_SIDE_BUTTON,
-                )
-                ActionPill(
-                    icon = BitChordIcons.Play,
-                    label = stringResource(R.string.play),
-                    onClick = onPlay,
-                    filled = true,
-                    size = RELEASE_SIDE_BUTTON,
-                    modifier = Modifier.weight(1f),
-                )
+                // The library toggle on the left, the transport on the right:
+                // Apple's arrangement on a release page.
                 if (library != null) {
                     CircleIconButton(
                         // A tick, not a filled-in plus: the pair reads as
@@ -1247,7 +1281,7 @@ private fun ReleaseHeader(
                     )
                 } else {
                     // Shown but greyed out for a guest, rather than leaving a
-                    // hole beside Play.
+                    // hole where the toggle would be.
                     CircleIconButton(
                         icon = BitChordIcons.Plus,
                         contentDescription = stringResource(R.string.add_to_library),
@@ -1256,6 +1290,30 @@ private fun ReleaseHeader(
                         enabled = false,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                // The palette's other face: the icon is what a tap will give
+                // you, not what the page has now.
+                val artworkScheme by AppSettings.albumArtworkScheme.collectAsStateWithLifecycle()
+                val paletteDark = palette.background.luminance() < 0.5f
+                CircleIconButton(
+                    icon = if (paletteDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = stringResource(R.string.artwork_theme),
+                    onClick = { AppSettings.setAlbumArtworkScheme(artworkScheme.next(paletteDark)) },
+                    size = RELEASE_SIDE_BUTTON,
+                )
+                CircleIconButton(
+                    icon = BitChordIcons.Shuffle,
+                    contentDescription = stringResource(R.string.shuffle),
+                    onClick = onShuffle,
+                    haptic = Haptic.Resume,
+                    size = RELEASE_SIDE_BUTTON,
+                )
+                PlayCircle(
+                    onClick = onPlay,
+                    size = RELEASE_SIDE_BUTTON,
+                    iconScale = 0.62f,
+                    containerColor = palette.accent,
+                )
             }
         }
     }
@@ -1801,6 +1859,21 @@ private fun ActionPill(
             maxLines = 1,
         )
     }
+}
+
+/** The small outlined chips under a release's title: its kind and year. */
+@Composable
+private fun HeaderPill(label: String, palette: ArtworkPalette) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = palette.onBackgroundVariant,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(CircleShape)
+            .border(1.dp, palette.onBackgroundVariant.copy(alpha = 0.4f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 /**
@@ -2534,6 +2607,17 @@ private fun ArtistShelfGridPage(
 }
 
 /**
+ * The header's text, split where the layout wants it: the credit line, the
+ * pills above it, and the metadata line under it.
+ */
+private data class HeaderLines(
+    val credit: String,
+    val kind: String?,
+    val year: String?,
+    val meta: String,
+)
+
+/**
  * Splits the one subtitle a browse row hands over — "Album • Travis Scott •
  * 2023", or sometimes just "Travis Scott" — into the credit line and the
  * metadata line the header shows separately.
@@ -2543,7 +2627,7 @@ private fun ArtistShelfGridPage(
  * and a home card frequently knows neither.
  */
 @Composable
-private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
+private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): HeaderLines {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
     // The page's own label is the one word that is right in every locale the
@@ -2566,15 +2650,14 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
         else -> null
     }
+    val pillKind = (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords()
     val meta = listOfNotNull(
-        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
-        year,
         trackCount.takeIf { it > 0 }?.let {
             pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
         },
         playtime,
     ).joinToString(" · ")
-    return credit to meta
+    return HeaderLines(credit = credit, kind = pillKind, year = year, meta = meta)
 }
 
 /** The glyph on a release page's placeholder sleeve: what kind of thing has no cover. */

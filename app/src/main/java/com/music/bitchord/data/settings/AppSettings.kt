@@ -133,6 +133,30 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
+ * Which face of an artwork's palette a detail page is tinted with.
+ *
+ * [AUTO] follows the app theme, so a page looks the way it always has until
+ * someone asks otherwise; [LIGHT] and [DARK] pin the page regardless of the
+ * theme, for artwork whose colours read better the other way round.
+ */
+enum class AlbumArtworkScheme {
+    AUTO, LIGHT, DARK;
+
+    fun isDark(themeDark: Boolean): Boolean = when (this) {
+        AUTO -> themeDark
+        LIGHT -> false
+        DARK -> true
+    }
+
+    /** What one tap on the page's sun/moon button turns this into. */
+    fun next(themeDark: Boolean): AlbumArtworkScheme = when (this) {
+        AUTO -> if (themeDark) LIGHT else DARK
+        LIGHT -> DARK
+        DARK -> LIGHT
+    }
+}
+
+/**
  * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
  * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
  * app shipped with before that, every weight its own and spaced tight.
@@ -445,6 +469,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
+    val albumArtworkScheme = MutableStateFlow(AlbumArtworkScheme.AUTO)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     /** Keep playing similar music once the queue runs out. */
@@ -1099,6 +1124,11 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
+        albumArtworkScheme.value = runCatching {
+            AlbumArtworkScheme.valueOf(
+                prefs.getString(KEY_ALBUM_ARTWORK_SCHEME, null) ?: AlbumArtworkScheme.AUTO.name,
+            )
+        }.getOrDefault(AlbumArtworkScheme.AUTO)
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
@@ -1544,6 +1574,11 @@ object AppSettings {
     fun setThemeMode(value: ThemeMode) {
         themeMode.value = value
         prefs.edit().putString(KEY_THEME, value.name).apply()
+    }
+
+    fun setAlbumArtworkScheme(value: AlbumArtworkScheme) {
+        albumArtworkScheme.value = value
+        prefs.edit().putString(KEY_ALBUM_ARTWORK_SCHEME, value.name).apply()
     }
 
     fun setAppFont(value: AppFont) {
@@ -2441,6 +2476,7 @@ object AppSettings {
     private const val KEY_EQ_BANDS = "equalizer_bands"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
+    private const val KEY_ALBUM_ARTWORK_SCHEME = "album_artwork_scheme"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

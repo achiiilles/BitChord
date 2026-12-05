@@ -116,6 +116,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -578,6 +579,8 @@ private fun BitChordApp(
     // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
+    // Which face of the artwork palette a detail page wears; see [detailPalette].
+    val albumArtworkScheme by AppSettings.albumArtworkScheme.collectAsStateWithLifecycle()
     val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
@@ -2539,8 +2542,13 @@ private fun BitChordApp(
         topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
+    // A page's sun/moon button pins the artwork palette's face; AUTO keeps the
+    // one the app theme already chose. Read off the resolved scheme rather than
+    // the theme setting so a system-following theme answers honestly.
+    val themeDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val detailPalette = rememberArtworkPalette(
         imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
+        dark = albumArtworkScheme.isDark(themeDark),
         keyColors = detailApple?.keyColors(),
     )
 

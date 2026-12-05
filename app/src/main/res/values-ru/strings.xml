@@ -44,6 +44,7 @@
     <string name="retry">Повторить</string>
     <string name="shuffle">Перемешать</string>
     <string name="more">Ещё</string>
+    <string name="artwork_theme">Тема обложки</string>
     <string name="add_to_playlist">Добавить в плейлист</string>
     <string name="add_to_library">Добавить в библиотеку</string>
     <string name="remove_from_library">Убрать из библиотеки</string>

@@ -41,6 +41,7 @@
     <string name="retry">再試行</string>
     <string name="shuffle">シャッフル</string>
     <string name="more">その他</string>
+    <string name="artwork_theme">アートワークのテーマ</string>
     <string name="add_to_playlist">プレイリストに追加</string>
     <string name="add_to_library">ライブラリに追加</string>
     <string name="remove_from_library">ライブラリから削除</string>
