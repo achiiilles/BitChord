@@ -749,31 +749,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Takes [videoId] out of the account's library.
-     *
-     * A liked track goes through [setLike] first: a like keeps the song in
-     * Liked Music whatever the saved flag says, so clearing only the saved
-     * flag would leave it exactly where the user is trying to remove it from.
-     * Anything else is removed with the token YouTube minted for its row.
-     */
-    fun removeFromLibrary(videoId: String) {
-        if (!requireSignIn()) return
-        if (likeStatusOf(videoId) == LikeStatus.LIKE) {
-            setLike(videoId, LikeStatus.INDIFFERENT)
-            return
-        }
-        viewModelScope.launch {
-            val cached = _songMenu.value?.takeIf { it.inLibrary }
-            val menu = cached ?: YtMusicRepository.songMenu(videoId).getOrNull() ?: return@launch
-            val token = menu.removeFromLibraryToken?.takeIf { menu.inLibrary } ?: return@launch
-            if (YtMusicRepository.setLibraryStatus(token).isSuccess) {
-                _songMenu.value = _songMenu.value?.copy(inLibrary = false, removeFromLibraryToken = null)
-                libraryStale = true
-            }
-        }
-    }
-
-    /**
      * Takes an un-liked track out of the library as well, and reports whether
      * it did.
      *
