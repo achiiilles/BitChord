@@ -49,6 +49,7 @@
     <string name="remove_from_library">Убрать из библиотеки</string>
     <string name="download_all">Загрузить всё</string>
     <string name="top_songs">Топ песен</string>
+    <string name="liked_only">Только избранное</string>
     <string name="suggested">Рекомендации</string>
     <string name="song_count">%1$d песня</string>
     <plurals name="song_count_plural">

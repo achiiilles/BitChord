@@ -46,6 +46,7 @@
     <string name="remove_from_library">นำออกจากคลังเพลง</string>
     <string name="download_all">ดาวน์โหลดทั้งหมด</string>
     <string name="top_songs">เพลงยอดนิยม</string>
+    <string name="liked_only">เฉพาะที่ชอบ</string>
     <string name="suggested">แนะนำ</string>
     <string name="song_count">%1$d เพลง</string>
     <plurals name="song_count_plural">
