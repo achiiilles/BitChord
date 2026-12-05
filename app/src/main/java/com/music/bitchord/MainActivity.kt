@@ -2159,7 +2159,7 @@ private fun BitChordApp(
             Song(
                 videoId = videoId,
                 title = item.title,
-                artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                artist = item.artist ?: InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
             )
@@ -3628,7 +3628,7 @@ private fun BitChordApp(
                                                 Song(
                                                     videoId = videoId,
                                                     title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                                    artist = item.artist ?: InnertubeParser.artistFromSubtitle(item.subtitle),
                                                     thumbnailUrl = item.thumbnailUrl,
                                                     isVideo = item.isVideo,
                                                 ),

@@ -74,6 +74,7 @@ import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import java.util.Locale
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.musicTypeWord
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.RowMoreButton
@@ -690,17 +691,19 @@ internal fun localizeCardSubtitle(subtitle: String): String {
     val localizedParts = parts.map { part ->
         val trimmed = part.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
+        // Folded vocabulary first: it knows the accented Portuguese labels
+        // ("Música", "Álbum") that the English equals below cannot match.
+        val type = musicTypeWord(trimmed)
         when {
-            trimmed.equals("Song", ignoreCase = true) || trimmed.equals("Titre", ignoreCase = true) ||
+            type == "song" || trimmed.equals("Titre", ignoreCase = true) ||
                 trimmed.equals("Bài hát", ignoreCase = true) || trimmed.equals("曲", ignoreCase = true) -> songLabel
-            trimmed.equals("Album", ignoreCase = true) || trimmed.equals("Álbum", ignoreCase = true) ||
-                trimmed.equals("アルバム", ignoreCase = true) -> albumLabel
-            trimmed.equals("Single", ignoreCase = true) || trimmed.equals("Đĩa đơn", ignoreCase = true) ||
+            type == "album" || trimmed.equals("アルバム", ignoreCase = true) -> albumLabel
+            type == "single" || trimmed.equals("Đĩa đơn", ignoreCase = true) ||
                 trimmed.equals("シングル", ignoreCase = true) -> singleLabel
+            type == "playlist" || trimmed.equals("Danh sách phát", ignoreCase = true) ||
+                trimmed.equals("再生リスト", ignoreCase = true) -> playlistLabel
             trimmed.equals("Chart", ignoreCase = true) || trimmed.equals("Bảng xếp hạng", ignoreCase = true) ||
                 trimmed.equals("チャート", ignoreCase = true) -> chartLabel
-            trimmed.equals("Playlist", ignoreCase = true) || trimmed.equals("Danh sách phát", ignoreCase = true) ||
-                trimmed.equals("再生リスト", ignoreCase = true) -> playlistLabel
             lower.endsWith(" views") || lower.endsWith(" view") || lower.endsWith(" lượt xem") ||
                 lower.endsWith(" 回視聴") || lower.endsWith("回視聴") -> {
                 val count = trimmed.substringBeforeLast(' ', "").trim()

@@ -97,6 +97,44 @@ class SearchPagingTest {
     }
 
     @Test
+    fun `Portuguese type labels are not taken for the artist`() {
+        assertEquals("Presley Regier", InnertubeParser.artistFromSubtitle("Música • Presley Regier"))
+        assertEquals("Presley Regier", InnertubeParser.artistFromSubtitle("Vídeo • Presley Regier • 3:12"))
+        assertEquals("Presley Regier", InnertubeParser.artistFromSubtitle("Álbum • Presley Regier • 2026"))
+        assertEquals("Huberman Lab", InnertubeParser.artistFromSubtitle("Episódio • Huberman Lab"))
+    }
+
+    @Test
+    fun `shelf card keeps the linked artist apart from a Portuguese type label`() {
+        val json = """
+        {
+          "musicTwoRowItemRenderer": {
+            "title": { "runs": [{ "text": "Buy Me A Car" }] },
+            "subtitle": { "runs": [
+              { "text": "Música" }, { "text": " • " },
+              { "text": "Presley Regier", "navigationEndpoint": { "browseEndpoint": {
+                "browseId": "UC_presley", "browseEndpointContextSupportedConfigs": {
+                  "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                }
+              } } }
+            ] },
+            "navigationEndpoint": { "watchEndpoint": { "videoId": "buy-me-a-car" } },
+            "thumbnailRenderer": { "musicThumbnailRenderer": {
+              "thumbnail": { "thumbnails": [
+                { "url": "https://example.com/art.jpg", "width": 200, "height": 200 }
+              ] }
+            } }
+          }
+        }
+        """.trimIndent()
+
+        val item = InnertubeParser.parseTwoRowItemsDeep(Json.parseToJsonElement(json)).single()
+
+        assertEquals("Música • Presley Regier", item.subtitle)
+        assertEquals("Presley Regier", item.artist)
+    }
+
+    @Test
     fun `album rows inherit every artist from the release header`() {
         val json = """
         {

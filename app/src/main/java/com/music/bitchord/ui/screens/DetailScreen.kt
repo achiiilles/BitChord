@@ -158,6 +158,8 @@ import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
+import com.music.bitchord.data.model.isMusicTypeWord
+import com.music.bitchord.data.model.normalizedArtistName
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DownloadedBadge
@@ -2467,7 +2469,15 @@ private fun ArtistShelfGridPage(
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-    val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
+    // The page's own label is the one word that is right in every locale the
+    // app ships, so it is matched alongside the folded type vocabulary: a
+    // Portuguese album page bills "Presley Regier • Álbum • 2026" and "Álbum"
+    // belongs to the metadata line, never to the credit.
+    val ownKind = type.localizedLabel()
+    val kind = parts.firstOrNull {
+        isMusicTypeWord(it) ||
+            (ownKind != null && normalizedArtistName(it) == normalizedArtistName(ownKind))
+    }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
@@ -2505,11 +2515,6 @@ private fun String.capitalizeWords(): String =
     split(' ').joinToString(" ") { word ->
         word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
     }
-
-/** Subtitle words that name what a page *is* rather than who made it. */
-private val KIND_WORDS = setOf(
-    "album", "single", "ep", "playlist", "artist", "podcast", "episode", "song", "video",
-)
 
 @Composable
 private fun BrowseType.localizedLabel(): String? = when (this) {
