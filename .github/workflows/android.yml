@@ -63,3 +63,31 @@ jobs:
         name: bitchord-tv-prod-release-signed
         path: tv/build/outputs/apk/prod/release/*.apk
         if-no-files-found: error
+
+
+  build-dev-debug:
+    name: Android phone (dev debug)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Android phone dev APK
+        run: ./gradlew :app:assembleDevDebug
+
+      - name: Upload Android phone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-phone-dev-debug
+          path: app/build/outputs/apk/dev/debug/*.apk
+          if-no-files-found: error

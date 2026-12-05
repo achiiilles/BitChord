@@ -2159,7 +2159,7 @@ private fun BitChordApp(
             Song(
                 videoId = videoId,
                 title = item.title,
-                artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                artist = item.artist ?: InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
             )
@@ -3628,7 +3628,7 @@ private fun BitChordApp(
                                                 Song(
                                                     videoId = videoId,
                                                     title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                                    artist = item.artist ?: InnertubeParser.artistFromSubtitle(item.subtitle),
                                                     thumbnailUrl = item.thumbnailUrl,
                                                     isVideo = item.isVideo,
                                                 ),
@@ -4658,6 +4658,10 @@ private fun BitChordApp(
             // rating it comes back with is more authoritative than anything
             // the library feed knew — so the menu asks as it opens.
             LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+            // Whether the library holds this track, as YouTube answered for
+            // this menu: the removal row is offered on that answer, not on the
+            // rating, because the two flags are independent on YouTube's side.
+            val songMenu by viewModel.songMenu.collectAsStateWithLifecycle()
             // "Remove from this playlist" is only a sentence on a playlist
             // page the account can actually edit, and only for a row that
             // carries the per-entry id a removal is expressed in.
@@ -4678,6 +4682,15 @@ private fun BitChordApp(
                 fromQueue = fromQueue,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
+                inLibrary = songMenu?.inLibrary == true,
+                onRemoveFromLibrary = if (songMenu?.inLibrary == true) {
+                    {
+                        songActions = null
+                        viewModel.removeFromLibrary(song.videoId)
+                    }
+                } else {
+                    null
+                },
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },

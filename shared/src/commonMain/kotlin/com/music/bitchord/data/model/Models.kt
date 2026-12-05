@@ -481,6 +481,13 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    /**
+     * The credit read off the card's own subtitle runs, when YouTube linked it
+     * to an artist page. [subtitle] keeps the whole billed line for display;
+     * this is only the name, so starting playback from the card does not carry
+     * the type label into [Song.artist]. Null when the card links no artist.
+     */
+    val artist: String? = null,
 )
 
 /**
