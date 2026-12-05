@@ -119,18 +119,6 @@ fun SongActionsMenu(
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    /**
-     * Whether the account's library already holds this track, as YouTube
-     * answered when the menu opened. The removal row is offered on that answer
-     * rather than on the rating: liking and saving are two flags on YouTube's
-     * side, and a saved track that was never liked has no heart to clear.
-     */
-    inLibrary: Boolean = false,
-    /**
-     * Takes this track out of the account's library. Null hides the row, which
-     * is what every surface without an account gets.
-     */
-    onRemoveFromLibrary: (() -> Unit)? = null,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -231,9 +219,7 @@ fun SongActionsMenu(
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        // A filled star says it, but only to someone who knows
-                        // the icon: the label says what the tap will do.
-                        label = stringResource(if (liked) R.string.remove_from_liked else R.string.like),
+                        label = stringResource(R.string.like),
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
                     )
@@ -315,14 +301,6 @@ fun SongActionsMenu(
                     label = stringResource(R.string.add_to_playlist),
                     accent = palette.accent,
                     onClick = onAddToPlaylist,
-                )
-            }
-            if (inLibrary && onRemoveFromLibrary != null) {
-                ActionRow(
-                    icon = SfIcons.RemoveFromPlaylist,
-                    label = stringResource(R.string.remove_from_library),
-                    accent = palette.accent,
-                    onClick = onRemoveFromLibrary,
                 )
             }
             onRemoveFromPlaylist?.let {
