@@ -49,6 +49,7 @@
     <string name="remove_from_library">הסרה מהספרייה</string>
     <string name="download_all">הורדת הכול</string>
     <string name="top_songs">השירים המובילים</string>
+    <string name="liked_only">אהבתי בלבד</string>
     <string name="suggested">מומלץ</string>
     <string name="song_count">%1$d שיר</string>
     <plurals name="song_count_plural">

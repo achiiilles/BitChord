@@ -590,7 +590,18 @@ object YtMusicRepository {
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {
-                        HomeShelf(title, runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList()))
+                        val items = runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList())
+                        // The artist page this opens is the account's own
+                        // collection, not the public profile, so it starts
+                        // filtered to what was liked.
+                        HomeShelf(
+                            title,
+                            if (title == ARTISTS_SHELF) {
+                                items.map { it.copy(fromLibraryArtists = true) }
+                            } else {
+                                items
+                            },
+                        )
                     }
                 }
                 .awaitAll()
@@ -973,11 +984,22 @@ object YtMusicRepository {
      */
     const val PLAYLISTS_SHELF = "Playlists"
 
+    /**
+     * Artists derived from the tracks this account saved.
+     *
+     * The "Subscriptions" feed (`FEmusic_library_corpus_artists`) used to sit
+     * beside it, but it is a grid of the same artists' public channels: the
+     * same name twice, once as the user's saved tracks and once as a profile
+     * with a subscriber count. Public profiles are reached from the artist
+     * page itself now, so the library keeps the one shelf that is about the
+     * account's own collection.
+     */
+    const val ARTISTS_SHELF = "Artists"
+
     private val LIBRARY_FEEDS = listOf(
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
-        "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        ARTISTS_SHELF to "FEmusic_library_corpus_track_artists",
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 

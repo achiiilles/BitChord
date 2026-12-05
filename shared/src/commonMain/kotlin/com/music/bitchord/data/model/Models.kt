@@ -488,6 +488,12 @@ data class ShelfItem(
      * the type label into [Song.artist]. Null when the card links no artist.
      */
     val artist: String? = null,
+    /**
+     * A card from the Library's Artists shelf, whose page lists what this
+     * account saved by that artist rather than the artist's public profile.
+     * The page it opens starts with only the liked tracks showing.
+     */
+    val fromLibraryArtists: Boolean = false,
 )
 
 /**
@@ -689,6 +695,16 @@ data class DetailPage(
      * fetched with a session; see [SubscriptionState].
      */
     val subscription: SubscriptionState? = null,
+    /**
+     * Opened from the Library's Artists shelf: the track list is what this
+     * account saved, so the page starts filtered to the liked tracks.
+     */
+    val libraryArtist: Boolean = false,
+    /**
+     * The artist's public channel, when the page header links one. The title
+     * opens it; null leaves the title as plain text.
+     */
+    val artistProfileId: String? = null,
 )
 
 /**
@@ -741,6 +757,8 @@ data class ArtistPage(
     val radio: WatchTarget? = null,
     /** The header's Shuffle button: the artist's own catalogue, shuffled. */
     val shuffle: WatchTarget? = null,
+    /** The artist's public channel, off the header's own links. */
+    val artistId: String? = null,
 )
 
 /**

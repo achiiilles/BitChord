@@ -867,7 +867,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         setSubscribedOnPage(browseId, target)
         viewModelScope.launch {
             if (YtMusicRepository.setSubscribed(current.channelId, target).isSuccess) {
-                // The Library tab's Subscriptions shelf is now out of date.
+                // The artist pages opened from the library now bill a
+                // different subscription state; refresh it next time.
                 libraryStale = true
             } else {
                 setSubscribedOnPage(browseId, current.subscribed)
@@ -2878,6 +2879,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         subtitle: String = "",
         thumbnailUrl: String? = null,
         type: BrowseType = BrowseType.OTHER,
+        /** Opened from the Library's Artists shelf — see [DetailPage.libraryArtist]. */
+        fromLibraryArtists: Boolean = false,
     ) {
         // A fast double tap used to push two identical loading pages and launch
         // two identical browse requests. Besides wasting the connection, both
@@ -2900,6 +2903,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = resolved,
+            libraryArtist = fromLibraryArtists,
         )
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()
@@ -2930,6 +2934,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var monthlyListenerCount: String? = null
             /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
+            /** The artist's public channel, when the page links one. */
+            var artistProfileId: String? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
             val remote = remoteLibrary(browseId)
             // A release downloaded whole and opened by its YouTube id — the
@@ -2978,6 +2984,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             subscriberCountText = page.subscriberCountText
                             monthlyListenerCount = page.monthlyListenerCount
                             subscription = page.subscription
+                            artistProfileId = page.artistId
                             if (page.songs.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
@@ -3010,6 +3017,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     credit = header.subtitle
                                 }
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
+                                artistProfileId = header.artistId ?: artistProfileId
                             }
                             description = page.description
                             if (page.songs.isEmpty()) {
@@ -3045,6 +3053,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
                         subscription = subscription,
+                        artistProfileId = artistProfileId ?: it.artistProfileId,
                     )
                 } else {
                     it
