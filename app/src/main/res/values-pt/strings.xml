@@ -397,6 +397,7 @@
     <string name="quality_per_track">%1$s · %2$s por faixa</string>
     <string name="queued">Na fila</string>
     <string name="remove">Remover</string>
+    <string name="remove_from_library">Remover da biblioteca</string>
     <string name="remove_from_liked">Remover de Músicas Curtidas</string>
     <string name="remove_from_playlist">Remover desta playlist</string>
     <string name="rename_playlist">Renomear playlist</string>
