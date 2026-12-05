@@ -346,6 +346,9 @@ object InnertubeParser {
         var moreSongs: String? = null
         val shelves = mutableListOf<HomeShelf>()
         val header = response["header"]
+        // The subscribe button also names the channel, so it is read once and
+        // serves both the header's state and the profile link below.
+        val subscriptionState = subscription(header)
         // "Top songs" rows are billed by the page they sit on: the subtitle
         // beside them counts plays where a search row names the artist.
         val credit = Credits(artistName = artistName(header))
@@ -401,9 +404,14 @@ object InnertubeParser {
             description = parseDescription(response),
             subscriberCountText = subscriberCount(header),
             monthlyListenerCount = monthlyListeners(header),
-            subscription = subscription(header),
+            subscription = subscriptionState,
             radio = headerWatchTarget(header, "startRadioButton"),
             shuffle = headerWatchTarget(header, "playButton"),
+            artistId = subscriptionState?.channelId ?: header?.let { h ->
+                val renderer = h.o("musicImmersiveHeaderRenderer") ?: h.o("musicVisualHeaderRenderer")
+                listOf(renderer.o("title"), renderer.o("straplineTextOne"))
+                    .firstNotNullOfOrNull { line -> line.a("runs")?.let(::artistBrowseIdFromRuns) }
+            },
         )
     }
 
@@ -1089,6 +1097,21 @@ object InnertubeParser {
     }
 
     /**
+     * The artist channel a line of runs links to, if any.
+     *
+     * Read from the endpoint's own page type rather than the words around it,
+     * so it holds in every locale: a header that names an artist links their
+     * page no matter what the label says.
+     */
+    private fun artistBrowseIdFromRuns(runs: List<JsonElement>): String? =
+        runs.firstNotNullOfOrNull { run ->
+            val browse = run.o("navigationEndpoint").o("browseEndpoint")
+            val pageType = browse.o("browseEndpointContextSupportedConfigs")
+                .o("browseEndpointContextMusicConfig").s("pageType").orEmpty()
+            browse.s("browseId")?.takeIf { "ARTIST" in pageType }
+        }
+
+    /**
      * Who a release page is billed to, off its own header.
      *
      * An album or single doesn't repeat the credit on every track — it says
@@ -1134,6 +1157,8 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        /** The artist's channel, when a header line links one. */
+        val artistId: String? = null,
     )
 
     /**
@@ -1168,6 +1193,8 @@ object InnertubeParser {
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
+            artistId = (listOf(header.o("title")) + HEADER_CREDIT_LINES.map { header.o(it) })
+                .firstNotNullOfOrNull { line -> line.a("runs")?.let(::artistBrowseIdFromRuns) },
         )
     }
 

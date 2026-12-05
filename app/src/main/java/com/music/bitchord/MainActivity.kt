@@ -2308,6 +2308,7 @@ private fun BitChordApp(
                 title = item.title,
                 subtitle = item.subtitle,
                 thumbnailUrl = item.thumbnailUrl,
+                fromLibraryArtists = item.fromLibraryArtists,
             )
         }
     }
@@ -3444,6 +3445,7 @@ private fun BitChordApp(
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
                             DetailScreen(
                                 page = page,
+                                likeStatuses = likeStatuses,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 listState = pageDetailListState,

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.data.model.LibraryState
+import com.music.bitchord.data.model.LikeStatus
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -106,6 +107,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -159,6 +161,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.isMusicTypeWord
+import com.music.bitchord.data.model.likedOnly
 import com.music.bitchord.data.model.normalizedArtistName
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
@@ -367,6 +370,12 @@ fun DetailScreen(
      */
     folder: LocalFolder? = null,
     /**
+     * Every rating known for the account, by video id. The Library's Artists
+     * shelf opens the account's own collection, and that page starts filtered
+     * to the liked tracks, which it can only answer from this map.
+     */
+    likeStatuses: Map<String, LikeStatus> = emptyMap(),
+    /**
      * Set while this playlist's songs are being rearranged: drawn in place of
      * the track list, over the same page colour, and handed the page's
      * [ArtworkPalette] so it reads as this page rather than a sheet over it.
@@ -377,8 +386,19 @@ fun DetailScreen(
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
+    val sortedSongs = remember(rawSongs, songSort, folderSort) {
         if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    }
+    // A page opened from the Library's Artists shelf is the account's own
+    // collection, saved albums included, so it starts narrowed to the tracks
+    // that were actually liked. Every other page keeps its full listing.
+    var likedOnly by rememberSaveable(page.browseId) { mutableStateOf(page.libraryArtist) }
+    val songs = remember(sortedSongs, likedOnly, page.libraryArtist, likeStatuses) {
+        if (likedOnly && page.libraryArtist) {
+            sortedSongs.likedOnly(likeStatuses)
+        } else {
+            sortedSongs
+        }
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -390,6 +410,14 @@ fun DetailScreen(
         rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
     }
     val isArtist = page.type == BrowseType.ARTIST
+    // A Library artist page's title opens the artist's public channel. Every
+    // other page keeps a plain title: only this one is a page about a person
+    // whose profile is somewhere else.
+    val onProfileClick: (() -> Unit)? = if (page.libraryArtist) {
+        page.artistProfileId?.let { id -> { onArtistClick(id, page.title) } }
+    } else {
+        null
+    }
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
     val topReleaseId = if (isArtist) page.sections.topRelease()?.browseId else null
@@ -593,7 +621,14 @@ fun DetailScreen(
                 ) {
             item(key = "header") {
                 if (isArtist) {
-                    ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
+                    ArtistHeader(
+                        page = page,
+                        palette = palette,
+                        artHeight = artHeight,
+                        appleArt = appleArt,
+                        signature = signature,
+                        onTitleClick = onProfileClick,
+                    )
                 } else {
                     ReleaseHeader(
                         page = page,
@@ -606,9 +641,28 @@ fun DetailScreen(
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
+                        onTitleClick = onProfileClick,
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
+                }
+            }
+
+            if (page.libraryArtist && sortedSongs.isNotEmpty()) {
+                item(key = "liked-filter") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = HEADER_GUTTER, vertical = 6.dp),
+                    ) {
+                        ActionPill(
+                            icon = if (likedOnly) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                            label = stringResource(R.string.liked_only),
+                            onClick = { likedOnly = !likedOnly },
+                            filled = likedOnly,
+                            size = 34.dp,
+                        )
+                    }
                 }
             }
 
@@ -935,6 +989,8 @@ private fun ReleaseHeader(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
+    /** The title opens the artist's public profile, when the page is about one. */
+    onTitleClick: (() -> Unit)? = null,
     onToggleLibrary: (() -> Unit)?,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
@@ -1059,11 +1115,22 @@ private fun ReleaseHeader(
         Text(
             text = page.title,
             style = MaterialTheme.typography.headlineMedium,
-            color = palette.onBackground,
+            // A title that opens something is drawn in the accent and
+            // underlined, so it reads as a link rather than as heading text.
+            color = if (onTitleClick != null) palette.accent else palette.onBackground,
+            textDecoration = if (onTitleClick != null) TextDecoration.Underline else null,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = HEADER_GUTTER),
+            modifier = Modifier
+                .padding(horizontal = HEADER_GUTTER)
+                .let { m ->
+                    if (onTitleClick == null) {
+                        m
+                    } else {
+                        m.clip(RoundedCornerShape(6.dp)).clickable { onTitleClick() }
+                    }
+                },
         )
         if (credit.isNotBlank()) {
             Spacer(Modifier.height(2.dp))
@@ -1353,6 +1420,8 @@ private fun ArtistHeader(
     artHeight: Dp,
     appleArt: AppleArtistArt?,
     signature: ArtistSignature?,
+    /** The title opens the artist's public profile, when the page is about one. */
+    onTitleClick: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxWidth()) {
         Spacer(Modifier.fillMaxWidth().height(artHeight + HEADER_DROP - ARTIST_HEADER_LIFT))
@@ -1461,7 +1530,8 @@ private fun ArtistHeader(
         if (!logoShown) Text(
             text = page.title,
             style = MaterialTheme.typography.displayLarge,
-            color = palette.onBackground,
+            color = if (onTitleClick != null) palette.accent else palette.onBackground,
+            textDecoration = if (onTitleClick != null) TextDecoration.Underline else null,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -1470,7 +1540,14 @@ private fun ArtistHeader(
                 // Bottom is half the top inset — the stats pills (or, absent
                 // those, the action row) sit closer under the name than the
                 // name sits under the artwork.
-                .padding(start = HEADER_GUTTER, end = HEADER_GUTTER, top = 14.dp, bottom = 7.dp),
+                .padding(start = HEADER_GUTTER, end = HEADER_GUTTER, top = 14.dp, bottom = 7.dp)
+                .let { m ->
+                    if (onTitleClick == null) {
+                        m
+                    } else {
+                        m.clip(RoundedCornerShape(6.dp)).clickable { onTitleClick() }
+                    }
+                },
         )
     }
 }
