@@ -45,6 +45,7 @@
     <string name="retry">Spróbuj ponownie</string>
     <string name="shuffle">Losowo</string>
     <string name="more">Więcej</string>
+    <string name="artwork_theme">Motyw okładki</string>
     <string name="add_to_playlist">Dodaj do playlisty</string>
     <string name="add_to_library">Dodaj do biblioteki</string>
     <string name="remove_from_library">Usuń z biblioteki</string>

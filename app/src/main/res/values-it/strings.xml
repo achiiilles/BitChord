@@ -43,6 +43,7 @@
     <string name="retry">Riprova</string>
     <string name="shuffle">Casuale</string>
     <string name="more">Altro</string>
+    <string name="artwork_theme">Tema della copertina</string>
     <string name="auto_quick_picks">Scelte rapide</string>
     <string name="auto_recents">Recenti</string>
     <string name="auto_liked">Brani che ti piacciono</string>

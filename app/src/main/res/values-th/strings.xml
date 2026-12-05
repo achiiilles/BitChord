@@ -41,6 +41,7 @@
     <string name="retry">ลองใหม่</string>
     <string name="shuffle">สุ่มเล่น</string>
     <string name="more">เพิ่มเติม</string>
+    <string name="artwork_theme">ธีมภาพปก</string>
     <string name="add_to_playlist">เพิ่มลงเพลย์ลิสต์</string>
     <string name="add_to_library">เพิ่มลงคลังเพลง</string>
     <string name="remove_from_library">นำออกจากคลังเพลง</string>

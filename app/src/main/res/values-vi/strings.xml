@@ -42,6 +42,7 @@
     <string name="retry">Thử lại</string>
     <string name="shuffle">Trộn bài</string>
     <string name="more">Thêm</string>
+    <string name="artwork_theme">Chủ đề ảnh bìa</string>
     <string name="add_to_playlist">Thêm vào danh sách phát</string>
     <string name="add_to_library">Thêm vào thư viện</string>
     <string name="remove_from_library">Xóa khỏi thư viện</string>
