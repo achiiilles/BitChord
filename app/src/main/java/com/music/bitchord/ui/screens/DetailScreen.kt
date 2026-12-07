@@ -987,7 +987,13 @@ Column {
 ) {
     if (artistPhotoUrl != null) {
         AsyncImage(
-            model = artistPhotoUrl,
+            model = artistPhotoUrl?.let { url ->
+    if (url.endsWith("/1200x630cw.png")) {
+        url.substringBeforeLast("/") + "/720x720cc.jpg"
+    } else {
+        url
+    }
+},
             contentDescription = null,
             contentScale = ContentScale. Crop,
             modifier = Modifier
