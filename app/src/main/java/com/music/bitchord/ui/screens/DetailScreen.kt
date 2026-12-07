@@ -1159,6 +1159,7 @@ private fun ReleaseHeader(
             )
         }
 if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
+    Spacer(Modifier.height(16.dp))
     AboutSection(
         title = stringResource(R.string.about_album),
         text = page.description,
