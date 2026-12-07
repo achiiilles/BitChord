@@ -917,6 +917,19 @@ private fun NovoCabecalhoAlbum(
     backgroundColor: Color = Color. Black,
     textColor: Color = Color. White,
 ) {
+    var artistPhotoUrl by remember(page.browseId, artist?.artist) {
+    mutableStateOf<String?>(null)
+}
+LaunchedEffect(page.browseId, artist?.artist, page.songs) {
+    val selectedArtist = artist
+    artistPhotoUrl = if (selectedArtist == null) {
+        null
+    } else {
+        AppleArtistPhotos.photoFor(selectedArtist.artist) {
+            (page.songs as? UiState. Success)?.data.orEmpty().map { it.title }
+        }
+    }
+}
     Column {
     Box(
         modifier = Modifier
