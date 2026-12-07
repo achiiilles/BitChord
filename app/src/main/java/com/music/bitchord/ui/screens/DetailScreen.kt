@@ -907,8 +907,25 @@ fun DetailScreen(
 }
 }
 @Composable
-private fun NovoCabecalhoAlbum() {
+private fun NovoCabecalhoAlbum(page: DetailPage) {
+    Column {
+        AsyncImage(
+            model = page.thumbnailUrl,
+            contentDescription = page.title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            contentScale = ContentScale. Crop,
+        )
+        Text(
+            text = page.title,
+            modifier = Modifier.padding(16.dp),
+            fontSize = 32.sp,
+            fontWeight = FontWeight. Bold,
+        )
+    }
 }
+
 /**
  * An album or playlist, laid out as Apple Music does: the sleeve framed in the
  * middle of the page, the title, credit and meta under it, then Shuffle, a
