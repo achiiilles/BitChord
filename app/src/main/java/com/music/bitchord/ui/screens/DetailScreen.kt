@@ -914,7 +914,7 @@ private fun NovoCabecalhoAlbum(page: DetailPage, credit: String) {
             .height(520.dp)
     ) {
         AsyncImage(
-            model = page.thumbnailUrl,
+            model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
             contentDescription = page.title,
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale. Crop,
