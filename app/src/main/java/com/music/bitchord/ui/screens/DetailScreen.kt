@@ -944,6 +944,7 @@ Column(
                 fontWeight = FontWeight. Bold,
                 color = Color. White,
             )
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = credit,
                 fontSize = 16.sp,
