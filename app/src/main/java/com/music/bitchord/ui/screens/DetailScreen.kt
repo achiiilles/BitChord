@@ -2059,7 +2059,7 @@ private fun AboutSection(
     var expanded by remember(text) { mutableStateOf(false) }
     var clipped by remember(text) { mutableStateOf(false) }
     Column {
-        Text(
+        if (showTitle) Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = palette.onBackground,
