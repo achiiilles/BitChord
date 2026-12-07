@@ -907,7 +907,15 @@ fun DetailScreen(
 }
 }
 @Composable
-private fun NovoCabecalhoAlbum(page: DetailPage, credit: String, artist: Song?, onArtistClick: ((String, String) -> Unit)?, meta: String = "", backgroundColor: Color = Color. Black, textColor: Color = Color. White) {
+private fun NovoCabecalhoAlbum(
+    page: DetailPage,
+    credit: String,
+    artist: Song?,
+    onArtistClick: ((String, String) -> Unit)?,
+    meta: String = "",
+    backgroundColor: Color = Color. Black,
+    textColor: Color = Color. White,
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -927,7 +935,7 @@ Box(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color. Transparent,
-Color. Transparent,
+                            Color. Transparent,
                             backgroundColor,
                         )
                     )
@@ -937,35 +945,53 @@ Color. Transparent,
 Column(
             modifier = Modifier
                 .align(Alignment. BottomStart)
+                .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            Text(
-                text = page.title.uppercase(Locale.getDefault()),
-                fontSize = 40.sp,
-                fontWeight = FontWeight. Bold,
-                color = textColor,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = credit,
-                fontSize = 16.sp,
-                color = textColor,
-                modifier = Modifier.let { m ->
-    val id = artist?.artistId
-    if (id == null || onArtistClick == null) {
-        m
-    } else {
-        m.clip(RoundedCornerShape(6.dp))
-            .clickable { onArtistClick(id, artist.artist) }
-    }
-},
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-    text = meta.split(" · ").let { partes -> (partes.drop(1) + partes.take(1)).joinToString(" · ") },
-    fontSize = 14.sp,
-    color = textColor,
-)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp),
+                contentAlignment = Alignment. BottomStart,
+            ) {
+                Text(
+                    text = page.title.uppercase(Locale.getDefault()),
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight. Bold,
+                    color = textColor,
+                )
+            }
+
+Spacer(Modifier.height(8.dp))
+
+Column {
+                Text(
+                    text = credit,
+                    fontSize = 16.sp,
+                    color = textColor,
+                    modifier = Modifier.let { m ->
+                        val selectedArtist = artist
+                        val id = selectedArtist?.artistId
+                        val artistClick = onArtistClick
+                        if (selectedArtist == null || id == null || artistClick == null) {
+                            m
+                        } else {
+                            m.clip(RoundedCornerShape(6.dp))
+                                .clickable { artistClick(id, selectedArtist.artist) }
+                        }
+                    },
+                )
+
+Spacer(Modifier.height(6.dp))
+
+Text(
+                    text = meta.split(" · ").let { partes ->
+                        (partes.drop(1) + partes.take(1)).joinToString(" · ")
+                    },
+                    fontSize = 14.sp,
+                    color = textColor,
+                )
+            }
         }
     }
 }
