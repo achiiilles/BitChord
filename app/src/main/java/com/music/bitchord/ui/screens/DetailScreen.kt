@@ -961,7 +961,7 @@ Column(
             modifier = Modifier
                 .align(Alignment. BottomStart)
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(horizontal = ABOUT_GUTTER, vertical = 16.dp)
         ) {
             Box(
     modifier = Modifier
@@ -977,7 +977,7 @@ Column(
             }
 }
 }
-Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
 Spacer(Modifier.height(8.dp))
 
 Column {
