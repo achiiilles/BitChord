@@ -923,6 +923,11 @@ private fun NovoCabecalhoAlbum(page: DetailPage, credit: String) {
             fontSize = 32.sp,
             fontWeight = FontWeight. Bold,
         )
+        Text(
+    text = credit,
+    modifier = Modifier.padding(horizontal = 16.dp),
+    fontSize = 16.sp,
+)
     }
 }
 
