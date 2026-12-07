@@ -949,6 +949,11 @@ Column(
                 fontSize = 16.sp,
                 color = Color. White,
             )
+            Text(
+    text = meta,
+    fontSize = 14.sp,
+    color = Color. White,
+)
         }
     }
 }
