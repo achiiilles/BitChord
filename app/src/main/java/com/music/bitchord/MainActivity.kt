@@ -4222,31 +4222,33 @@ private fun BitChordApp(
                             // Shuffle / Play / Add.
                             if ((isReleaseDetail || isLocalDetail) && detail != null) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
-                                if (releaseSongs.isNotEmpty()) {
-                                    IconButton(onClick = { detailSearching = !detailSearching }) {
-                                        Icon(
-                                            if (detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
-                                            contentDescription = stringResource(
-                                                if (detailSearching) R.string.close_search else R.string.search_this_list,
-                                            ),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                                // The menu itself is [FrostedSortMenu], composed
-                                // with the app's other frosted overlays further
-                                // down — in the main hierarchy, where the haze
-                                // can see the content it blurs.
-                                IconButton(
-                                    onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Sort,
-                                        contentDescription = stringResource(
-                                            if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
-                                        ),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                if (detail.type != BrowseType.ALBUM) {
+    if (releaseSongs.isNotEmpty()) {
+        IconButton(onClick = { detailSearching = !detailSearching }) {
+            Icon(
+                if (detailSearching) Icons. Rounded. Close else BitChordIcons. Search,
+                contentDescription = stringResource(
+                    if (detailSearching) R.string.close_search else R.string.search_this_list,
+                ),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+    // The menu itself is [FrostedSortMenu], composed
+    // with the app's other frosted overlays further
+    // down - in the main hierarchy, where the haze
+    // can see the content it blurs.
+    IconButton(
+        onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
+    ) {
+        Icon(
+            Icons. Rounded. Sort,
+            contentDescription = stringResource(
+                if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
+            ),
+            tint = MaterialTheme.colorScheme.onSurface,
+        )
+    }
                                 }
                                 if (isReleaseDetail && releaseSongs.isNotEmpty()) {
                                     // The page's own tracks, in the order the page
