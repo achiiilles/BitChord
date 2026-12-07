@@ -908,26 +908,48 @@ fun DetailScreen(
 }
 @Composable
 private fun NovoCabecalhoAlbum(page: DetailPage, credit: String) {
-    Column {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(520.dp)
+    ) {
         AsyncImage(
             model = page.thumbnailUrl,
             contentDescription = page.title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
+            modifier = Modifier.matchParentSize(),
             contentScale = ContentScale. Crop,
         )
-        Text(
-            text = page.title,
-            modifier = Modifier.padding(16.dp),
-            fontSize = 32.sp,
-            fontWeight = FontWeight. Bold,
+
+Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color. Transparent,
+                            Color. Black.copy(alpha = 0.8f),
+                        )
+                    )
+                )
         )
-        Text(
-    text = credit,
-    modifier = Modifier.padding(horizontal = 16.dp),
-    fontSize = 16.sp,
-)
+
+Column(
+            modifier = Modifier
+                .align(Alignment. BottomStart)
+                .padding(16.dp)
+        ) {
+            Text(
+                text = page.title,
+                fontSize = 32.sp,
+                fontWeight = FontWeight. Bold,
+                color = Color. White,
+            )
+            Text(
+                text = credit,
+                fontSize = 16.sp,
+                color = Color. White,
+            )
+        }
     }
 }
 
