@@ -940,7 +940,7 @@ Column(
         ) {
             Text(
                 text = page.title.uppercase(Locale.getDefault()),
-                fontSize = 32.sp,
+                fontSize = 40.sp,
                 fontWeight = FontWeight. Bold,
                 color = Color. White,
             )
