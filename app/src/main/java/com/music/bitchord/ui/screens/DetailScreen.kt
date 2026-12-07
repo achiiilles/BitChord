@@ -1273,13 +1273,23 @@ private fun ReleaseHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment. CenterVertically,
         ) {
-            CircleIconButton(
-                icon = BitChordIcons. Shuffle,
-                contentDescription = stringResource(R.string.shuffle),
-                onClick = onShuffle,
-                haptic = Haptic. Resume,
-                size = 44.dp,
-            )
+            val haptics = rememberHaptics()
+Box(
+    modifier = Modifier
+        .size(44.dp)
+        .clickable {
+            haptics.play(Haptic. Resume)
+            onShuffle()
+        },
+    contentAlignment = Alignment. Center,
+) {
+    Icon(
+        imageVector = BitChordIcons. Shuffle,
+        contentDescription = stringResource(R.string.shuffle),
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(44.dp * 0.44f),
+    )
+}
             PlayCircle(
                 onClick = onPlay,
                 size = 56.dp,
