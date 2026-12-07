@@ -2209,62 +2209,91 @@ private fun AboutSection(
                     thickness = 1.dp,
                     color = palette.divider,
                 )
-                Box(
+                var descriptionMetrics by remember(text) {
+    mutableStateOf<Pair<Float, Int>?>(null)
+}
+Box(
+    modifier = Modifier
+        .fillMaxWidth()
+        .animateContentSize()
+        .padding(horizontal = horizontalPadding)
+        .padding(vertical = 8.dp),
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight. SemiBold,
+        color = palette.onBackgroundVariant,
+        maxLines = if (expanded) Int.MAX_VALUE else 2,
+        overflow = TextOverflow. Ellipsis,
+        onTextLayout = { result ->
+            if (!expanded) {
+                clipped = result.hasVisualOverflow
+                descriptionMetrics = result.lastBaseline to result.size.height
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { m ->
+                if (clipped || expanded) m.clickable { expanded = !expanded }
+                else m
+            }
+            .padding(bottom = if (expanded) 24.dp else 0.dp),
+    )
+    if (clipped || expanded) {
+        Row(
+            modifier = Modifier
+                .align(Alignment. BottomEnd)
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val metrics = descriptionMetrics
+                    val baseline = placeable[androidx.compose.ui.layout. LastBaseline]
+                    val offsetY = if (
+                        !expanded &&
+                        metrics != null &&
+                        baseline != androidx.compose.ui.layout. AlignmentLine. Unspecified
+                    ) {
+                        (
+                            metrics.first -
+                                maxOf(metrics.second, placeable.height) +
+                                placeable.height -
+                                baseline
+                        ).roundToInt()
+                    } else {
+                        0
+                    }
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, offsetY)
+                    }
+                },
+            verticalAlignment = Alignment. CenterVertically,
+        ) {
+            if (!expanded) {
+                Spacer(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize()
-                        .padding(horizontal = horizontalPadding)
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight. SemiBold,
-                        color = palette.onBackgroundVariant,
-                        maxLines = if (expanded) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow. Ellipsis,
-                        onTextLayout = { result ->
-                            if (!expanded) clipped = result.hasVisualOverflow
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .let { m ->
-                                if (clipped || expanded) m.clickable { expanded = !expanded }
-                                else m
-                            }
-                            .padding(bottom = if (expanded) 24.dp else 0.dp),
-                    )
-                    if (clipped || expanded) {
-    Row(
-        modifier = Modifier.align(Alignment. BottomEnd),
-        verticalAlignment = Alignment. CenterVertically,
-    ) {
-        if (!expanded) {
-            Spacer(
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(24.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(Color. Transparent, palette.background),
+                        .width(28.dp)
+                        .height(24.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color. Transparent, palette.background),
+                            ),
                         ),
-                    ),
+                )
+            }
+            Text(
+                text = if (expanded) stringResource(R.string.less)
+                       else stringResource(R.string.more).uppercase(),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight. Bold,
+                color = palette.onBackgroundVariant,
+                modifier = Modifier
+                    .background(palette.background)
+                    .padding(start = 6.dp)
+                    .clickable { expanded = !expanded },
             )
         }
-        Text(
-            text = if (expanded) stringResource(R.string.less)
-                   else stringResource(R.string.more).uppercase(),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight. Bold,
-            color = palette.onBackgroundVariant,
-            modifier = Modifier
-                .background(palette.background)
-                .padding(start = 6.dp)
-                .clickable { expanded = !expanded },
-        )
     }
-                    }
-                }
+}
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = horizontalPadding),
                     thickness = 1.dp,
