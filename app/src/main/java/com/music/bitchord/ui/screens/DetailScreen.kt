@@ -2050,6 +2050,7 @@ private fun AboutSection(
     text: String?,
     palette: ArtworkPalette,
     horizontalPadding: Dp = ABOUT_GUTTER,
+    showTitle: Boolean = true,
     /** Drawn under the text. */
     stats: (@Composable () -> Unit)? = null,
     /** Drawn last, under the stats. */
