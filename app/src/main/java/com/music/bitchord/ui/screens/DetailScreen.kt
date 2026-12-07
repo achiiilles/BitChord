@@ -919,7 +919,7 @@ private fun NovoCabecalhoAlbum(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(520.dp)
+            .height(560.dp)
     ) {
         AsyncImage(
             model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
