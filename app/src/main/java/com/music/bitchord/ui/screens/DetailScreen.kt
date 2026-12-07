@@ -1219,14 +1219,28 @@ if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
                     haptic = Haptic.Resume,
                     size = RELEASE_SIDE_BUTTON,
                 )
-                ActionPill(
-                    icon = BitChordIcons.Play,
-                    label = stringResource(R.string.play),
-                    onClick = onPlay,
-                    filled = true,
-                    size = RELEASE_SIDE_BUTTON,
-                    modifier = Modifier.weight(1f),
-                )
+                if (page.type == BrowseType.ALBUM) {
+    Box(
+        modifier = Modifier.weight(1f),
+        contentAlignment = Alignment. Center,
+    ) {
+        PlayCircle(
+            onClick = onPlay,
+            size = 70.dp,
+            iconScale = ARTIST_PLAY_ICON_SCALE,
+            containerColor = Color. White,
+        )
+    }
+} else {
+    ActionPill(
+        icon = BitChordIcons. Play,
+        label = stringResource(R.string.play),
+        onClick = onPlay,
+        filled = true,
+        size = RELEASE_SIDE_BUTTON,
+        modifier = Modifier.weight(1f),
+    )
+                }
                 if (library != null) {
                     CircleIconButton(
                         // A tick, not a filled-in plus: the pair reads as
