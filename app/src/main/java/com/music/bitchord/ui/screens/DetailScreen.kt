@@ -1164,6 +1164,7 @@ if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
         text = page.description,
         palette = palette,
         horizontalPadding = ABOUT_GUTTER,
+        showTitle = false,
     )
 }
         if (songs.isNotEmpty()) {
