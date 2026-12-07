@@ -1200,101 +1200,147 @@ private fun ReleaseHeader(
             val library = page.library?.takeIf { onToggleLibrary != null }
             Spacer(Modifier.height(18.dp))
             Row(
-                modifier = Modifier
-                    .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .padding(horizontal = HEADER_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (page.browseId.startsWith("local:")) {
-                    // Already on this device — a folder, a download, a local
-                    // playlist — so there is no library to add it to, and a
-                    // greyed-out plus would only promise one. Apple Music's
-                    // own pair for that case: Play and Shuffle, side by side.
-                    ActionPill(
-                        icon = BitChordIcons.Play,
-                        label = stringResource(R.string.play),
-                        onClick = onPlay,
-                        filled = true,
-                        size = RELEASE_SIDE_BUTTON,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ActionPill(
-                        icon = BitChordIcons.Shuffle,
-                        label = stringResource(R.string.shuffle),
-                        onClick = onShuffle,
-                        filled = false,
-                        size = RELEASE_SIDE_BUTTON,
-                        modifier = Modifier.weight(1f),
-                    )
-                    // The song cache's copies, saved to Downloads in one go —
-                    // from disk, so it works offline. See [LocalFolder.onDownload].
-                    onDownloadAll?.let {
-                        CircleIconButton(
-                            icon = Icons.Rounded.Download,
-                            contentDescription = stringResource(R.string.download_all),
-                            onClick = it,
-                            size = RELEASE_SIDE_BUTTON,
-                        )
-                    }
-                    return@Row
-                }
-                CircleIconButton(
-                    icon = BitChordIcons.Shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    onClick = onShuffle,
-                    haptic = Haptic.Resume,
-                    size = RELEASE_SIDE_BUTTON,
-                )
-                if (page.type == BrowseType.ALBUM) {
-    Box(
-        modifier = Modifier.weight(1f),
-        contentAlignment = Alignment. Center,
+    modifier = Modifier
+        .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+        .fillMaxWidth()
+        .padding(
+            horizontal = if (
+                page.type == BrowseType.ALBUM &&
+                !page.browseId.startsWith("local:")
+            ) 20.dp else HEADER_GUTTER
+        ),
+    horizontalArrangement = if (
+        page.type == BrowseType.ALBUM &&
+        !page.browseId.startsWith("local:")
     ) {
-        PlayCircle(
+        Arrangement. Start
+    } else {
+        Arrangement.spacedBy(RELEASE_ACTION_GAP)
+    },
+    verticalAlignment = Alignment. CenterVertically,
+) {
+    if (page.browseId.startsWith("local:")) {
+        ActionPill(
+            icon = BitChordIcons. Play,
+            label = stringResource(R.string.play),
             onClick = onPlay,
-            size = 70.dp,
-            iconScale = ARTIST_PLAY_ICON_SCALE,
-            containerColor = Color. White,
+            filled = true,
+            size = RELEASE_SIDE_BUTTON,
+            modifier = Modifier.weight(1f),
+        )
+        ActionPill(
+            icon = BitChordIcons. Shuffle,
+            label = stringResource(R.string.shuffle),
+            onClick = onShuffle,
+            filled = false,
+            size = RELEASE_SIDE_BUTTON,
+            modifier = Modifier.weight(1f),
+        )
+        onDownloadAll?.let {
+            CircleIconButton(
+                icon = Icons. Rounded. Download,
+                contentDescription = stringResource(R.string.download_all),
+                onClick = it,
+                size = RELEASE_SIDE_BUTTON,
+            )
+        }
+        return@Row
+    }
+    if (page.type == BrowseType.ALBUM) {
+        if (library != null) {
+            CircleIconButton(
+                icon = if (library.saved) BitChordIcons. Check else BitChordIcons. Plus,
+                contentDescription = if (library.saved) {
+                    stringResource(R.string.remove_from_library)
+                } else {
+                    stringResource(R.string.add_to_library)
+                },
+                onClick = { onToggleLibrary?.invoke() },
+                haptic = if (library.saved) Haptic. ToggleOff else Haptic. ToggleOn,
+                size = 44.dp,
+            )
+        } else {
+            CircleIconButton(
+                icon = BitChordIcons. Plus,
+                contentDescription = stringResource(R.string.add_to_library),
+                onClick = {},
+                size = 44.dp,
+                enabled = false,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment. CenterVertically,
+        ) {
+            CircleIconButton(
+                icon = BitChordIcons. Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
+                onClick = onShuffle,
+                haptic = Haptic. Resume,
+                size = 44.dp,
+            )
+            PlayCircle(
+                onClick = onPlay,
+                size = 56.dp,
+                iconScale = ARTIST_PLAY_ICON_SCALE,
+                containerColor = Color. White,
+            )
+        }
+        return@Row
+    }
+    CircleIconButton(
+        icon = BitChordIcons. Shuffle,
+        contentDescription = stringResource(R.string.shuffle),
+        onClick = onShuffle,
+        haptic = Haptic. Resume,
+        size = RELEASE_SIDE_BUTTON,
+    )
+    if (page.type == BrowseType.ALBUM) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment. Center,
+        ) {
+            PlayCircle(
+                onClick = onPlay,
+                size = 70.dp,
+                iconScale = ARTIST_PLAY_ICON_SCALE,
+                containerColor = Color. White,
+            )
+        }
+    } else {
+        ActionPill(
+            icon = BitChordIcons. Play,
+            label = stringResource(R.string.play),
+            onClick = onPlay,
+            filled = true,
+            size = RELEASE_SIDE_BUTTON,
+            modifier = Modifier.weight(1f),
         )
     }
-} else {
-    ActionPill(
-        icon = BitChordIcons. Play,
-        label = stringResource(R.string.play),
-        onClick = onPlay,
-        filled = true,
-        size = RELEASE_SIDE_BUTTON,
-        modifier = Modifier.weight(1f),
-    )
-                }
-                if (library != null) {
-                    CircleIconButton(
-                        // A tick, not a filled-in plus: the pair reads as
-                        // "not yet / done", which is what the state is.
-                        icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
-                        contentDescription = if (library.saved) {
-                            stringResource(R.string.remove_from_library)
-                        } else {
-                            stringResource(R.string.add_to_library)
-                        },
-                        onClick = { onToggleLibrary?.invoke() },
-                        haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
-                        size = RELEASE_SIDE_BUTTON,
-                    )
-                } else {
-                    // Shown but greyed out for a guest, rather than leaving a
-                    // hole beside Play.
-                    CircleIconButton(
-                        icon = BitChordIcons.Plus,
-                        contentDescription = stringResource(R.string.add_to_library),
-                        onClick = {},
-                        size = RELEASE_SIDE_BUTTON,
-                        enabled = false,
-                    )
-                }
-            }
+    if (library != null) {
+        CircleIconButton(
+            icon = if (library.saved) BitChordIcons. Check else BitChordIcons. Plus,
+            contentDescription = if (library.saved) {
+                stringResource(R.string.remove_from_library)
+            } else {
+                stringResource(R.string.add_to_library)
+            },
+            onClick = { onToggleLibrary?.invoke() },
+            haptic = if (library.saved) Haptic. ToggleOff else Haptic. ToggleOn,
+            size = RELEASE_SIDE_BUTTON,
+        )
+    } else {
+        CircleIconButton(
+            icon = BitChordIcons. Plus,
+            contentDescription = stringResource(R.string.add_to_library),
+            onClick = {},
+            size = RELEASE_SIDE_BUTTON,
+            enabled = false,
+        )
+    }
+}
+
         }
             if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
     Spacer(Modifier.height(16.dp))
