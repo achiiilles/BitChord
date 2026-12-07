@@ -2164,29 +2164,84 @@ private fun AboutSection(
                 bottom = 6.dp,
             ),
         )
-        if (text != null) Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = palette.onBackgroundVariant,
-            maxLines = if (expanded) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result -> if (!expanded) clipped = result.hasVisualOverflow },
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize()
-                .padding(horizontal = horizontalPadding)
-                .let { m -> if (clipped || expanded) m.clickable { expanded = !expanded } else m },
-        )
-        if (clipped || expanded) {
-            Text(
-                text = stringResource(if (expanded) R.string.less else R.string.more),
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.accent,
-                modifier = Modifier
-                    .padding(horizontal = horizontalPadding, vertical = 4.dp)
-                    .clickable { expanded = !expanded },
-            )
+        if (text != null) {
+            if (!showTitle) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                    thickness = 0.5.dp,
+                    color = palette.divider,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .padding(horizontal = horizontalPadding)
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight. SemiBold,
+                        color = palette.onBackgroundVariant,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow. Ellipsis,
+                        onTextLayout = { result ->
+                            if (!expanded) clipped = result.hasVisualOverflow
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .let { m ->
+                                if (clipped || expanded) m.clickable { expanded = !expanded }
+                                else m
+                            }
+                            .padding(bottom = if (expanded) 24.dp else 0.dp),
+                    )
+                    if (clipped || expanded) {
+                        Text(
+                            text = stringResource(if (expanded) R.string.less else R.string.more),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight. SemiBold,
+                            color = palette.onBackgroundVariant,
+                            modifier = Modifier
+                                .align(Alignment. BottomEnd)
+                                .offset(y = (-3).dp)
+                                .background(palette.background)
+                                .padding(start = 6.dp)
+                                .clickable { expanded = !expanded },
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                    thickness = 0.5.dp,
+                    color = palette.divider,
+                )
+            } else {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight. Medium,
+                    color = palette.onBackgroundVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow. Ellipsis,
+                    onTextLayout = { result -> if (!expanded) clipped = result.hasVisualOverflow },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .padding(horizontal = horizontalPadding)
+                        .let { m -> if (clipped || expanded) m.clickable { expanded = !expanded } else m },
+                )
+                if (clipped || expanded) {
+                    Text(
+                        text = stringResource(if (expanded) R.string.less else R.string.more),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                            .clickable { expanded = !expanded },
+                    )
+                }
+            }
         }
         if (stats != null) {
             Spacer(Modifier.height(if (text != null) 12.dp else 4.dp))
