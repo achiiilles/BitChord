@@ -1000,6 +1000,9 @@ private fun ReleaseHeader(
             .padding(top = if (bleed) 0.dp else topBarContentPadding(), bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (page.type == BrowseType.ALBUM) {
+    NovoCabecalhoAlbum(page = page, credit = credit)
+} else {
         if (bleed) {
             Box(
                 Modifier
