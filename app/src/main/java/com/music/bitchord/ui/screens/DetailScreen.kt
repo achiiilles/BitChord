@@ -1158,16 +1158,7 @@ private fun ReleaseHeader(
                 modifier = Modifier.padding(horizontal = HEADER_GUTTER),
             )
         }
-if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
-    Spacer(Modifier.height(16.dp))
-    AboutSection(
-        title = stringResource(R.string.about_album),
-        text = page.description,
-        palette = palette,
-        horizontalPadding = ABOUT_GUTTER,
-        showTitle = false,
-    )
-}
+
         if (songs.isNotEmpty()) {
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write — see [onToggleLibrary].
@@ -1270,6 +1261,16 @@ if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
                 }
             }
         }
+            if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
+    Spacer(Modifier.height(16.dp))
+    AboutSection(
+        title = stringResource(R.string.about_album),
+        text = page.description,
+        palette = palette,
+        horizontalPadding = ABOUT_GUTTER,
+        showTitle = false,
+    )
+            }
     }
 }
 
