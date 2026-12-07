@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.trackArtSize
+import com.music.bitchord.data.AppleArtistPhotos
 import android.os.Build
 import com.music.bitchord.R
 
