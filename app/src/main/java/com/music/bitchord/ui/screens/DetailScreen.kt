@@ -1137,6 +1137,7 @@ private fun ReleaseHeader(
                     },
             )
         }
+        }
         if (meta.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
