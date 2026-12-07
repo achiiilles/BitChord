@@ -949,17 +949,16 @@ Column(
                 .padding(16.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp),
-                contentAlignment = Alignment. BottomStart,
-            ) {
-                Text(
-                    text = page.title.uppercase(Locale.getDefault()),
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight. Bold,
-                    color = textColor,
-                )
+    modifier = Modifier
+        .fillMaxWidth(),
+    contentAlignment = Alignment. BottomStart,
+) {
+    Text(
+        text = page.title,
+        fontSize = 32.sp,
+        fontWeight = FontWeight. Bold,
+        color = textColor,
+    )
             }
 
 Spacer(Modifier.height(8.dp))
