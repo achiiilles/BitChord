@@ -943,7 +943,7 @@ Column(
                 text = page.title.uppercase(Locale.getDefault()),
                 fontSize = 40.sp,
                 fontWeight = FontWeight. Bold,
-                color = Color. White,
+                color = textColor,
             )
             Spacer(Modifier.height(8.dp))
             Text(
