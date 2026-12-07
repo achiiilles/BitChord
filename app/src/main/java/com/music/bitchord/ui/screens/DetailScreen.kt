@@ -2199,18 +2199,34 @@ private fun AboutSection(
                             .padding(bottom = if (expanded) 24.dp else 0.dp),
                     )
                     if (clipped || expanded) {
-                        Text(
-    text = if (expanded) stringResource(R.string.less)
-           else stringResource(R.string.more).uppercase(),
-    style = MaterialTheme.typography.bodyLarge,
-    fontWeight = FontWeight. Bold,
-    color = palette.onBackgroundVariant,
-    modifier = Modifier
-        .align(Alignment. BottomEnd)
-        .background(palette.background)
-        .padding(start = 6.dp)
-        .clickable { expanded = !expanded },
-)
+    Row(
+        modifier = Modifier.align(Alignment. BottomEnd),
+        verticalAlignment = Alignment. CenterVertically,
+    ) {
+        if (!expanded) {
+            Spacer(
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(24.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color. Transparent, palette.background),
+                        ),
+                    ),
+            )
+        }
+        Text(
+            text = if (expanded) stringResource(R.string.less)
+                   else stringResource(R.string.more).uppercase(),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight. Bold,
+            color = palette.onBackgroundVariant,
+            modifier = Modifier
+                .background(palette.background)
+                .padding(start = 6.dp)
+                .clickable { expanded = !expanded },
+        )
+    }
                     }
                 }
                 HorizontalDivider(
