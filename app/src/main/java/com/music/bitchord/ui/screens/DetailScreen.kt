@@ -928,7 +928,7 @@ Box(
                         colors = listOf(
                             Color. Transparent,
 Color. Transparent,
-                            Color. Black.copy(alpha = 0.8f),
+                            backgroundColor,
                         )
                     )
                 )
