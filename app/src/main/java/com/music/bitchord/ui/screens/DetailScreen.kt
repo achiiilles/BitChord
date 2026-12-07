@@ -916,6 +916,7 @@ private fun NovoCabecalhoAlbum(
     backgroundColor: Color = Color. Black,
     textColor: Color = Color. White,
 ) {
+    Column {
     Box(
         modifier = Modifier
             .fillMaxWidth()
