@@ -2170,7 +2170,7 @@ private fun AboutSection(
             if (!showTitle) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = horizontalPadding),
-                    thickness = 0.5.dp,
+                    thickness = 1.dp,
                     color = palette.divider,
                 )
                 Box(
@@ -2215,7 +2215,7 @@ private fun AboutSection(
                 }
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = horizontalPadding),
-                    thickness = 0.5.dp,
+                    thickness = 1.dp,
                     color = palette.divider,
                 )
             } else {
