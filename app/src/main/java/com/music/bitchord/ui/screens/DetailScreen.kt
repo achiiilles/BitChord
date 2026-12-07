@@ -939,7 +939,7 @@ Column(
                 .padding(16.dp)
         ) {
             Text(
-                text = page.title,
+                text = page.title.uppercase(Locale.getDefault()),
                 fontSize = 32.sp,
                 fontWeight = FontWeight. Bold,
                 color = Color. White,
