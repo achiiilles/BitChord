@@ -955,7 +955,7 @@ Column(
             Text(
     text = meta.split(" · ").let { partes -> (partes.drop(1) + partes.take(1)).joinToString(" · ") },
     fontSize = 14.sp,
-    color = Color. White,
+    color = textColor,
 )
         }
     }
