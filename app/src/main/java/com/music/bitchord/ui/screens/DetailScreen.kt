@@ -1289,7 +1289,7 @@ Box(
         imageVector = BitChordIcons. Shuffle,
         contentDescription = stringResource(R.string.shuffle),
         tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(44.dp * 0.44f),
+        modifier = Modifier.size(26.dp),
     )
 }
             PlayCircle(
