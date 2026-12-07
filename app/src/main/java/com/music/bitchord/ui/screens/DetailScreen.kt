@@ -906,7 +906,9 @@ fun DetailScreen(
 }
 }
 }
-
+@Composable
+private fun NovoCabecalhoAlbum() {
+}
 /**
  * An album or playlist, laid out as Apple Music does: the sleeve framed in the
  * middle of the page, the title, credit and meta under it, then Shuffle, a
