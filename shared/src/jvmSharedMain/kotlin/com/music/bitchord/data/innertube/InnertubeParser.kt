@@ -1772,6 +1772,7 @@ object InnertubeParser {
     private val TYPE_WORDS = setOf(
         "song", "video", "album", "single", "ep", "artist",
         "playlist", "podcast", "episode",
+        "música", "vídeo", "álbum", "artista", "episódio",
     )
     /**
      * Flags a browse card as video content: "50 videos" in a subtitle
