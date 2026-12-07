@@ -1158,7 +1158,14 @@ private fun ReleaseHeader(
                 modifier = Modifier.padding(horizontal = HEADER_GUTTER),
             )
         }
-
+if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
+    AboutSection(
+        title = stringResource(R.string.about_album),
+        text = page.description,
+        palette = palette,
+        horizontalPadding = ABOUT_GUTTER,
+    )
+}
         if (songs.isNotEmpty()) {
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write — see [onToggleLibrary].
