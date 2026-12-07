@@ -1138,7 +1138,7 @@ private fun ReleaseHeader(
             )
         }
         }
-        if (meta.isNotBlank()) {
+        if (page.type != BrowseType.ALBUM && meta.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = meta,
