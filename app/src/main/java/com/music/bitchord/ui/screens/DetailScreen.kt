@@ -907,7 +907,7 @@ fun DetailScreen(
 }
 }
 @Composable
-private fun NovoCabecalhoAlbum(page: DetailPage, credit: String, meta: String = "") {
+private fun NovoCabecalhoAlbum(page: DetailPage, credit: String, meta: String = "", backgroundColor: Color = Color. Black) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
