@@ -978,7 +978,7 @@ Column(
 }
 }
 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-Spacer(Modifier.height(8.dp))
+Spacer(Modifier.height(0.dp))
 
 Column {
                 Row(
