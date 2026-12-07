@@ -949,7 +949,7 @@ Column(
             Text(
                 text = credit,
                 fontSize = 16.sp,
-                color = Color. White,
+                color = textColor,
             )
             Spacer(Modifier.height(6.dp))
             Text(
