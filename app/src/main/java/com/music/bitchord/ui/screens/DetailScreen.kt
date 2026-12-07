@@ -907,7 +907,7 @@ fun DetailScreen(
 }
 }
 @Composable
-private fun NovoCabecalhoAlbum(page: DetailPage, credit: String, meta: String = "", backgroundColor: Color = Color. Black, textColor: Color = Color. White) {
+private fun NovoCabecalhoAlbum(page: DetailPage, credit: String, artist: Song?, onArtistClick: ((String, String) -> Unit)?, meta: String = "", backgroundColor: Color = Color. Black, textColor: Color = Color. White) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -950,6 +950,15 @@ Column(
                 text = credit,
                 fontSize = 16.sp,
                 color = textColor,
+                modifier = Modifier.let { m ->
+    val id = artist?.artistId
+    if (id == null || onArtistClick == null) {
+        m
+    } else {
+        m.clip(RoundedCornerShape(6.dp))
+            .clickable { onArtistClick(id, artist.artist) }
+    }
+},
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1009,7 +1018,7 @@ private fun ReleaseHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
-    NovoCabecalhoAlbum(page = page, credit = credit, meta = meta, backgroundColor = palette.background, textColor = palette.onBackground)
+    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, onArtistClick = onArtistClick, meta = meta, backgroundColor = palette.background, textColor = palette.onBackground)
 } else {
         if (bleed) {
             Box(
