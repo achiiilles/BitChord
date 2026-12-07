@@ -2200,17 +2200,17 @@ private fun AboutSection(
                     )
                     if (clipped || expanded) {
                         Text(
-                            text = stringResource(if (expanded) R.string.less else R.string.more),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight. SemiBold,
-                            color = palette.onBackgroundVariant,
-                            modifier = Modifier
-                                .align(Alignment. BottomEnd)
-                                .offset(y = (-3).dp)
-                                .background(palette.background)
-                                .padding(start = 6.dp)
-                                .clickable { expanded = !expanded },
-                        )
+    text = if (expanded) stringResource(R.string.less)
+           else stringResource(R.string.more).uppercase(),
+    style = MaterialTheme.typography.bodyLarge,
+    fontWeight = FontWeight. Bold,
+    color = palette.onBackgroundVariant,
+    modifier = Modifier
+        .align(Alignment. BottomEnd)
+        .background(palette.background)
+        .padding(start = 6.dp)
+        .clickable { expanded = !expanded },
+)
                     }
                 }
                 HorizontalDivider(
