@@ -907,7 +907,7 @@ fun DetailScreen(
 }
 }
 @Composable
-private fun NovoCabecalhoAlbum(page: DetailPage) {
+private fun NovoCabecalhoAlbum(page: DetailPage, credit: String) {
     Column {
         AsyncImage(
             model = page.thumbnailUrl,
