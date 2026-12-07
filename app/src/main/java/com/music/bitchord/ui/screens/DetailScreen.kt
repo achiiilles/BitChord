@@ -961,7 +961,9 @@ Column(
         color = textColor,
     )
             }
-
+}
+}
+Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
 Spacer(Modifier.height(8.dp))
 
 Column {
