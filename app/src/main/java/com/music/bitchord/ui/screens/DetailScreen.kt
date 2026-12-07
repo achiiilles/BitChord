@@ -880,7 +880,7 @@ fun DetailScreen(
                     }
                 }
             }
-            if (isArtist) aboutItem()
+            if (!isArtist && page.type != BrowseType.ALBUM) aboutItem()
         }
 
                 if (folder != null && folderState != null && folderState.selecting) {
