@@ -207,6 +207,27 @@ object CanvasRepository {
         }
     }
 
+    fun cachedAlbum(
+        album: String,
+        artist: String,
+        requirePortrait: Boolean = false,
+    ): CanvasArtwork? {
+        val name = album.cleaned()
+        val credit = artist.cleaned()
+        if (name.isBlank() || credit.isBlank()) return null
+        val spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value
+        val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
+        val key = cacheKey(
+            "album|$name|$credit|portrait=$requirePortrait",
+            spotifyFirst,
+            spotifyDisabled,
+        )
+        return synchronized(cache) { cache[key]?.artwork }
+            ?.takeUnless {
+                AppSettings.disableSpotifyCanvas.value && it.source == CanvasSource.SPOTIFY
+            }
+    }
+
     /** Provider settings are part of the question, not just the search order. */
     private fun cacheKey(base: String, spotifyFirst: Boolean, spotifyDisabled: Boolean): String =
         "$base|spotifyFirst=$spotifyFirst|spotifyDisabled=$spotifyDisabled"
