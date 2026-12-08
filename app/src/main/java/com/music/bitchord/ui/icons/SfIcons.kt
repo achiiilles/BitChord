@@ -134,6 +134,7 @@ object SfIcons {
     val Appearance: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPaintbrushPointed) }
     val Apps: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSquareGrid2x2) }
     val ArrowBack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChevronBackward) }
+    val AlbumArrowBack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChevronBackward, 1.5f) }
     val AutoAwesome: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSparkles) }
     val BarChart: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChartBar) }
     val Bluetooth: ImageVector by lazy { bold(SfSymbols.Monochrome.SFHeadphones) }
@@ -280,8 +281,8 @@ object SfIcons {
     }
 
     /** Grown by half the stroke on every side, which the added line reaches into. */
-    private fun bold(regular: ImageVector): ImageVector {
-        val pad = BOLD_STROKE / 2f
+    private fun bold(regular: ImageVector, extraStroke: Float = BOLD_STROKE): ImageVector {
+        val pad = extraStroke / 2f
         return canvas(
             name = regular.name + ".bold",
             width = regular.viewportWidth + pad * 2f,
@@ -289,7 +290,7 @@ object SfIcons {
             autoMirror = regular.autoMirror,
         ) {
             addGroup(translationX = pad, translationY = pad)
-            copyInto(this, regular.root)
+            copyInto(this, regular.root, extraStroke)
             clearGroup()
         }
     }

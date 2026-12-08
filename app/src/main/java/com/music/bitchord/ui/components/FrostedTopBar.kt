@@ -167,6 +167,7 @@ fun FrostedTopBar(
     artworkPageChrome: Boolean = false,
     /** Source sampled by floating top-bar surfaces when liquid glass is off. */
     backButtonHazeState: HazeState? = null,
+    backButtonWithoutSurface: Boolean = false,
     trailingTitle: String? = null,
     onBack: (() -> Unit)? = null,
     refreshing: Boolean = false,
@@ -292,6 +293,7 @@ fun FrostedTopBar(
                     ArtworkPageBackButton(
                         onClick = onBack,
                         hazeState = backButtonHazeState,
+                        showSurface = !backButtonWithoutSurface,
                         // The surface edge aligns with the floating navbar. The
                         // padding belongs outside the circle; its icon remains
                         // centred in the same 44dp control in every material.
@@ -351,6 +353,7 @@ fun FrostedTopBar(
 private fun ArtworkPageBackButton(
     onClick: () -> Unit,
     hazeState: HazeState?,
+    showSurface: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val shape = CircleShape
@@ -366,10 +369,10 @@ private fun ArtworkPageBackButton(
         onClick = onClick,
         modifier = modifier
             .size(TOP_CONTROL_SIZE)
-            .then(artworkPageSurface(shape = shape, hazeState = hazeState)),
+            .then(if (showSurface) artworkPageSurface(shape = shape, hazeState = hazeState) else Modifier),
     ) {
         Icon(
-            SfIcons.ArrowBack,
+            if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
             contentDescription = stringResource(R.string.back),
             tint = contentColor,
         )
