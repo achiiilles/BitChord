@@ -769,11 +769,14 @@ object YtMusicRepository {
      */
     private suspend fun albumPageOf(albumResponse: JsonObject): SongPage {
         val metadata = pageOf(albumResponse)
-        val playlist = albumPlaylistOf(albumResponse, metadata.songs.size) ?: return metadata
+        val sections = InnertubeParser.parseAlbumSections(albumResponse)
+        val playlist = albumPlaylistOf(albumResponse, metadata.songs.size)
+            ?: return metadata.copy(sections = sections)
         return pageOf(playlist).copy(
             library = metadata.library,
             header = metadata.header,
             description = metadata.description,
+            sections = sections,
         )
     }
 

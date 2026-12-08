@@ -1200,6 +1200,27 @@ object InnertubeParser {
             .takeIf { it.isNotBlank() }
     }
 
+    fun parseAlbumSections(root: JsonElement): List<HomeShelf> {
+        val contents = root.o("contents")
+            .o("twoColumnBrowseResultsRenderer")
+            .o("secondaryContents")
+            .o("sectionListRenderer")
+            .a("contents")
+            .orEmpty()
+
+        return contents.mapNotNull { section ->
+            val carousel = section.o("musicCarouselShelfRenderer")
+                ?: return@mapNotNull null
+            val shelf = carouselShelf(carousel) ?: return@mapNotNull null
+
+            val isRequestedSection =
+                shelf.title.equals("Outras versões", ignoreCase = true) ||
+                    shelf.title.equals("Lançamentos para você", ignoreCase = true)
+
+            shelf.takeIf { isRequestedSection }
+        }
+    }
+
     private fun JsonElement.playlistIdFromPlayAction(): String? {
         val endpoint = o("playNavigationEndpoint")
             ?: o("navigationEndpoint")
