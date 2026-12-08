@@ -1058,53 +1058,27 @@ Text(
 
 Spacer(Modifier.height(6.dp))
 
-                val explicitBadgeId = "explicit-release-badge"
-                val firstSeparator = meta.indexOf(" · ")
+                val partesMeta = meta.split(" · ").toMutableList()
 
-                val metaText = buildAnnotatedString {
-                    meta.forEachIndexed { index, caractere ->
-                        if (isExplicit && index == firstSeparator) {
-                            append(" ")
-                            appendInlineContent(explicitBadgeId, alternateText = "E")
-                        }
-
-                        if (caractere == '·') {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
-                                append(caractere)
-                            }
-                        } else {
-                            append(caractere)
-                        }
-                    }
-
-                    if (isExplicit && firstSeparator < 0 && meta.isNotEmpty()) {
-                        append(" ")
-                        appendInlineContent(explicitBadgeId, alternateText = "E")
-                    }
+                if (isExplicit && meta.isNotBlank()) {
+                    partesMeta.add(1, "Explícito")
                 }
 
-                val badgeContent = if (isExplicit) {
-                    mapOf(
-                        explicitBadgeId to InlineTextContent(
-                            Placeholder(
-                                width = 1.em,
-                                height = 1.em,
-                                placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
-                            )
-                        ) {
-                            ExplicitBadge(
-                                color = textColor,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                val metaText = buildAnnotatedString {
+                    partesMeta.forEachIndexed { index, parte ->
+                        if (index > 0) {
+                            append("  ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
+                                append("·")
+                            }
+                            append("  ")
                         }
-                    )
-                } else {
-                    emptyMap<String, InlineTextContent>()
+                        append(parte)
+                    }
                 }
 
                 Text(
                     text = metaText,
-                    inlineContent = badgeContent,
                     fontSize = 14.sp,
                     color = textColor,
                 )
