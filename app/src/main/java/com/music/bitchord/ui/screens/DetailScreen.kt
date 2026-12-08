@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
+import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.menuAnchor
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -103,6 +106,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
@@ -930,6 +936,7 @@ private fun NovoCabecalhoAlbum(
     canvas: CanvasArtwork?,
     onArtistClick: ((String, String) -> Unit)?,
     meta: String = "",
+    isExplicit: Boolean = false,
     backgroundColor: Color = Color. Black,
     textColor: Color = Color. White,
 ) {
@@ -1051,8 +1058,53 @@ Text(
 
 Spacer(Modifier.height(6.dp))
 
-Text(
-                    text = meta,
+                val explicitBadgeId = "explicit-release-badge"
+                val firstSeparator = meta.indexOf(" · ")
+
+                val metaText = buildAnnotatedString {
+                    meta.forEachIndexed { index, caractere ->
+                        if (isExplicit && index == firstSeparator) {
+                            append(" ")
+                            appendInlineContent(explicitBadgeId, alternateText = "E")
+                        }
+
+                        if (caractere == '·') {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
+                                append(caractere)
+                            }
+                        } else {
+                            append(caractere)
+                        }
+                    }
+
+                    if (isExplicit && firstSeparator < 0 && meta.isNotEmpty()) {
+                        append(" ")
+                        appendInlineContent(explicitBadgeId, alternateText = "E")
+                    }
+                }
+
+                val badgeContent = if (isExplicit) {
+                    mapOf(
+                        explicitBadgeId to InlineTextContent(
+                            Placeholder(
+                                width = 1.em,
+                                height = 1.em,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+                            )
+                        ) {
+                            ExplicitBadge(
+                                color = textColor,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    )
+                } else {
+                    emptyMap<String, InlineTextContent>()
+                }
+
+                Text(
+                    text = metaText,
+                    inlineContent = badgeContent,
                     fontSize = 14.sp,
                     color = textColor,
                 )
@@ -1110,7 +1162,7 @@ private fun ReleaseHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
-    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, canvas = canvas, onArtistClick = onArtistClick, meta = meta, backgroundColor = palette.background, textColor = palette.onBackground)
+    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, canvas = canvas, onArtistClick = onArtistClick, meta = meta, isExplicit = songs.any { it.isExplicit == true }, backgroundColor = palette.background, textColor = palette.onBackground)
 } else {
         if (bleed) {
             Box(
