@@ -731,6 +731,7 @@ object YtMusicRepository {
          * continuation, same as [header].
          */
         val description: String? = null,
+        val sections: List<HomeShelf> = emptyList(),
     )
 
     /**
