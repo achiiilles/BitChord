@@ -185,7 +185,10 @@ object CanvasRepository {
 
         val spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
-        return resolve(cacheKey("album|$name|$credit", spotifyFirst, spotifyDisabled), withAlbum = true) {
+        return resolve(
+    cacheKey("album|$name|$credit|portrait=$requirePortrait", spotifyFirst, spotifyDisabled),
+    withAlbum = true,
+) {
             if (spotifyFirst) {
                 firstHit(
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
