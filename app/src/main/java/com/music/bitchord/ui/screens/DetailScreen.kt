@@ -973,11 +973,12 @@ Box(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color. Transparent,
-                            Color. Transparent,
-                            backgroundColor,
-                        )
+                        0.42f to Color. Transparent,
+                        0.54f to backgroundColor.copy(alpha = 0.08f),
+                        0.66f to backgroundColor.copy(alpha = 0.30f),
+                        0.78f to backgroundColor.copy(alpha = 0.60f),
+                        0.90f to backgroundColor.copy(alpha = 0.90f),
+                        1.00f to backgroundColor,
                     )
                 )
         )
