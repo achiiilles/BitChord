@@ -1285,7 +1285,7 @@ private fun ReleaseHeader(
     if (page.type == BrowseType.ALBUM) {
         if (library != null) {
             CircleIconButton(
-                icon = if (library.saved) BitChordIcons. Check else BitChordIcons. Plus,
+                icon = if (library.saved) BitChordIcons. Check else BitChordIcons. Star,
                 contentDescription = if (library.saved) {
                     stringResource(R.string.remove_from_library)
                 } else {
@@ -1297,7 +1297,7 @@ private fun ReleaseHeader(
             )
         } else {
             CircleIconButton(
-                icon = BitChordIcons. Plus,
+                icon = BitChordIcons. Star,
                 contentDescription = stringResource(R.string.add_to_library),
                 onClick = {},
                 size = 44.dp,
