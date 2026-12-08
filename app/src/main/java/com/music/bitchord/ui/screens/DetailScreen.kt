@@ -1013,7 +1013,7 @@ Column(
             }
 }
 }
-Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
+Column(modifier = Modifier.fillMaxWidth().offset(y = (-8).dp).padding(horizontal = ABOUT_GUTTER)) {
 Spacer(Modifier.height(0.dp))
 
 Column {
