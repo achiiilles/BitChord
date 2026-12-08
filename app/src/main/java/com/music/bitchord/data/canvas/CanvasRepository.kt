@@ -195,7 +195,7 @@ object CanvasRepository {
                     { AppleMusicCanvas.searchAlbum(name, credit) },
                     { TidalCanvas.searchAlbum(name, credit) },
                     { CommunityCanvas.searchAlbum(name, credit) },
-                ) { it.matches(name, credit, name) }
+                ) { it.matches(name, credit, name) && (!requirePortrait || !it.portraitUrl.isNullOrBlank()) }
             } else {
                 firstHit(
                     { AppleMusicCanvas.searchAlbum(name, credit) },
