@@ -1309,25 +1309,29 @@ private fun ReleaseHeader(
         return@Row
     }
     if (page.type == BrowseType.ALBUM) {
-        if (library != null) {
-            CircleIconButton(
-                icon = if (library.saved) BitChordIcons. Check else BitChordIcons. Star,
-                contentDescription = if (library.saved) {
-                    stringResource(R.string.remove_from_library)
-                } else {
-                    stringResource(R.string.add_to_library)
+        val libraryHaptics = rememberHaptics()
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
+                .clickable(enabled = library != null) {
+                    if (library != null) {
+                        libraryHaptics.play(
+                            if (library.saved) Haptic. ToggleOff else Haptic. ToggleOn
+                        )
+                        onToggleLibrary?.invoke()
+                    }
                 },
-                onClick = { onToggleLibrary?.invoke() },
-                haptic = if (library.saved) Haptic. ToggleOff else Haptic. ToggleOn,
-                size = 44.dp,
-            )
-        } else {
-            CircleIconButton(
-                icon = BitChordIcons. Star,
-                contentDescription = stringResource(R.string.add_to_library),
-                onClick = {},
-                size = 44.dp,
-                enabled = false,
+            contentAlignment = Alignment. Center,
+        ) {
+            Icon(
+                imageVector = if (library?.saved == true) BitChordIcons. Check else BitChordIcons. Star,
+                contentDescription = stringResource(
+                    if (library?.saved == true) R.string.remove_from_library
+                    else R.string.add_to_library,
+                ),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(26.dp),
             )
         }
         Spacer(Modifier.weight(1f))
