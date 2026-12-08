@@ -3508,6 +3508,33 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                onOpenAlbumMenu = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:") &&
+                                    (page.songs as? UiState.Success)?.data.orEmpty().isNotEmpty()
+                                ) {
+                                    {
+                                        val releaseSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                                        openBrowseMenu(
+                                            BrowseTarget(
+                                                browseId = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                type = page.type,
+                                                songs = releaseSongs.sortedForDetail(songSort).map { song ->
+                                                    if (page.type == BrowseType.ALBUM) {
+                                                        song.copy(albumName = song.albumName ?: page.title)
+                                                    } else {
+                                                        song
+                                                    }
+                                                },
+                                                fromCard = false,
+                                                downloadId = downloadIdFor(page.browseId),
+                                            ),
+                                        )
+                                    }
+                                } else null,
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.
@@ -4250,7 +4277,11 @@ private fun BitChordApp(
         )
     }
                                 }
-                                if (isReleaseDetail && releaseSongs.isNotEmpty()) {
+                                if (
+                                    isReleaseDetail &&
+                                    releaseSongs.isNotEmpty() &&
+                                    (detail.type != BrowseType.ALBUM || detail.browseId.startsWith("local:"))
+                                ) {
                                     // The page's own tracks, in the order the page
                                     // shows them, so the sheet has them already and
                                     // Play, Shuffle and Open are the buttons beside
