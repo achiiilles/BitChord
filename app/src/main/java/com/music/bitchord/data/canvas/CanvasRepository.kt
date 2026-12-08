@@ -202,7 +202,7 @@ object CanvasRepository {
                     { TidalCanvas.searchAlbum(name, credit) },
                     { CommunityCanvas.searchAlbum(name, credit) },
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
-                ) { it.matches(name, credit, name) }
+                ) { it.matches(name, credit, name) && (!requirePortrait || !it.portraitUrl.isNullOrBlank()) }
             }
         }
     }
