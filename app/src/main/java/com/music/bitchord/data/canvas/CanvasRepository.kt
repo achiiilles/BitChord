@@ -174,7 +174,11 @@ object CanvasRepository {
      * requests and a better match than picking a song and hoping it sits on
      * the right edition.
      */
-    suspend fun canvasForAlbum(album: String, artist: String): CanvasArtwork? {
+    suspend fun canvasForAlbum(
+    album: String,
+    artist: String,
+    requirePortrait: Boolean = false,
+): CanvasArtwork? {
         val name = album.cleaned()
         val credit = artist.cleaned()
         if (name.isBlank() || credit.isBlank()) return null
