@@ -918,6 +918,11 @@ private fun NovoCabecalhoAlbum(
     backgroundColor: Color = Color. Black,
     textColor: Color = Color. White,
 ) {
+    val portraitCanvas = canvas?.let { artwork ->
+        artwork.portraitUrl?.let { portraitUrl ->
+            artwork.copy(url = portraitUrl, fallbackUrl = null)
+        }
+    }
     var artistPhotoUrl by remember(page.browseId, artist?.artist) {
     mutableStateOf<String?>(null)
 }
@@ -935,7 +940,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(560.dp)
+            .aspectRatio(3f / 4f)
     ) {
         AsyncImage(
             model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
@@ -943,6 +948,13 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale. Crop,
         )
+        portraitCanvas?.let { clip ->
+    CanvasArtworkPlayer(
+        canvas = clip,
+        isPlaying = true,
+        modifier = Modifier.matchParentSize(),
+    )
+        }
 
 Box(
             modifier = Modifier
