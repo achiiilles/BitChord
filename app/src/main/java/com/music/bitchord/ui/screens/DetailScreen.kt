@@ -1023,9 +1023,7 @@ Text(
 Spacer(Modifier.height(6.dp))
 
 Text(
-                    text = meta.split(" · ").let { partes ->
-                        (partes.drop(1) + partes.take(1)).joinToString(" · ")
-                    },
+                    text = meta,
                     fontSize = 14.sp,
                     color = textColor,
                 )
