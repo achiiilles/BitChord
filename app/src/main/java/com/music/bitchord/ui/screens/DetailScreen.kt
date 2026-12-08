@@ -511,7 +511,7 @@ fun DetailScreen(
         // can run twice. Keep a clip that is already playing if the second
         // pass comes back empty.
         if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
-        canvas = CanvasRepository.canvasForAlbum(page.title, credit) ?: canvas
+        canvas = CanvasRepository.canvasForAlbum(page.title, credit, requirePortrait = true) ?: canvas
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
     val artistVideo = appleArt?.videoUrl
