@@ -912,6 +912,7 @@ private fun NovoCabecalhoAlbum(
     page: DetailPage,
     credit: String,
     artist: Song?,
+    canvas: CanvasArtwork?,
     onArtistClick: ((String, String) -> Unit)?,
     meta: String = "",
     backgroundColor: Color = Color. Black,
