@@ -1093,7 +1093,7 @@ private fun ReleaseHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
-    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, onArtistClick = onArtistClick, meta = meta, backgroundColor = palette.background, textColor = palette.onBackground)
+    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, canvas = canvas, onArtistClick = onArtistClick, meta = meta, backgroundColor = palette.background, textColor = palette.onBackground)
 } else {
         if (bleed) {
             Box(
