@@ -499,7 +499,19 @@ fun DetailScreen(
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
-    var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
+    var canvas by remember(page.browseId) {
+        mutableStateOf<CanvasArtwork?>(
+            if (canvasEnabled && page.type == BrowseType.ALBUM) {
+                CanvasRepository.cachedAlbum(
+                    album = page.title,
+                    artist = credit,
+                    requirePortrait = true,
+                )
+            } else {
+                null
+            },
+        )
+    }
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
         // An artist's clip is set below, by the lookup that finds it.
         if (isArtist) return@LaunchedEffect
