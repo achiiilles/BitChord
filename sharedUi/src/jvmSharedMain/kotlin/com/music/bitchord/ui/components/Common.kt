@@ -884,39 +884,42 @@ private fun DownloadedTrackMark(color: Color) {
     Canvas(
         modifier = Modifier
             .size(12.dp)
+            .graphicsLayer {
+                compositingStrategy =
+                    androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            }
             .semantics { contentDescription = description },
     ) {
+        drawCircle(color = color)
+
         val stroke = 1.35.dp.toPx()
         val centerX = size.width / 2f
         val tipY = size.height * 0.68f
+        val clearBlend = androidx.compose.ui.graphics.BlendMode.Clear
 
         drawLine(
-            color = color,
-            start = Offset(centerX, size.height * 0.12f),
+            color = Color.Transparent,
+            start = Offset(centerX, size.height * 0.20f),
             end = Offset(centerX, tipY),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
+            blendMode = clearBlend,
         )
         drawLine(
-            color = color,
-            start = Offset(size.width * 0.22f, size.height * 0.43f),
+            color = Color.Transparent,
+            start = Offset(size.width * 0.27f, size.height * 0.43f),
             end = Offset(centerX, tipY),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
+            blendMode = clearBlend,
         )
         drawLine(
-            color = color,
+            color = Color.Transparent,
             start = Offset(centerX, tipY),
-            end = Offset(size.width * 0.78f, size.height * 0.43f),
+            end = Offset(size.width * 0.73f, size.height * 0.43f),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width * 0.18f, size.height * 0.87f),
-            end = Offset(size.width * 0.82f, size.height * 0.87f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
+            blendMode = clearBlend,
         )
     }
 }
