@@ -979,19 +979,18 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
         }
 
 Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.42f to Color. Transparent,
-                        0.54f to backgroundColor.copy(alpha = 0.08f),
-                        0.66f to backgroundColor.copy(alpha = 0.30f),
-                        0.78f to backgroundColor.copy(alpha = 0.60f),
-                        0.90f to backgroundColor.copy(alpha = 0.90f),
-                        1.00f to backgroundColor,
-                    )
-                )
+    modifier = Modifier
+        .matchParentSize()
+        .background(
+            Brush.verticalGradient(
+                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                    val progress = i / FADE_CURVE_STOPS.toFloat()
+                    val position = 0.42f + (1f - 0.42f) * progress
+                    position to backgroundColor.copy(alpha = smootherStep(progress))
+                },
+            )
         )
+)
 
 Column(
             modifier = Modifier
