@@ -579,7 +579,7 @@ private fun SongRowContent(
                 contentAlignment = Alignment.Center,
             ) {
                 if (searchPlayingStyle && isCurrent && isPlaying) {
-                    SearchPlayingBars()
+                    SearchPlayingBars(showBackground = false)
                 } else if (isCurrent) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
@@ -810,7 +810,10 @@ private fun playingBarHeight(index: Int, minimum: Float, ms: Long): Float {
 }
 
 @Composable
-fun SearchPlayingBars(modifier: Modifier = Modifier) {
+fun SearchPlayingBars(
+    modifier: Modifier = Modifier,
+    showBackground: Boolean = true,
+) {
     // Time in motion rather than an animation per bar: read only in the draw
     // below, so a frame of it redraws this canvas and never recomposes or
     // re-lays out the row it sits in.
@@ -827,12 +830,19 @@ fun SearchPlayingBars(modifier: Modifier = Modifier) {
             delay(MOTION_FRAME_GAP_MS)
         }
     }
-    // The plate is a fixed square so only the bars move, never the box around them.
+    // Keep the same 24dp slot; the album's numbered track row can hide only its plate.
     Box(
         modifier = modifier
             .size(24.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.52f)),
+            .then(
+                if (showBackground) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.52f))
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(width = 13.dp, height = 14.dp)) {
