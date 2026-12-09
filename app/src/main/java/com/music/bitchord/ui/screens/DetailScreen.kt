@@ -884,17 +884,25 @@ fun DetailScreen(
                 }
             }
 
-            // Albums / Singles & EPs carousels (artist pages).
+            // Album pages show every card delivered in the response.
+            // Other pages keep their existing preview and "Show all" action.
             items(page.sections) { shelf ->
-                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
-                val displayItems = remember(shelf.items) {
-                    if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
+                val isAlbumPage = page.type == BrowseType.ALBUM
+                val canShowAll = !isAlbumPage &&
+                    shelf.items.size > ARTIST_ROW_MAX_ITEMS
+                val displayItems = remember(shelf.items, isAlbumPage) {
+                    if (isAlbumPage) shelf.items
+                    else shelf.items.take(ARTIST_ROW_MAX_ITEMS)
                 }
                 Column(Modifier.padding(top = 22.dp)) {
                     SectionHeading(
                         title = shelf.title,
                         palette = palette,
-                        onShowAll = if (canShowAll) { { onActiveShelfChange(shelf) } } else null,
+                        onShowAll = if (canShowAll) {
+                            { onActiveShelfChange(shelf) }
+                        } else {
+                            null
+                        },
                         horizontalPadding = ARTIST_CONTENT_GUTTER,
                     )
                     val carouselState = rememberLazyListState()
@@ -910,7 +918,9 @@ fun DetailScreen(
                                 palette = palette,
                                 onClick = { onSectionItemClick(item) },
                                 onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                modifier = Modifier.width(
+                                    if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH
+                                ),
                             )
                         }
                     }
