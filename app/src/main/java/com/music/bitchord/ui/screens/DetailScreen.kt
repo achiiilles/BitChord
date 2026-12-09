@@ -1392,7 +1392,7 @@ private fun ReleaseHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (library?.saved == true) BitChordIcons.Check else BitChordIcons.Star,
+                    imageVector = if (library?.saved == true) com.music.bitchord.ui.icons.SfIcons.StarFill else BitChordIcons.Star,
                     contentDescription = stringResource(
                         if (library?.saved == true) R.string.remove_from_library
                         else R.string.add_to_library,
