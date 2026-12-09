@@ -818,12 +818,22 @@ fun DetailScreen(
                     ) { position, entry ->
                         val song = entry.value
                         val isCurrent = isCurrentRow(song)
+                        val rowSong = if (numbered) {
+                            val trackArtist = song.artist.trim()
+                            val releaseArtist = credit.trim()
+                            song.copy(
+                                artist = trackArtist.takeUnless {
+                                    it.isBlank() ||
+                                        it.equals("Unknown artist", ignoreCase = true) ||
+                                        (releaseArtist.isNotBlank() &&
+                                            it.equals(releaseArtist, ignoreCase = true))
+                                }.orEmpty(),
+                            )
+                        } else {
+                            song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
+                        }
                         SongRow(
-                            song = if (numbered) {
-                                song
-                            } else {
-                                song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
-                            },
+                            song = rowSong,
                             onClick = {
                                 onSongClick(queue, position)
                             },
