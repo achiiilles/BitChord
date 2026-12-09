@@ -116,9 +116,11 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1047,17 +1049,61 @@ Column(
                 .fillMaxWidth()
                 .padding(start = ABOUT_GUTTER, end = ABOUT_GUTTER, top = 16.dp, bottom = 0.dp)
         ) {
-            Box(
-    modifier = Modifier
-        .fillMaxWidth(),
-    contentAlignment = Alignment. BottomStart,
-) {
-    Text(
-        text = page.title,
-        fontSize = 32.sp,
-        fontWeight = FontWeight. Bold,
-        color = textColor,
-    )
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                val textMeasurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val availableWidthPx = with(density) { maxWidth.roundToPx() }
+                val titleStyle = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    lineBreak = LineBreak.Heading,
+                )
+
+                val titleFontSize = remember(
+                    page.title,
+                    availableWidthPx,
+                    density,
+                    titleStyle,
+                ) {
+                    val minimumSp = 28f
+                    val maximumSp = 36f
+
+                    fun fitsInTwoLines(sizeSp: Float): Boolean {
+                        val result = textMeasurer.measure(
+                            text = page.title,
+                            style = titleStyle.copy(fontSize = sizeSp.sp),
+                            overflow = TextOverflow.Clip,
+                            softWrap = true,
+                            maxLines = 2,
+                            constraints = Constraints(maxWidth = availableWidthPx),
+                        )
+                        return !result.hasVisualOverflow
+                    }
+
+                    if (fitsInTwoLines(maximumSp)) {
+                        maximumSp.sp
+                    } else {
+                        var low = minimumSp
+                        var high = maximumSp
+                        repeat(5) {
+                            val candidate = (low + high) / 2f
+                            if (fitsInTwoLines(candidate)) {
+                                low = candidate
+                            } else {
+                                high = candidate
+                            }
+                        }
+                        low.sp
+                    }
+                }
+
+                Text(
+                    text = page.title,
+                    style = titleStyle.copy(fontSize = titleFontSize),
+                    color = textColor,
+                )
             }
 }
 }
