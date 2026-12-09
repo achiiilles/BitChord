@@ -4435,6 +4435,7 @@ private fun BitChordApp(
                                     IconButton(
                                         modifier = Modifier
                                             .size(44.dp)
+                                            .offset(x = 12.dp)
                                             .menuAnchor(),
                                         onClick = {
                                             openBrowseMenu(
