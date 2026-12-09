@@ -844,8 +844,9 @@ fun DetailScreen(
                             HorizontalDivider(
                                 modifier = Modifier.padding(
                                     start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
+                                    end = if (numbered) ABOUT_GUTTER else 0.dp,
                                 ),
-                                thickness = 0.5.dp,
+                                thickness = if (numbered) 1.dp else 0.5.dp,
                                 color = palette.divider,
                             )
                         }
