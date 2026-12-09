@@ -1292,25 +1292,35 @@ private fun ReleaseHeader(
             val library = page.library?.takeIf { onToggleLibrary != null }
             Spacer(Modifier.height(18.dp))
             Row(
-    modifier = Modifier
-        .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
-        .fillMaxWidth()
-        .padding(
-            horizontal = if (
-                page.type == BrowseType.ALBUM &&
-                !page.browseId.startsWith("local:")
-            ) 20.dp else HEADER_GUTTER
-        ),
-    horizontalArrangement = if (
-        page.type == BrowseType.ALBUM &&
-        !page.browseId.startsWith("local:")
-    ) {
-        Arrangement. Start
-    } else {
-        Arrangement.spacedBy(RELEASE_ACTION_GAP)
-    },
-    verticalAlignment = Alignment. CenterVertically,
-) {
+                modifier = Modifier
+                    .then(
+                        if (
+                            page.type == BrowseType.ALBUM &&
+                            !page.browseId.startsWith("local:")
+                        ) {
+                            Modifier.fillMaxWidth()
+                        } else {
+                            Modifier
+                                .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+                                .fillMaxWidth()
+                        }
+                    )
+                    .padding(
+                        horizontal = if (
+                            page.type == BrowseType.ALBUM &&
+                            !page.browseId.startsWith("local:")
+                        ) ABOUT_GUTTER else HEADER_GUTTER
+                    ),
+                horizontalArrangement = if (
+                    page.type == BrowseType.ALBUM &&
+                    !page.browseId.startsWith("local:")
+                ) {
+                    Arrangement.Start
+                } else {
+                    Arrangement.spacedBy(RELEASE_ACTION_GAP)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
     if (page.browseId.startsWith("local:")) {
         ActionPill(
             icon = BitChordIcons. Play,
@@ -1347,62 +1357,65 @@ private fun ReleaseHeader(
                 .clickable(enabled = library != null) {
                     if (library != null) {
                         libraryHaptics.play(
-                            if (library.saved) Haptic. ToggleOff else Haptic. ToggleOn
+                            if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn
                         )
                         onToggleLibrary?.invoke()
                     }
                 },
-            contentAlignment = Alignment. Center,
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (library?.saved == true) BitChordIcons. Check else BitChordIcons. Star,
+                imageVector = if (library?.saved == true) BitChordIcons.Check else BitChordIcons.Star,
                 contentDescription = stringResource(
                     if (library?.saved == true) R.string.remove_from_library
                     else R.string.add_to_library,
                 ),
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(30.dp),
             )
         }
         if (onOpenAlbumMenu != null) {
             IconButton(
                 onClick = onOpenAlbumMenu,
-                modifier = Modifier.menuAnchor(),
+                modifier = Modifier
+                    .size(44.dp)
+                    .menuAnchor(),
             ) {
                 Icon(
-                    imageVector = Icons. Rounded. MoreVert,
+                    imageVector = Icons.Rounded.MoreVert,
                     contentDescription = stringResource(R.string.more),
                     tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(30.dp),
                 )
             }
         }
         Spacer(Modifier.weight(1f))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment. CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val haptics = rememberHaptics()
-Box(
-    modifier = Modifier
-        .size(44.dp)
-        .clickable {
-            haptics.play(Haptic. Resume)
-            onShuffle()
-        },
-    contentAlignment = Alignment. Center,
-) {
-    Icon(
-        imageVector = BitChordIcons. Shuffle,
-        contentDescription = stringResource(R.string.shuffle),
-        tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(26.dp),
-    )
-}
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable {
+                        haptics.play(Haptic.Resume)
+                        onShuffle()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = BitChordIcons.Shuffle,
+                    contentDescription = stringResource(R.string.shuffle),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
             PlayCircle(
                 onClick = onPlay,
                 size = 56.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
-                containerColor = Color. White,
+                containerColor = Color.White,
             )
         }
         return@Row
