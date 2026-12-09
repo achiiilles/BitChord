@@ -45,6 +45,7 @@
     <string name="add_to_playlist">Thêm vào danh sách phát</string>
     <string name="add_to_library">Thêm vào thư viện</string>
     <string name="remove_from_library">Xóa khỏi thư viện</string>
+    <string name="remove_album_from_library_confirmation">Bạn có muốn xóa album này khỏi thư viện không?</string>
     <string name="subscribe">Đăng ký</string>
     <string name="unsubscribe">Hủy đăng ký</string>
     <string name="download_all">Tải xuống tất cả</string>
