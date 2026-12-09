@@ -863,6 +863,15 @@ fun DetailScreen(
                             )
                         }
                     }
+                    if (numbered && matches.isNotEmpty()) {
+                        item(key = "album-tracklist-end") {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                                thickness = 1.dp,
+                                color = palette.divider,
+                            )
+                        }
+                    }
                 }
             }
 
