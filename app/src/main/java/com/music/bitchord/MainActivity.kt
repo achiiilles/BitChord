@@ -4451,7 +4451,9 @@ private fun BitChordApp(
                                             imageVector = Icons.Rounded.MoreVert,
                                             contentDescription = stringResource(R.string.more),
                                             tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .offset(y = 2.dp),
                                         )
                                     }
                                 }
