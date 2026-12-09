@@ -3492,6 +3492,7 @@ private fun BitChordApp(
                                 page = page,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
+                                onTogglePlayPause = togglePlayPause,
                                 listState = pageDetailListState,
                                 activeShelf = detailActiveShelf,
                                 onActiveShelfChange = { shelf ->

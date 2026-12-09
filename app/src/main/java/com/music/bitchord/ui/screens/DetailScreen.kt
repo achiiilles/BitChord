@@ -394,6 +394,8 @@ fun DetailScreen(
      * [ArtworkPalette] so it reads as this page rather than a sheet over it.
      */
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
+    /** Usa o controle do player sem substituir a fila atual. */
+    onTogglePlayPause: () -> Unit = {},
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -412,6 +414,8 @@ fun DetailScreen(
         rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
     }
     val isArtist = page.type == BrowseType.ARTIST
+    val isCurrentAlbum = page.type == BrowseType.ALBUM &&
+        currentSong?.playbackSourceId == page.browseId
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
     val topReleaseId = if (isArtist) page.sections.topRelease()?.browseId else null
@@ -636,7 +640,10 @@ fun DetailScreen(
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
                         songs = songs,
-                        onPlay = { onPlay(songs) },
+                        isPlaying = isCurrentAlbum && isPlaying,
+                        onPlay = {
+                            if (isCurrentAlbum) onTogglePlayPause() else onPlay(songs)
+                        },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
@@ -1206,6 +1213,7 @@ private fun ReleaseHeader(
     fullBleed: Boolean,
     canvas: CanvasArtwork?,
     songs: List<Song>,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
@@ -1631,6 +1639,7 @@ private fun ReleaseHeader(
         ) {
             PlayCircle(
                 onClick = onPlay,
+                isPlaying = isPlaying,
                 size = 70.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
                 containerColor = Color. White,
@@ -2232,45 +2241,69 @@ private fun PlayCircle(
     size: Dp,
     iconScale: Float,
     containerColor: Color,
+    isPlaying: Boolean = false,
 ) {
     val haptics = rememberHaptics()
-    val description = stringResource(R.string.play)
+    val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .clickable {
-                haptics.play(Haptic.Resume)
+                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
             }
-            // Offscreen so the clear below cuts the circle drawn under it,
-            // not whatever the page has behind.
+            // Offscreen para que o desenho abaixo recorte o círculo, não a página atrás dele.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawCircle(containerColor)
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
-                val triangle = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(origin.x + 6.8f * unit, origin.y + 4.8f * unit)
-                    lineTo(origin.x + 19.2f * unit, origin.y + 12f * unit)
-                    lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
-                    close()
-                }
-                drawPath(triangle, Color.Black, blendMode = BlendMode.Clear)
-                // The same round-joined pen the icon is drawn with.
-                drawPath(
-                    triangle,
-                    Color.Black,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = 2f * unit,
+
+                if (isPlaying) {
+                    val pauseStroke = 3.6f * unit
+                    val pauseTop = origin.y + 6.6f * unit
+                    val pauseBottom = origin.y + 17.4f * unit
+                    drawLine(
+                        color = Color.Black,
+                        start = Offset(origin.x + 8.5f * unit, pauseTop),
+                        end = Offset(origin.x + 8.5f * unit, pauseBottom),
+                        strokeWidth = pauseStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                    ),
-                    blendMode = BlendMode.Clear,
-                )
+                        blendMode = BlendMode.Clear,
+                    )
+                    drawLine(
+                        color = Color.Black,
+                        start = Offset(origin.x + 15.5f * unit, pauseTop),
+                        end = Offset(origin.x + 15.5f * unit, pauseBottom),
+                        strokeWidth = pauseStroke,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        blendMode = BlendMode.Clear,
+                    )
+                } else {
+                    val triangle = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(origin.x + 6.8f * unit, origin.y + 4.8f * unit)
+                        lineTo(origin.x + 19.2f * unit, origin.y + 12f * unit)
+                        lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
+                        close()
+                    }
+                    drawPath(triangle, Color.Black, blendMode = BlendMode.Clear)
+                    // Mantém o mesmo traço arredondado do triângulo original.
+                    drawPath(
+                        triangle,
+                        Color.Black,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2f * unit,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                        blendMode = BlendMode.Clear,
+                    )
+                }
             }
             .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     )
 }
 
