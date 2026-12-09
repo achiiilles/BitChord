@@ -467,6 +467,7 @@ fun DetailScreen(
     val palette = rememberArtworkPalette(
         imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
         keyColors = appleArt?.keyColors(),
+        albumPage = page.type == BrowseType.ALBUM,
     )
 
     // Narrowing the running order in place — the release equivalent of the
@@ -861,6 +862,7 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
+                            trackTitleColor = palette.accent.takeIf { numbered },
                             alignAlbumTrackTrailing = numbered,
                             searchPlayingStyle = true,
                         )
@@ -997,6 +999,7 @@ private fun NovoCabecalhoAlbum(
     isExplicit: Boolean = false,
     backgroundColor: Color = Color. Black,
     textColor: Color = Color. White,
+    secondaryTextColor: Color = Color.White,
 ) {
     val portraitCanvas = canvas?.let { artwork ->
         artwork.portraitUrl?.let { portraitUrl ->
@@ -1142,7 +1145,7 @@ Column {
 Text(
         text = credit,
         fontSize = 16.sp,
-        color = textColor,
+        color = secondaryTextColor,
         modifier = Modifier.let { m ->
             val selectedArtist = artist
             val id = selectedArtist?.artistId
@@ -1176,13 +1179,13 @@ Spacer(Modifier.height(6.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isExplicit && meta.isNotBlank()) {
-                        ExplicitBadge(textColor)
+                        ExplicitBadge(secondaryTextColor)
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
                         text = metaText,
                         fontSize = 14.sp,
-                        color = textColor,
+                        color = secondaryTextColor,
                     )
                 }
             }
@@ -1246,7 +1249,18 @@ private fun ReleaseHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
-    NovoCabecalhoAlbum(page = page, credit = credit, artist = artist, canvas = canvas, onArtistClick = onArtistClick, meta = meta, isExplicit = songs.any { it.isExplicit == true }, backgroundColor = palette.background, textColor = palette.onBackground)
+            NovoCabecalhoAlbum(
+                page = page,
+                credit = credit,
+                artist = artist,
+                canvas = canvas,
+                onArtistClick = onArtistClick,
+                meta = meta,
+                isExplicit = songs.any { it.isExplicit == true },
+                backgroundColor = palette.background,
+                textColor = palette.onBackground,
+                secondaryTextColor = palette.onBackgroundVariant,
+            )
 } else {
         if (bleed) {
             Box(
@@ -1432,6 +1446,8 @@ private fun ReleaseHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
     if (page.browseId.startsWith("local:")) {
+        val localAlbumAccent = palette.accent.takeIf { page.type == BrowseType.ALBUM }
+        val localAlbumOnAccent = palette.onAccent.takeIf { page.type == BrowseType.ALBUM }
         ActionPill(
             icon = BitChordIcons. Play,
             label = stringResource(R.string.play),
@@ -1439,6 +1455,8 @@ private fun ReleaseHeader(
             filled = true,
             size = RELEASE_SIDE_BUTTON,
             modifier = Modifier.weight(1f),
+            actionContainerColor = localAlbumAccent,
+            actionContentColor = localAlbumOnAccent,
         )
         ActionPill(
             icon = BitChordIcons. Shuffle,
@@ -1447,6 +1465,8 @@ private fun ReleaseHeader(
             filled = false,
             size = RELEASE_SIDE_BUTTON,
             modifier = Modifier.weight(1f),
+            actionContainerColor = localAlbumAccent?.copy(alpha = 0.16f),
+            actionContentColor = localAlbumAccent,
         )
         onDownloadAll?.let {
             CircleIconButton(
@@ -1454,6 +1474,8 @@ private fun ReleaseHeader(
                 contentDescription = stringResource(R.string.download_all),
                 onClick = it,
                 size = RELEASE_SIDE_BUTTON,
+                containerColor = localAlbumAccent?.copy(alpha = 0.16f),
+                contentColor = localAlbumAccent,
             )
         }
         return@Row
@@ -1485,9 +1507,9 @@ private fun ReleaseHeader(
                 .size(44.dp)
                 .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
+                .background(palette.accent, CircleShape)
                 .liquidGlassRim(CircleShape)
-                .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+                .border(1.dp, palette.onAccent.copy(alpha = 0.18f), CircleShape)
                 .clickable(
                     enabled = albumActionEnabled,
                     onClickLabel = albumActionLabel,
@@ -1519,14 +1541,14 @@ private fun ReleaseHeader(
                     "add" -> Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = palette.onAccent,
                         modifier = Modifier.size(30.dp),
                     )
 
                     "download" -> Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = palette.onAccent,
                         modifier = Modifier.size(30.dp),
                     )
 
@@ -1541,18 +1563,20 @@ private fun ReleaseHeader(
                                     progress = { progress.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
+                                    color = palette.onAccent,
                                 )
                             } else {
                                 CircularProgressIndicator(
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
+                                    color = palette.onAccent,
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(RoundedCornerShape(1.dp))
-                                    .background(MaterialTheme.colorScheme.onSurface),
+                                    .background(palette.onAccent),
                             )
                         }
                     }
@@ -1560,7 +1584,7 @@ private fun ReleaseHeader(
                     else -> Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = palette.onAccent,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -1603,6 +1627,9 @@ private fun ReleaseHeader(
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent, CircleShape)
+                    .border(1.dp, palette.onAccent.copy(alpha = 0.18f), CircleShape)
                     .clickable {
                         haptics.play(Haptic.Resume)
                         onShuffle()
@@ -1612,7 +1639,7 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = BitChordIcons.Shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = palette.onAccent,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -1621,7 +1648,8 @@ private fun ReleaseHeader(
                 isPlaying = isPlaying,
                 size = 56.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
-                containerColor = Color.White,
+                containerColor = palette.accent,
+                iconColor = palette.onAccent,
             )
         }
         return@Row
@@ -2188,20 +2216,24 @@ private fun ActionPill(
     filled: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
+    actionContainerColor: Color? = null,
+    actionContentColor: Color? = null,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
-    val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    val content = actionContentColor ?: if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier
             .height(size)
             .clip(CircleShape)
             .then(
-                if (filled) {
-                    Modifier.background(Color.White)
-                } else {
-                    Modifier
+                when {
+                    filled -> Modifier.background(actionContainerColor ?: Color.White)
+                    actionContainerColor != null -> Modifier
+                        .background(actionContainerColor, CircleShape)
+                        .border(1.dp, content.copy(alpha = 0.30f), CircleShape)
+                    else -> Modifier
                         .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
                         .liquidGlassRim(CircleShape)
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
@@ -2242,6 +2274,7 @@ private fun PlayCircle(
     iconScale: Float,
     containerColor: Color,
     isPlaying: Boolean = false,
+    iconColor: Color? = null,
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
@@ -2260,26 +2293,28 @@ private fun PlayCircle(
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
+                val glyphColor = iconColor ?: Color.Black
+                val glyphBlendMode = if (iconColor == null) BlendMode.Clear else BlendMode.SrcOver
 
                 if (isPlaying) {
                     val pauseStroke = 3.6f * unit
                     val pauseTop = origin.y + 6.6f * unit
                     val pauseBottom = origin.y + 17.4f * unit
                     drawLine(
-                        color = Color.Black,
+                        color = glyphColor,
                         start = Offset(origin.x + 8.5f * unit, pauseTop),
                         end = Offset(origin.x + 8.5f * unit, pauseBottom),
                         strokeWidth = pauseStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        blendMode = BlendMode.Clear,
+                        blendMode = glyphBlendMode,
                     )
                     drawLine(
-                        color = Color.Black,
+                        color = glyphColor,
                         start = Offset(origin.x + 15.5f * unit, pauseTop),
                         end = Offset(origin.x + 15.5f * unit, pauseBottom),
                         strokeWidth = pauseStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        blendMode = BlendMode.Clear,
+                        blendMode = glyphBlendMode,
                     )
                 } else {
                     val triangle = androidx.compose.ui.graphics.Path().apply {
@@ -2288,17 +2323,17 @@ private fun PlayCircle(
                         lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
                         close()
                     }
-                    drawPath(triangle, Color.Black, blendMode = BlendMode.Clear)
+                    drawPath(triangle, glyphColor, blendMode = glyphBlendMode)
                     // Mantém o mesmo traço arredondado do triângulo original.
                     drawPath(
                         triangle,
-                        Color.Black,
+                        glyphColor,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
                             width = 2f * unit,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
                             join = androidx.compose.ui.graphics.StrokeJoin.Round,
                         ),
-                        blendMode = BlendMode.Clear,
+                        blendMode = glyphBlendMode,
                     )
                 }
             }
@@ -2325,18 +2360,27 @@ private fun CircleIconButton(
      * Dimmed rather than dropped, so the row keeps its shape.
      */
     enabled: Boolean = true,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
 ) {
     val haptics = rememberHaptics()
+    val buttonTint = contentColor ?: MaterialTheme.colorScheme.onSurface
+    val buttonFill = containerColor ?: Color.White.copy(alpha = LIGHT_FILL_ALPHA)
+    val buttonEdge = if (containerColor == null) {
+        Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA)
+    } else {
+        buttonTint.copy(alpha = 0.30f)
+    }
     Box(
         modifier = Modifier
             .size(size)
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
+            .background(buttonFill, CircleShape)
             // The glass rim the floating bars wear, with Liquid Glass on. Rim
             // only: over the page's flat tint a blurred fill would look the same.
             .liquidGlassRim(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+            .border(1.dp, buttonEdge, CircleShape)
             .clickable(enabled = enabled) {
                 haptics.play(haptic)
                 onClick()
@@ -2346,7 +2390,7 @@ private fun CircleIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = buttonTint,
             modifier = Modifier.size(size * 0.44f),
         )
     }

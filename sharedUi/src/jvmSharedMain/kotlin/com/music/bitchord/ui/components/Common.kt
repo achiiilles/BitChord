@@ -340,6 +340,7 @@ fun SongRow(
      */
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
+    trackTitleColor: Color? = null,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
      * songs folder's per-track download button. Null on every other list.
@@ -368,6 +369,7 @@ fun SongRow(
             showSourceQuality = showSourceQuality,
             alignAlbumTrackTrailing = alignAlbumTrackTrailing,
             compactAlbumTracklist = compactAlbumTracklist,
+            trackTitleColor = trackTitleColor,
             trailing = trailing,
         )
     }
@@ -512,10 +514,12 @@ private fun SongRowContent(
     showSourceQuality: Boolean = false,
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
+    trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val titleColor by animateColorAsState(
-        targetValue = if (isCurrent && !searchPlayingStyle) activeTint else MaterialTheme.colorScheme.onBackground,
+        targetValue = if (isCurrent && !searchPlayingStyle) activeTint
+            else trackTitleColor ?: MaterialTheme.colorScheme.onBackground,
         label = "song row title",
     )
     val activeBackground by animateColorAsState(

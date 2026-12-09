@@ -67,7 +67,11 @@ data class ArtworkPalette(
     val onBackground: Color,
     val onBackgroundVariant: Color,
     val divider: Color,
-)
+) {
+    /** Escolhe preto ou branco pelo maior contraste com a cor de destaque. */
+    val onAccent: Color
+        get() = if (relativeLuminance(accent.toArgb()) >= 0.179f) Color.Black else Color.White
+}
 
 /**
  * Colours that came with the artwork rather than from decoding it — Apple
@@ -102,19 +106,24 @@ fun rememberArtworkPalette(
      */
     artPx: Int = CARD_ART_PX,
     keyColors: ArtworkKeyColors? = null,
+    albumPage: Boolean = false,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
     // Always asked, so the composable call is unconditional; handed nothing to
     // read when the colours are already in hand.
-    val decoded = rememberArtworkSeed(if (keyColors == null) imageUrl else null, artPx)
+    val decoded = rememberArtworkSeed(
+        if (keyColors == null) imageUrl else null,
+        artPx,
+        albumPage,
+    )
     val seed = keyColors?.toSeed() ?: decoded
     // Whether the colours were there from the first frame. If they were, there
     // is nothing to crossfade *from* and animating would only put a delay in
     // front of a surface that could already be right.
-    val knownUpFront = remember(imageUrl) { decoded != null }
+    val knownUpFront = remember(imageUrl, albumPage) { decoded != null }
 
-    val target = seed?.toPalette(dark) ?: ArtworkPalette(
+    val target = seed?.toPalette(dark, albumPage) ?: ArtworkPalette(
         background = scheme.background,
         wash = scheme.background,
         elevated = scheme.surfaceVariant,
@@ -153,36 +162,38 @@ fun rememberArtworkTopBandLuminance(
 ): Float? = rememberArtworkSeed(imageUrl, artPx)?.topBandLuminance
 
 @Composable
-private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
+private fun rememberArtworkSeed(
+    imageUrl: String?,
+    artPx: Int,
+    albumPage: Boolean = false,
+): Seed? {
     val context = LocalPlatformContext.current
-    var seed by remember(imageUrl) { mutableStateOf(imageUrl?.let(seedCache::get)) }
+    var seed by remember(imageUrl, albumPage) {
+        mutableStateOf(imageUrl?.let { seedCache[SeedCacheKey(it, albumPage)] })
+    }
 
-    LaunchedEffect(imageUrl, artPx) {
-        if (imageUrl == null || seed != null) return@LaunchedEffect
+    LaunchedEffect(imageUrl, artPx, albumPage) {
+        val url = imageUrl ?: return@LaunchedEffect
+        if (seed != null) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
-            .data(imageUrl.artworkAt(artPx))
+            .data(url.artworkAt(artPx))
             .size(PALETTE_PX)
             .forPixelAccess()
             .build()
         val result = SingletonImageLoader.get(context).execute(request)
         val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return@LaunchedEffect
-        seedCache[imageUrl] = found
+        val found = withContext(Dispatchers.Default) { seedOf(bitmap, albumPage) } ?: return@LaunchedEffect
+        seedCache[SeedCacheKey(url, albumPage)] = found
         seed = found
     }
     return seed
 }
 
-/**
- * Colours already read, keyed by artwork URL.
- *
- * Reading them again costs a decode and a quantise for an answer that cannot
- * have changed — the artwork at a URL is the artwork at that URL. Access is
- * from composition and from the resumption of [rememberArtworkPalette]'s
- * effect, both on the main thread, so it needs no locking of its own.
- */
-private val seedCache = object : LinkedHashMap<String, Seed>(0, 0.75f, true) {
-    override fun removeEldestEntry(eldest: Map.Entry<String, Seed>) = size > SEED_CACHE_ENTRIES
+/** Cacheia separadamente a leitura comum e a leitura orientada à página de álbum. */
+private data class SeedCacheKey(val imageUrl: String, val albumPage: Boolean)
+
+private val seedCache = object : LinkedHashMap<SeedCacheKey, Seed>(0, 0.75f, true) {
+    override fun removeEldestEntry(eldest: Map.Entry<SeedCacheKey, Seed>) = size > SEED_CACHE_ENTRIES
 }
 
 /** Deep enough to cover a session's browsing without holding a screenful of colours. */
@@ -204,35 +215,57 @@ private data class Seed(
     val topBandLuminance: Float,
 )
 
-private fun seedOf(bitmap: ImageBitmap): Seed? {
+private const val ALBUM_DOMINANT_MIN_SATURATION = 0.18f
+private const val ALBUM_DOMINANT_MIN_LIGHTNESS = 0.12f
+private const val ALBUM_DOMINANT_MAX_LIGHTNESS = 0.88f
+private const val ALBUM_DOMINANT_MIN_POPULATION = 0.08
+
+private fun seedOf(bitmap: ImageBitmap, albumPage: Boolean = false): Seed? {
     fun swatches(clearFilters: Boolean) =
         paletteSwatches(bitmap, SWATCH_COUNT, clearFilters)
 
-    // The default filter deliberately throws away near-black and near-white.
-    // That is useful while looking for an accent, but it is the wrong answer
-    // to "what colour is this page mostly made of?" A dark photograph would
-    // otherwise be reduced to whatever warm face or tiny coloured detail
-    // survived the filter, and a monochrome sleeve to an anti-aliased fringe.
-    // Both cases used to turn into the same maroon page.
     val all = swatches(clearFilters = true)
     if (all.isEmpty()) return null
     val accentCandidates = swatches(clearFilters = false).ifEmpty { all }
 
-    val dominant = all.maxBy { it.population }
-    // The accent has to earn its place twice over: a colour nobody sees enough
-    // of reads as arbitrary, and a grey one isn't an accent at all. Scoring on
-    // saturation against the *square root* of population is what stops a sleeve
-    // that is four-fifths black sky from accenting in black.
-    val vibrant = accentCandidates.maxBy { swatch ->
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        hsl[1] * sqrt(swatch.population.toFloat())
+    val totalPopulation = all.sumOf { it.population.toDouble() }.coerceAtLeast(1.0)
+    val albumDominantCandidates = if (albumPage) {
+        all.filter { swatch ->
+            val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
+            hsl[1] >= ALBUM_DOMINANT_MIN_SATURATION &&
+                hsl[2] in ALBUM_DOMINANT_MIN_LIGHTNESS..ALBUM_DOMINANT_MAX_LIGHTNESS &&
+                swatch.population.toDouble() >= totalPopulation * ALBUM_DOMINANT_MIN_POPULATION
+        }
+    } else {
+        emptyList()
     }
+    val dominant = albumDominantCandidates.maxByOrNull { it.population }
+        ?: all.maxBy { it.population }
+
+    val vibrant = if (albumPage) {
+        accentCandidates.maxBy { swatch ->
+            swatchChroma(swatch.rgb) * sqrt(swatch.population.toFloat())
+        }
+    } else {
+        accentCandidates.maxBy { swatch ->
+            val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
+            hsl[1] * sqrt(swatch.population.toFloat())
+        }
+    }
+
     return Seed(
         dominant = Color(dominant.rgb),
         vibrant = Color(vibrant.rgb),
         edge = bitmap.bottomEdgeColor(),
         topBandLuminance = bitmap.topBandRelativeLuminance(),
     )
+}
+
+private fun swatchChroma(rgb: Int): Float {
+    val red = (rgb shr 16) and 0xFF
+    val green = (rgb shr 8) and 0xFF
+    val blue = rgb and 0xFF
+    return (maxOf(red, green, blue) - minOf(red, green, blue)) / 255f
 }
 
 /**
@@ -323,7 +356,13 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private fun Seed.toPalette(dark: Boolean): ArtworkPalette = if (dark) {
+private const val ALBUM_DARK_BACKGROUND_LIGHTNESS = 0.24f
+private const val ALBUM_DARK_ELEVATED_LIGHTNESS = 0.32f
+private const val ALBUM_DARK_WASH_MIN_LIGHTNESS = 0.20f
+private const val ALBUM_DARK_WASH_MAX_LIGHTNESS = 0.34f
+
+private fun Seed.toPalette(dark: Boolean, albumPage: Boolean = false): ArtworkPalette =
+    if (albumPage) toAlbumPalette(dark) else if (dark) {
     ArtworkPalette(
         // Deep enough that white body text clears contrast on any sleeve, but
         // not so deep the hue is gone — the whole point is that the page is
@@ -387,6 +426,79 @@ private fun Seed.toPalette(dark: Boolean): ArtworkPalette = if (dark) {
     )
 }
 
+private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
+    val background = if (dark) {
+        dominant.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.36f) },
+            lightness = { ALBUM_DARK_BACKGROUND_LIGHTNESS },
+        )
+    } else {
+        dominant.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+            lightness = { 0.91f },
+        )
+    }
+    val wash = if (dark) {
+        edge.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
+            lightness = {
+                it.coerceIn(ALBUM_DARK_WASH_MIN_LIGHTNESS, ALBUM_DARK_WASH_MAX_LIGHTNESS)
+            },
+        )
+    } else {
+        edge.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
+            lightness = { it.coerceIn(0.78f, 0.90f) },
+        )
+    }
+    val elevated = if (dark) {
+        dominant.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.36f) },
+            lightness = { ALBUM_DARK_ELEVATED_LIGHTNESS },
+        )
+    } else {
+        dominant.withHsl(
+            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+            lightness = { 0.83f },
+        )
+    }
+    val onBackground = if (dark) Color.White else Color.Black
+    val rawAccent = vibrant.withHsl(
+        saturation = { albumArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+        lightness = { if (dark) it.coerceIn(0.62f, 0.78f) else it.coerceIn(0.30f, 0.44f) },
+    )
+    val accent = rawAccent.withMinimumContrastAgainst(
+        background = background,
+        target = onBackground,
+        minimumContrast = 4.5f,
+    )
+    val secondarySeed = dominant.withHsl(
+        saturation = {
+            albumArtworkSaturation(
+                it,
+                minimum = 0.22f,
+                maximum = if (dark) 0.50f else 0.55f,
+            )
+        },
+        lightness = { if (dark) 0.80f else 0.34f },
+    )
+    val onBackgroundVariant = secondarySeed.withMinimumContrastAgainst(
+        background = background,
+        target = onBackground,
+        minimumContrast = 4.5f,
+    )
+
+    return ArtworkPalette(
+        background = background,
+        wash = wash,
+        elevated = elevated,
+        accent = accent,
+        onBackground = onBackground,
+        onBackgroundVariant = onBackgroundVariant,
+        divider = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
+    )
+}
+
 /**
  * Keeps neutral artwork neutral instead of inventing a hue for it.
  *
@@ -407,6 +519,51 @@ internal fun adaptedArtworkSaturation(source: Float, minimum: Float, maximum: Fl
 
 /** Below this, boosting saturation makes quantisation noise visible as a tint. */
 private const val CHROMATIC_SATURATION_THRESHOLD = 0.12f
+
+private const val ALBUM_CHROMATIC_SATURATION_THRESHOLD = 0.07f
+
+internal fun albumArtworkSaturation(source: Float, minimum: Float, maximum: Float): Float {
+    val saturation = source.coerceIn(0f, 1f)
+    if (saturation < ALBUM_CHROMATIC_SATURATION_THRESHOLD) return saturation
+
+    val floor = minimum.coerceIn(ALBUM_CHROMATIC_SATURATION_THRESHOLD, maximum)
+    if (saturation >= floor) return saturation.coerceAtMost(maximum)
+
+    val progress = ((saturation - ALBUM_CHROMATIC_SATURATION_THRESHOLD) /
+        (floor - ALBUM_CHROMATIC_SATURATION_THRESHOLD)).coerceIn(0f, 1f)
+    val eased = progress * progress * (3f - 2f * progress)
+    return (saturation + (floor - saturation) * eased).coerceIn(0f, maximum)
+}
+
+private fun Color.withMinimumContrastAgainst(
+    background: Color,
+    target: Color,
+    minimumContrast: Float,
+): Color {
+    fun contrastRatio(candidate: Color): Float {
+        val foregroundLuminance = relativeLuminance(candidate.toArgb())
+        val backgroundLuminance = relativeLuminance(background.toArgb())
+        val lighter = maxOf(foregroundLuminance, backgroundLuminance)
+        val darker = minOf(foregroundLuminance, backgroundLuminance)
+        return (lighter + 0.05f) / (darker + 0.05f)
+    }
+    val source = this
+    fun mixTowardTarget(amount: Float) = Color(
+        red = source.red + (target.red - source.red) * amount,
+        green = source.green + (target.green - source.green) * amount,
+        blue = source.blue + (target.blue - source.blue) * amount,
+        alpha = 1f,
+    )
+
+    if (contrastRatio(this) >= minimumContrast) return this
+    var low = 0f
+    var high = 1f
+    repeat(14) {
+        val middle = (low + high) / 2f
+        if (contrastRatio(mixTowardTarget(middle)) >= minimumContrast) high = middle else low = middle
+    }
+    return mixTowardTarget(high)
+}
 
 private fun Color.withHsl(
     saturation: (Float) -> Float = { it },
