@@ -4413,7 +4413,14 @@ private fun BitChordApp(
                             // itself rather than being told. Not on the page it
                             // opens, where it would only lead back to itself.
                             if (route != AppRoute.Downloads) {
-                                TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
+                                TopBarDownloadButton(
+                                    onClick = { navigator.push(AppRoute.Downloads) },
+                                    hideNonErrorStatus = route == null &&
+                                        detailActiveShelf == null &&
+                                        detail != null &&
+                                        detail.type == BrowseType.ALBUM &&
+                                        !detail.browseId.startsWith("local:"),
+                                )
                             }
                             if (
                                 route == null &&

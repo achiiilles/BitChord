@@ -82,7 +82,11 @@ import com.music.bitchord.ui.haptics.rememberHaptics
  * one of them is worth walking over to.
  */
 @Composable
-fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TopBarDownloadButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hideNonErrorStatus: Boolean = false,
+) {
     val session by DownloadSession.state.collectAsStateWithLifecycle()
 
     val haptics = rememberHaptics()
@@ -105,7 +109,7 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     )
 
     AnimatedVisibility(
-        visible = session.visible,
+        visible = session.visible && (!hideNonErrorStatus || failed),
         modifier = modifier,
         // Open the slot first; the glyph arrives as the pill approaches its
         // new width. Siblings move with the expanding slot and make room rather
