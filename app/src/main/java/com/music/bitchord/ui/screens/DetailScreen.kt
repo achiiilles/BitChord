@@ -1618,6 +1618,7 @@ private fun ReleaseHeader(
             }
             PlayCircle(
                 onClick = onPlay,
+                isPlaying = isPlaying,
                 size = 56.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
                 containerColor = Color.White,
@@ -1639,7 +1640,6 @@ private fun ReleaseHeader(
         ) {
             PlayCircle(
                 onClick = onPlay,
-                isPlaying = isPlaying,
                 size = 70.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
                 containerColor = Color. White,
