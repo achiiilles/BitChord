@@ -243,6 +243,7 @@ import com.music.bitchord.playback.revertToOriginal
 import com.music.bitchord.playback.swapToVersion
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.download.DownloadSession
+import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.MediaTagger
 import com.music.bitchord.download.DownloadTarget
@@ -1049,6 +1050,9 @@ private fun BitChordApp(
     // stale counts and a missing row in three places rather than one. So it is
     // taken again whenever the record of what's on disk changes.
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
+    val requestedDownloads by Downloads.requested.collectAsStateWithLifecycle()
+    var albumDownloadsPreparing by remember { mutableStateOf(emptySet<String>()) }
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
@@ -3392,6 +3396,47 @@ private fun BitChordApp(
                                     song
                                 }
                             }
+                            val albumTrackIds = (page.songs as? UiState.Success)
+                                ?.data.orEmpty()
+                                .map { it.videoId }
+                                .toSet()
+                            val recordedAlbumTrackIds =
+                                savedCollections[page.browseId]?.videoIds.orEmpty().toSet()
+                            val albumDownloaded =
+                                page.type == BrowseType.ALBUM &&
+                                    page.continuation == null &&
+                                    albumTrackIds.isNotEmpty() &&
+                                    recordedAlbumTrackIds.containsAll(albumTrackIds) &&
+                                    albumTrackIds.all { it in savedDownloads }
+
+                            val requestedAlbumIds = requestedDownloads[page.browseId].orEmpty()
+                            val albumHasActiveTracks = requestedAlbumIds.any { id ->
+                                when (activeDownloads[id]) {
+                                    DownloadState.Queued -> true
+                                    is DownloadState.Running -> true
+                                    else -> false
+                                }
+                            }
+                            val albumDownloadInProgress =
+                                page.browseId in albumDownloadsPreparing || albumHasActiveTracks
+                            val albumDownloadProgress =
+                                if (albumHasActiveTracks && requestedAlbumIds.isNotEmpty()) {
+                                    val totalProgress = requestedAlbumIds.sumOf { id ->
+                                        when {
+                                            id in savedDownloads -> 1.0
+                                            else -> when (val state = activeDownloads[id]) {
+                                                is DownloadState.Running -> state.fraction.toDouble()
+                                                else -> 0.0
+                                            }
+                                        }
+                                    }
+                                    (totalProgress / requestedAlbumIds.size)
+                                        .toFloat()
+                                        .coerceIn(0f, 1f)
+                                        .takeIf { it > 0f }
+                                } else {
+                                    null
+                                }
                             // The visible list can be one render behind the page
                             // while fill-in is completing. For a local release
                             // handoff, cancel that fill and use the newest complete
@@ -3509,6 +3554,49 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                onDownloadAlbum = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    {
+                                        if (page.browseId !in albumDownloadsPreparing) {
+                                            albumDownloadsPreparing =
+                                                albumDownloadsPreparing + page.browseId
+                                            val target = DownloadTarget(
+                                                id = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                playlist = false,
+                                            )
+                                            viewModel.collectSongs(
+                                                page.browseId,
+                                                page.thumbnailUrl,
+                                            ) { result ->
+                                                albumDownloadsPreparing =
+                                                    albumDownloadsPreparing - page.browseId
+                                                result.fold(
+                                                    onSuccess = { albumSongs ->
+                                                        startDownload(albumSongs.map(withAlbum), target)
+                                                    },
+                                                    onFailure = { failure ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            failure.message
+                                                                ?: context.getString(R.string.couldnt_load_tracks),
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                albumDownloadInProgress = albumDownloadInProgress,
+                                albumDownloadProgress = albumDownloadProgress,
+                                albumDownloaded = albumDownloaded,
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.
