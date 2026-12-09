@@ -834,6 +834,7 @@ fun DetailScreen(
                         }
                         SongRow(
                             song = rowSong,
+                            modifier = if (numbered) Modifier.padding(vertical = 2.dp) else Modifier,
                             onClick = {
                                 onSongClick(queue, position)
                             },
