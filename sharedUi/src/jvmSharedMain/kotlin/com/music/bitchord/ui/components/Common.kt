@@ -86,6 +86,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextAlign
@@ -313,6 +316,8 @@ fun SongRow(
      * kind of thing that reads as pasted on.
      */
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
+    /** Shows a small downloaded mark after the title when a page opts in. */
+    showDownloadedMarkAfterTitle: Boolean = false,
     /** Whether this row is the current item in the player's queue. */
     isCurrent: Boolean = false,
     /** Distinguishes active playback from the same current item while paused. */
@@ -352,6 +357,7 @@ fun SongRow(
             trackNumber = trackNumber,
             subtitleColor = subtitleColor,
             downloadedTint = downloadedTint,
+            showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
             activeTint = activeTint,
@@ -494,6 +500,7 @@ private fun SongRowContent(
     trackNumber: Int? = null,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
+    showDownloadedMarkAfterTitle: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     activeTint: Color = MaterialTheme.colorScheme.primary,
@@ -577,11 +584,31 @@ private fun SongRowContent(
         // whatever its digit count.
         Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
         Column(Modifier.weight(1f)) {
-            ExplicitSongTitle(
-                song = song,
-                style = MaterialTheme.typography.titleMedium,
-                color = titleColor,
-            )
+            if (
+                showDownloadedMarkAfterTitle &&
+                downloadedTint != null &&
+                song.videoId in AppUi.host.downloadedIds()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExplicitSongTitle(
+                        song = song,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = titleColor,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    DownloadedTrackMark(color = subtitleColor)
+                }
+            } else {
+                ExplicitSongTitle(
+                    song = song,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
+                )
+            }
             Spacer(Modifier.height(2.dp))
             val subtitle = listOfNotNull(
                 song.artist.takeIf { it.isNotBlank() },
@@ -605,7 +632,7 @@ private fun SongRowContent(
                 )
             }
         }
-        if (downloadedTint != null) {
+        if (downloadedTint != null && !showDownloadedMarkAfterTitle) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
         if (selected) {
@@ -818,6 +845,49 @@ fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier)
         tint = tint,
         modifier = modifier.size(16.dp),
     )
+}
+
+@Composable
+private fun DownloadedTrackMark(color: Color) {
+    val description = stringResource(Res.string.downloaded)
+    Canvas(
+        modifier = Modifier
+            .size(12.dp)
+            .semantics { contentDescription = description },
+    ) {
+        val stroke = 1.35.dp.toPx()
+        val centerX = size.width / 2f
+        val tipY = size.height * 0.68f
+
+        drawLine(
+            color = color,
+            start = Offset(centerX, size.height * 0.12f),
+            end = Offset(centerX, tipY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.22f, size.height * 0.43f),
+            end = Offset(centerX, tipY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(centerX, tipY),
+            end = Offset(size.width * 0.78f, size.height * 0.43f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.18f, size.height * 0.87f),
+            end = Offset(size.width * 0.82f, size.height * 0.87f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
 }
 
 /**
