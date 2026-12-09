@@ -199,6 +199,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
@@ -1060,7 +1061,9 @@ Column(
                 .padding(start = ABOUT_GUTTER, end = ABOUT_GUTTER, top = 16.dp, bottom = 0.dp)
         ) {
             BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .vibrantChrome(enabled = true),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 val textMeasurer = rememberTextMeasurer()
@@ -1112,7 +1115,7 @@ Column(
                 Text(
                     text = page.title,
                     style = titleStyle.copy(fontSize = titleFontSize),
-                    color = textColor,
+                    color = Color(0xFFB0B0B0),
                 )
             }
 }
