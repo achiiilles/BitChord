@@ -1417,7 +1417,13 @@ private fun ReleaseHeader(
                 modifier = Modifier
                     .size(44.dp)
                     .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
-                    .clickable(enabled = library != null) {
+                    .clickable(
+                        interactionSource = remember {
+                            androidx.compose.foundation.interaction.MutableInteractionSource()
+                        },
+                        indication = null,
+                        enabled = library != null,
+                    ) {
                         if (library != null) {
                             libraryHaptics.play(
                                 if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn
@@ -1434,7 +1440,9 @@ private fun ReleaseHeader(
                         else R.string.add_to_library,
                     ),
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .offset(x = (-7).dp),
                 )
             }
 
