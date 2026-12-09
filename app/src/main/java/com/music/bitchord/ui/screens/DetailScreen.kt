@@ -1108,10 +1108,6 @@ Spacer(Modifier.height(6.dp))
 
                 val partesMeta = meta.split(" · ").toMutableList()
 
-                if (isExplicit && meta.isNotBlank()) {
-                    partesMeta.add(1, "Explícito")
-                }
-
                 val metaText = buildAnnotatedString {
                     partesMeta.forEachIndexed { index, parte ->
                         if (index > 0) {
@@ -1125,11 +1121,17 @@ Spacer(Modifier.height(6.dp))
                     }
                 }
 
-                Text(
-                    text = metaText,
-                    fontSize = 14.sp,
-                    color = textColor,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isExplicit && meta.isNotBlank()) {
+                        ExplicitBadge(textColor)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = metaText,
+                        fontSize = 14.sp,
+                        color = textColor,
+                    )
+                }
             }
         }
     }
