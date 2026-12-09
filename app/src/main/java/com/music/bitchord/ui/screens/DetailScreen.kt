@@ -346,7 +346,6 @@ fun DetailScreen(
      * wouldn't just be refused.
      */
     onToggleLibrary: (() -> Unit)? = null,
-    onOpenAlbumMenu: (() -> Unit)? = null,
     /**
      * Subscribes to this artist's channel, or unsubscribes —
      * [DetailPage.subscription] says which way round. The artist page's answer
@@ -626,7 +625,6 @@ fun DetailScreen(
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
-                        onOpenAlbumMenu = onOpenAlbumMenu,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -1113,7 +1111,6 @@ private fun ReleaseHeader(
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
-    onOpenAlbumMenu: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
@@ -1372,21 +1369,6 @@ private fun ReleaseHeader(
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(30.dp),
             )
-        }
-        if (onOpenAlbumMenu != null) {
-            IconButton(
-                onClick = onOpenAlbumMenu,
-                modifier = Modifier
-                    .size(44.dp)
-                    .menuAnchor(),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.more),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
         }
         Spacer(Modifier.weight(1f))
         Row(

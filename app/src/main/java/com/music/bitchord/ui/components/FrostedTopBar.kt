@@ -326,7 +326,7 @@ fun FrostedTopBar(
                     // The page's gutter (the navbar keeps Apple's wider one);
                     // the pill's inset below is internal padding around the
                     // icons, not extra margin.
-                    .padding(end = edge),
+                    .padding(end = if (backButtonWithoutSurface) PAGE_GUTTER + 6.dp else edge),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (accessory != null) {
@@ -335,7 +335,11 @@ fun FrostedTopBar(
                     }
                     Spacer(Modifier.width(ACCESSORY_GAP))
                 }
-                if (useFloatingChrome) {
+                if (useFloatingChrome && backButtonWithoutSurface) {
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE) {
+                        actions()
+                    }
+                } else if (useFloatingChrome) {
                     ArtworkPageActions(hazeState = backButtonHazeState, content = actions)
                 } else {
                     actions()

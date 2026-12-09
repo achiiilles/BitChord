@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
@@ -3508,33 +3509,6 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
-                                onOpenAlbumMenu = if (
-                                    page.type == BrowseType.ALBUM &&
-                                    !page.browseId.startsWith("local:") &&
-                                    (page.songs as? UiState.Success)?.data.orEmpty().isNotEmpty()
-                                ) {
-                                    {
-                                        val releaseSongs = (page.songs as? UiState.Success)?.data.orEmpty()
-                                        openBrowseMenu(
-                                            BrowseTarget(
-                                                browseId = page.browseId,
-                                                title = page.title,
-                                                subtitle = page.subtitle,
-                                                thumbnailUrl = page.thumbnailUrl,
-                                                type = page.type,
-                                                songs = releaseSongs.sortedForDetail(songSort).map { song ->
-                                                    if (page.type == BrowseType.ALBUM) {
-                                                        song.copy(albumName = song.albumName ?: page.title)
-                                                    } else {
-                                                        song
-                                                    }
-                                                },
-                                                fromCard = false,
-                                                downloadId = downloadIdFor(page.browseId),
-                                            ),
-                                        )
-                                    }
-                                } else null,
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.
@@ -4352,6 +4326,47 @@ private fun BitChordApp(
                             // opens, where it would only lead back to itself.
                             if (route != AppRoute.Downloads) {
                                 TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
+                            }
+                            if (
+                                route == null &&
+                                detailActiveShelf == null &&
+                                detail != null &&
+                                detail.type == BrowseType.ALBUM &&
+                                !detail.browseId.startsWith("local:")
+                            ) {
+                                val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
+                                if (releaseSongs.isNotEmpty()) {
+                                    IconButton(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .menuAnchor(),
+                                        onClick = {
+                                            openBrowseMenu(
+                                                BrowseTarget(
+                                                    browseId = detail.browseId,
+                                                    title = detail.title,
+                                                    subtitle = detail.subtitle,
+                                                    thumbnailUrl = detail.thumbnailUrl,
+                                                    type = detail.type,
+                                                    songs = releaseSongs.sortedForDetail(songSort).map { song ->
+                                                        song.copy(
+                                                            albumName = song.albumName ?: detail.title,
+                                                        )
+                                                    },
+                                                    fromCard = false,
+                                                    downloadId = downloadIdFor(detail.browseId),
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.more),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
+                                }
                             }
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
