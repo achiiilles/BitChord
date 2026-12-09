@@ -375,9 +375,11 @@ private fun ArtworkPageBackButton(
             if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
             contentDescription = stringResource(R.string.back),
             tint = contentColor,
-            modifier = Modifier.graphicsLayer {
-                translationX = if (showSurface) 0f else (-12).dp.toPx()
-            },
+            modifier = Modifier
+                .size(if (showSurface) 24.dp else 28.dp)
+                .graphicsLayer {
+                    translationX = if (showSurface) 0f else (-10).dp.toPx()
+                },
         )
     }
 }
