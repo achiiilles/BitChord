@@ -330,6 +330,10 @@ fun SongRow(
      */
     showSourceQuality: Boolean = false,
     /**
+     * Moves the album row's duration and trailing menu into alignment with its divider.
+     */
+    alignAlbumTrackTrailing: Boolean = false,
+    /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
      * songs folder's per-track download button. Null on every other list.
      */
@@ -354,6 +358,7 @@ fun SongRow(
             searchPlayingStyle = searchPlayingStyle,
             selected = selected,
             showSourceQuality = showSourceQuality,
+            alignAlbumTrackTrailing = alignAlbumTrackTrailing,
             trailing = trailing,
         )
     }
@@ -495,6 +500,7 @@ private fun SongRowContent(
     searchPlayingStyle: Boolean = false,
     selected: Boolean = false,
     showSourceQuality: Boolean = false,
+    alignAlbumTrackTrailing: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val titleColor by animateColorAsState(
@@ -643,7 +649,15 @@ private fun SongRowContent(
         }
         // Same sheet the long-press opens, for anyone who doesn't think to hold.
         if (onMore != null && !matching && !unavailable) {
-            RowMoreButton(onClick = onMore, tint = subtitleColor)
+            RowMoreButton(
+                onClick = onMore,
+                modifier = if (alignAlbumTrackTrailing) {
+                    Modifier.padding(end = 12.dp)
+                } else {
+                    Modifier
+                },
+                tint = subtitleColor,
+            )
         }
     }
 }

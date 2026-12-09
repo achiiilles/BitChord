@@ -838,6 +838,7 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
+                            alignAlbumTrackTrailing = numbered,
                             searchPlayingStyle = true,
                         )
                         if (position < matches.lastIndex) {
