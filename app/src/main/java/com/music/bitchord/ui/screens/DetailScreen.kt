@@ -71,6 +71,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -230,7 +232,7 @@ private const val FULL_BLEED_FADE_FRACTION = 0.42f
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
-/** Shuffle and Add to Library either side of the release page's Play pill. */
+/** Shuffle and the library/download action either side of the release page's Play pill. */
 private val RELEASE_SIDE_BUTTON = 50.dp
 private val RELEASE_ACTION_GAP = 14.dp
 
@@ -1402,118 +1404,139 @@ private fun ReleaseHeader(
     }
     if (page.type == BrowseType.ALBUM) {
         val libraryHaptics = rememberHaptics()
-        val showAlbumDownload = library?.saved == true && onDownloadAlbum != null
-        val downloadLabel = when {
-            albumDownloaded -> stringResource(R.string.downloaded)
-            albumDownloadInProgress -> stringResource(R.string.downloading)
+        val savedToLibrary = library?.saved == true
+        var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
+        val albumActionState = when {
+            albumDownloadInProgress -> "progress"
+            !savedToLibrary -> "add"
+            albumDownloaded -> "downloaded"
+            else -> "download"
+        }
+        val albumActionLabel = when (albumActionState) {
+            "add" -> stringResource(R.string.add_to_library)
+            "downloaded" -> stringResource(R.string.remove_from_library)
+            "progress" -> stringResource(R.string.downloading)
             else -> stringResource(R.string.download_all)
         }
+        val albumActionEnabled = when (albumActionState) {
+            "add", "downloaded" -> library != null
+            "download" -> onDownloadAlbum != null
+            else -> false
+        }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
-                    .clickable(
-                        interactionSource = remember {
-                            androidx.compose.foundation.interaction.MutableInteractionSource()
-                        },
-                        indication = null,
-                        enabled = library != null,
-                    ) {
-                        if (library != null) {
-                            libraryHaptics.play(
-                                if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn
-                            )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
+                .liquidGlassRim(CircleShape)
+                .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+                .clickable(
+                    enabled = albumActionEnabled,
+                    onClickLabel = albumActionLabel,
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    },
+                    indication = null,
+                ) {
+                    when (albumActionState) {
+                        "add" -> {
+                            libraryHaptics.play(Haptic.ToggleOn)
                             onToggleLibrary?.invoke()
                         }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (library?.saved == true) com.music.bitchord.ui.icons.SfIcons.StarFill else BitChordIcons.Star,
-                    contentDescription = stringResource(
-                        if (library?.saved == true) R.string.remove_from_library
-                        else R.string.add_to_library,
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .offset(x = (-7).dp),
-                )
-            }
+                        "download" -> onDownloadAlbum?.invoke()
+                        "downloaded" -> confirmingLibraryRemoval = true
+                    }
+                }
+                .semantics { contentDescription = albumActionLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = albumActionState,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                },
+                label = "albumLibraryDownloadState",
+            ) { state ->
+                when (state) {
+                    "add" -> Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(30.dp),
+                    )
 
-            AnimatedVisibility(
-                visible = showAlbumDownload,
-                enter = fadeIn(tween(180)) + expandHorizontally(
-                    animationSpec = tween(180),
-                    expandFrom = Alignment.Start,
-                ),
-                exit = shrinkHorizontally(
-                    animationSpec = tween(140),
-                    shrinkTowards = Alignment.Start,
-                ) + fadeOut(tween(140)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clickable(
-                            enabled = !albumDownloadInProgress && !albumDownloaded,
-                            onClickLabel = downloadLabel,
+                    "download" -> Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(30.dp),
+                    )
+
+                    "progress" -> {
+                        val progress = albumDownloadProgress
+                        Box(
+                            modifier = Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            onDownloadAlbum?.invoke()
-                        }
-                        .semantics { contentDescription = downloadLabel },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = when {
-                            albumDownloaded -> "downloaded"
-                            albumDownloadInProgress -> "progress"
-                            else -> "ready"
-                        },
-                        transitionSpec = {
-                            fadeIn(tween(150)) togetherWith fadeOut(tween(120))
-                        },
-                        label = "albumDownloadState",
-                    ) { state ->
-                        when (state) {
-                            "downloaded" -> Icon(
-                                imageVector = BitChordIcons.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(30.dp),
-                            )
-
-                            "progress" -> {
-                                val progress = albumDownloadProgress
-                                if (progress != null && progress > 0f) {
-                                    CircularProgressIndicator(
-                                        progress = { progress.coerceIn(0f, 1f) },
-                                        modifier = Modifier.size(30.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(30.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                }
+                            if (progress != null && progress > 0f) {
+                                CircularProgressIndicator(
+                                    progress = { progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxSize(),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.fillMaxSize(),
+                                    strokeWidth = 2.dp,
+                                )
                             }
-
-                            else -> Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(30.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface),
                             )
                         }
                     }
+
+                    else -> Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(30.dp),
+                    )
                 }
             }
+        }
+
+        if (confirmingLibraryRemoval) {
+            AlertDialog(
+                onDismissRequest = { confirmingLibraryRemoval = false },
+                title = { Text(stringResource(R.string.remove_from_library)) },
+                text = {
+                    Text(stringResource(R.string.remove_album_from_library_confirmation))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmingLibraryRemoval = false
+                            if (savedToLibrary) {
+                                libraryHaptics.play(Haptic.ToggleOff)
+                                onToggleLibrary?.invoke()
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.remove))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingLibraryRemoval = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
         }
         Spacer(Modifier.weight(1f))
         Row(

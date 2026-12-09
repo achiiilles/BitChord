@@ -5586,6 +5586,20 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onRemoveFromLibrary = target.browseId
+                    ?.takeIf {
+                        signedIn &&
+                            target.type == BrowseType.ALBUM &&
+                            !target.fromCard &&
+                            detail?.browseId == it &&
+                            detail?.library?.saved == true
+                    }
+                    ?.let { id ->
+                        {
+                            browseActions = null
+                            viewModel.toggleLibrary(id)
+                        }
+                    },
                 onOpen = target.browseId
                     ?.takeIf { target.fromCard }
                     ?.let { id ->

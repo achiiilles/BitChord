@@ -110,6 +110,8 @@ fun BrowseActionsMenu(
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
     onAddToPlaylists: (() -> Unit)? = null,
+    /** Removes the saved album from the account library, not its downloaded files. */
+    onRemoveFromLibrary: (() -> Unit)? = null,
     /** Null where the menu was opened from the page it would navigate to. */
     onOpen: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
@@ -178,6 +180,13 @@ fun BrowseActionsMenu(
                     ActionRow(
                         icon = SfIcons.AddToPlaylist,
                         label = stringResource(R.string.add_to_playlist),
+                        onClick = it,
+                    )
+                }
+                onRemoveFromLibrary?.let {
+                    ActionRow(
+                        icon = SfIcons.StarFill,
+                        label = stringResource(R.string.remove_from_library),
                         onClick = it,
                     )
                 }
