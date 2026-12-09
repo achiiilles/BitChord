@@ -2304,7 +2304,7 @@ private fun PlayCircle(
             }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    )
+    ) {}
 }
 
 /**
