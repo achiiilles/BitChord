@@ -1032,7 +1032,7 @@ Box(
             Brush.verticalGradient(
                 colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                     val progress = i / FADE_CURVE_STOPS.toFloat()
-                    val position = 0.42f + (1f - 0.42f) * progress
+                    val position = 0.46f + (1f - 0.46f) * progress
                     position to backgroundColor.copy(alpha = smootherStep(progress))
                 },
             )
@@ -1043,7 +1043,7 @@ Column(
             modifier = Modifier
                 .align(Alignment. BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = ABOUT_GUTTER, vertical = 16.dp)
+                .padding(start = ABOUT_GUTTER, end = ABOUT_GUTTER, top = 16.dp, bottom = 0.dp)
         ) {
             Box(
     modifier = Modifier
@@ -1059,7 +1059,7 @@ Column(
             }
 }
 }
-Column(modifier = Modifier.fillMaxWidth().offset(y = (-8).dp).padding(horizontal = ABOUT_GUTTER)) {
+Column(modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(horizontal = ABOUT_GUTTER)) {
 Spacer(Modifier.height(0.dp))
 
 Column {
