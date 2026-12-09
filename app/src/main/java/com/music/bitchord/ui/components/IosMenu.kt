@@ -408,12 +408,11 @@ fun IosMenuRow(
 
 /**
  * A menu hung off a button rather than lifted out of a list — every ⋮ and ⋯ in
- * the app opens its menu this way. The iOS panel lines its trailing edge up
- * with [anchor]'s and grows out of the corner nearest the button: for one in
- * the lower half of the screen, as the player's ⋯ is, it settles at the bottom
- * and grows from its bottom corner; for one higher up, a row's ⋮ near the top
- * of a list, it hangs down from the button's top and grows from its top
- * corner. With no anchor it takes the bottom end.
+ * the app opens its menu this way. Its final position keeps the existing
+ * safe-area logic. When [anchor] is present, the opening and closing scale
+ * pivots on the tapped button's center, even if screen-edge constraints leave
+ * the panel offset from the button. Without an anchor, it keeps the current
+ * bottom-corner fallback.
  *
  * Drawn in place, over whatever it is composed on top of — the player puts it
  * inside its own sheet, so [backdrop], the player recorded live, can be
@@ -585,11 +584,21 @@ fun <T : Any> IosMenuPopover(
         val hangsDown = anchorBounds != null && anchorBounds.center.y < height / 2f
         val panelY = if (hangsDown) anchorBounds.top.roundToInt().coerceIn(top, lowest) else lowest
 
+        val anchorOrigin = anchorBounds
+            ?.takeIf { panel.width > 0 && panel.height > 0 }
+            ?.let { bounds ->
+                TransformOrigin(
+                    pivotFractionX = (bounds.center.x - panelX) / panel.width.toFloat(),
+                    pivotFractionY = (bounds.center.y - panelY) / panel.height.toFloat(),
+                )
+            }
+            ?: TransformOrigin(1f, if (hangsDown) 0f else 1f)
+
         val growth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value
             alpha = (p * 2.5f).coerceIn(0f, 1f)
             if (!reduceMotion) {
-                transformOrigin = TransformOrigin(1f, if (hangsDown) 0f else 1f)
+                transformOrigin = anchorOrigin
                 val scale = lerp(0.3f, 1f, p)
                 scaleX = scale
                 scaleY = scale
