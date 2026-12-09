@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -338,6 +339,7 @@ fun SongRow(
      * Moves the album row's duration and trailing menu into alignment with its divider.
      */
     alignAlbumTrackTrailing: Boolean = false,
+    compactAlbumTracklist: Boolean = false,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
      * songs folder's per-track download button. Null on every other list.
@@ -365,6 +367,7 @@ fun SongRow(
             selected = selected,
             showSourceQuality = showSourceQuality,
             alignAlbumTrackTrailing = alignAlbumTrackTrailing,
+            compactAlbumTracklist = compactAlbumTracklist,
             trailing = trailing,
         )
     }
@@ -508,6 +511,7 @@ private fun SongRowContent(
     selected: Boolean = false,
     showSourceQuality: Boolean = false,
     alignAlbumTrackTrailing: Boolean = false,
+    compactAlbumTracklist: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val titleColor by animateColorAsState(
@@ -522,8 +526,34 @@ private fun SongRowContent(
     // has no match: shown, but not something a tap or a menu can act on.
     val matching = song.isMatchPending
     val unavailable = song.isMatchMissing
+    val hasAlbumArtist = song.artist.isNotBlank()
+    val subtitle = if (!compactAlbumTracklist || hasAlbumArtist) {
+        listOfNotNull(
+            song.artist.takeIf { it.isNotBlank() },
+            song.downloadFormat,
+        ).joinToString(" · ")
+    } else {
+        ""
+    }
+    val quality = if (!compactAlbumTracklist || hasAlbumArtist) {
+        if (showSourceQuality) song.sourceQualityBadge() else null
+    } else {
+        null
+    }
+    val hasSubtitle = if (compactAlbumTracklist) {
+        hasAlbumArtist
+    } else {
+        subtitle.isNotBlank() || quality != null
+    }
     Row(
         modifier = modifier
+            .then(
+                if (compactAlbumTracklist) {
+                    Modifier.heightIn(min = if (hasSubtitle) 64.dp else 48.dp)
+                } else {
+                    Modifier
+                },
+            )
             .fillMaxWidth()
             .alpha(if (unavailable) 0.45f else 1f)
             .background(activeBackground)
@@ -541,7 +571,11 @@ private fun SongRowContent(
             // [TRACK_NUMBER_WIDTH]). Same height as the artwork, so rows stay
             // level.
             Box(
-                Modifier.width(TRACK_NUMBER_WIDTH).height(52.dp),
+                Modifier
+                    .width(TRACK_NUMBER_WIDTH)
+                    .then(
+                        if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (searchPlayingStyle && isCurrent && isPlaying) {
@@ -609,27 +643,24 @@ private fun SongRowContent(
                     color = titleColor,
                 )
             }
-            Spacer(Modifier.height(2.dp))
-            val subtitle = listOfNotNull(
-                song.artist.takeIf { it.isNotBlank() },
-                song.downloadFormat,
-            ).joinToString(" · ")
-            val quality = if (showSourceQuality) song.sourceQualityBadge() else null
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (quality != null) {
-                    SourceQualityBadge(
-                        quality = quality,
-                        color = subtitleColor,
+            if (!compactAlbumTracklist || hasSubtitle) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (quality != null) {
+                        SourceQualityBadge(
+                            quality = quality,
+                            color = subtitleColor,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        text = if (quality != null && subtitle.isNotEmpty()) " · $subtitle" else subtitle,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = if (quality != null && subtitle.isNotEmpty()) " · $subtitle" else subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
         if (downloadedTint != null && !showDownloadedMarkAfterTitle) {

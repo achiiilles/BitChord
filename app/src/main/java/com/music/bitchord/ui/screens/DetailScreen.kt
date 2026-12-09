@@ -834,7 +834,7 @@ fun DetailScreen(
                         }
                         SongRow(
                             song = rowSong,
-                            modifier = if (numbered) Modifier.padding(vertical = 2.dp) else Modifier,
+                            compactAlbumTracklist = numbered,
                             onClick = {
                                 onSongClick(queue, position)
                             },
@@ -1181,7 +1181,10 @@ private fun ReleaseHeader(
         modifier = Modifier
             .fillMaxWidth()
             // Clear of the floating bar, which only a full-bleed sleeve runs under.
-            .padding(top = if (page.type == BrowseType.ALBUM || bleed) 0.dp else topBarContentPadding(), bottom = 18.dp),
+            .padding(
+                top = if (page.type == BrowseType.ALBUM || bleed) 0.dp else topBarContentPadding(),
+                bottom = if (page.type == BrowseType.ALBUM) 0.dp else 18.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
