@@ -20,6 +20,8 @@ import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.WelcomeMeshPalettes
 import com.music.bitchord.ui.player.cyclingMeshPalette
+import com.music.bitchord.ui.player.additiveChrome
+import com.music.bitchord.ui.player.chromeWhite
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -97,6 +99,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -340,6 +345,7 @@ fun SongRow(
      */
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
+    artistMetadataChrome: Boolean = false,
     trackTitleColor: Color? = null,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
@@ -369,6 +375,7 @@ fun SongRow(
             showSourceQuality = showSourceQuality,
             alignAlbumTrackTrailing = alignAlbumTrackTrailing,
             compactAlbumTracklist = compactAlbumTracklist,
+            artistMetadataChrome = artistMetadataChrome,
             trackTitleColor = trackTitleColor,
             trailing = trailing,
         )
@@ -514,6 +521,7 @@ private fun SongRowContent(
     showSourceQuality: Boolean = false,
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
+    artistMetadataChrome: Boolean = false,
     trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -548,6 +556,15 @@ private fun SongRowContent(
         hasAlbumArtist
     } else {
         subtitle.isNotBlank() || quality != null
+    }
+    val artistLineChrome = artistMetadataChrome &&
+        song.artist.isNotBlank() &&
+        subtitle.startsWith(song.artist)
+    val artistChromeColor = if (artistMetadataChrome) chromeWhite(0.55f) else subtitleColor
+    val artistChromeModifier = if (artistMetadataChrome) {
+        Modifier.additiveChrome(enabled = true)
+    } else {
+        Modifier
     }
     Row(
         modifier = modifier
@@ -635,6 +652,8 @@ private fun SongRowContent(
                         song = song,
                         style = MaterialTheme.typography.titleMedium,
                         color = titleColor,
+                        badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
+                        badgeModifier = artistChromeModifier,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(5.dp))
@@ -645,6 +664,8 @@ private fun SongRowContent(
                     song = song,
                     style = MaterialTheme.typography.titleMedium,
                     color = titleColor,
+                    badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
+                    badgeModifier = artistChromeModifier,
                 )
             }
             if (!compactAlbumTracklist || hasSubtitle) {
@@ -657,12 +678,29 @@ private fun SongRowContent(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    val subtitlePrefix =
+                        if (quality != null && subtitle.isNotEmpty()) " · " else ""
+                    val subtitleText = if (artistLineChrome) {
+                        buildAnnotatedString {
+                            append(subtitlePrefix)
+                            withStyle(SpanStyle(color = artistChromeColor)) {
+                                append(song.artist)
+                            }
+                            append(subtitle.removePrefix(song.artist))
+                        }
+                    } else {
+                        buildAnnotatedString {
+                            append(subtitlePrefix)
+                            append(subtitle)
+                        }
+                    }
                     Text(
-                        text = if (quality != null && subtitle.isNotEmpty()) " · $subtitle" else subtitle,
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = if (artistLineChrome) artistChromeModifier else Modifier,
                     )
                 }
             }

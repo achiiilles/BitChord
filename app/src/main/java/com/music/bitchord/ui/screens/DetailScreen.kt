@@ -205,6 +205,7 @@ import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
@@ -863,6 +864,7 @@ fun DetailScreen(
                         SongRow(
                             song = rowSong,
                             compactAlbumTracklist = numbered,
+                            artistMetadataChrome = numbered,
                             onClick = {
                                 onSongClick(queue, position)
                             },
@@ -919,6 +921,7 @@ fun DetailScreen(
                     SuggestedSongRow(
                         song = song,
                         palette = palette,
+                        artistMetadataChrome = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
                         onAdd = { onAddSuggested(song) },
@@ -1162,7 +1165,10 @@ Spacer(Modifier.height(6.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isExplicit && meta.isNotBlank()) {
-                        ExplicitBadge(secondaryTextColor)
+                        ExplicitBadge(
+                            color = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.additiveChrome(enabled = true),
+                        )
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
@@ -2910,6 +2916,7 @@ private fun SuggestedSongRow(
     onLongPress: () -> Unit,
     onAdd: () -> Unit,
     downloadedTint: Color? = null,
+    artistMetadataChrome: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
@@ -2939,18 +2946,32 @@ private fun SuggestedSongRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
+            val artistColor = if (artistMetadataChrome) {
+                Color.White.copy(alpha = 0.55f)
+            } else {
+                palette.onBackgroundVariant
+            }
+            val artistChromeModifier = if (artistMetadataChrome) {
+                Modifier.additiveChrome(enabled = true)
+            } else {
+                Modifier
+            }
+            val titleColor = if (isCurrent) palette.accent else palette.onBackground
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) palette.accent else palette.onBackground,
+                color = titleColor,
+                badgeColor = if (artistMetadataChrome) artistColor else titleColor,
+                badgeModifier = artistChromeModifier,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = palette.onBackgroundVariant,
+                color = artistColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = if (artistMetadataChrome) artistChromeModifier else Modifier,
             )
         }
         if (downloadedTint != null) {

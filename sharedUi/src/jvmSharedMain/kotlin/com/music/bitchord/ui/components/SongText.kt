@@ -64,10 +64,11 @@ fun ExplicitSongTitle(
     modifier: Modifier = Modifier,
     badgeColor: Color = color,
     fadeOverflow: Boolean = false,
+    badgeModifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (song.isExplicit == true) {
-            ExplicitBadge(badgeColor)
+            ExplicitBadge(badgeColor, modifier = badgeModifier)
             Spacer(Modifier.width(6.dp))
         }
         if (fadeOverflow) {
