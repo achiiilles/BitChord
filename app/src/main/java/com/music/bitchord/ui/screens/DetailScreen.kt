@@ -81,6 +81,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.drawscope.translate
+import coil3.compose.rememberAsyncImagePainter
+import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -252,7 +257,7 @@ private object AlbumBackdropBlurTransformation : Transformation() {
     private const val RADIUS_PX = ALBUM_BACKDROP_BLUR_RADIUS_PX
     private const val PASSES = ALBUM_BACKDROP_BLUR_PASSES
 
-    override val cacheKey = "album-backdrop-box-blur-v1-$MAX_EDGE_PX-$RADIUS_PX-$PASSES"
+    override val cacheKey = "album-backdrop-mirrored-periodic-v2-$MAX_EDGE_PX-$RADIUS_PX-$PASSES"
 
     @Suppress("UNUSED_PARAMETER")
     override suspend fun transform(input: Bitmap, size: Size): Bitmap =
@@ -279,17 +284,23 @@ private object AlbumBackdropBlurTransformation : Transformation() {
                 Bitmap.createScaledBitmap(readable, width, height, true)
             }
 
-            val pixels = IntArray(width * height)
+            // Um período completo: capa original + sua cópia invertida.
+            // As duas juntas se repetem verticalmente sem trocar de borda.
+            val periodHeight = height * 2
+            val pixels = IntArray(width * periodHeight)
             smallBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            for (y in 0 until height) {
+                System.arraycopy(pixels, y * width, pixels, (periodHeight - 1 - y) * width, width)
+            }
             val scratch = IntArray(pixels.size)
 
             repeat(PASSES) {
-                boxBlurHorizontal(pixels, scratch, width, height, RADIUS_PX)
-                boxBlurVertical(scratch, pixels, width, height, RADIUS_PX)
+                boxBlurHorizontal(pixels, scratch, width, periodHeight, RADIUS_PX)
+                boxBlurVertical(scratch, pixels, width, periodHeight, RADIUS_PX)
             }
 
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { blurred ->
-                blurred.setPixels(pixels, 0, width, 0, 0, width, height)
+            Bitmap.createBitmap(width, periodHeight, Bitmap.Config.ARGB_8888).also { blurred ->
+                blurred.setPixels(pixels, 0, width, 0, 0, width, periodHeight)
             }
         }
 
@@ -351,7 +362,7 @@ private object AlbumBackdropBlurTransformation : Transformation() {
             var blue = 0
 
             for (offset in -radius..radius) {
-                val y = offset.coerceIn(0, height - 1)
+                val y = Math.floorMod(offset, height)
                 val color = source[y * width + x]
                 alpha += color ushr 24
                 red += (color ushr 16) and 0xFF
@@ -366,8 +377,8 @@ private object AlbumBackdropBlurTransformation : Transformation() {
                     ((green / diameter) shl 8) or
                     (blue / diameter)
 
-                val leavingY = (y - radius).coerceIn(0, height - 1)
-                val enteringY = (y + radius + 1).coerceIn(0, height - 1)
+                val leavingY = Math.floorMod(y - radius, height)
+                val enteringY = Math.floorMod(y + radius + 1, height)
                 val leaving = source[leavingY * width + x]
                 val entering = source[enteringY * width + x]
                 alpha += (entering ushr 24) - (leaving ushr 24)
@@ -2324,6 +2335,68 @@ private fun PageBackground(
     }
 }
 
+private data class AlbumBackdropVisibleItem(
+    val key: Any,
+    val index: Int,
+    val offset: Int,
+    val size: Int,
+)
+
+/** Posição do fundo no conteúdo, não na janela. Valores em pixels. */
+@Composable
+private fun rememberAlbumBackdropScroll(listState: LazyListState, albumId: String): Float {
+    var scrollPx by remember(listState, albumId) { mutableStateOf(0f) }
+
+    LaunchedEffect(listState, albumId) {
+        val measuredSizes = mutableMapOf<Int, Int>()
+        var previous = emptyList<AlbumBackdropVisibleItem>()
+
+        fun estimate(items: List<AlbumBackdropVisibleItem>): Float {
+            val first = items.minByOrNull { it.index } ?: return 0f
+            val known = measuredSizes.values.filter { it > 0 }
+            val average = if (known.isNotEmpty()) known.average() else first.size.toDouble()
+            var before = 0.0
+            for (index in 0 until first.index) {
+                before += measuredSizes[index]?.toDouble() ?: average
+            }
+            return (before - first.offset).coerceAtLeast(0.0).toFloat()
+        }
+
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.map {
+                AlbumBackdropVisibleItem(it.key, it.index, it.offset, it.size)
+            }
+        }.collect { current ->
+            if (current.isNotEmpty()) {
+                current.forEach { measuredSizes[it.index] = it.size }
+                val header = current.firstOrNull { it.index == 0 }
+                if (header != null) {
+                    // Quando o primeiro item está visível, a posição é exata.
+                    scrollPx = (-header.offset).coerceAtLeast(0).toFloat()
+                } else if (previous.isEmpty()) {
+                    // Restauração fora do topo: os itens nunca medidos são estimados.
+                    scrollPx = estimate(current)
+                } else {
+                    val previousByKey = previous.associateBy { it.key }
+                    val pair = current.firstNotNullOfOrNull { item ->
+                        previousByKey[item.key]
+                            ?.takeIf { it.index == item.index }
+                            ?.let { old -> old to item }
+                    }
+                    scrollPx = if (pair != null) {
+                        (scrollPx + pair.first.offset - pair.second.offset).coerceAtLeast(0f)
+                    } else {
+                        // Um salto sem itens em comum só permite uma estimativa.
+                        estimate(current)
+                    }
+                }
+                previous = current
+            }
+        }
+    }
+    return scrollPx
+}
+
 @Composable
 private fun AlbumArtworkBackground(
     page: DetailPage,
@@ -2358,17 +2431,33 @@ private fun AlbumArtworkBackground(
 
     Box(modifier.clipToBounds()) {
         if (!reduceDynamicBlur && backdropRequest != null) {
-            AsyncImage(
-                model = backdropRequest,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        scaleX = ALBUM_BACKDROP_SCALE
-                        scaleY = ALBUM_BACKDROP_SCALE
-                    },
-            )
+            val backdropScrollPx = rememberAlbumBackdropScroll(listState, page.browseId)
+            val backdropPainter = rememberAsyncImagePainter(model = backdropRequest)
+            val backdropState by backdropPainter.state.collectAsState()
+
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val imageSize = (backdropState as? AsyncImagePainter.State.Success)
+                    ?.painter?.intrinsicSize
+                if (imageSize != null && imageSize.width.isFinite() &&
+                    imageSize.height.isFinite() && imageSize.width > 0f &&
+                    imageSize.height > 0f && size.width > 0f
+                ) {
+                    val drawWidth = size.width
+                    // Preserva a proporção do bitmap e preenche a largura.
+                    val periodHeight = drawWidth * imageSize.height / imageSize.width
+                    if (periodHeight.isFinite() && periodHeight > 0f) {
+                        var top = -(backdropScrollPx % periodHeight)
+                        while (top < size.height) {
+                            translate(left = 0f, top = top) {
+                                with(backdropPainter) {
+                                    draw(androidx.compose.ui.geometry.Size(drawWidth, periodHeight))
+                                }
+                            }
+                            top += periodHeight
+                        }
+                    }
+                }
+            }
 
             // Camada leve para integrar as cores sem uniformizar as capas.
             Box(
