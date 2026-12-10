@@ -626,6 +626,15 @@ fun DetailScreen(
                         heroUrl = appleArt?.heroUrl,
                         modifier = Modifier.matchParentSize(),
                     )
+                } else if (page.type == BrowseType.ALBUM) {
+                    AlbumArtworkBackground(
+                        page = page,
+                        palette = palette,
+                        canvas = visibleCanvas,
+                        artHeight = maxWidth * (4f / 3f),
+                        listState = listState,
+                        modifier = Modifier.matchParentSize(),
+                    )
                 }
 
                 if (reorder != null) {
@@ -1000,19 +1009,12 @@ private fun NovoCabecalhoAlbum(
     page: DetailPage,
     credit: String,
     artist: Song?,
-    canvas: CanvasArtwork?,
     onArtistClick: ((String, String) -> Unit)?,
     meta: String = "",
     isExplicit: Boolean = false,
-    backgroundColor: Color = Color. Black,
-    textColor: Color = Color. White,
+    textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
 ) {
-    val portraitCanvas = canvas?.let { artwork ->
-        artwork.portraitUrl?.let { portraitUrl ->
-            artwork.copy(url = portraitUrl, fallbackUrl = null)
-        }
-    }
     var artistPhotoUrl by remember(page.browseId, artist?.artist) {
     mutableStateOf<String?>(null)
 }
@@ -1032,39 +1034,9 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
             .fillMaxWidth()
             .aspectRatio(3f / 4f)
     ) {
-        AsyncImage(
-            model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
-            contentDescription = page.title,
-            modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale. Crop,
-        )
-        portraitCanvas?.let { clip ->
-    CanvasArtworkPlayer(
-        canvas = clip,
-        isPlaying = true,
-        modifier = Modifier.matchParentSize(),
-        maxVideoWidthPx = 810,
-        maxVideoHeightPx = 1080,
-    )
-        }
-
-Box(
-    modifier = Modifier
-        .matchParentSize()
-        .background(
-            Brush.verticalGradient(
-                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                    val progress = i / FADE_CURVE_STOPS.toFloat()
-                    val position = 0.78f + (0.96f - 0.78f) * progress
-                    position to backgroundColor.copy(alpha = smootherStep(progress))
-                },
-            )
-        )
-)
-
-Column(
+        Column(
             modifier = Modifier
-                .align(Alignment. BottomStart)
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .padding(start = ABOUT_GUTTER, end = ABOUT_GUTTER, top = 16.dp, bottom = 0.dp)
         ) {
@@ -1302,11 +1274,9 @@ private fun ReleaseHeader(
                 page = page,
                 credit = credit,
                 artist = artist,
-                canvas = canvas,
                 onArtistClick = onArtistClick,
                 meta = meta,
                 isExplicit = songs.any { it.isExplicit == true },
-                backgroundColor = palette.background,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
             )
@@ -2176,6 +2146,71 @@ private fun PageBackground(
                             0.82f to palette.wash.copy(alpha = 0.72f),
                             0.94f to palette.wash.copy(alpha = 0.95f),
                             1.00f to palette.wash,
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumArtworkBackground(
+    page: DetailPage,
+    palette: ArtworkPalette,
+    canvas: CanvasArtwork?,
+    artHeight: Dp,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val portraitCanvas = canvas?.let { artwork ->
+        artwork.portraitUrl?.let { portraitUrl ->
+            artwork.copy(url = portraitUrl, fallbackUrl = null)
+        }
+    }
+
+    Box(modifier.clipToBounds()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(artHeight)
+                .offset {
+                    IntOffset(
+                        0,
+                        listState.headerTop(artHeight.toPx()).roundToInt(),
+                    )
+                },
+        ) {
+            AsyncImage(
+                model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                contentDescription = page.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(palette.elevated),
+            )
+
+            portraitCanvas?.let { clip ->
+                CanvasArtworkPlayer(
+                    canvas = clip,
+                    isPlaying = true,
+                    modifier = Modifier.matchParentSize(),
+                    maxVideoWidthPx = 810,
+                    maxVideoHeightPx = 1080,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                val progress = i / FADE_CURVE_STOPS.toFloat()
+                                val position = 0.78f + (0.96f - 0.78f) * progress
+                                position to palette.background.copy(
+                                    alpha = smootherStep(progress),
+                                )
+                            },
                         ),
                     ),
             )
