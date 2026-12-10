@@ -236,6 +236,7 @@ internal fun AndroidCanvasArtworkPlayer(
     nowPlaying: Boolean = false,
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
+    requirePortrait3x4: Boolean = false,
 ) {
     val context = LocalContext.current
 
@@ -275,8 +276,13 @@ internal fun AndroidCanvasArtworkPlayer(
     val player = if (nowPlaying) {
         owned?.player ?: return
     } else {
-        remember(maxVideoWidthPx, maxVideoHeightPx) {
-            newCanvasDecoder(context, maxVideoWidthPx, maxVideoHeightPx)
+        remember(maxVideoWidthPx, maxVideoHeightPx, requirePortrait3x4) {
+            newCanvasDecoder(
+                context,
+                maxVideoWidthPx,
+                maxVideoHeightPx,
+                requirePortrait3x4,
+            )
         }
     }
 
@@ -1131,6 +1137,7 @@ internal fun newCanvasDecoder(
     context: Context,
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
+    requirePortrait3x4: Boolean = false,
 ): ExoPlayer {
     val trackSelector = DefaultTrackSelector(context)
     trackSelector.setParameters(
@@ -1159,7 +1166,7 @@ internal fun newCanvasDecoder(
         player.volume = 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
         if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
-            installAlbumCanvasTrackFilter(player)
+            installAlbumCanvasTrackFilter(player, requirePortrait3x4)
         }
         return player
     } catch (e: Exception) {
@@ -1177,7 +1184,10 @@ private data class CanvasVideoCandidate(
 )
 
 @OptIn(UnstableApi::class)
-private fun installAlbumCanvasTrackFilter(player: ExoPlayer) {
+private fun installAlbumCanvasTrackFilter(
+    player: ExoPlayer,
+    requirePortrait3x4: Boolean,
+) {
     player.addListener(object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
             val candidates = mutableListOf<CanvasVideoCandidate>()
@@ -1192,6 +1202,17 @@ private fun installAlbumCanvasTrackFilter(player: ExoPlayer) {
                     val rotated = format.rotationDegrees == 90 || format.rotationDegrees == 270
                     val width = if (rotated) format.height else format.width
                     val height = if (rotated) format.width else format.height
+
+                    if (requirePortrait3x4) {
+                        val displayAspect = if (rotated) {
+                            format.height.toFloat() / (format.width * format.pixelWidthHeightRatio)
+                        } else {
+                            (format.width * format.pixelWidthHeightRatio) / format.height
+                        }
+                        if (!displayAspect.isFinite() ||
+                            kotlin.math.abs(displayAspect - 0.75f) > 0.01f
+                        ) continue
+                    }
 
                     // Capas 3:4: 720p = 540 × 720; 1080p = 810 × 1080.
                     // Dimensões desconhecidas e faixas fora do intervalo são rejeitadas.
@@ -1308,6 +1329,7 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
         nowPlaying = spec.nowPlaying,
         maxVideoWidthPx = spec.maxVideoWidthPx,
         maxVideoHeightPx = spec.maxVideoHeightPx,
+        requirePortrait3x4 = spec.requirePortrait3x4,
     )
 }
 
