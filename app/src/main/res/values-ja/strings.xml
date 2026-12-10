@@ -1592,4 +1592,7 @@
     <string name="replay_year_summary_minutes">再生時間（分）</string>
     <string name="replay_year_mute">ストーリーをミュート</string>
     <string name="replay_year_unmute">ストーリーのミュートを解除</string>
+    <string name="create_mix">ミックスを作成</string>
+    <string name="album_mix_title">%1$sのミックス</string>
+    <string name="album_mix_started">%1$sのミックスを開始しました</string>
 </resources>

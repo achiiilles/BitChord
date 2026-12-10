@@ -1591,4 +1591,7 @@
     <string name="replay_year_summary_minutes">收听分钟数</string>
     <string name="replay_year_mute">将故事静音</string>
     <string name="replay_year_unmute">取消故事静音</string>
+    <string name="create_mix">创建混音</string>
+    <string name="album_mix_title">%1$s 的混音</string>
+    <string name="album_mix_started">已开始播放 %1$s 的混音</string>
 </resources>

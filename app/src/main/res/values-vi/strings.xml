@@ -1531,4 +1531,7 @@
     <string name="replay_year_summary_minutes">Số phút đã nghe</string>
     <string name="replay_year_mute">Tắt tiếng câu chuyện</string>
     <string name="replay_year_unmute">Bật tiếng câu chuyện</string>
+    <string name="create_mix">Tạo bản phối</string>
+    <string name="album_mix_title">Bản phối %1$s</string>
+    <string name="album_mix_started">Đã bắt đầu bản phối của %1$s</string>
 </resources>

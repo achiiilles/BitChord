@@ -1672,4 +1672,7 @@
     <string name="replay_year_summary_minutes">Przesłuchane minuty</string>
     <string name="replay_year_mute">Wycisz historię</string>
     <string name="replay_year_unmute">Włącz dźwięk historii</string>
+    <string name="create_mix">Utwórz miks</string>
+    <string name="album_mix_title">Miks %1$s</string>
+    <string name="album_mix_started">Uruchomiono miks %1$s</string>
 </resources>

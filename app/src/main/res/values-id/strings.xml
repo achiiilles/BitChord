@@ -1591,4 +1591,7 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+    <string name="create_mix">Buat mix</string>
+    <string name="album_mix_title">Mix %1$s</string>
+    <string name="album_mix_started">Mix %1$s dimulai</string>
 </resources>

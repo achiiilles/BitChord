@@ -1597,4 +1597,7 @@
     <string name="replay_year_summary_minutes">จำนวนนาทีที่ฟัง</string>
     <string name="replay_year_mute">ปิดเสียงสตอรี่</string>
     <string name="replay_year_unmute">เปิดเสียงสตอรี่</string>
+    <string name="create_mix">สร้างมิกซ์</string>
+    <string name="album_mix_title">มิกซ์ของ %1$s</string>
+    <string name="album_mix_started">เริ่มมิกซ์ของ %1$s แล้ว</string>
 </resources>

@@ -1620,4 +1620,7 @@
     <string name="replay_year_summary_minutes">Gehörte Minuten</string>
     <string name="replay_year_mute">Story stummschalten</string>
     <string name="replay_year_unmute">Story-Ton einschalten</string>
+    <string name="create_mix">Mix erstellen</string>
+    <string name="album_mix_title">%1$s-Mix</string>
+    <string name="album_mix_started">Mix für %1$s gestartet</string>
 </resources>

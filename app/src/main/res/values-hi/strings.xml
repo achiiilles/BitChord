@@ -1620,4 +1620,7 @@
     <string name="replay_year_summary_minutes">सुने गए मिनट</string>
     <string name="replay_year_mute">स्टोरी म्यूट करें</string>
     <string name="replay_year_unmute">स्टोरी अनम्यूट करें</string>
+    <string name="create_mix">मिक्स बनाएं</string>
+    <string name="album_mix_title">%1$s मिक्स</string>
+    <string name="album_mix_started">%1$s का मिक्स शुरू हुआ</string>
 </resources>

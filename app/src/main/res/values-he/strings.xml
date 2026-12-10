@@ -1630,4 +1630,7 @@
     <string name="replay_year_summary_minutes">דקות האזנה</string>
     <string name="replay_year_mute">השתקת הסיפור</string>
     <string name="replay_year_unmute">ביטול השתקת הסיפור</string>
+    <string name="create_mix">צור מיקס</string>
+    <string name="album_mix_title">המיקס של %1$s</string>
+    <string name="album_mix_started">המיקס של %1$s התחיל</string>
 </resources>
