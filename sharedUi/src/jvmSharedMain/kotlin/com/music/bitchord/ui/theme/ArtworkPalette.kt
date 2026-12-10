@@ -243,7 +243,9 @@ private fun seedOf(bitmap: ImageBitmap, albumPage: Boolean = false): Seed? {
         ?: all.maxBy { it.population }
 
     val vibrant = if (albumPage) {
-        albumCompositionSwatch(bitmap, all, dominant.rgb)
+        accentCandidates.maxBy { swatch ->
+            swatchChroma(swatch.rgb) * sqrt(swatch.population.toFloat())
+        }
     } else {
         accentCandidates.maxBy { swatch ->
             val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
@@ -264,120 +266,6 @@ private fun swatchChroma(rgb: Int): Float {
     val green = (rgb shr 8) and 0xFF
     val blue = rgb and 0xFF
     return (maxOf(red, green, blue) - minOf(red, green, blue)) / 255f
-}
-
-/**
- * Candidatos da capa inteira, inclusive vermelhos, pretos e brancos.
- * Analisa contraste com a cor dominante e com a vizinhança, além da área.
- * É uma heurística visual: não identifica pessoas, roupas nem objetos.
- */
-private fun albumCompositionSwatch(
-    bitmap: ImageBitmap,
-    candidates: List<com.music.bitchord.ui.graphics.Swatch>,
-    dominantRgb: Int,
-): com.music.bitchord.ui.graphics.Swatch {
-    val width = bitmap.width
-    val height = bitmap.height
-    if (width <= 0 || height <= 0) return candidates.maxBy { it.population }
-
-    val pixels = IntArray(width * height)
-    bitmap.readPixels(pixels)
-    val counts = IntArray(candidates.size)
-    val localContrastSum = FloatArray(candidates.size)
-    var samples = 0
-    val dx = (width / 12).coerceAtLeast(1)
-    val dy = (height / 12).coerceAtLeast(1)
-
-    fun distance(a: Int, b: Int): Float {
-        val r = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)
-        val g = ((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)
-        val blue = (a and 0xFF) - (b and 0xFF)
-        return sqrt((r * r + g * g + blue * blue).toFloat()) / 441.673f
-    }
-
-    for (y in 0 until height step 2) {
-        for (x in 0 until width step 2) {
-            val pixel = pixels[y * width + x]
-            if ((pixel ushr 24) < 128) continue
-            var closest = 0
-            var closestDistance = Float.MAX_VALUE
-            for (i in candidates.indices) {
-                val d = distance(pixel, candidates[i].rgb)
-                if (d < closestDistance) {
-                    closest = i
-                    closestDistance = d
-                }
-            }
-
-            var localTotal = 0f
-            var neighbors = 0
-            fun compareAt(nx: Int, ny: Int) {
-                if (nx !in 0 until width || ny !in 0 until height) return
-                val other = pixels[ny * width + nx]
-                if ((other ushr 24) < 128) return
-                localTotal += distance(pixel, other)
-                neighbors++
-            }
-            compareAt(x - dx, y)
-            compareAt(x + dx, y)
-            compareAt(x, y - dy)
-            compareAt(x, y + dy)
-            counts[closest]++
-            if (neighbors > 0) localContrastSum[closest] += localTotal / neighbors
-            samples++
-        }
-    }
-    if (samples == 0) return candidates.maxBy { it.population }
-
-    // Pequenas regiões participam sem que um ponto isolado domine a escolha.
-    val minimumSamples = maxOf(2, (samples * 0.002f).toInt())
-    var best = -1
-    var bestScore = -1f
-    for (i in candidates.indices) {
-        if (counts[i] < minimumSamples) continue
-        val coverage = counts[i].toFloat() / samples
-        val areaWeight = sqrt(sqrt(coverage.coerceAtMost(0.12f) / 0.12f))
-        val local = localContrastSum[i] / counts[i]
-        val againstDominant = distance(candidates[i].rgb, dominantRgb)
-        val chroma = swatchChroma(candidates[i].rgb)
-        val score = areaWeight * (0.10f + 0.45f * local + 0.35f * againstDominant + 0.10f * chroma)
-        if (score > bestScore) {
-            best = i
-            bestScore = score
-        }
-    }
-    return if (best >= 0) candidates[best] else candidates.maxBy { it.population }
-}
-
-/**
- * Mantém o matiz; procura a luminosidade mais próxima da inicial que alcance
- * 4,5:1 contra a cor base opaca da página. O fundo desfocado pode variar.
- */
-private fun albumAccentForBackground(source: Color, background: Color, dark: Boolean): Color {
-    val seed = source.withHsl(
-        saturation = { if (it < 0.12f) it else it.coerceAtLeast(0.50f) },
-        lightness = { if (dark) it.coerceIn(0.50f, 0.72f) else it.coerceIn(0.30f, 0.48f) },
-    )
-    val original = FloatArray(3).also { ColorUtils.colorToHSL(seed.toArgb(), it) }
-    val backgroundLuminance = relativeLuminance(background.toArgb())
-    fun ratio(color: Color): Float {
-        val luminance = relativeLuminance(color.toArgb())
-        return (maxOf(luminance, backgroundLuminance) + 0.05f) /
-            (minOf(luminance, backgroundLuminance) + 0.05f)
-    }
-
-    var best: Color? = null
-    var smallestChange = Float.MAX_VALUE
-    for (step in 0..100) {
-        val lightness = step / 100f
-        val candidate = seed.withHsl(lightness = { lightness })
-        val change = kotlin.math.abs(lightness - original[2])
-        if (ratio(candidate) >= 4.5f && change < smallestChange) {
-            best = candidate
-            smallestChange = change
-        }
-    }
-    return best ?: if (ratio(Color.White) >= ratio(Color.Black)) Color.White else Color.Black
 }
 
 /**
@@ -575,7 +463,15 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
         )
     }
     val onBackground = if (dark) Color.White else Color.Black
-    val accent = albumAccentForBackground(vibrant, background, dark)
+    val rawAccent = vibrant.withHsl(
+        saturation = { albumArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+        lightness = { if (dark) it.coerceIn(0.62f, 0.78f) else it.coerceIn(0.30f, 0.44f) },
+    )
+    val accent = rawAccent.withMinimumContrastAgainst(
+        background = background,
+        target = onBackground,
+        minimumContrast = 4.5f,
+    )
     val secondarySeed = dominant.withHsl(
         saturation = {
             albumArtworkSaturation(
