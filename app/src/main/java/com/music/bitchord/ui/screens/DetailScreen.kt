@@ -139,6 +139,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
+import coil3.toBitmap
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import coil3.request.ImageRequest
 import coil3.request.transformations
 import coil3.size.Size
@@ -779,6 +785,30 @@ fun DetailScreen(
                 // Capping against the window's own height is what keeps the ratio's
                 // math honest once the width it's fed is no longer guaranteed to be
                 // the narrow one it was written for.
+                val albumReduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+                var albumBackdropPixels by remember(page.browseId, page.thumbnailUrl) {
+                    mutableStateOf<AlbumBackdropPixels?>(null)
+                }
+                var albumBackdropBounds by remember(page.browseId) {
+                    mutableStateOf<Rect?>(null)
+                }
+                val albumBackdropScrollPx = if (page.type == BrowseType.ALBUM) {
+                    rememberAlbumBackdropScroll(listState, page.browseId)
+                } else {
+                    0f
+                }
+                val albumContrastSource = if (page.type == BrowseType.ALBUM) {
+                    AlbumContrastSource(
+                        background = palette.background,
+                        textColor = palette.onBackground,
+                        overlaysVisible = !albumReduceDynamicBlur && page.thumbnailUrl != null,
+                        pixels = albumBackdropPixels,
+                        backdropBounds = albumBackdropBounds,
+                        scrollPx = albumBackdropScrollPx,
+                    )
+                } else {
+                    null
+                }
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
@@ -810,7 +840,13 @@ fun DetailScreen(
                         onCanvasPlaybackFailed = { failedPortraitCanvasUrl = it },
                         artHeight = maxWidth * (4f / 3f),
                         listState = listState,
-                        modifier = Modifier.matchParentSize(),
+                        backdropScrollPx = albumBackdropScrollPx,
+                        onBackdropPixelsChanged = { albumBackdropPixels = it },
+                        modifier = Modifier
+                            .matchParentSize()
+                            .onGloballyPositioned { coordinates ->
+                                albumBackdropBounds = albumBoundsInRoot(coordinates)
+                            },
                     )
                 }
 
@@ -830,6 +866,7 @@ fun DetailScreen(
                     ReleaseHeader(
                         page = page,
                         palette = palette,
+                        albumContrastSource = albumContrastSource,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
@@ -1037,8 +1074,13 @@ fun DetailScreen(
                         } else {
                             song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
                         }
+                        val (albumTrackColor, albumTrackPosition) = rememberAlbumContrast(
+                            source = albumContrastSource,
+                            titleArea = true,
+                        )
                         SongRow(
                             song = rowSong,
+                            modifier = if (numbered) albumTrackPosition else Modifier,
                             compactAlbumTracklist = numbered,
                             artistMetadataChrome = numbered,
                             onClick = {
@@ -1056,7 +1098,7 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
-                            trackTitleColor = palette.onBackground.takeIf { numbered },
+                            trackTitleColor = albumTrackColor.takeIf { numbered },
                             alignAlbumTrackTrailing = numbered,
                             searchPlayingStyle = true,
                         )
@@ -1372,6 +1414,7 @@ Spacer(Modifier.height(6.dp))
 private fun ReleaseHeader(
     page: DetailPage,
     palette: ArtworkPalette,
+    albumContrastSource: AlbumContrastSource?,
     sleeveSize: Dp,
     /**
      * Runs the sleeve the page's width off the top of the screen, dissolving
@@ -1647,7 +1690,10 @@ private fun ReleaseHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
     if (page.browseId.startsWith("local:")) {
-        val localAlbumAccent = palette.onBackground.takeIf { page.type == BrowseType.ALBUM }
+        val (localPlayColor, localPlayPosition) = rememberAlbumContrast(albumContrastSource)
+        val (localShuffleColor, localShufflePosition) = rememberAlbumContrast(albumContrastSource)
+        val (localDownloadColor, localDownloadPosition) = rememberAlbumContrast(albumContrastSource)
+        val localAlbumAccent = localPlayColor.takeIf { page.type == BrowseType.ALBUM }
         val localAlbumOnAccent = localAlbumAccent?.let { buttonColor ->
             if (buttonColor == Color.Black) Color.White else Color.Black
         }
@@ -1657,7 +1703,7 @@ private fun ReleaseHeader(
             onClick = onPlay,
             filled = true,
             size = RELEASE_SIDE_BUTTON,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(localPlayPosition),
             actionContainerColor = localAlbumAccent,
             actionContentColor = localAlbumOnAccent,
         )
@@ -1667,9 +1713,9 @@ private fun ReleaseHeader(
             onClick = onShuffle,
             filled = false,
             size = RELEASE_SIDE_BUTTON,
-            modifier = Modifier.weight(1f),
-            actionContainerColor = localAlbumAccent?.copy(alpha = 0.16f),
-            actionContentColor = localAlbumAccent,
+            modifier = Modifier.weight(1f).then(localShufflePosition),
+            actionContainerColor = localShuffleColor?.copy(alpha = 0.16f),
+            actionContentColor = localShuffleColor,
         )
         onDownloadAll?.let {
             CircleIconButton(
@@ -1677,15 +1723,21 @@ private fun ReleaseHeader(
                 contentDescription = stringResource(R.string.download_all),
                 onClick = it,
                 size = RELEASE_SIDE_BUTTON,
-                containerColor = localAlbumAccent?.copy(alpha = 0.16f),
-                contentColor = localAlbumAccent,
+                containerColor = localDownloadColor?.copy(alpha = 0.16f),
+                contentColor = localDownloadColor,
+                modifier = localDownloadPosition,
             )
         }
         return@Row
     }
     if (page.type == BrowseType.ALBUM) {
-        val albumControlColor = palette.onBackground
-        val albumPlayGlyphColor = if (albumControlColor == Color.Black) Color.White else Color.Black
+        val (libraryColor, libraryPosition) = rememberAlbumContrast(albumContrastSource)
+        val (shuffleColor, shufflePosition) = rememberAlbumContrast(albumContrastSource)
+        val (playColor, playPosition) = rememberAlbumContrast(albumContrastSource)
+        val albumControlColor = libraryColor ?: palette.onBackground
+        val albumShuffleColor = shuffleColor ?: palette.onBackground
+        val albumPlayColor = playColor ?: palette.onBackground
+        val albumPlayGlyphColor = if (albumPlayColor == Color.Black) Color.White else Color.Black
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
@@ -1710,6 +1762,7 @@ private fun ReleaseHeader(
         Box(
             modifier = Modifier
                 .size(44.dp)
+                .then(libraryPosition)
                 .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
                 .clip(CircleShape)
                 .clickable(
@@ -1829,6 +1882,7 @@ private fun ReleaseHeader(
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .then(shufflePosition)
                     .clip(CircleShape)
                     .clickable {
                         haptics.play(Haptic.Resume)
@@ -1839,7 +1893,7 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = BitChordIcons.Shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    tint = albumControlColor,
+                    tint = albumShuffleColor,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -1848,8 +1902,9 @@ private fun ReleaseHeader(
                 isPlaying = isPlaying,
                 size = 56.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
-                containerColor = albumControlColor,
+                containerColor = albumPlayColor,
                 iconColor = albumPlayGlyphColor,
+                modifier = playPosition,
             )
         }
         return@Row
@@ -2339,6 +2394,127 @@ private fun PageBackground(
     }
 }
 
+private data class AlbumBackdropPixels(
+    val width: Int,
+    val height: Int,
+    val pixels: IntArray,
+)
+
+private data class AlbumContrastSource(
+    val background: Color,
+    val textColor: Color,
+    val overlaysVisible: Boolean,
+    val pixels: AlbumBackdropPixels?,
+    val backdropBounds: Rect?,
+    val scrollPx: Float,
+)
+
+private fun albumBoundsInRoot(
+    coordinates: androidx.compose.ui.layout.LayoutCoordinates,
+): Rect {
+    val position = coordinates.positionInRoot()
+    return Rect(
+        left = position.x,
+        top = position.y,
+        right = position.x + coordinates.size.width,
+        bottom = position.y + coordinates.size.height,
+    )
+}
+
+private fun albumContrastColor(
+    source: AlbumContrastSource,
+    area: Rect?,
+    titleInsetPx: Float,
+    titleArea: Boolean,
+): Color {
+    val backdrop = source.backdropBounds
+    val pixels = source.pixels
+    val region = area ?: backdrop
+    var luminanceSum = 0f
+    var samples = 0
+
+    // Nas faixas, pula a coluna do número e a área de duração/menu.
+    // Nos botões, considera a área inteira do controle.
+    val regionWidth = region?.width ?: 0f
+    val regionHeight = region?.height ?: 0f
+    val titleLeft = titleInsetPx.coerceAtMost(regionWidth * 0.45f)
+    val titleRight = (regionWidth - titleInsetPx * 1.3f)
+        .coerceAtLeast(titleLeft + 1f)
+        .coerceAtMost(regionWidth)
+
+    for (row in 0 until 2) {
+        for (column in 0 until 3) {
+            val xFraction = (column + 0.5f) / 3f
+            val yFraction = (row + 0.5f) / 2f
+            val x = if (region != null) {
+                region.left + if (titleArea) {
+                    titleLeft + (titleRight - titleLeft) * xFraction
+                } else {
+                    regionWidth * xFraction
+                }
+            } else 0f
+            val y = if (region != null) {
+                region.top + regionHeight * if (titleArea) {
+                    0.25f + 0.30f * yFraction
+                } else {
+                    yFraction
+                }
+            } else 0f
+
+            var result = source.background
+            if (source.overlaysVisible) {
+                if (backdrop != null && backdrop.width > 0f &&
+                    pixels != null && pixels.width > 0 && pixels.height > 0
+                ) {
+                    // O fundo desenha o bitmap com a largura da página e repete
+                    // todo o período vertical (capa mais sua cópia espelhada).
+                    val periodHeight = backdrop.width * pixels.height / pixels.width
+                    if (periodHeight > 0f && periodHeight.isFinite()) {
+                        val imageX = ((x - backdrop.left) / backdrop.width * pixels.width)
+                            .toInt().coerceIn(0, pixels.width - 1)
+                        val rawY = (y - backdrop.top + source.scrollPx) % periodHeight
+                        val wrappedY = if (rawY < 0f) rawY + periodHeight else rawY
+                        val imageY = (wrappedY / periodHeight * pixels.height)
+                            .toInt().coerceIn(0, pixels.height - 1)
+                        result = Color(pixels.pixels[imageY * pixels.width + imageX])
+                            .compositeOver(result)
+                    }
+                }
+                result = source.background.copy(alpha = ALBUM_BACKDROP_TINT_ALPHA)
+                    .compositeOver(result)
+                val brightness = (
+                    source.textColor.red + source.textColor.green + source.textColor.blue
+                    ) / 3f
+                val scrim = if (brightness >= 0.5f) Color.Black else Color.White
+                result = scrim.copy(alpha = ALBUM_BACKDROP_SCRIM_ALPHA)
+                    .compositeOver(result)
+            }
+            luminanceSum += result.luminance()
+            samples++
+        }
+    }
+
+    val average = if (samples > 0) luminanceSum / samples else 0f
+    val contrastBlack = (average + 0.05f) / 0.05f
+    val contrastWhite = 1.05f / (average + 0.05f)
+    return if (contrastBlack >= contrastWhite) Color.Black else Color.White
+}
+
+@Composable
+private fun rememberAlbumContrast(
+    source: AlbumContrastSource?,
+    titleArea: Boolean = false,
+): Pair<Color?, Modifier> {
+    var area by remember { mutableStateOf<Rect?>(null) }
+    val titleInsetPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val color = source?.let { albumContrastColor(it, area, titleInsetPx, titleArea) }
+    val positionModifier = Modifier.onGloballyPositioned { coordinates ->
+        val next = albumBoundsInRoot(coordinates)
+        if (next != area) area = next
+    }
+    return color to positionModifier
+}
+
 private data class AlbumBackdropVisibleItem(
     val key: Any,
     val index: Int,
@@ -2411,6 +2587,8 @@ private fun AlbumArtworkBackground(
     onCanvasPlaybackFailed: (String) -> Unit,
     artHeight: Dp,
     listState: LazyListState,
+    backdropScrollPx: Float,
+    onBackdropPixelsChanged: (AlbumBackdropPixels?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2435,9 +2613,41 @@ private fun AlbumArtworkBackground(
 
     Box(modifier.clipToBounds()) {
         if (!reduceDynamicBlur && backdropRequest != null) {
-            val backdropScrollPx = rememberAlbumBackdropScroll(listState, page.browseId)
             val backdropPainter = rememberAsyncImagePainter(model = backdropRequest)
             val backdropState by backdropPainter.state.collectAsState()
+
+            LaunchedEffect(backdropState) {
+                val success = backdropState as? AsyncImagePainter.State.Success
+                if (success == null) {
+                    onBackdropPixelsChanged(null)
+                } else {
+                    val extracted = try {
+                        withContext(Dispatchers.Default) {
+                            val bitmap = success.result.image.toBitmap()
+                            val readable = if (bitmap.config == Bitmap.Config.HARDWARE) {
+                                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            } else {
+                                bitmap
+                            }
+                            if (readable == null || readable.width <= 0 || readable.height <= 0) {
+                                null
+                            } else {
+                                val values = IntArray(readable.width * readable.height)
+                                readable.getPixels(
+                                    values, 0, readable.width,
+                                    0, 0, readable.width, readable.height,
+                                )
+                                AlbumBackdropPixels(readable.width, readable.height, values)
+                            }
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    onBackdropPixelsChanged(extracted)
+                }
+            }
 
             androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
                 val imageSize = (backdropState as? AsyncImagePainter.State.Success)
@@ -2723,11 +2933,12 @@ private fun PlayCircle(
     containerColor: Color,
     isPlaying: Boolean = false,
     iconColor: Color? = null,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(CircleShape)
             .clickable {
@@ -2810,6 +3021,7 @@ private fun CircleIconButton(
     enabled: Boolean = true,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
     val buttonTint = contentColor ?: MaterialTheme.colorScheme.onSurface
@@ -2820,7 +3032,7 @@ private fun CircleIconButton(
         buttonTint.copy(alpha = 0.30f)
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)
