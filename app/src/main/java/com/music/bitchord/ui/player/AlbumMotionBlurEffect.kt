@@ -24,8 +24,8 @@ private class AlbumMotionBlurShaderProgram(
     context: Context,
     useHdr: Boolean,
 ) : BaseGlShaderProgram(
-    useHighPrecisionColorComponents = useHdr,
-    texturePoolCapacity = 1,
+    useHdr,
+    1,
 ) {
     private val glProgram: GlProgram
 
