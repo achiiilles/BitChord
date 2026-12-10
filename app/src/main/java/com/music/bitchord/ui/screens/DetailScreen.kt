@@ -201,6 +201,7 @@ import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
@@ -1591,7 +1592,7 @@ private fun ReleaseHeader(
                     )
 
                     "download" -> Icon(
-                        imageVector = Icons.Rounded.Download,
+                        imageVector = SfIcons.Download,
                         contentDescription = null,
                         tint = palette.accent,
                         modifier = Modifier.size(30.dp),
