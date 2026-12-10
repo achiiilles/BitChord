@@ -2194,8 +2194,9 @@ private fun AlbumArtworkBackground(
             artwork.copy(url = portraitUrl, fallbackUrl = null)
         }
     }
-    val showSquareArtwork = canvasLookupFinished &&
-        (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl)
+    val showSquareArtwork = page.type == BrowseType.ALBUM ||
+        (canvasLookupFinished &&
+            (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
 
     Box(modifier.clipToBounds()) {
         Box(
