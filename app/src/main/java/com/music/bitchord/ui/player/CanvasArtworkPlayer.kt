@@ -54,6 +54,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -62,6 +65,7 @@ import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.rememberIsForeground
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasCache
@@ -1106,33 +1110,129 @@ internal fun mimeTypeOf(url: String): String? {
 }
 
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
+@OptIn(UnstableApi::class)
 internal fun newCanvasDecoder(
     context: Context,
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
 ): ExoPlayer {
-    val player = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(
-            DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
-        )
-        .build()
-    try {
-        player.volume = 0f
-        player.repeatMode = Player.REPEAT_MODE_ONE
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+    val trackSelector = DefaultTrackSelector(context)
+    trackSelector.setParameters(
+        trackSelector.buildUponParameters()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
             .apply {
                 CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate)
                 if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
                     setMaxVideoSize(maxVideoWidthPx, maxVideoHeightPx)
+                    setExceedVideoConstraintsIfNecessary(false)
                 }
             }
-            .build()
+            .build(),
+    )
+
+    val player = ExoPlayer.Builder(context)
+        .setTrackSelector(trackSelector)
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client)),
+            ),
+        )
+        .build()
+
+    try {
+        player.volume = 0f
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
+            installAlbumCanvasTrackFilter(player)
+        }
         return player
     } catch (e: Exception) {
         runCatching { player.release() }
         throw e
     }
+}
+
+private data class CanvasVideoCandidate(
+    val group: TrackGroup,
+    val index: Int,
+    val width: Int,
+    val height: Int,
+    val bitrate: Int,
+)
+
+@OptIn(UnstableApi::class)
+private fun installAlbumCanvasTrackFilter(player: ExoPlayer) {
+    player.addListener(object : Player.Listener {
+        override fun onTracksChanged(tracks: Tracks) {
+            val candidates = mutableListOf<CanvasVideoCandidate>()
+
+            tracks.groups.forEach { group ->
+                if (group.type != C.TRACK_TYPE_VIDEO) return@forEach
+
+                for (index in 0 until group.length) {
+                    if (!group.isTrackSupported(index)) continue
+
+                    val format = group.getTrackFormat(index)
+                    val rotated = format.rotationDegrees == 90 || format.rotationDegrees == 270
+                    val width = if (rotated) format.height else format.width
+                    val height = if (rotated) format.width else format.height
+
+                    // Capas 3:4: 720p = 540 × 720; 1080p = 810 × 1080.
+                    // Dimensões desconhecidas e faixas fora do intervalo são rejeitadas.
+                    if (width !in 540..810 || height !in 720..1080) continue
+
+                    candidates += CanvasVideoCandidate(
+                        group = group.mediaTrackGroup,
+                        index = index,
+                        width = width,
+                        height = height,
+                        bitrate = format.bitrate,
+                    )
+                }
+            }
+
+            // Maior altura primeiro, depois maior largura. Bitrate desempata
+            // somente duas faixas com as mesmas dimensões.
+            val best = candidates.maxWithOrNull(
+                compareBy<CanvasVideoCandidate> { it.height }
+                    .thenBy { it.width }
+                    .thenBy { it.bitrate },
+            )
+
+            val selected = tracks.groups
+                .filter { it.type == C.TRACK_TYPE_VIDEO }
+                .flatMap { group ->
+                    (0 until group.length)
+                        .filter { group.isTrackSelected(it) }
+                        .map { group.mediaTrackGroup to it }
+                }
+
+            // Evita reaplicar os mesmos parâmetros quando o player notifica a
+            // mudança causada por este próprio override.
+            if (best != null && selected.size == 1 &&
+                selected[0].first == best.group && selected[0].second == best.index
+            ) {
+                return
+            }
+
+            val current = player.trackSelectionParameters
+            val videoDisabled = current.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+            if (best == null && selected.isEmpty() && videoDisabled) return
+
+            val updated = current.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+
+            if (best == null) {
+                // Sem faixa compatível: não reproduzir 480p, 4K ou tamanho desconhecido.
+                updated.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            } else {
+                updated.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .addOverride(TrackSelectionOverride(best.group, best.index))
+            }
+
+            player.trackSelectionParameters = updated.build()
+        }
+    })
 }
 
 @Composable
