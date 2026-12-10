@@ -149,6 +149,11 @@ import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.ui.components.CoverPlaceholder
 import com.music.bitchord.data.canvas.AppleArtistArt
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
+import com.music.bitchord.data.canvas.AlbumDescription
+import com.music.bitchord.data.canvas.AlbumDescriptionLookup
+import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.appleCatalogue
@@ -1238,6 +1243,44 @@ private fun ReleaseHeader(
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
     val artist = songs.firstOrNull()
+    val configuration = LocalConfiguration.current
+    val language = (
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            configuration.locales[0].language
+        } else {
+            configuration.locale.language
+        }
+    ).lowercase(Locale.ROOT)
+    val descriptionKey = "${page.browseId}|$language"
+    var albumDescription by remember(descriptionKey) {
+        mutableStateOf(AlbumDescriptionRepository.cached(descriptionKey))
+    }
+    val originalSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    val lookupArtist = credit.ifBlank { originalSongs.firstOrNull()?.artist.orEmpty() }
+
+    LaunchedEffect(descriptionKey, page.title, lookupArtist, originalSongs) {
+        if (
+            page.type == BrowseType.ALBUM &&
+            !page.browseId.startsWith("local:") &&
+            originalSongs.isNotEmpty()
+        ) {
+            when (
+                val result = AlbumDescriptionRepository.resolve(
+                    key = descriptionKey,
+                    album = page.title,
+                    artist = lookupArtist,
+                    tracks = originalSongs.map { it.title },
+                    language = language,
+                )
+            ) {
+                is AlbumDescriptionLookup.Found -> albumDescription = result.description
+                AlbumDescriptionLookup.Missing -> albumDescription = null
+                // Não limpar a descrição existente se a rede ou o formato falhar.
+                AlbumDescriptionLookup.Unavailable -> Unit
+            }
+        }
+    }
+    val descriptionLinks = LocalUriHandler.current
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
@@ -1712,15 +1755,40 @@ private fun ReleaseHeader(
 }
 
         }
-            if (page.type == BrowseType.ALBUM && !page.description.isNullOrBlank()) {
+            val visibleDescription = albumDescription?.text ?: page.description
+            if (page.type == BrowseType.ALBUM && !visibleDescription.isNullOrBlank()) {
                 Spacer(Modifier.height(16.dp))
                 AboutSection(
                     title = stringResource(R.string.about_album),
-                    text = page.description,
+                    text = visibleDescription,
                     palette = palette,
                     horizontalPadding = ABOUT_GUTTER,
                     showTitle = false,
                 )
+                albumDescription?.let { description ->
+                    Text(
+                        text = description.source,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.onBackgroundVariant,
+                        modifier = Modifier
+                            .padding(horizontal = ABOUT_GUTTER, vertical = 4.dp)
+                            .clickable { descriptionLinks.openUri(description.url) },
+                    )
+                    if (description.source == "Wikipedia") {
+                        Text(
+                            text = "CC BY-SA 4.0",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.onBackgroundVariant,
+                            modifier = Modifier
+                                .padding(horizontal = ABOUT_GUTTER, vertical = 4.dp)
+                                .clickable {
+                                    descriptionLinks.openUri(
+                                        "https://creativecommons.org/licenses/by-sa/4.0/",
+                                    )
+                                },
+                        )
+                    }
+                }
             } else if (page.type == BrowseType.ALBUM) {
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider(
