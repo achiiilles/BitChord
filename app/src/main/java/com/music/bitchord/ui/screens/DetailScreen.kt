@@ -1056,7 +1056,7 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
-                            trackTitleColor = palette.accent.takeIf { numbered },
+                            trackTitleColor = palette.onBackground.takeIf { numbered },
                             alignAlbumTrackTrailing = numbered,
                             searchPlayingStyle = true,
                         )
@@ -1647,8 +1647,10 @@ private fun ReleaseHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
     if (page.browseId.startsWith("local:")) {
-        val localAlbumAccent = palette.accent.takeIf { page.type == BrowseType.ALBUM }
-        val localAlbumOnAccent = palette.onAccent.takeIf { page.type == BrowseType.ALBUM }
+        val localAlbumAccent = palette.onBackground.takeIf { page.type == BrowseType.ALBUM }
+        val localAlbumOnAccent = localAlbumAccent?.let { buttonColor ->
+            if (buttonColor == Color.Black) Color.White else Color.Black
+        }
         ActionPill(
             icon = BitChordIcons. Play,
             label = stringResource(R.string.play),
@@ -1682,6 +1684,8 @@ private fun ReleaseHeader(
         return@Row
     }
     if (page.type == BrowseType.ALBUM) {
+        val albumControlColor = palette.onBackground
+        val albumPlayGlyphColor = if (albumControlColor == Color.Black) Color.White else Color.Black
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
@@ -1739,14 +1743,14 @@ private fun ReleaseHeader(
                     "add" -> Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = albumControlColor,
                         modifier = Modifier.size(30.dp),
                     )
 
                     "download" -> Icon(
                         imageVector = SfIcons.Download,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = albumControlColor,
                         modifier = Modifier.size(30.dp),
                     )
 
@@ -1761,20 +1765,20 @@ private fun ReleaseHeader(
                                     progress = { progress.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.accent,
+                                    color = albumControlColor,
                                 )
                             } else {
                                 CircularProgressIndicator(
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.accent,
+                                    color = albumControlColor,
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.accent),
+                                    .background(albumControlColor),
                             )
                         }
                     }
@@ -1782,7 +1786,7 @@ private fun ReleaseHeader(
                     else -> Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = albumControlColor,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -1835,7 +1839,7 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = BitChordIcons.Shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    tint = palette.accent,
+                    tint = albumControlColor,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -1844,8 +1848,8 @@ private fun ReleaseHeader(
                 isPlaying = isPlaying,
                 size = 56.dp,
                 iconScale = ARTIST_PLAY_ICON_SCALE,
-                containerColor = palette.accent,
-                iconColor = palette.onAccent,
+                containerColor = albumControlColor,
+                iconColor = albumPlayGlyphColor,
             )
         }
         return@Row
