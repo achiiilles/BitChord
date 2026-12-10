@@ -136,6 +136,11 @@ import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.transformations
+import coil3.size.Size
+import coil3.transform.Transformation
+import android.graphics.Bitmap
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.layout
@@ -227,6 +232,152 @@ private const val SLEEVE_MAX_HEIGHT = 0.5f
 
 private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
 private val SLEEVE_SHADOW = 18.dp
+
+/** Cópia pequena e estática da capa usada somente no fundo da página de álbum. */
+private const val ALBUM_BACKDROP_MAX_EDGE_PX = 160
+private const val ALBUM_BACKDROP_BLUR_RADIUS_PX = 18
+private const val ALBUM_BACKDROP_BLUR_PASSES = 3
+private const val ALBUM_BACKDROP_SCALE = 1.12f
+private const val ALBUM_BACKDROP_TINT_ALPHA = 0.06f
+private const val ALBUM_BACKDROP_SCRIM_ALPHA = 0.08f
+private const val ALBUM_BACKDROP_FADE_FRACTION = 0.22f
+
+/**
+ * Desfoca uma cópia reduzida da capa em CPU para funcionar desde a API 26.
+ * O Coil chama transform fora da interface, e Dispatchers.Default mantém
+ * explícito que o processamento dos pixels é trabalho de CPU.
+ */
+private object AlbumBackdropBlurTransformation : Transformation() {
+    private const val MAX_EDGE_PX = ALBUM_BACKDROP_MAX_EDGE_PX
+    private const val RADIUS_PX = ALBUM_BACKDROP_BLUR_RADIUS_PX
+    private const val PASSES = ALBUM_BACKDROP_BLUR_PASSES
+
+    override val cacheKey = "album-backdrop-box-blur-v1-$MAX_EDGE_PX-$RADIUS_PX-$PASSES"
+
+    @Suppress("UNUSED_PARAMETER")
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap =
+        withContext(Dispatchers.Default) {
+            if (input.width <= 0 || input.height <= 0) return@withContext input
+
+            // getPixels não deve ser chamado diretamente em um bitmap HARDWARE.
+            // A cópia software permite processar essa entrada sem tocar na original.
+            val readable = if (input.config == Bitmap.Config.HARDWARE) {
+                input.copy(Bitmap.Config.ARGB_8888, false) ?: return@withContext input
+            } else {
+                input
+            }
+
+            val scale = minOf(
+                1f,
+                MAX_EDGE_PX.toFloat() / maxOf(readable.width, readable.height),
+            )
+            val width = maxOf(1, (readable.width * scale).roundToInt())
+            val height = maxOf(1, (readable.height * scale).roundToInt())
+            val smallBitmap = if (readable.width == width && readable.height == height) {
+                readable
+            } else {
+                Bitmap.createScaledBitmap(readable, width, height, true)
+            }
+
+            val pixels = IntArray(width * height)
+            smallBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val scratch = IntArray(pixels.size)
+
+            repeat(PASSES) {
+                boxBlurHorizontal(pixels, scratch, width, height, RADIUS_PX)
+                boxBlurVertical(scratch, pixels, width, height, RADIUS_PX)
+            }
+
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { blurred ->
+                blurred.setPixels(pixels, 0, width, 0, 0, width, height)
+            }
+        }
+
+    private fun boxBlurHorizontal(
+        source: IntArray,
+        destination: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+    ) {
+        val diameter = radius * 2 + 1
+        for (y in 0 until height) {
+            val row = y * width
+            var alpha = 0
+            var red = 0
+            var green = 0
+            var blue = 0
+
+            for (offset in -radius..radius) {
+                val x = offset.coerceIn(0, width - 1)
+                val color = source[row + x]
+                alpha += color ushr 24
+                red += (color ushr 16) and 0xFF
+                green += (color ushr 8) and 0xFF
+                blue += color and 0xFF
+            }
+
+            for (x in 0 until width) {
+                destination[row + x] =
+                    ((alpha / diameter) shl 24) or
+                    ((red / diameter) shl 16) or
+                    ((green / diameter) shl 8) or
+                    (blue / diameter)
+
+                val leavingX = (x - radius).coerceIn(0, width - 1)
+                val enteringX = (x + radius + 1).coerceIn(0, width - 1)
+                val leaving = source[row + leavingX]
+                val entering = source[row + enteringX]
+                alpha += (entering ushr 24) - (leaving ushr 24)
+                red += ((entering ushr 16) and 0xFF) - ((leaving ushr 16) and 0xFF)
+                green += ((entering ushr 8) and 0xFF) - ((leaving ushr 8) and 0xFF)
+                blue += (entering and 0xFF) - (leaving and 0xFF)
+            }
+        }
+    }
+
+    private fun boxBlurVertical(
+        source: IntArray,
+        destination: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+    ) {
+        val diameter = radius * 2 + 1
+        for (x in 0 until width) {
+            var alpha = 0
+            var red = 0
+            var green = 0
+            var blue = 0
+
+            for (offset in -radius..radius) {
+                val y = offset.coerceIn(0, height - 1)
+                val color = source[y * width + x]
+                alpha += color ushr 24
+                red += (color ushr 16) and 0xFF
+                green += (color ushr 8) and 0xFF
+                blue += color and 0xFF
+            }
+
+            for (y in 0 until height) {
+                destination[y * width + x] =
+                    ((alpha / diameter) shl 24) or
+                    ((red / diameter) shl 16) or
+                    ((green / diameter) shl 8) or
+                    (blue / diameter)
+
+                val leavingY = (y - radius).coerceIn(0, height - 1)
+                val enteringY = (y + radius + 1).coerceIn(0, height - 1)
+                val leaving = source[leavingY * width + x]
+                val entering = source[enteringY * width + x]
+                alpha += (entering ushr 24) - (leaving ushr 24)
+                red += ((entering ushr 16) and 0xFF) - ((leaving ushr 16) and 0xFF)
+                green += ((entering ushr 8) and 0xFF) - ((leaving ushr 8) and 0xFF)
+                blue += (entering and 0xFF) - (leaving and 0xFF)
+            }
+        }
+    }
+}
 
 /**
  * The tallest a full-bleed sleeve may be, as a fraction of the page's height.
@@ -2168,6 +2319,18 @@ private fun AlbumArtworkBackground(
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val backdropContext = LocalPlatformContext.current
+    val backdropRequest = remember(backdropContext, page.thumbnailUrl) {
+        page.thumbnailUrl?.let { artworkUrl ->
+            ImageRequest.Builder(backdropContext)
+                .data(artworkUrl.artworkAt(ROW_ART_PX))
+                .size(ROW_ART_PX, ROW_ART_PX)
+                .transformations(AlbumBackdropBlurTransformation)
+                .build()
+        }
+    }
+
     val portraitCanvas = canvas?.let { artwork ->
         artwork.portraitUrl?.let { portraitUrl ->
             artwork.copy(url = portraitUrl, fallbackUrl = null)
@@ -2175,6 +2338,41 @@ private fun AlbumArtworkBackground(
     }
 
     Box(modifier.clipToBounds()) {
+        if (!reduceDynamicBlur && backdropRequest != null) {
+            AsyncImage(
+                model = backdropRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        scaleX = ALBUM_BACKDROP_SCALE
+                        scaleY = ALBUM_BACKDROP_SCALE
+                    },
+            )
+
+            // Camada leve para integrar as cores sem uniformizar as capas.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(palette.background.copy(alpha = ALBUM_BACKDROP_TINT_ALPHA)),
+            )
+
+            // Ajuste inicial para favorecer o contraste do fundo com a cor
+            // principal do texto. Não é uma medição de contraste por pixel.
+            val textBrightness = (
+                palette.onBackground.red +
+                    palette.onBackground.green +
+                    palette.onBackground.blue
+                ) / 3f
+            val contrastScrim = if (textBrightness >= 0.5f) Color.Black else Color.White
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(contrastScrim.copy(alpha = ALBUM_BACKDROP_SCRIM_ALPHA)),
+            )
+        }
+
         Box(
             Modifier
                 .fillMaxWidth()
@@ -2192,34 +2390,37 @@ private fun AlbumArtworkBackground(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .background(palette.elevated),
+                    .background(palette.elevated)
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                    val progress = i / FADE_CURVE_STOPS.toFloat()
+                                    val position = 0.78f + (0.96f - 0.78f) * progress
+                                    position to Color.Black.copy(
+                                        alpha = 1f - smootherStep(progress),
+                                    )
+                                },
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
             )
 
             portraitCanvas?.let { clip ->
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = true,
+                    bottomFade = ALBUM_BACKDROP_FADE_FRACTION,
                     modifier = Modifier.matchParentSize(),
                     maxVideoWidthPx = 810,
                     maxVideoHeightPx = 1080,
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                val progress = i / FADE_CURVE_STOPS.toFloat()
-                                val position = 0.78f + (0.96f - 0.78f) * progress
-                                position to palette.background.copy(
-                                    alpha = smootherStep(progress),
-                                )
-                            },
-                        ),
-                    ),
-            )
         }
     }
 }
