@@ -237,6 +237,7 @@ internal fun AndroidCanvasArtworkPlayer(
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
     requirePortrait3x4: Boolean = false,
+    albumMotionBlur: Boolean = false,
 ) {
     val context = LocalContext.current
 
@@ -276,12 +277,13 @@ internal fun AndroidCanvasArtworkPlayer(
     val player = if (nowPlaying) {
         owned?.player ?: return
     } else {
-        remember(maxVideoWidthPx, maxVideoHeightPx, requirePortrait3x4) {
+        remember(maxVideoWidthPx, maxVideoHeightPx, requirePortrait3x4, albumMotionBlur) {
             newCanvasDecoder(
                 context,
                 maxVideoWidthPx,
                 maxVideoHeightPx,
                 requirePortrait3x4,
+                albumMotionBlur,
             )
         }
     }
@@ -1138,6 +1140,7 @@ internal fun newCanvasDecoder(
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
     requirePortrait3x4: Boolean = false,
+    albumMotionBlur: Boolean = false,
 ): ExoPlayer {
     val trackSelector = DefaultTrackSelector(context)
     trackSelector.setParameters(
@@ -1167,6 +1170,17 @@ internal fun newCanvasDecoder(
         player.repeatMode = Player.REPEAT_MODE_ONE
         if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
             installAlbumCanvasTrackFilter(player, requirePortrait3x4)
+        }
+        if (albumMotionBlur) {
+            try {
+                player.setVideoEffects(listOf(AlbumMotionBlurEffect()))
+            } catch (error: RuntimeException) {
+                Log.w(
+                    TAG,
+                    "Album GPU blur unavailable; continuing without the video effect",
+                    error,
+                )
+            }
         }
         return player
     } catch (e: Exception) {
@@ -1330,6 +1344,7 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
         maxVideoWidthPx = spec.maxVideoWidthPx,
         maxVideoHeightPx = spec.maxVideoHeightPx,
         requirePortrait3x4 = spec.requirePortrait3x4,
+        albumMotionBlur = spec.albumMotionBlur,
     )
 }
 

@@ -438,6 +438,7 @@ class CanvasVideoSpec(
     val maxVideoWidthPx: Int? = null,
     val maxVideoHeightPx: Int? = null,
     val requirePortrait3x4: Boolean = false,
+    val albumMotionBlur: Boolean = false,
 )
 
 /** Audio-clock coverage, independent of the video slot's presentation alpha. */
@@ -504,6 +505,7 @@ fun CanvasArtworkPlayer(
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
     requirePortrait3x4: Boolean = false,
+    albumMotionBlur: Boolean = false,
 ) {
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(
@@ -534,6 +536,7 @@ fun CanvasArtworkPlayer(
             maxVideoWidthPx = maxVideoWidthPx,
             maxVideoHeightPx = maxVideoHeightPx,
             requirePortrait3x4 = requirePortrait3x4,
+            albumMotionBlur = albumMotionBlur,
         ),
         modifier,
     )

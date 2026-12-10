@@ -2549,6 +2549,7 @@ private fun AlbumArtworkBackground(
                             maxVideoWidthPx = 810,
                             maxVideoHeightPx = 1080,
                             requirePortrait3x4 = true,
+                            albumMotionBlur = !reduceDynamicBlur,
                             onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
                         )
                     }
