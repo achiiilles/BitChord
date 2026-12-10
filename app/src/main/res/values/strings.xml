@@ -493,6 +493,9 @@
     <string name="couldnt_find">Couldn\'t find %1$s</string>
     <string name="couldnt_open_link">Couldn\'t open that link</string>
     <string name="create_playlist">Create playlist</string>
+    <string name="create_mix">Create mix</string>
+    <string name="album_mix_title">%1$s Mix</string>
+    <string name="album_mix_started">Mix of %1$s started</string>
     <string name="customize_card">Customize the card</string>
     <string name="customize_card_subtitle">Status, wording and both buttons</string>
     <string name="delete">Delete</string>

@@ -110,6 +110,7 @@ fun BrowseActionsMenu(
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
     onAddToPlaylists: (() -> Unit)? = null,
+    onCreateMix: (() -> Unit)? = null,
     /** Removes the saved album from the account library, not its downloaded files. */
     onRemoveFromLibrary: (() -> Unit)? = null,
     /** Null where the menu was opened from the page it would navigate to. */
@@ -193,6 +194,13 @@ fun BrowseActionsMenu(
             }
             onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
             onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            onCreateMix?.let {
+                ActionRow(
+                    SfIcons.Radio,
+                    stringResource(R.string.create_mix),
+                    onClick = it,
+                )
+            }
             if (target.fromCard) {
                 onAddToPlaylists?.let {
                     ActionRow(

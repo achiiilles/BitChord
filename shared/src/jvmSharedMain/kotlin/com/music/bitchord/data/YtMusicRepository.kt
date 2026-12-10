@@ -1178,6 +1178,15 @@ object YtMusicRepository {
         InnertubeParser.parseArtistPage(Innertube.browse(browseId))
     }
 
+    suspend fun albumMixTarget(browseId: String): Result<WatchTarget> =
+        call("albumMix:$browseId") {
+            require(browseId.startsWith("MPRE")) {
+                "Album mix requires a YouTube Music album browse id"
+            }
+            InnertubeParser.parseAlbumMixTarget(Innertube.browse(browseId))
+                ?: error("YouTube Music did not return an album mix target")
+        }
+
     /**
      * The queue a watch target starts — a mix, a playlist radio, or an artist's
      * Mix or Shuffle button. Music videos are dropped, as everywhere a queue is

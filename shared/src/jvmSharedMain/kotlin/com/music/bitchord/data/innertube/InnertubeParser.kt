@@ -1200,6 +1200,42 @@ object InnertubeParser {
             .takeIf { it.isNotBlank() }
     }
 
+    fun parseAlbumMixTarget(root: JsonElement): WatchTarget? {
+        val header = HEADER_RENDERERS.firstNotNullOfOrNull { renderer ->
+            collectRenderers(root, renderer).firstOrNull()
+        }
+
+        val mixItem = header?.let { albumHeader ->
+            collectRenderers(albumHeader, "menuNavigationItemRenderer")
+                .firstOrNull { item -> item.o("icon").s("iconType") == "MIX" }
+        }
+        val navigation = mixItem?.o("navigationEndpoint")
+        val endpoint = navigation?.o("watchPlaylistEndpoint")
+            ?: navigation?.o("watchEndpoint")
+        val endpointPlaylistId = endpoint?.s("playlistId")
+
+        if (!endpointPlaylistId.isNullOrBlank()) {
+            return WatchTarget(
+                playlistId = endpointPlaylistId,
+                videoId = endpoint?.s("videoId"),
+                params = endpoint?.s("params")?.let {
+                    java.net.URLDecoder.decode(it, "UTF-8")
+                },
+            )
+        }
+
+        // O endpoint MIX pode faltar em algumas respostas. Nesse caso, o ID
+        // da playlist de áudio é lido do botão de reprodução/canonical do álbum.
+        val albumPlaylistId = parseAlbumPlaylistId(root) ?: return null
+        val rawPlaylistId = albumPlaylistId.removePrefix("VL")
+        val radioPlaylistId = if (rawPlaylistId.startsWith("RDAMPL")) {
+            rawPlaylistId
+        } else {
+            "RDAMPL$rawPlaylistId"
+        }
+        return WatchTarget(playlistId = radioPlaylistId)
+    }
+
     fun parseAlbumSections(root: JsonElement): List<HomeShelf> {
         val contents = root.o("contents")
             .o("twoColumnBrowseResultsRenderer")

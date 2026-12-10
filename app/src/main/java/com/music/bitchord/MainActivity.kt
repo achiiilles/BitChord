@@ -1788,6 +1788,75 @@ private fun BitChordApp(
             }
         }
     }
+    fun startAlbumMix(browseId: String, albumTitle: String) {
+        if (refusedByHost()) return
+        val originalController = controller ?: return
+        val request = ++playRequestGeneration
+        val originalManualQueue = (0 until originalController.mediaItemCount)
+            .map { originalController.getMediaItemAt(it) }
+            .filterNot { it.fromAutoplay }
+            .map { it.mediaId }
+
+        scope.launch {
+            val watchTarget = YtMusicRepository.albumMixTarget(browseId).getOrElse {
+                if (request == playRequestGeneration) {
+                    Toast.makeText(
+                        context,
+                        R.string.couldnt_load_tracks,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return@launch
+            }
+            val songs = YtMusicRepository.watchQueue(watchTarget).getOrElse {
+                if (request == playRequestGeneration) {
+                    Toast.makeText(
+                        context,
+                        R.string.couldnt_load_tracks,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return@launch
+            }
+            if (songs.isEmpty()) {
+                if (request == playRequestGeneration) {
+                    Toast.makeText(
+                        context,
+                        R.string.couldnt_load_tracks,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return@launch
+            }
+            if (request != playRequestGeneration || refusedByHost()) return@launch
+
+            val activeController = controller ?: return@launch
+            val activeManualQueue = (0 until activeController.mediaItemCount)
+                .map { activeController.getMediaItemAt(it) }
+                .filterNot { it.fromAutoplay }
+                .map { it.mediaId }
+            if (activeManualQueue != originalManualQueue) return@launch
+
+            val mixName = context.getString(R.string.album_mix_title, albumTitle)
+            val station = songs.map { song ->
+                song.copy(
+                    radioName = mixName,
+                    playbackSource = mixName,
+                    playbackSourceType = PlaybackSourceType.BROWSE,
+                    playbackSourceId = browseId,
+                )
+            }
+
+            activeController.beginRadioQueue()
+            activeController.playSongs(station, 0)
+            activeController.commitRadioQueue()
+            Toast.makeText(
+                context,
+                context.getString(R.string.album_mix_started, albumTitle),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
     /**
      * A Top Picks card: opens the release, or starts the station behind it.
      *
@@ -5595,6 +5664,18 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onCreateMix = target.browseId
+                    ?.takeIf {
+                        !target.fromCard &&
+                            target.type == BrowseType.ALBUM &&
+                            remote
+                    }
+                    ?.let { albumBrowseId ->
+                        {
+                            browseActions = null
+                            startAlbumMix(albumBrowseId, target.title)
+                        }
+                    },
                 onRemoveFromLibrary = target.browseId
                     ?.takeIf {
                         signedIn &&

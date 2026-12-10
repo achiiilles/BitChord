@@ -292,6 +292,9 @@
     <string name="couldnt_find">Não foi possível encontrar %1$s</string>
     <string name="couldnt_open_link">Não foi possível abrir esse link</string>
     <string name="create_playlist">Criar playlist</string>
+    <string name="create_mix">Criar mix</string>
+    <string name="album_mix_title">Mix de %1$s</string>
+    <string name="album_mix_started">Mix de %1$s iniciado</string>
     <string name="customize_card">Personalizar o cartão</string>
     <string name="customize_card_subtitle">Status, texto e ambos os botões</string>
     <string name="delete">Excluir</string>
