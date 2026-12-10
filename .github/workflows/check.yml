@@ -31,16 +31,9 @@ jobs:
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
           echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
 
-      # The local debug key, so this APK installs over a local dev build and
-      # back. Fork PRs get no secrets; AGP then makes a throwaway key itself.
-      - name: Write the debug keystore
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
-          mkdir -p "$HOME/.android"
-          [ -n "$DEBUG_KEYSTORE_BASE64" ] || exit 0
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+      # Temporary fallback: use Android's default debug key, not the repository secret.
+      - name: Set Android user home for temporary debug key
+        run: echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
 
       - run: chmod +x gradlew
 
