@@ -90,6 +90,9 @@ private const val TAG = "CanvasArtworkPlayer"
  */
 private const val REPAINT_TIMEOUT_MS = 700L
 
+/** Quanto tempo o player espera pelo primeiro quadro enquanto o app está em primeiro plano. */
+private const val FIRST_FRAME_TIMEOUT_MS = 8_000L
+
 /** How long after a clip leaves the screen its player is released — see its onDispose. */
 private const val DEFERRED_RELEASE_MS = 1_000L
 
@@ -156,6 +159,8 @@ internal fun AndroidCanvasArtworkPlayer(
     organicReveal: CanvasOrganicReveal? = null,
     /** Fires once the clip has an actual frame on screen, and again if it drops back to none. */
     onRenderedChanged: (Boolean) -> Unit = {},
+    /** Called after the final playback error or the foreground first-frame timeout. */
+    onPlaybackFailed: () -> Unit = {},
     /** A single frame off the playing clip, for callers that want to re-tint around it. */
     onFrameCaptured: (ImageBitmap) -> Unit = {},
     /**
@@ -259,6 +264,7 @@ internal fun AndroidCanvasArtworkPlayer(
     val currentPresentationAlpha by rememberUpdatedState(presentationAlpha)
     val currentPausedForTransition by rememberUpdatedState(pausedForTransition)
     val reportAspect by rememberUpdatedState(onAspectRatioChanged)
+    val reportPlaybackFailed by rememberUpdatedState(onPlaybackFailed)
     val currentStartPositionMs by rememberUpdatedState(startPositionMs)
     val currentResumeDelayMs by rememberUpdatedState(resumeDelayMs)
     val reportResumed by rememberUpdatedState(onResumed)
@@ -333,6 +339,8 @@ internal fun AndroidCanvasArtworkPlayer(
                 rendered = false
                 if (alternate != null && alternate != url) {
                     url = alternate
+                } else {
+                    reportPlaybackFailed()
                 }
             }
         }
@@ -366,14 +374,12 @@ internal fun AndroidCanvasArtworkPlayer(
         // first frame painted is that still and takes over from it unseen.
         val startAt = currentStartPositionMs
         gate.holdingStill = startAt > 0L
-        if (nowPlaying) {
-            runCatching {
-                player.setMediaItem(item.build(), startAt)
-                player.prepare()
-            }.onFailure { rendered = false }
-        } else {
+        runCatching {
             player.setMediaItem(item.build(), startAt)
             player.prepare()
+        }.onFailure {
+            rendered = false
+            reportPlaybackFailed()
         }
     }
 
@@ -400,6 +406,16 @@ internal fun AndroidCanvasArtworkPlayer(
         // as part of the movement rather than as the clip.
         if (play && afterTransition && currentResumeDelayMs > 0L) delay(currentResumeDelayMs)
         player.playWhenReady = play
+    }
+
+    LaunchedEffect(url, rendered, foreground, pausedForTransition) {
+        if (rendered || !foreground || pausedForTransition) return@LaunchedEffect
+
+        delay(FIRST_FRAME_TIMEOUT_MS)
+
+        if (!rendered && foreground && !pausedForTransition) {
+            reportPlaybackFailed()
+        }
     }
 
     // The frame on screen, kept for the caller to stand in for the clip while
@@ -1275,6 +1291,7 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
         presentationAlpha = spec.presentationAlpha,
         organicReveal = spec.organicReveal,
         onRenderedChanged = spec.onRenderedChanged,
+        onPlaybackFailed = spec.onPlaybackFailed,
         onFrameCaptured = spec.onFrameCaptured,
         refreshFrameEveryMs = spec.refreshFrameEveryMs,
         frameCapturePx = spec.frameCapturePx,

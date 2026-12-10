@@ -699,18 +699,29 @@ fun DetailScreen(
             },
         )
     }
+    var canvasLookupFinished by remember(page.browseId) {
+        mutableStateOf(!canvasEnabled || page.type != BrowseType.ALBUM)
+    }
+    var failedPortraitCanvasUrl by remember(page.browseId) {
+        mutableStateOf<String?>(null)
+    }
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
         // An artist's clip is set below, by the lookup that finds it.
         if (isArtist) return@LaunchedEffect
         if (!canvasEnabled || page.type != BrowseType.ALBUM) {
             canvas = null
+            canvasLookupFinished = true
+            failedPortraitCanvasUrl = null
             return@LaunchedEffect
         }
+        canvasLookupFinished = false
+        failedPortraitCanvasUrl = null
         // As on the player: the credit fills in once the tracks load, so this
         // can run twice. Keep a clip that is already playing if the second
         // pass comes back empty.
         if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
         canvas = CanvasRepository.canvasForAlbum(page.title, credit, requirePortrait = true) ?: canvas
+        canvasLookupFinished = true
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
     val artistVideo = appleArt?.videoUrl
@@ -783,6 +794,9 @@ fun DetailScreen(
                         page = page,
                         palette = palette,
                         canvas = visibleCanvas,
+                        canvasLookupFinished = canvasLookupFinished,
+                        failedPortraitCanvasUrl = failedPortraitCanvasUrl,
+                        onCanvasPlaybackFailed = { failedPortraitCanvasUrl = it },
                         artHeight = maxWidth * (4f / 3f),
                         listState = listState,
                         modifier = Modifier.matchParentSize(),
@@ -2315,6 +2329,9 @@ private fun AlbumArtworkBackground(
     page: DetailPage,
     palette: ArtworkPalette,
     canvas: CanvasArtwork?,
+    canvasLookupFinished: Boolean,
+    failedPortraitCanvasUrl: String?,
+    onCanvasPlaybackFailed: (String) -> Unit,
     artHeight: Dp,
     listState: LazyListState,
     modifier: Modifier = Modifier,
@@ -2336,6 +2353,8 @@ private fun AlbumArtworkBackground(
             artwork.copy(url = portraitUrl, fallbackUrl = null)
         }
     }
+    val showSquareArtwork = canvasLookupFinished &&
+        (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl)
 
     Box(modifier.clipToBounds()) {
         if (!reduceDynamicBlur && backdropRequest != null) {
@@ -2384,42 +2403,65 @@ private fun AlbumArtworkBackground(
                     )
                 },
         ) {
-            AsyncImage(
-                model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
-                contentDescription = page.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(palette.elevated)
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                    val progress = i / FADE_CURVE_STOPS.toFloat()
-                                    val position = 0.78f + (0.96f - 0.78f) * progress
-                                    position to Color.Black.copy(
-                                        alpha = 1f - smootherStep(progress),
-                                    )
-                                },
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            )
-
-            portraitCanvas?.let { clip ->
-                CanvasArtworkPlayer(
-                    canvas = clip,
-                    isPlaying = true,
-                    bottomFade = ALBUM_BACKDROP_FADE_FRACTION,
-                    modifier = Modifier.matchParentSize(),
-                    maxVideoWidthPx = 810,
-                    maxVideoHeightPx = 1080,
+            if (showSquareArtwork) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = PAGE_GUTTER)
+                        .padding(top = topBarContentPadding())
+                        .aspectRatio(1f)
+                        .clip(SLEEVE_SHAPE)
+                        .background(palette.elevated),
+                ) {
+                    AsyncImage(
+                        model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                        contentDescription = page.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            } else {
+                AsyncImage(
+                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    contentDescription = page.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(palette.elevated)
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                        val progress = i / FADE_CURVE_STOPS.toFloat()
+                                        val position = 0.78f + (0.96f - 0.78f) * progress
+                                        position to Color.Black.copy(
+                                            alpha = 1f - smootherStep(progress),
+                                        )
+                                    },
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
                 )
+
+                portraitCanvas
+                    ?.takeUnless { it.url == failedPortraitCanvasUrl }
+                    ?.let { clip ->
+                        CanvasArtworkPlayer(
+                            canvas = clip,
+                            isPlaying = true,
+                            bottomFade = ALBUM_BACKDROP_FADE_FRACTION,
+                            modifier = Modifier.matchParentSize(),
+                            maxVideoWidthPx = 810,
+                            maxVideoHeightPx = 1080,
+                            onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
+                        )
+                    }
             }
         }
     }

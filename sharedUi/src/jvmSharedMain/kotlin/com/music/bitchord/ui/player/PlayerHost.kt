@@ -419,6 +419,7 @@ class CanvasVideoSpec(
     val portraitRevealBounds: IntSize,
     val presentationAlpha: () -> Float,
     val onRenderedChanged: (Boolean) -> Unit,
+    val onPlaybackFailed: () -> Unit = {},
     val onFrameCaptured: (ImageBitmap) -> Unit,
     val refreshFrameEveryMs: Long?,
     val frameCapturePx: Int,
@@ -468,6 +469,8 @@ fun CanvasArtworkPlayer(
     portraitRevealBounds: IntSize = IntSize.Zero,
     presentationAlpha: () -> Float = { 1f },
     onRenderedChanged: (Boolean) -> Unit = {},
+    /** Chamado quando a reprodução termina em falha ou não renderiza o primeiro quadro. */
+    onPlaybackFailed: () -> Unit = {},
     onFrameCaptured: (ImageBitmap) -> Unit = {},
     refreshFrameEveryMs: Long? = null,
     /**
@@ -510,6 +513,7 @@ fun CanvasArtworkPlayer(
             portraitRevealBounds = portraitRevealBounds,
             presentationAlpha = presentationAlpha,
             onRenderedChanged = onRenderedChanged,
+            onPlaybackFailed = onPlaybackFailed,
             onFrameCaptured = onFrameCaptured,
             refreshFrameEveryMs = refreshFrameEveryMs,
             frameCapturePx = frameCapturePx,
