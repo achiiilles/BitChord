@@ -1555,9 +1555,6 @@ private fun ReleaseHeader(
                 .size(44.dp)
                 .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
                 .clip(CircleShape)
-                .background(palette.accent, CircleShape)
-                .liquidGlassRim(CircleShape)
-                .border(1.dp, palette.onAccent.copy(alpha = 0.18f), CircleShape)
                 .clickable(
                     enabled = albumActionEnabled,
                     onClickLabel = albumActionLabel,
@@ -1589,14 +1586,14 @@ private fun ReleaseHeader(
                     "add" -> Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = palette.onAccent,
+                        tint = palette.accent,
                         modifier = Modifier.size(30.dp),
                     )
 
                     "download" -> Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = null,
-                        tint = palette.onAccent,
+                        tint = palette.accent,
                         modifier = Modifier.size(30.dp),
                     )
 
@@ -1611,20 +1608,20 @@ private fun ReleaseHeader(
                                     progress = { progress.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.onAccent,
+                                    color = palette.accent,
                                 )
                             } else {
                                 CircularProgressIndicator(
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.onAccent,
+                                    color = palette.accent,
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.onAccent),
+                                    .background(palette.accent),
                             )
                         }
                     }
@@ -1632,7 +1629,7 @@ private fun ReleaseHeader(
                     else -> Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = palette.onAccent,
+                        tint = palette.accent,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -1676,8 +1673,6 @@ private fun ReleaseHeader(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(palette.accent, CircleShape)
-                    .border(1.dp, palette.onAccent.copy(alpha = 0.18f), CircleShape)
                     .clickable {
                         haptics.play(Haptic.Resume)
                         onShuffle()
@@ -1687,7 +1682,7 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = BitChordIcons.Shuffle,
                     contentDescription = stringResource(R.string.shuffle),
-                    tint = palette.onAccent,
+                    tint = palette.accent,
                     modifier = Modifier.size(26.dp),
                 )
             }
