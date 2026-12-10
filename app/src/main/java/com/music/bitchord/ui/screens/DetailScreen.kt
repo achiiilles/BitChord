@@ -1054,7 +1054,7 @@ Box(
             Brush.verticalGradient(
                 colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                     val progress = i / FADE_CURVE_STOPS.toFloat()
-                    val position = 0.46f + (1f - 0.46f) * progress
+                    val position = 0.78f + (0.96f - 0.78f) * progress
                     position to backgroundColor.copy(alpha = smootherStep(progress))
                 },
             )
