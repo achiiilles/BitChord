@@ -225,6 +225,8 @@ internal fun AndroidCanvasArtworkPlayer(
     onStillCaptured: (ImageBitmap?, Long) -> Unit = { _, _ -> },
     onResumed: () -> Unit = {},
     nowPlaying: Boolean = false,
+    maxVideoWidthPx: Int? = null,
+    maxVideoHeightPx: Int? = null,
 ) {
     val context = LocalContext.current
 
@@ -260,7 +262,13 @@ internal fun AndroidCanvasArtworkPlayer(
     val gate = remember { ResumeGate() }
 
     val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown) else null
-    val player = if (nowPlaying) owned?.player ?: return else remember { newCanvasDecoder(context) }
+    val player = if (nowPlaying) {
+        owned?.player ?: return
+    } else {
+        remember(maxVideoWidthPx, maxVideoHeightPx) {
+            newCanvasDecoder(context, maxVideoWidthPx, maxVideoHeightPx)
+        }
+    }
 
     fun confirmTextureFrame(surface: SurfaceTexture): Boolean {
         if (owned?.closed == true) return false
@@ -1098,7 +1106,11 @@ internal fun mimeTypeOf(url: String): String? {
 }
 
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
-internal fun newCanvasDecoder(context: Context): ExoPlayer {
+internal fun newCanvasDecoder(
+    context: Context,
+    maxVideoWidthPx: Int? = null,
+    maxVideoHeightPx: Int? = null,
+): ExoPlayer {
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
@@ -1109,7 +1121,12 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
+            .apply {
+                CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate)
+                if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
+                    setMaxVideoSize(maxVideoWidthPx, maxVideoHeightPx)
+                }
+            }
             .build()
         return player
     } catch (e: Exception) {
@@ -1172,6 +1189,8 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
         onStillCaptured = spec.onStillCaptured,
         onResumed = spec.onResumed,
         nowPlaying = spec.nowPlaying,
+        maxVideoWidthPx = spec.maxVideoWidthPx,
+        maxVideoHeightPx = spec.maxVideoHeightPx,
     )
 }
 

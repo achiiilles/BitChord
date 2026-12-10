@@ -434,6 +434,8 @@ class CanvasVideoSpec(
     val onResumed: () -> Unit,
     val nowPlaying: Boolean = false,
     val organicReveal: CanvasOrganicReveal? = null,
+    val maxVideoWidthPx: Int? = null,
+    val maxVideoHeightPx: Int? = null,
 )
 
 /** Audio-clock coverage, independent of the video slot's presentation alpha. */
@@ -495,6 +497,8 @@ fun CanvasArtworkPlayer(
     nowPlaying: Boolean = false,
     /** Optional spatial reveal for a compatible incoming slot. */
     organicReveal: CanvasOrganicReveal? = null,
+    maxVideoWidthPx: Int? = null,
+    maxVideoHeightPx: Int? = null,
 ) {
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(
@@ -521,6 +525,8 @@ fun CanvasArtworkPlayer(
             onResumed = onResumed,
             nowPlaying = nowPlaying,
             organicReveal = organicReveal,
+            maxVideoWidthPx = maxVideoWidthPx,
+            maxVideoHeightPx = maxVideoHeightPx,
         ),
         modifier,
     )

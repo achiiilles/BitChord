@@ -1037,6 +1037,8 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
         canvas = clip,
         isPlaying = true,
         modifier = Modifier.matchParentSize(),
+        maxVideoWidthPx = 810,
+        maxVideoHeightPx = 1080,
     )
         }
 
