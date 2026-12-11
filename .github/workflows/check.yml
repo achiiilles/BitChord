@@ -31,9 +31,63 @@ jobs:
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
           echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
 
-      # Temporary fallback: use Android's default debug key, not the repository secret.
-      - name: Set Android user home for temporary debug key
-        run: echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+      - name: Restore and validate persistent debug keystore
+        if: github.event_name != 'pull_request'
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEYSTORE_TYPE: ${{ secrets.DEBUG_KEYSTORE_TYPE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEBUG_KEYSTORE_BASE64:-}" || -z "${DEBUG_KEYSTORE_PASSWORD:-}" || -z "${DEBUG_KEY_PASSWORD:-}" || -z "${DEBUG_KEY_ALIAS:-}" || -z "${DEBUG_KEYSTORE_TYPE:-}" ]]; then
+            echo "::error::Missing one or more required debug-signing Actions secrets. No APK was built."
+            exit 1
+          fi
+
+          case "$DEBUG_KEYSTORE_TYPE" in
+            JKS|PKCS12) ;;
+            *) echo "::error::DEBUG_KEYSTORE_TYPE must be JKS or PKCS12."; exit 1 ;;
+          esac
+
+          umask 077
+          mkdir -p "$RUNNER_TEMP/bitchord-signing"
+          store="$RUNNER_TEMP/bitchord-signing/debug.keystore"
+          list_file="$RUNNER_TEMP/bitchord-signing/list.txt"
+          csr_file="$RUNNER_TEMP/bitchord-signing/check.csr"
+
+          if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$store"; then
+            echo "::error::DEBUG_KEYSTORE_BASE64 could not be decoded. No APK was built."
+            exit 1
+          fi
+          chmod 600 "$store"
+
+          if ! keytool -list -v \
+            -keystore "$store" \
+            -storetype "$DEBUG_KEYSTORE_TYPE" \
+            -storepass:env DEBUG_KEYSTORE_PASSWORD \
+            -alias "$DEBUG_KEY_ALIAS" > "$list_file" 2>&1; then
+            echo "::error::The stored keystore failed validation for the configured type, password, or alias. No APK was built."
+            exit 1
+          fi
+
+          if ! keytool -certreq \
+            -keystore "$store" \
+            -storetype "$DEBUG_KEYSTORE_TYPE" \
+            -storepass:env DEBUG_KEYSTORE_PASSWORD \
+            -keypass:env DEBUG_KEY_PASSWORD \
+            -alias "$DEBUG_KEY_ALIAS" \
+            -file "$csr_file" > /dev/null 2>&1; then
+            echo "::error::The private-key entry failed validation. Check the alias and key password. No APK was built."
+            exit 1
+          fi
+
+          grep -E '^(Keystore type|Alias name|Entry type|SHA256):' "$list_file" || true
+          rm -f "$list_file" "$csr_file"
+          printf 'DEBUG_KEYSTORE_FILE=%s\n' "$store" >> "$GITHUB_ENV"
+          echo "Persistent debug key validated."
 
       - run: chmod +x gradlew
 
@@ -41,9 +95,17 @@ jobs:
         run: ./gradlew testDevDebugUnitTest
 
       - name: Build the dev APK
+        if: github.event_name != 'pull_request'
+        env:
+          BITCHORD_REQUIRE_DEBUG_SIGNING: "true"
+          DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEYSTORE_TYPE: ${{ secrets.DEBUG_KEYSTORE_TYPE }}
         run: ./gradlew assembleDevDebug
 
       - name: Upload the dev APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: bitchord-dev-debug

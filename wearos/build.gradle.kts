@@ -73,6 +73,34 @@ android {
                 keyPassword = signing.getProperty("keyPassword")
             }
         }
+        if (System.getenv("BITCHORD_REQUIRE_DEBUG_SIGNING") == "true") {
+            val debugStorePath = System.getenv("DEBUG_KEYSTORE_FILE")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("DEBUG_KEYSTORE_FILE is required for CI debug APKs.")
+            val debugStorePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("DEBUG_KEYSTORE_PASSWORD is required for CI debug APKs.")
+            val debugKeyPassword = System.getenv("DEBUG_KEY_PASSWORD")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("DEBUG_KEY_PASSWORD is required for CI debug APKs.")
+            val debugKeyAlias = System.getenv("DEBUG_KEY_ALIAS")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("DEBUG_KEY_ALIAS is required for CI debug APKs.")
+            val debugStoreType = System.getenv("DEBUG_KEYSTORE_TYPE")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("DEBUG_KEYSTORE_TYPE is required for CI debug APKs.")
+            val debugStore = rootProject.file(debugStorePath)
+            if (!debugStore.isFile) {
+                throw GradleException("Persistent debug keystore file was not restored.")
+            }
+            create("persistentDebug") {
+                storeFile = debugStore
+                storePassword = debugStorePassword
+                keyAlias = debugKeyAlias
+                keyPassword = debugKeyPassword
+                storeType = debugStoreType
+            }
+        }
     }
 
     buildTypes {
@@ -85,6 +113,9 @@ android {
          */
         debug {
             if (betaSuffix.isNotEmpty()) versionNameSuffix = "-$betaSuffix"
+            if (System.getenv("BITCHORD_REQUIRE_DEBUG_SIGNING") == "true") {
+                signingConfig = signingConfigs.getByName("persistentDebug")
+            }
             val debuggable = providers.gradleProperty("bitchord.wearDebuggable").orNull == "true"
             isDebuggable = debuggable
             isMinifyEnabled = !debuggable
