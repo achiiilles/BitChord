@@ -1774,7 +1774,6 @@ private fun ReleaseHeader(
             size = 60.dp,
             iconScale = 0.60f,
             containerColor = palette.onBackground,
-            iconColor = if (palette.onBackground == Color.Black) Color.White else Color.Black,
         )
         return@Row
     }
