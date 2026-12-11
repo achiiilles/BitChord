@@ -37,6 +37,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -4179,6 +4180,13 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
+
+                // Extracted from BitChordApp proper: the function was over the
+                // JVM's 64KB method limit. A local function keeps this whole
+                // stretch (top fade, bars, player sheet) in its own method
+                // while still seeing every local it captured, in place.
+                @Composable
+                fun BoxScope.appChrome() {
                 if (
                     route == null &&
                     detailActiveShelf == null &&
@@ -4763,6 +4771,13 @@ private fun BitChordApp(
 
         }
 
+                }
+
+                appChrome()
+
+                // Same extraction for the sheets/dialogs stretch below.
+                @Composable
+                fun BoxScope.appSheets() {
         val playerRaised = showNowPlaying && playerSong != null
 
         // ---- The page's still, for a menu hung over it ----
@@ -6664,6 +6679,9 @@ private fun BitChordApp(
             )
         }
 
+                }
+
+                appSheets()
     }
 }
 
