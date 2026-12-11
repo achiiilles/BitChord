@@ -1154,10 +1154,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = ABOUT_GUTTER)
-                        .then(
-                            if (usaTextoBranco) Modifier.vibrantChrome(enabled = true) else Modifier,
-                        ),
+                        .padding(horizontal = ABOUT_GUTTER),
                     contentAlignment = Alignment.BottomStart,
                 ) {
                 val textMeasurer = rememberTextMeasurer()
@@ -1247,7 +1244,10 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp, max = 84.dp),
+                            .heightIn(min = 48.dp, max = 84.dp)
+                            .then(
+                                if (usaTextoBranco) Modifier.vibrantChrome(enabled = true) else Modifier,
+                            ),
                     )
                 }
 
@@ -1255,7 +1255,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     Text(
                         text = page.title,
                         style = titleStyle.copy(fontSize = titleFontSize),
-                        color = if (usaTextoBranco) Color(0xFFB0B0B0) else secondaryTextColor,
+                        color = textColor,
                     )
                 }
             }
