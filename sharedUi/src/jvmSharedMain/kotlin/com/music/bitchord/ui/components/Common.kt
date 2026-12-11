@@ -667,6 +667,7 @@ private fun SongRowContent(
                         color = titleColor,
                         badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
                         badgeModifier = artistChromeModifier,
+                        badgeAfterTitle = compactAlbumTracklist,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(5.dp))
@@ -679,6 +680,7 @@ private fun SongRowContent(
                     color = titleColor,
                     badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
                     badgeModifier = artistChromeModifier,
+                    badgeAfterTitle = compactAlbumTracklist,
                 )
             }
             if (!compactAlbumTracklist || hasSubtitle) {

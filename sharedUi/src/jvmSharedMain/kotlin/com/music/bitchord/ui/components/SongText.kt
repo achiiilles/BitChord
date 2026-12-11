@@ -47,14 +47,15 @@ fun Modifier.thumbnailBorder(shape: Shape): Modifier = composed {
 }
 
 /**
- * A song title with the catalogue-standard explicit badge before it, so the
- * mark sits in the same place on every row however long the title runs.
+ * A song title with its explicit badge before it by default. Album track rows
+ * may place the badge after the title without changing where the title starts.
  *
  * The badge is drawn in the secondary line's colour — the artist's — rather
  * than the title's, as Apple Music draws it; [badgeColor] is that colour. With
  * [fadeOverflow] a title too long for its line fades out at its end, as Apple's
- * players let it, rather than ending in an ellipsis, as its lists do. Either
- * way the badge keeps its place ahead of whatever of the title is shown.
+ * players let it, rather than ending in an ellipsis, as its lists do.
+ * [badgeAfterTitle] keeps the same 6.dp gap and reserves room for the badge so
+ * a long title keeps its existing single-line overflow behavior.
  */
 @Composable
 fun ExplicitSongTitle(
@@ -65,14 +66,23 @@ fun ExplicitSongTitle(
     badgeColor: Color = color,
     fadeOverflow: Boolean = false,
     badgeModifier: Modifier = Modifier,
+    badgeAfterTitle: Boolean = false,
 ) {
+    val hasExplicitBadge = song.isExplicit == true
+
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (song.isExplicit == true) {
+        if (hasExplicitBadge && !badgeAfterTitle) {
             ExplicitBadge(badgeColor, modifier = badgeModifier)
             Spacer(Modifier.width(6.dp))
         }
+
         if (fadeOverflow) {
-            FadingLine(text = song.title, style = style, color = color, modifier = Modifier.weight(1f, fill = false))
+            FadingLine(
+                text = song.title,
+                style = style,
+                color = color,
+                modifier = Modifier.weight(1f, fill = false),
+            )
         } else {
             Text(
                 text = song.title,
@@ -82,6 +92,11 @@ fun ExplicitSongTitle(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+        }
+
+        if (hasExplicitBadge && badgeAfterTitle) {
+            Spacer(Modifier.width(6.dp))
+            ExplicitBadge(badgeColor, modifier = badgeModifier)
         }
     }
 }
