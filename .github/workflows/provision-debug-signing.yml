@@ -1,0 +1,112 @@
+name: Provision persistent debug signing key
+
+on:
+  push:
+    branches:
+      - 'Página-do-album'
+    paths:
+      - '.github/workflows/provision-debug-signing.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate, validate, and encrypt signing secrets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/bitchord-signing.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          store="$work/debug.keystore"
+          password="$(openssl rand -base64 36 | tr -d '\n')"
+          if [[ -z "$password" ]]; then
+            echo '::error::Could not generate the signing key; no credential values were printed.'
+            exit 1
+          fi
+
+          if ! (
+            export DEBUG_KEYSTORE_PASSWORD="$password"
+            export DEBUG_KEY_PASSWORD="$password"
+            keytool -genkeypair -noprompt \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storetype PKCS12 -keystore "$store" \
+              -dname 'CN=BitChord Debug,O=BitChord,C=US' \
+              -storepass:env DEBUG_KEYSTORE_PASSWORD \
+              -keypass:env DEBUG_KEY_PASSWORD \
+              >"$work/keygen.log" 2>&1
+            keytool -list \
+              -keystore "$store" -storetype PKCS12 \
+              -storepass:env DEBUG_KEYSTORE_PASSWORD \
+              -alias androiddebugkey \
+              >"$work/list.log" 2>&1
+            keytool -certreq \
+              -keystore "$store" -storetype PKCS12 \
+              -storepass:env DEBUG_KEYSTORE_PASSWORD \
+              -keypass:env DEBUG_KEY_PASSWORD \
+              -alias androiddebugkey -file "$work/check.csr" \
+              >"$work/certreq.log" 2>&1
+          ); then
+            echo '::error::Key generation or local validation failed; no credential values were printed.'
+            exit 1
+          fi
+
+          base64 --wrap=0 "$store" > "$work/keystore.base64"
+          printf '%s' "$password" > "$work/store.password"
+          printf '%s' "$password" > "$work/key.password"
+          printf '%s' 'androiddebugkey' > "$work/key.alias"
+          printf '%s' 'PKCS12' > "$work/store.type"
+
+          key_id_before="$(gh api "repos/$GITHUB_REPOSITORY/actions/secrets/public-key" --jq '.key_id' 2>"$work/key-before.err")" || {
+            echo '::error::Could not read the repository encryption key; no credential values were printed.'
+            exit 1
+          }
+
+          encrypt_secret() {
+            local name="$1"
+            local source="$2"
+            if ! gh secret set "$name" --app actions --no-store --repo "$GITHUB_REPOSITORY" \
+              < "$source" > "$work/encrypted.$name" 2> "$work/gh.err"; then
+              echo "::error::Encryption failed for secret name $name; no credential values were printed."
+              return 1
+            fi
+            if [[ ! -s "$work/encrypted.$name" ]]; then
+              echo "::error::Encryption returned no ciphertext for $name; no credential values were printed."
+              return 1
+            fi
+          }
+
+          encrypt_secret DEBUG_KEYSTORE_BASE64 "$work/keystore.base64"
+          encrypt_secret DEBUG_KEYSTORE_PASSWORD "$work/store.password"
+          encrypt_secret DEBUG_KEY_PASSWORD "$work/key.password"
+          encrypt_secret DEBUG_KEY_ALIAS "$work/key.alias"
+          encrypt_secret DEBUG_KEYSTORE_TYPE "$work/store.type"
+
+          key_id_after="$(gh api "repos/$GITHUB_REPOSITORY/actions/secrets/public-key" --jq '.key_id' 2>"$work/key-after.err")" || {
+            echo '::error::Could not confirm the repository encryption key; no credential values were printed.'
+            exit 1
+          }
+          if [[ "$key_id_before" != "$key_id_after" ]]; then
+            echo '::error::The repository encryption key changed during this run; no ciphertext was published.'
+            exit 1
+          fi
+
+          printf 'KEY_ID=%s\n' "$key_id_after"
+          for name in DEBUG_KEYSTORE_BASE64 DEBUG_KEYSTORE_PASSWORD DEBUG_KEY_PASSWORD DEBUG_KEY_ALIAS DEBUG_KEYSTORE_TYPE; do
+            printf 'CIPHERTEXT_%s=' "$name"
+            tr -d '\r\n' < "$work/encrypted.$name"
+            printf '\n'
+          done
