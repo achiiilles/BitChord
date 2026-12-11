@@ -924,6 +924,9 @@ fun DetailScreen(
                             song = rowSong,
                             compactAlbumTracklist = numbered,
                             artistMetadataChrome = numbered,
+                            trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
+                            trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
+                            trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
                             onClick = {
                                 onSongClick(queue, position)
                             },
@@ -1018,6 +1021,7 @@ fun DetailScreen(
                             null
                         },
                         horizontalPadding = ARTIST_CONTENT_GUTTER,
+                        titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
                     )
                     val carouselState = rememberLazyListState()
                     LazyRow(
@@ -1035,6 +1039,8 @@ fun DetailScreen(
                                 modifier = Modifier.width(
                                     if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH
                                 ),
+                                titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
+                                subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
                             )
                         }
                     }
@@ -1191,6 +1197,7 @@ Column {
 Text(
         text = credit,
         fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
         color = secondaryTextColor,
         modifier = Modifier.let { m ->
             val selectedArtist = artist
@@ -1234,6 +1241,7 @@ Spacer(Modifier.height(6.dp))
                     Text(
                         text = metaText,
                         fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
                         color = secondaryTextColor,
                     )
                 }
@@ -1796,6 +1804,8 @@ private fun ReleaseHeader(
                     palette = palette,
                     horizontalPadding = ABOUT_GUTTER,
                     showTitle = false,
+                    descriptionFontWeight = FontWeight.Medium,
+                    moreFontWeight = FontWeight.SemiBold,
                 )
                 albumDescription?.let { description ->
                     Text(
@@ -2755,6 +2765,8 @@ private fun AboutSection(
     palette: ArtworkPalette,
     horizontalPadding: Dp = ABOUT_GUTTER,
     showTitle: Boolean = true,
+    descriptionFontWeight: FontWeight? = null,
+    moreFontWeight: FontWeight? = null,
     /** Drawn under the text. */
     stats: (@Composable () -> Unit)? = null,
     /** Drawn last, under the stats. */
@@ -2794,7 +2806,7 @@ Box(
     Text(
         text = text,
         style = MaterialTheme.typography.bodyLarge,
-        fontWeight = FontWeight. SemiBold,
+        fontWeight = descriptionFontWeight ?: FontWeight. SemiBold,
         color = palette.onBackgroundVariant,
         maxLines = if (expanded) Int.MAX_VALUE else 2,
         overflow = TextOverflow. Ellipsis,
@@ -2856,7 +2868,7 @@ Box(
                 text = if (expanded) stringResource(R.string.less)
                        else stringResource(R.string.more).uppercase(),
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight. Bold,
+                fontWeight = moreFontWeight ?: FontWeight. Bold,
                 color = palette.onBackgroundVariant,
                 modifier = Modifier
                     .background(palette.background)
@@ -2912,6 +2924,7 @@ private fun SectionHeading(
     palette: ArtworkPalette,
     onShowAll: (() -> Unit)? = null,
     horizontalPadding: Dp = PAGE_GUTTER,
+    titleFontWeight: FontWeight? = null,
 ) {
     Row(
         modifier = Modifier
@@ -2928,6 +2941,7 @@ private fun SectionHeading(
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium,
+            fontWeight = titleFontWeight,
             color = palette.onBackground,
             modifier = Modifier.weight(1f, fill = false),
         )
@@ -3269,6 +3283,8 @@ private fun SectionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
     onLongPress: (() -> Unit)? = null,
+    titleFontWeight: FontWeight? = null,
+    subtitleFontWeight: FontWeight? = null,
 ) {
     // An artist's Videos shelf: widescreen, as on the web player.
     if (item.isVideo) {
@@ -3301,6 +3317,7 @@ private fun SectionCard(
         Text(
             text = item.title,
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = titleFontWeight,
             color = palette.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -3308,6 +3325,7 @@ private fun SectionCard(
         Text(
             text = item.subtitle,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = subtitleFontWeight,
             color = palette.onBackgroundVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

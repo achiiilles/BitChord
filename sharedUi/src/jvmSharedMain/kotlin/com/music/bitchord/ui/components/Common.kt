@@ -346,6 +346,9 @@ fun SongRow(
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
+    trackTitleFontWeight: FontWeight? = null,
+    trackSubtitleFontWeight: FontWeight? = null,
+    trackNumberFontWeight: FontWeight? = null,
     trackTitleColor: Color? = null,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
@@ -376,6 +379,9 @@ fun SongRow(
             alignAlbumTrackTrailing = alignAlbumTrackTrailing,
             compactAlbumTracklist = compactAlbumTracklist,
             artistMetadataChrome = artistMetadataChrome,
+            trackTitleFontWeight = trackTitleFontWeight,
+            trackSubtitleFontWeight = trackSubtitleFontWeight,
+            trackNumberFontWeight = trackNumberFontWeight,
             trackTitleColor = trackTitleColor,
             trailing = trailing,
         )
@@ -522,6 +528,9 @@ private fun SongRowContent(
     alignAlbumTrackTrailing: Boolean = false,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
+    trackTitleFontWeight: FontWeight? = null,
+    trackSubtitleFontWeight: FontWeight? = null,
+    trackNumberFontWeight: FontWeight? = null,
     trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -566,6 +575,9 @@ private fun SongRowContent(
     } else {
         Modifier
     }
+    val trackTitleStyle = trackTitleFontWeight?.let {
+        MaterialTheme.typography.titleMedium.copy(fontWeight = it)
+    } ?: MaterialTheme.typography.titleMedium
     Row(
         modifier = modifier
             .then(
@@ -612,6 +624,7 @@ private fun SongRowContent(
                     Text(
                         text = "$trackNumber",
                         style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = trackNumberFontWeight,
                         color = subtitleColor,
                         maxLines = 1,
                     )
@@ -650,7 +663,7 @@ private fun SongRowContent(
                 ) {
                     ExplicitSongTitle(
                         song = song,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = trackTitleStyle,
                         color = titleColor,
                         badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
                         badgeModifier = artistChromeModifier,
@@ -662,7 +675,7 @@ private fun SongRowContent(
             } else {
                 ExplicitSongTitle(
                     song = song,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = trackTitleStyle,
                     color = titleColor,
                     badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
                     badgeModifier = artistChromeModifier,
@@ -697,6 +710,7 @@ private fun SongRowContent(
                     Text(
                         text = subtitleText,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = trackSubtitleFontWeight,
                         color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
