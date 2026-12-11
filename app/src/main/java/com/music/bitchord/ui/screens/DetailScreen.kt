@@ -951,7 +951,7 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
-                            trackTitleColor = palette.accent.takeIf { numbered },
+                            trackTitleColor = palette.onBackground.takeIf { numbered },
                             alignAlbumTrackTrailing = numbered,
                             searchPlayingStyle = true,
                         )
@@ -1106,6 +1106,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
         }
     }
 }
+    val usaTemaEscuro = textColor == Color.White
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -1142,7 +1143,9 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = ABOUT_GUTTER)
-                        .vibrantChrome(enabled = true),
+                        .then(
+                            if (usaTemaEscuro) Modifier.vibrantChrome(enabled = true) else Modifier,
+                        ),
                     contentAlignment = Alignment.BottomStart,
                 ) {
                 val textMeasurer = rememberTextMeasurer()
@@ -1194,7 +1197,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                 Text(
                     text = page.title,
                     style = titleStyle.copy(fontSize = titleFontSize),
-                    color = Color(0xFFB0B0B0),
+                    color = if (usaTemaEscuro) Color(0xFFB0B0B0) else secondaryTextColor,
                 )
             }
 }
@@ -1263,8 +1266,8 @@ Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isExplicit && meta.isNotBlank()) {
                         ExplicitBadge(
-                            color = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.additiveChrome(enabled = true),
+                            color = if (usaTemaEscuro) Color.White.copy(alpha = 0.55f) else secondaryTextColor,
+                            modifier = if (usaTemaEscuro) Modifier.additiveChrome(enabled = true) else Modifier,
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -1571,6 +1574,10 @@ private fun ReleaseHeader(
     if (page.browseId.startsWith("local:")) {
         val localAlbumAccent = palette.accent.takeIf { page.type == BrowseType.ALBUM }
         val localAlbumOnAccent = palette.onAccent.takeIf { page.type == BrowseType.ALBUM }
+        val localAlbumPlayFill = palette.onBackground.takeIf { page.type == BrowseType.ALBUM }
+        val localAlbumPlayContent = localAlbumPlayFill?.let { fill ->
+            if (fill == Color.Black) Color.White else Color.Black
+        }
         ActionPill(
             icon = BitChordIcons. Play,
             label = stringResource(R.string.play),
@@ -1578,8 +1585,8 @@ private fun ReleaseHeader(
             filled = true,
             size = RELEASE_SIDE_BUTTON,
             modifier = Modifier.weight(1f),
-            actionContainerColor = localAlbumAccent,
-            actionContentColor = localAlbumOnAccent,
+            actionContainerColor = localAlbumPlayFill,
+            actionContentColor = localAlbumPlayContent,
         )
         ActionPill(
             icon = BitChordIcons. Shuffle,
@@ -1589,7 +1596,7 @@ private fun ReleaseHeader(
             size = RELEASE_SIDE_BUTTON,
             modifier = Modifier.weight(1f),
             actionContainerColor = localAlbumAccent?.copy(alpha = 0.16f),
-            actionContentColor = localAlbumAccent,
+            actionContentColor = if (page.type == BrowseType.ALBUM) palette.onBackground else localAlbumAccent,
         )
         onDownloadAll?.let {
             CircleIconButton(
@@ -1598,7 +1605,7 @@ private fun ReleaseHeader(
                 onClick = it,
                 size = RELEASE_SIDE_BUTTON,
                 containerColor = localAlbumAccent?.copy(alpha = 0.16f),
-                contentColor = localAlbumAccent,
+                contentColor = if (page.type == BrowseType.ALBUM) palette.onBackground else localAlbumAccent,
             )
         }
         return@Row
@@ -1662,14 +1669,14 @@ private fun ReleaseHeader(
                     "add" -> Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = palette.onBackground,
                         modifier = Modifier.size(30.dp),
                     )
 
                     "download" -> Icon(
                         imageVector = SfIcons.Download,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = palette.onBackground,
                         modifier = Modifier.size(30.dp),
                     )
 
@@ -1684,20 +1691,20 @@ private fun ReleaseHeader(
                                     progress = { progress.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.accent,
+                                    color = palette.onBackground,
                                 )
                             } else {
                                 CircularProgressIndicator(
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 2.dp,
-                                    color = palette.accent,
+                                    color = palette.onBackground,
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.accent),
+                                    .background(palette.onBackground),
                             )
                         }
                     }
@@ -1705,7 +1712,7 @@ private fun ReleaseHeader(
                     else -> Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = palette.onBackground,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -1754,7 +1761,7 @@ private fun ReleaseHeader(
             Icon(
                 imageVector = BitChordIcons.Shuffle,
                 contentDescription = stringResource(R.string.shuffle),
-                tint = palette.accent,
+                tint = palette.onBackground,
                 modifier = Modifier.size(26.dp),
             )
         }
@@ -1764,8 +1771,8 @@ private fun ReleaseHeader(
             isPlaying = isPlaying,
             size = 60.dp,
             iconScale = 0.60f,
-            containerColor = palette.accent,
-            iconColor = palette.onAccent,
+            containerColor = palette.onBackground,
+            iconColor = if (palette.onBackground == Color.Black) Color.White else Color.Black,
         )
         return@Row
     }

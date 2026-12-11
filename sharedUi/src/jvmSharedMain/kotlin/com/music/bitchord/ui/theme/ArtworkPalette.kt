@@ -434,8 +434,8 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
         )
     } else {
         dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.91f },
+            saturation = { albumArtworkSaturation(it, minimum = 0.22f, maximum = 0.62f) },
+            lightness = { 0.66f },
         )
     }
     val wash = if (dark) {
@@ -458,8 +458,8 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
         )
     } else {
         dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.83f },
+            saturation = { albumArtworkSaturation(it, minimum = 0.22f, maximum = 0.62f) },
+            lightness = { 0.78f },
         )
     }
     val onBackground = if (dark) Color.White else Color.Black
