@@ -1098,23 +1098,44 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
     }
 }
     Column {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(3f / 4f)
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = ABOUT_GUTTER, end = ABOUT_GUTTER, top = 16.dp, bottom = 0.dp)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .vibrantChrome(enabled = true),
-                contentAlignment = Alignment.BottomStart,
-            ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // Posição usada pelo cabeçalho antigo com um título de uma linha.
+            val alturaAntiga = maxWidth * (4f / 3f)
+            val medidorReferencia = rememberTextMeasurer()
+            val densidadeReferencia = LocalDensity.current
+            val estiloReferencia = MaterialTheme.typography.headlineMedium.copy(
+                fontWeight = FontWeight.Bold,
+                lineBreak = LineBreak.Heading,
+                fontSize = 36.sp,
+            )
+            val alturaLinhaReferencia = with(densidadeReferencia) {
+                medidorReferencia.measure(
+                    text = "stardust",
+                    style = estiloReferencia,
+                    softWrap = false,
+                    maxLines = 1,
+                ).size.height.toDp()
+            }
+
+            // A capa quadrada começa abaixo da barra e respeita PAGE_GUTTER.
+            val fimDaCapa = minOf(
+                topBarContentPadding() + (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(0.dp),
+                alturaAntiga,
+            )
+            val inicioDoTitulo = maxOf(
+                alturaAntiga - alturaLinhaReferencia,
+                fimDaCapa,
+            )
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(inicioDoTitulo))
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ABOUT_GUTTER)
+                        .vibrantChrome(enabled = true),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
                 val textMeasurer = rememberTextMeasurer()
                 val density = LocalDensity.current
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
