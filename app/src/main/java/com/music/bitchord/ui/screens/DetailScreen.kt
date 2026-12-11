@@ -120,6 +120,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -220,6 +221,7 @@ private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
 
+@OptIn(ExperimentalTextApi::class)
 private fun outfit(weight: Int) = Font(
     R.font.outfit,
     weight = FontWeight(weight),
