@@ -1627,6 +1627,7 @@ private fun ReleaseHeader(
 
         Box(
             modifier = Modifier
+                .offset(x = (-7).dp)
                 .size(44.dp)
                 .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
                 .clip(CircleShape)
@@ -1738,38 +1739,34 @@ private fun ReleaseHeader(
                 },
             )
         }
-        Spacer(Modifier.weight(1f))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val haptics = rememberHaptics()
+        Box(
+            modifier = Modifier
+                .offset(x = (-7).dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable {
+                    haptics.play(Haptic.Resume)
+                    onShuffle()
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            val haptics = rememberHaptics()
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        haptics.play(Haptic.Resume)
-                        onShuffle()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = BitChordIcons.Shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    tint = palette.accent,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            PlayCircle(
-                onClick = onPlay,
-                isPlaying = isPlaying,
-                size = 56.dp,
-                iconScale = ARTIST_PLAY_ICON_SCALE,
-                containerColor = palette.accent,
-                iconColor = palette.onAccent,
+            Icon(
+                imageVector = BitChordIcons.Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
+                tint = palette.accent,
+                modifier = Modifier.size(26.dp),
             )
         }
+        Spacer(Modifier.weight(1f))
+        PlayCircle(
+            onClick = onPlay,
+            isPlaying = isPlaying,
+            size = 60.dp,
+            iconScale = 0.60f,
+            containerColor = palette.accent,
+            iconColor = palette.onAccent,
+        )
         return@Row
     }
     CircleIconButton(
