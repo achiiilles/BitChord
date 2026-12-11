@@ -2649,6 +2649,9 @@ private fun BitChordApp(
     val detailPalette = rememberArtworkPalette(
         imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
         keyColors = detailApple?.keyColors(),
+        albumPage = route == null &&
+            detailActiveShelf == null &&
+            topDetail?.type == BrowseType.ALBUM,
     )
 
     // One set of numbers for the cards, the page, the stories and the shared
@@ -4175,13 +4178,29 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur ||
+                if (
+                    route == null &&
+                    detailActiveShelf == null &&
+                    isDetailVisible &&
+                    detail?.type == BrowseType.ALBUM
+                ) {
+                    if (!reduceDynamicBlur && glassActive && progressiveBlur) {
+                        TopFadeBlur(
+                            hazeState = hazeState,
+                            pageColor = chromePageColor,
+                            modifier = Modifier
+                                .align(Alignment. TopCenter)
+                                .graphicsLayer { alpha = topFadeAlpha },
+                        )
+                    }
+                } else if (
+                    reduceDynamicBlur || !glassActive || !progressiveBlur ||
                     (isDetailVisible && detail?.type == BrowseType.ALBUM)
                 ) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
+                            .align(Alignment. TopCenter)
                             .rotate(180f)
                             .graphicsLayer { alpha = topFadeAlpha },
                     )
@@ -4190,7 +4209,7 @@ private fun BitChordApp(
                         hazeState = hazeState,
                         pageColor = chromePageColor,
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
+                            .align(Alignment. TopCenter)
                             .graphicsLayer { alpha = topFadeAlpha },
                     )
                 }
@@ -4598,14 +4617,18 @@ private fun BitChordApp(
                 )
 
                 // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                if (!(
+                    route == null &&
+                    detailActiveShelf == null &&
+                    isDetailVisible &&
+                    detail?.type == BrowseType.ALBUM
+                )) {
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null,
+                        pageColor = chromePageColor,
+                        modifier = Modifier.align(Alignment. BottomCenter),
+                    )
+                }
 
                 // Whichever bar is drawing reports its height here, for the
                 // guard to read at layout — never in composition, see the guard.
