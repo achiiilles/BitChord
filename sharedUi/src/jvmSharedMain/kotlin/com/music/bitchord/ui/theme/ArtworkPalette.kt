@@ -222,11 +222,19 @@ private const val ALBUM_DOMINANT_MIN_POPULATION = 0.08
 
 private fun seedOf(bitmap: ImageBitmap, albumPage: Boolean = false): Seed? {
     fun swatches(clearFilters: Boolean) =
-        paletteSwatches(bitmap, SWATCH_COUNT, clearFilters)
+        paletteSwatches(
+            bitmap,
+            if (albumPage) ALBUM_SWATCH_COUNT else SWATCH_COUNT,
+            clearFilters,
+        )
 
     val all = swatches(clearFilters = true)
     if (all.isEmpty()) return null
-    val accentCandidates = swatches(clearFilters = false).ifEmpty { all }
+    val accentCandidates = if (albumPage) {
+        all
+    } else {
+        swatches(clearFilters = false).ifEmpty { all }
+    }
 
     val totalPopulation = all.sumOf { it.population.toDouble() }.coerceAtLeast(1.0)
     val albumDominantCandidates = if (albumPage) {
@@ -280,6 +288,7 @@ private fun ArtworkKeyColors.toSeed() = Seed(
 )
 
 private const val SWATCH_COUNT = 24
+private const val ALBUM_SWATCH_COUNT = 48
 
 /**
  * The mean of the artwork's bottom band — what a blur wide enough to lose the
@@ -343,6 +352,13 @@ internal fun relativeLuminance(argb: Int): Float {
         0.0722f * linear(argb and 0xFF)
 }
 
+private fun bestBlackOrWhite(background: Color): Color {
+    val luminance = relativeLuminance(background.toArgb())
+    val blackContrast = (luminance + 0.05f) / 0.05f
+    val whiteContrast = 1.05f / (luminance + 0.05f)
+    return if (blackContrast >= whiteContrast) Color.Black else Color.White
+}
+
 /**
  * Maps artwork luminance to top scrim opacity to keep white status bar
  * icons legible over light album covers while staying subtle on dark ones.
@@ -356,10 +372,16 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private const val ALBUM_DARK_BACKGROUND_LIGHTNESS = 0.24f
-private const val ALBUM_DARK_ELEVATED_LIGHTNESS = 0.32f
 private const val ALBUM_DARK_WASH_MIN_LIGHTNESS = 0.20f
 private const val ALBUM_DARK_WASH_MAX_LIGHTNESS = 0.34f
+private const val ALBUM_BACKGROUND_LIGHTNESS_SHIFT = 0.08f
+private const val ALBUM_DARK_BACKGROUND_MIN_LIGHTNESS = 0.08f
+private const val ALBUM_DARK_BACKGROUND_MAX_LIGHTNESS = 0.56f
+private const val ALBUM_LIGHT_BACKGROUND_MIN_LIGHTNESS = 0.28f
+private const val ALBUM_LIGHT_BACKGROUND_MAX_LIGHTNESS = 0.68f
+private const val ALBUM_BACKGROUND_SATURATION_MIN = 0.10f
+private const val ALBUM_BACKGROUND_SATURATION_MAX = 0.92f
+private const val ALBUM_ELEVATED_LIGHTNESS_OFFSET = 0.06f
 
 private fun Seed.toPalette(dark: Boolean, albumPage: Boolean = false): ArtworkPalette =
     if (albumPage) toAlbumPalette(dark) else if (dark) {
@@ -427,17 +449,31 @@ private fun Seed.toPalette(dark: Boolean, albumPage: Boolean = false): ArtworkPa
 }
 
 private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
-    val background = if (dark) {
-        dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.36f) },
-            lightness = { ALBUM_DARK_BACKGROUND_LIGHTNESS },
+    val dominantHsl = FloatArray(3).also {
+        ColorUtils.colorToHSL(dominant.toArgb(), it)
+    }
+    val sourceLightness = dominantHsl[2]
+    val backgroundLightness = if (dark) {
+        (sourceLightness - ALBUM_BACKGROUND_LIGHTNESS_SHIFT).coerceIn(
+            ALBUM_DARK_BACKGROUND_MIN_LIGHTNESS,
+            ALBUM_DARK_BACKGROUND_MAX_LIGHTNESS,
         )
     } else {
-        dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.22f, maximum = 0.62f) },
-            lightness = { 0.66f },
+        (sourceLightness + ALBUM_BACKGROUND_LIGHTNESS_SHIFT).coerceIn(
+            ALBUM_LIGHT_BACKGROUND_MIN_LIGHTNESS,
+            ALBUM_LIGHT_BACKGROUND_MAX_LIGHTNESS,
         )
     }
+    val background = dominant.withHsl(
+        saturation = {
+            albumArtworkSaturation(
+                it,
+                minimum = ALBUM_BACKGROUND_SATURATION_MIN,
+                maximum = ALBUM_BACKGROUND_SATURATION_MAX,
+            )
+        },
+        lightness = { backgroundLightness },
+    )
     val wash = if (dark) {
         edge.withHsl(
             saturation = { albumArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
@@ -451,21 +487,24 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
             lightness = { it.coerceIn(0.78f, 0.90f) },
         )
     }
-    val elevated = if (dark) {
-        dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.14f, maximum = 0.36f) },
-            lightness = { ALBUM_DARK_ELEVATED_LIGHTNESS },
-        )
-    } else {
-        dominant.withHsl(
-            saturation = { albumArtworkSaturation(it, minimum = 0.22f, maximum = 0.62f) },
-            lightness = { 0.78f },
-        )
-    }
-    val onBackground = if (dark) Color.White else Color.Black
+    val elevatedLightness =
+        (backgroundLightness + ALBUM_ELEVATED_LIGHTNESS_OFFSET).coerceAtMost(0.76f)
+    val elevated = dominant.withHsl(
+        saturation = {
+            albumArtworkSaturation(
+                it,
+                minimum = ALBUM_BACKGROUND_SATURATION_MIN,
+                maximum = ALBUM_BACKGROUND_SATURATION_MAX,
+            )
+        },
+        lightness = { elevatedLightness },
+    )
+    val onBackground = bestBlackOrWhite(background)
     val rawAccent = vibrant.withHsl(
         saturation = { albumArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-        lightness = { if (dark) it.coerceIn(0.62f, 0.78f) else it.coerceIn(0.30f, 0.44f) },
+        lightness = {
+            if (dark) it.coerceIn(0.62f, 0.78f) else it.coerceIn(0.30f, 0.44f)
+        },
     )
     val accent = rawAccent.withMinimumContrastAgainst(
         background = background,
@@ -474,13 +513,9 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
     )
     val secondarySeed = dominant.withHsl(
         saturation = {
-            albumArtworkSaturation(
-                it,
-                minimum = 0.22f,
-                maximum = if (dark) 0.50f else 0.55f,
-            )
+            albumArtworkSaturation(it, minimum = 0.22f, maximum = 0.82f)
         },
-        lightness = { if (dark) 0.80f else 0.34f },
+        lightness = { if (onBackground == Color.White) 0.80f else 0.34f },
     )
     val onBackgroundVariant = secondarySeed.withMinimumContrastAgainst(
         background = background,
@@ -495,7 +530,11 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette {
         accent = accent,
         onBackground = onBackground,
         onBackgroundVariant = onBackgroundVariant,
-        divider = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
+        divider = if (onBackground == Color.White) {
+            Color.White.copy(alpha = 0.12f)
+        } else {
+            Color.Black.copy(alpha = 0.10f)
+        },
     )
 }
 

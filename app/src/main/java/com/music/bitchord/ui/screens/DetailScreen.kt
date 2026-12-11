@@ -932,7 +932,7 @@ fun DetailScreen(
                         SongRow(
                             song = rowSong,
                             compactAlbumTracklist = numbered,
-                            artistMetadataChrome = numbered,
+                            artistMetadataChrome = numbered && palette.onBackground == Color.White,
                             trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
                             trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
                             trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
@@ -993,7 +993,8 @@ fun DetailScreen(
                     SuggestedSongRow(
                         song = song,
                         palette = palette,
-                        artistMetadataChrome = page.type == BrowseType.ALBUM,
+                        artistMetadataChrome = page.type == BrowseType.ALBUM && palette.onBackground == Color.White,
+                        albumPage = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
                         onAdd = { onAddSuggested(song) },
@@ -1107,7 +1108,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
         }
     }
 }
-    val usaTemaEscuro = textColor == Color.White
+    val usaTextoBranco = textColor == Color.White
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -1145,7 +1146,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                         .fillMaxWidth()
                         .padding(horizontal = ABOUT_GUTTER)
                         .then(
-                            if (usaTemaEscuro) Modifier.vibrantChrome(enabled = true) else Modifier,
+                            if (usaTextoBranco) Modifier.vibrantChrome(enabled = true) else Modifier,
                         ),
                     contentAlignment = Alignment.BottomStart,
                 ) {
@@ -1198,7 +1199,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                 Text(
                     text = page.title,
                     style = titleStyle.copy(fontSize = titleFontSize),
-                    color = if (usaTemaEscuro) Color(0xFFB0B0B0) else secondaryTextColor,
+                    color = if (usaTextoBranco) Color(0xFFB0B0B0) else secondaryTextColor,
                 )
             }
 }
@@ -1267,8 +1268,8 @@ Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isExplicit && meta.isNotBlank()) {
                         ExplicitBadge(
-                            color = if (usaTemaEscuro) Color.White.copy(alpha = 0.55f) else secondaryTextColor,
-                            modifier = if (usaTemaEscuro) Modifier.additiveChrome(enabled = true) else Modifier,
+                            color = if (usaTextoBranco) Color.White.copy(alpha = 0.55f) else secondaryTextColor,
+                            modifier = if (usaTextoBranco) Modifier.additiveChrome(enabled = true) else Modifier,
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -3066,7 +3067,9 @@ private fun SuggestedSongRow(
     artistMetadataChrome: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    albumPage: Boolean = false,
 ) {
+    val suggestionActionColor = if (albumPage) palette.onBackground else palette.accent
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -3103,7 +3106,7 @@ private fun SuggestedSongRow(
             } else {
                 Modifier
             }
-            val titleColor = if (isCurrent) palette.accent else palette.onBackground
+            val titleColor = if (isCurrent && !albumPage) palette.accent else palette.onBackground
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
@@ -3129,14 +3132,14 @@ private fun SuggestedSongRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(palette.accent.copy(alpha = 0.16f))
+                .background(suggestionActionColor.copy(alpha = 0.16f))
                 .clickable(onClick = onAdd),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Rounded.Add,
                 contentDescription = stringResource(R.string.add_to_playlist),
-                tint = palette.accent,
+                tint = suggestionActionColor,
                 modifier = Modifier.size(20.dp),
             )
         }
