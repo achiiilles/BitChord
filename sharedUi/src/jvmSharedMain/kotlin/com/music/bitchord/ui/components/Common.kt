@@ -982,12 +982,12 @@ private fun DownloadedTrackMark(color: Color) {
 
         val stroke = 1.35.dp.toPx()
         val centerX = size.width / 2f
-        val tipY = size.height * 0.68f
+        val tipY = size.height * 0.74f
         val clearBlend = androidx.compose.ui.graphics.BlendMode.Clear
 
         drawLine(
             color = Color.Transparent,
-            start = Offset(centerX, size.height * 0.20f),
+            start = Offset(centerX, size.height * 0.26f),
             end = Offset(centerX, tipY),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
@@ -995,7 +995,7 @@ private fun DownloadedTrackMark(color: Color) {
         )
         drawLine(
             color = Color.Transparent,
-            start = Offset(size.width * 0.27f, size.height * 0.43f),
+            start = Offset(size.width * 0.27f, size.height * 0.49f),
             end = Offset(centerX, tipY),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
@@ -1004,7 +1004,7 @@ private fun DownloadedTrackMark(color: Color) {
         drawLine(
             color = Color.Transparent,
             start = Offset(centerX, tipY),
-            end = Offset(size.width * 0.73f, size.height * 0.43f),
+            end = Offset(size.width * 0.73f, size.height * 0.49f),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
             blendMode = clearBlend,
