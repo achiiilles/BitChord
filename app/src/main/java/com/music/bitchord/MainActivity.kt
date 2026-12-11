@@ -4767,13 +4767,13 @@ private fun BitChordApp(
                         onActiveTabTap = onActiveTabTap,
                     )
                 }
-            }
-
-        }
 
                 }
 
                 appChrome()
+            }
+
+        }
 
                 // Same extraction for the sheets/dialogs stretch below.
                 @Composable
