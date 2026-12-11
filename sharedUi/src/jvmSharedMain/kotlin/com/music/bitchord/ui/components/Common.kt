@@ -143,6 +143,12 @@ val ROW_DIVIDER_INSET = PAGE_GUTTER + 68.dp
  */
 val TRACK_NUMBER_WIDTH = 24.dp
 
+/**
+ * A largura extra deixa espaço antes do número para uma estrela futura.
+ * O espaço depois do número é reduzido na mesma medida, então o título não muda de posição.
+ */
+private val ALBUM_TRACK_NUMBER_WIDTH = TRACK_NUMBER_WIDTH + PAGE_GUTTER
+
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET = PAGE_GUTTER + TRACK_NUMBER_WIDTH + PAGE_GUTTER
 
@@ -349,6 +355,7 @@ fun SongRow(
     trackTitleFontWeight: FontWeight? = null,
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
+    reserveAlbumTrackStarSpace: Boolean = false,
     trackTitleColor: Color? = null,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
@@ -382,6 +389,7 @@ fun SongRow(
             trackTitleFontWeight = trackTitleFontWeight,
             trackSubtitleFontWeight = trackSubtitleFontWeight,
             trackNumberFontWeight = trackNumberFontWeight,
+            reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
             trackTitleColor = trackTitleColor,
             trailing = trailing,
         )
@@ -531,6 +539,7 @@ private fun SongRowContent(
     trackTitleFontWeight: FontWeight? = null,
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
+    reserveAlbumTrackStarSpace: Boolean = false,
     trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -605,7 +614,10 @@ private fun SongRowContent(
             // level.
             Box(
                 Modifier
-                    .width(TRACK_NUMBER_WIDTH)
+                    .width(
+                        if (reserveAlbumTrackStarSpace) ALBUM_TRACK_NUMBER_WIDTH
+                        else TRACK_NUMBER_WIDTH,
+                    )
                     .then(
                         if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                     ),
@@ -650,7 +662,15 @@ private fun SongRowContent(
         // A number is followed by the page gutter again, so the gap from the
         // screen edge to the number and from the number to the title match,
         // whatever its digit count.
-        Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
+        Spacer(
+            Modifier.width(
+                when {
+                    trackNumber == null -> 14.dp
+                    reserveAlbumTrackStarSpace -> 0.dp
+                    else -> PAGE_GUTTER
+                },
+            ),
+        )
         Column(Modifier.weight(1f)) {
             if (
                 showDownloadedMarkAfterTitle &&

@@ -936,6 +936,7 @@ fun DetailScreen(
                             trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
                             trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
                             trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
+                            reserveAlbumTrackStarSpace = numbered,
                             onClick = {
                                 onSongClick(queue, position)
                             },
