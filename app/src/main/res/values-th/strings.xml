@@ -1600,4 +1600,10 @@
     <string name="create_mix">สร้างมิกซ์</string>
     <string name="album_mix_title">มิกซ์ของ %1$s</string>
     <string name="album_mix_started">เริ่มมิกซ์ของ %1$s แล้ว</string>
+
+    <string name="album_customize">ปรับแต่ง</string>
+    <string name="album_add_logo">เพิ่มโลโก้</string>
+    <string name="album_remove_logo">ลบโลโก้</string>
+    <string name="album_logo_save_failed">บันทึกรูปภาพนี้ไม่ได้ โปรดเลือกไฟล์ PNG ที่มีพื้นหลังโปร่งใสแล้วลองอีกครั้ง</string>
+    <string name="album_logo_remove_failed">ลบโลโก้ของอัลบั้มนี้ไม่ได้ โปรดลองอีกครั้ง</string>
 </resources>

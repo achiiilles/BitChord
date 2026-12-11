@@ -1667,4 +1667,10 @@
     <string name="create_mix">Создать микс</string>
     <string name="album_mix_title">Микс %1$s</string>
     <string name="album_mix_started">Микс для %1$s запущен</string>
+
+    <string name="album_customize">Настроить</string>
+    <string name="album_add_logo">Добавить логотип</string>
+    <string name="album_remove_logo">Удалить логотип</string>
+    <string name="album_logo_save_failed">Не удалось сохранить это изображение. Выберите PNG с прозрачным фоном и попробуйте снова.</string>
+    <string name="album_logo_remove_failed">Не удалось удалить логотип этого альбома. Попробуйте снова.</string>
 </resources>

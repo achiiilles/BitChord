@@ -1600,4 +1600,10 @@
     <string name="create_mix">Crear mix</string>
     <string name="album_mix_title">Mix de %1$s</string>
     <string name="album_mix_started">Se inició el mix de %1$s</string>
+
+    <string name="album_customize">Personalizar</string>
+    <string name="album_add_logo">Añadir logo</string>
+    <string name="album_remove_logo">Quitar logo</string>
+    <string name="album_logo_save_failed">No se pudo guardar esta imagen. Elige un PNG con fondo transparente e inténtalo de nuevo.</string>
+    <string name="album_logo_remove_failed">No se pudo quitar el logo de este álbum. Inténtalo de nuevo.</string>
 </resources>

@@ -1595,4 +1595,10 @@
     <string name="create_mix">ミックスを作成</string>
     <string name="album_mix_title">%1$sのミックス</string>
     <string name="album_mix_started">%1$sのミックスを開始しました</string>
+
+    <string name="album_customize">カスタマイズ</string>
+    <string name="album_add_logo">ロゴを追加</string>
+    <string name="album_remove_logo">ロゴを削除</string>
+    <string name="album_logo_save_failed">この画像を保存できませんでした。背景が透明なPNGを選んでもう一度お試しください。</string>
+    <string name="album_logo_remove_failed">このアルバムのロゴを削除できませんでした。もう一度お試しください。</string>
 </resources>

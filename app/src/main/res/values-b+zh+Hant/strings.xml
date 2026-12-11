@@ -1590,4 +1590,10 @@
     <string name="replay_year_summary_minutes">收聽分鐘數</string>
     <string name="replay_year_mute">將故事靜音</string>
     <string name="replay_year_unmute">取消故事靜音</string>
+
+    <string name="album_customize">自訂</string>
+    <string name="album_add_logo">新增標誌</string>
+    <string name="album_remove_logo">移除標誌</string>
+    <string name="album_logo_save_failed">無法儲存此圖片。請選擇透明背景的 PNG，然後再試一次。</string>
+    <string name="album_logo_remove_failed">無法移除此專輯的標誌。請再試一次。</string>
 </resources>

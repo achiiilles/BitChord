@@ -1633,4 +1633,10 @@
     <string name="replay_year_summary_minutes">Minutos ouvidos</string>
     <string name="replay_year_mute">Silenciar a história</string>
     <string name="replay_year_unmute">Ativar o som da história</string>
+
+    <string name="album_customize">Personalizar</string>
+    <string name="album_add_logo">Adicionar logo</string>
+    <string name="album_remove_logo">Remover logo</string>
+    <string name="album_logo_save_failed">Não foi possível salvar esta imagem. Escolha um PNG com fundo transparente e tente novamente.</string>
+    <string name="album_logo_remove_failed">Não foi possível remover o logo deste álbum. Tente novamente.</string>
 </resources>

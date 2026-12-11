@@ -1633,4 +1633,10 @@
     <string name="create_mix">צור מיקס</string>
     <string name="album_mix_title">המיקס של %1$s</string>
     <string name="album_mix_started">המיקס של %1$s התחיל</string>
+
+    <string name="album_customize">התאמה אישית</string>
+    <string name="album_add_logo">הוספת לוגו</string>
+    <string name="album_remove_logo">הסרת לוגו</string>
+    <string name="album_logo_save_failed">לא ניתן לשמור את התמונה הזו. בחרו קובץ PNG עם רקע שקוף ונסו שוב.</string>
+    <string name="album_logo_remove_failed">לא ניתן להסיר את הלוגו של האלבום הזה. נסו שוב.</string>
 </resources>

@@ -1594,4 +1594,10 @@
     <string name="create_mix">Buat mix</string>
     <string name="album_mix_title">Mix %1$s</string>
     <string name="album_mix_started">Mix %1$s dimulai</string>
+
+    <string name="album_customize">Sesuaikan</string>
+    <string name="album_add_logo">Tambahkan logo</string>
+    <string name="album_remove_logo">Hapus logo</string>
+    <string name="album_logo_save_failed">Gambar ini tidak dapat disimpan. Pilih PNG dengan latar belakang transparan lalu coba lagi.</string>
+    <string name="album_logo_remove_failed">Logo album ini tidak dapat dihapus. Coba lagi.</string>
 </resources>

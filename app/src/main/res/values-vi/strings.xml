@@ -1534,4 +1534,10 @@
     <string name="create_mix">Tạo bản phối</string>
     <string name="album_mix_title">Bản phối %1$s</string>
     <string name="album_mix_started">Đã bắt đầu bản phối của %1$s</string>
+
+    <string name="album_customize">Tùy chỉnh</string>
+    <string name="album_add_logo">Thêm logo</string>
+    <string name="album_remove_logo">Xóa logo</string>
+    <string name="album_logo_save_failed">Không thể lưu hình ảnh này. Hãy chọn PNG có nền trong suốt rồi thử lại.</string>
+    <string name="album_logo_remove_failed">Không thể xóa logo của album này. Hãy thử lại.</string>
 </resources>

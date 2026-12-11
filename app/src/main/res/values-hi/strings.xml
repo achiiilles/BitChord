@@ -1623,4 +1623,10 @@
     <string name="create_mix">मिक्स बनाएं</string>
     <string name="album_mix_title">%1$s मिक्स</string>
     <string name="album_mix_started">%1$s का मिक्स शुरू हुआ</string>
+
+    <string name="album_customize">कस्टमाइज़ करें</string>
+    <string name="album_add_logo">लोगो जोड़ें</string>
+    <string name="album_remove_logo">लोगो हटाएँ</string>
+    <string name="album_logo_save_failed">यह इमेज सेव नहीं हो सकी। पारदर्शी बैकग्राउंड वाला PNG चुनें और फिर कोशिश करें।</string>
+    <string name="album_logo_remove_failed">इस एल्बम का लोगो हटाया नहीं जा सका। फिर कोशिश करें।</string>
 </resources>

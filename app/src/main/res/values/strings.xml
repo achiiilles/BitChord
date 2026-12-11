@@ -1502,4 +1502,10 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+
+    <string name="album_customize">Customize</string>
+    <string name="album_add_logo">Add logo</string>
+    <string name="album_remove_logo">Remove logo</string>
+    <string name="album_logo_save_failed">Couldn’t save this image. Choose a PNG with a transparent background and try again.</string>
+    <string name="album_logo_remove_failed">Couldn’t remove this album logo. Try again.</string>
 </resources>

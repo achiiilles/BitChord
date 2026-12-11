@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -134,6 +135,7 @@ import com.music.bitchord.auth.DiscordLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
+import com.music.bitchord.data.AlbumTitleLogoStore
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.listentogether.JamInviteLink
@@ -1410,6 +1412,38 @@ private fun BitChordApp(
     }
 
     val scope = rememberCoroutineScope()
+
+    var pendingAlbumLogoBrowseId by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    var albumTitleLogoRevision by remember {
+        mutableIntStateOf(0)
+    }
+    val albumLogoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { selectedUri ->
+        val browseId = pendingAlbumLogoBrowseId
+        pendingAlbumLogoBrowseId = null
+
+        if (selectedUri != null && browseId != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        AlbumTitleLogoStore.save(context, browseId, selectedUri)
+                    }
+                    albumTitleLogoRevision++
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.album_logo_save_failed),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
 
     // Copies tracks to the WebDAV server, leaving the local files alone.
     // A clash suspends the batch on WebDavUploads.conflict until the dialog
@@ -3557,8 +3591,20 @@ private fun BitChordApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val albumTitleLogoUri = remember(
+                                page.browseId,
+                                page.type,
+                                albumTitleLogoRevision,
+                            ) {
+                                if (page.type == BrowseType.ALBUM) {
+                                    AlbumTitleLogoStore.uri(context, page.browseId)?.toString()
+                                } else {
+                                    null
+                                }
+                            }
                             DetailScreen(
                                 page = page,
+                                albumTitleLogoUri = albumTitleLogoUri,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onTogglePlayPause = togglePlayPause,
@@ -4502,38 +4548,36 @@ private fun BitChordApp(
                                 !detail.browseId.startsWith("local:")
                             ) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
-                                if (releaseSongs.isNotEmpty()) {
-                                    IconButton(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .offset(x = 12.dp)
-                                            .menuAnchor(),
-                                        onClick = {
-                                            openBrowseMenu(
-                                                BrowseTarget(
-                                                    browseId = detail.browseId,
-                                                    title = detail.title,
-                                                    subtitle = detail.subtitle,
-                                                    thumbnailUrl = detail.thumbnailUrl,
-                                                    type = detail.type,
-                                                    songs = releaseSongs.sortedForDetail(songSort).map { song ->
-                                                        song.copy(
-                                                            albumName = song.albumName ?: detail.title,
-                                                        )
-                                                    },
-                                                    fromCard = false,
-                                                    downloadId = downloadIdFor(detail.browseId),
-                                                ),
-                                            )
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(R.string.more),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(32.dp),
+                                IconButton(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .offset(x = 12.dp)
+                                        .menuAnchor(),
+                                    onClick = {
+                                        openBrowseMenu(
+                                            BrowseTarget(
+                                                browseId = detail.browseId,
+                                                title = detail.title,
+                                                subtitle = detail.subtitle,
+                                                thumbnailUrl = detail.thumbnailUrl,
+                                                type = detail.type,
+                                                songs = releaseSongs.sortedForDetail(songSort).map { song ->
+                                                    song.copy(
+                                                        albumName = song.albumName ?: detail.title,
+                                                    )
+                                                },
+                                                fromCard = false,
+                                                downloadId = downloadIdFor(detail.browseId),
+                                            ),
                                         )
-                                    }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(32.dp),
+                                    )
                                 }
                             }
                             // Not on a release page, whose pill already carries
@@ -5626,6 +5670,14 @@ private fun BitChordApp(
             // A playlist imported onto this device (signed out, or YouTube
             // refused it) is the user's to rename and delete as well.
             val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+            val logoBrowseId = target.browseId?.takeIf {
+                !target.fromCard &&
+                    target.type == BrowseType.ALBUM &&
+                    remote
+            }
+            val hasAlbumTitleLogo = remember(logoBrowseId, albumTitleLogoRevision) {
+                logoBrowseId?.let { AlbumTitleLogoStore.uri(context, it) != null } == true
+            }
             BrowseActionsMenu(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
@@ -5640,6 +5692,50 @@ private fun BitChordApp(
                     browseMenuOrigin = null
                 },
                 startRenaming = browseRenameInSheet,
+                onAddAlbumLogo = logoBrowseId?.let { albumId ->
+                    {
+                        browseActions = null
+                        pendingAlbumLogoBrowseId = albumId
+                        albumLogoPicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    }
+                },
+                onRemoveAlbumLogo = if (hasAlbumTitleLogo) {
+                    logoBrowseId?.let { albumId ->
+                        {
+                            browseActions = null
+                            scope.launch {
+                                try {
+                                    val removed = withContext(Dispatchers.IO) {
+                                        AlbumTitleLogoStore.remove(context, albumId)
+                                    }
+                                    if (removed) {
+                                        albumTitleLogoRevision++
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.album_logo_remove_failed),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.album_logo_remove_failed),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
                 onPlay = act { songs ->

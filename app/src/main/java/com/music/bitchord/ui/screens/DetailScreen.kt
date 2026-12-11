@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -448,6 +449,8 @@ fun DetailScreen(
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
     /** Usa o controle do player sem substituir a fila atual. */
     onTogglePlayPause: () -> Unit = {},
+    /** URI do PNG privado do álbum; null mantém o título de texto. */
+    albumTitleLogoUri: String? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -721,6 +724,7 @@ fun DetailScreen(
                 } else {
                     ReleaseHeader(
                         page = page,
+                        albumTitleLogoUri = albumTitleLogoUri,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
@@ -1094,6 +1098,7 @@ private fun NovoCabecalhoAlbum(
     isExplicit: Boolean = false,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
+    albumTitleLogoUri: String? = null,
 ) {
     var artistPhotoUrl by remember(page.browseId, artist?.artist) {
     mutableStateOf<String?>(null)
@@ -1196,11 +1201,38 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     }
                 }
 
-                Text(
-                    text = page.title,
-                    style = titleStyle.copy(fontSize = titleFontSize),
-                    color = if (usaTextoBranco) Color(0xFFB0B0B0) else secondaryTextColor,
-                )
+                var logoLoaded by remember(albumTitleLogoUri) {
+                    mutableStateOf(false)
+                }
+                var logoFailed by remember(albumTitleLogoUri) {
+                    mutableStateOf(false)
+                }
+
+                albumTitleLogoUri?.takeUnless { logoFailed }?.let { logoUri ->
+                    AsyncImage(
+                        model = logoUri,
+                        contentDescription = page.title,
+                        contentScale = ContentScale.Fit,
+                        onState = { state ->
+                            when (state) {
+                                is AsyncImagePainter.State.Success -> logoLoaded = true
+                                is AsyncImagePainter.State.Error -> logoFailed = true
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp, max = 84.dp),
+                    )
+                }
+
+                if (albumTitleLogoUri == null || !logoLoaded || logoFailed) {
+                    Text(
+                        text = page.title,
+                        style = titleStyle.copy(fontSize = titleFontSize),
+                        color = if (usaTextoBranco) Color(0xFFB0B0B0) else secondaryTextColor,
+                    )
+                }
             }
 }
 }
@@ -1319,6 +1351,7 @@ private fun ReleaseHeader(
     albumDownloaded: Boolean,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
+    albumTitleLogoUri: String? = null,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1388,6 +1421,7 @@ private fun ReleaseHeader(
                 isExplicit = songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
+                albumTitleLogoUri = albumTitleLogoUri,
             )
 } else {
         if (bleed) {

@@ -1470,4 +1470,10 @@
     <string name="create_mix">믹스 만들기</string>
     <string name="album_mix_title">%1$s 믹스</string>
     <string name="album_mix_started">%1$s 믹스를 시작했습니다</string>
+
+    <string name="album_customize">맞춤설정</string>
+    <string name="album_add_logo">로고 추가</string>
+    <string name="album_remove_logo">로고 삭제</string>
+    <string name="album_logo_save_failed">이 이미지를 저장할 수 없습니다. 배경이 투명한 PNG를 선택한 후 다시 시도하세요.</string>
+    <string name="album_logo_remove_failed">이 앨범의 로고를 삭제할 수 없습니다. 다시 시도하세요.</string>
 </resources>

@@ -6,6 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -154,8 +156,13 @@ fun BrowseActionsMenu(
      */
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
+    onAddAlbumLogo: (() -> Unit)? = null,
+    onRemoveAlbumLogo: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
+    var customizingAlbum by remember(target.browseId) {
+        mutableStateOf(false)
+    }
     var confirmingDelete by remember { mutableStateOf(false) }
     var confirmingDeleteDownload by remember { mutableStateOf(false) }
 
@@ -170,6 +177,36 @@ fun BrowseActionsMenu(
         return
     }
 
+    if (customizingAlbum && onAddAlbumLogo != null) {
+        CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
+            Column(
+                modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                TextButton(
+                    onClick = { customizingAlbum = false },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.back))
+                }
+                ActionRow(
+                    SfIcons.Pencil,
+                    stringResource(R.string.album_add_logo),
+                    onClick = onAddAlbumLogo,
+                )
+                onRemoveAlbumLogo?.let { removeLogo ->
+                    ActionRow(
+                        SfIcons.Trash,
+                        stringResource(R.string.album_remove_logo),
+                        onClick = removeLogo,
+                    )
+                }
+            }
+        }
+        return
+    }
+
     CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
         Column(
             modifier
@@ -177,6 +214,13 @@ fun BrowseActionsMenu(
                 .verticalScroll(rememberScrollState()),
         ) {
             if (!target.fromCard) {
+                onAddAlbumLogo?.let {
+                    ActionRow(
+                        SfIcons.Pencil,
+                        stringResource(R.string.album_customize),
+                        onClick = { customizingAlbum = true },
+                    )
+                }
                 onAddToPlaylists?.let {
                     ActionRow(
                         icon = SfIcons.AddToPlaylist,

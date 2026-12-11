@@ -1675,4 +1675,10 @@
     <string name="create_mix">Utwórz miks</string>
     <string name="album_mix_title">Miks %1$s</string>
     <string name="album_mix_started">Uruchomiono miks %1$s</string>
+
+    <string name="album_customize">Dostosuj</string>
+    <string name="album_add_logo">Dodaj logo</string>
+    <string name="album_remove_logo">Usuń logo</string>
+    <string name="album_logo_save_failed">Nie można zapisać tego obrazu. Wybierz plik PNG z przezroczystym tłem i spróbuj ponownie.</string>
+    <string name="album_logo_remove_failed">Nie można usunąć logo tego albumu. Spróbuj ponownie.</string>
 </resources>
