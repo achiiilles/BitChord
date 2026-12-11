@@ -472,15 +472,31 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         )
     }
 
-    val background = Oklch(0.955f, (tint * 0.16f).coerceAtMost(0.018f), hue).clampedToGamut()
-    val wash = Oklch(0.900f, (tint * 0.20f).coerceAtMost(0.022f), hue).clampedToGamut()
-    val elevated = Oklch(0.885f, (tint * 0.18f).coerceAtMost(0.020f), hue).clampedToGamut()
+    // Light mode keeps the cover's hue instead of washing it to near-white:
+    // the page is the same colour the dark page is drawn from, taken up the
+    // lightness axis (Apple Music's purple page is purple in both modes, just
+    // lighter in one). A neutral sleeve has no hue to keep, so it stays pale.
+    val background = Oklch(
+        if (tint == 0f) 0.955f else 0.68f,
+        (tint * 0.45f).coerceAtMost(0.10f),
+        hue,
+    ).clampedToGamut()
+    val wash = Oklch(
+        if (tint == 0f) 0.900f else 0.615f,
+        (tint * 0.50f).coerceAtMost(0.115f),
+        hue,
+    ).clampedToGamut()
+    val elevated = Oklch(
+        if (tint == 0f) 0.885f else 0.775f,
+        (tint * 0.38f).coerceAtMost(0.085f),
+        hue,
+    ).clampedToGamut()
     val accent = Oklch(
-        lightness = seed.lightness.coerceIn(0.40f, 0.54f),
-        chroma = accentChroma,
+        lightness = seed.lightness.coerceIn(0.36f, 0.50f),
+        chroma = if (tint == 0f) accentChroma else maxOf(accentChroma, 0.12f),
         hue = hue,
     ).clampedToGamut().withContrastAgainst(background, minimum = 4.5f)
-    val onBackgroundVariant = Oklch(0.415f, (tint * 0.16f).coerceAtMost(0.03f), hue)
+    val onBackgroundVariant = Oklch(0.40f, (tint * 0.45f).coerceAtMost(0.11f), hue)
         .clampedToGamut()
         .withContrastAgainst(background, minimum = 4.5f)
     return ArtworkPalette(

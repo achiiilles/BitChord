@@ -76,7 +76,11 @@ class ArtworkPaletteTest {
         assertEquals(Color.White, dark.onBackground)
         assertEquals(Color.Black, light.onBackground)
         assertTrue(Oklch.fromColor(dark.background).lightness < 0.25f)
-        assertTrue(Oklch.fromColor(light.background).lightness > 0.9f)
+        // The light page is the same hue taken up the lightness axis, not a wash:
+        // recognisably the cover's colour at a higher lightness.
+        assertTrue(Oklch.fromColor(light.background).lightness in 0.60f..0.75f)
+        assertTrue(Oklch.fromColor(light.background).chroma > 0.05f)
+        assertTrue(Oklch.fromColor(light.onBackgroundVariant).chroma > 0.05f)
     }
 
     @Test
@@ -84,5 +88,9 @@ class ArtworkPaletteTest {
         val palette = albumPaletteFromSeed(Color(red = 128, green = 128, blue = 128), dark = true)
         assertTrue(Oklch.fromColor(palette.background).chroma < 0.005f)
         assertTrue(Oklch.fromColor(palette.accent).chroma < 0.005f)
+        // No hue to keep, so the light page stays on the pale wash.
+        val light = albumPaletteFromSeed(Color(red = 128, green = 128, blue = 128), dark = false)
+        assertTrue(Oklch.fromColor(light.background).lightness > 0.9f)
+        assertTrue(Oklch.fromColor(light.background).chroma < 0.005f)
     }
 }
