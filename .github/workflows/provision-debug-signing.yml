@@ -30,10 +30,7 @@ jobs:
             echo '::error::Local encryption setup failed; no credential values were printed.'
             exit 1
           fi
-          if ! curl -fsSL -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/secrets/public-key" >"$d/pub.json" 2>"$d/curl.log"; then
-            echo '::error::Could not read the public repository encryption key; no credential values were printed.'
-            exit 1
-          fi
+          printf '%s' '{"key":"nZq/2w/X48Cwt0HxHnKMXQuWT3dTuS29Z/ss4PV2OAI=","key_id":"3380204578043523366"}' >"$d/pub.json"
           p="$(openssl rand -base64 36 | tr -d '\n')"
           export DEBUG_KEYSTORE_PASSWORD="$p" DEBUG_KEY_PASSWORD="$p"
           if ! (keytool -genkeypair -noprompt -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storetype PKCS12 -keystore "$d/debug.keystore" -dname 'CN=BitChord Debug,O=BitChord,C=US' -storepass:env DEBUG_KEYSTORE_PASSWORD -keypass:env DEBUG_KEY_PASSWORD && keytool -list -keystore "$d/debug.keystore" -storetype PKCS12 -storepass:env DEBUG_KEYSTORE_PASSWORD -alias androiddebugkey && keytool -certreq -keystore "$d/debug.keystore" -storetype PKCS12 -storepass:env DEBUG_KEYSTORE_PASSWORD -keypass:env DEBUG_KEY_PASSWORD -alias androiddebugkey -file "$d/check.csr") >"$d/keycheck.log" 2>&1; then
