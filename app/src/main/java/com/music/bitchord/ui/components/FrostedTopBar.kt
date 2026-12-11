@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
@@ -376,13 +377,13 @@ private fun ArtworkPageBackButton(
             .then(if (showSurface) artworkPageSurface(shape = shape, hazeState = hazeState) else Modifier),
     ) {
         Icon(
-            if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
+            imageVector = if (showSurface) SfIcons.ArrowBack else Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = stringResource(R.string.back),
             tint = contentColor,
             modifier = Modifier
-                .size(if (showSurface) 24.dp else 28.dp)
+                .size(if (showSurface) 24.dp else 30.dp)
                 .graphicsLayer {
-                    translationX = if (showSurface) 0f else (-10).dp.toPx()
+                    translationX = if (showSurface) 0f else (-4).dp.toPx()
                 },
         )
     }
