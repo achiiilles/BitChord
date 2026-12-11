@@ -1,6 +1,9 @@
 package com.music.bitchord.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import com.music.bitchord.ui.graphics.Oklch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtworkPaletteTest {
@@ -21,4 +24,65 @@ class ArtworkPaletteTest {
         assertEquals(0.62f, adaptedArtworkSaturation(0.90f, minimum = 0.20f, maximum = 0.62f), 0f)
     }
 
+    @Test
+    fun albumPageKeepsTheSeedHueEverywhere() {
+        val seed = Color(red = 255, green = 45, blue = 160)
+        val seedHue = Oklch.fromColor(seed).hue
+        listOf(true, false).forEach { dark ->
+            val palette = albumPaletteFromSeed(seed, dark)
+            assertEquals(seedHue, Oklch.fromColor(palette.background).hue, 1.5f)
+            assertEquals(seedHue, Oklch.fromColor(palette.accent).hue, 1.5f)
+        }
+    }
+
+    @Test
+    fun albumPageTextAndAccentClearContrast() {
+        val seeds = listOf(
+            Color(red = 255, green = 0, blue = 128),
+            Color(red = 30, green = 80, blue = 200),
+            Color(red = 20, green = 140, blue = 60),
+            Color(red = 128, green = 128, blue = 128),
+        )
+        seeds.forEach { seed ->
+            listOf(true, false).forEach { dark ->
+                val palette = albumPaletteFromSeed(seed, dark)
+                val background = Oklch.fromColor(palette.background)
+                assertTrue(
+                    "onBackground $seed dark=$dark",
+                    Oklch.fromColor(palette.onBackground).contrastAgainst(background) >= 4.5f,
+                )
+                assertTrue(
+                    "accent $seed dark=$dark",
+                    Oklch.fromColor(palette.accent).contrastAgainst(background) >= 4.5f,
+                )
+                assertTrue(
+                    "onBackgroundVariant $seed dark=$dark",
+                    Oklch.fromColor(palette.onBackgroundVariant).contrastAgainst(background) >= 4.5f,
+                )
+                assertTrue(
+                    "onAccent $seed dark=$dark",
+                    Oklch.fromColor(palette.onAccent)
+                        .contrastAgainst(Oklch.fromColor(palette.accent)) >= 4.5f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun albumPageRespectsTheRequestedMode() {
+        val seed = Color(red = 200, green = 30, blue = 90)
+        val dark = albumPaletteFromSeed(seed, dark = true)
+        val light = albumPaletteFromSeed(seed, dark = false)
+        assertEquals(Color.White, dark.onBackground)
+        assertEquals(Color.Black, light.onBackground)
+        assertTrue(Oklch.fromColor(dark.background).lightness < 0.25f)
+        assertTrue(Oklch.fromColor(light.background).lightness > 0.9f)
+    }
+
+    @Test
+    fun neutralAlbumPageStaysNeutral() {
+        val palette = albumPaletteFromSeed(Color(red = 128, green = 128, blue = 128), dark = true)
+        assertTrue(Oklch.fromColor(palette.background).chroma < 0.005f)
+        assertTrue(Oklch.fromColor(palette.accent).chroma < 0.005f)
+    }
 }
