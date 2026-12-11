@@ -140,6 +140,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.transformations
 import androidx.compose.runtime.mutableIntStateOf
@@ -451,6 +452,8 @@ fun DetailScreen(
     onTogglePlayPause: () -> Unit = {},
     /** URI do PNG privado do álbum; null mantém o título de texto. */
     albumTitleLogoUri: String? = null,
+    /** Muda a chave da imagem sempre que o PNG deste álbum é atualizado. */
+    albumTitleLogoRevision: Int = 0,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -725,6 +728,7 @@ fun DetailScreen(
                     ReleaseHeader(
                         page = page,
                         albumTitleLogoUri = albumTitleLogoUri,
+                        albumTitleLogoRevision = albumTitleLogoRevision,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
@@ -1099,6 +1103,7 @@ private fun NovoCabecalhoAlbum(
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     albumTitleLogoUri: String? = null,
+    albumTitleLogoRevision: Int = 0,
 ) {
     var artistPhotoUrl by remember(page.browseId, artist?.artist) {
     mutableStateOf<String?>(null)
@@ -1201,18 +1206,38 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     }
                 }
 
-                var logoLoaded by remember(albumTitleLogoUri) {
+                val logoContext = LocalPlatformContext.current
+                val logoRequest = remember(
+                    albumTitleLogoUri,
+                    albumTitleLogoRevision,
+                    page.browseId,
+                    logoContext,
+                ) {
+                    albumTitleLogoUri?.let { uri ->
+                        ImageRequest.Builder(logoContext)
+                            .data(uri)
+                            .memoryCacheKey(
+                                "album-title-logo:${page.browseId}:$albumTitleLogoRevision",
+                            )
+                            .memoryCachePolicy(CachePolicy.DISABLED)
+                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .build()
+                    }
+                }
+
+                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision) {
                     mutableStateOf(false)
                 }
-                var logoFailed by remember(albumTitleLogoUri) {
+                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision) {
                     mutableStateOf(false)
                 }
 
-                albumTitleLogoUri?.takeUnless { logoFailed }?.let { logoUri ->
+                logoRequest?.takeUnless { logoFailed }?.let { request ->
                     AsyncImage(
-                        model = logoUri,
+                        model = request,
                         contentDescription = page.title,
                         contentScale = ContentScale.Fit,
+                        alignment = Alignment.CenterStart,
                         onState = { state ->
                             when (state) {
                                 is AsyncImagePainter.State.Success -> logoLoaded = true
@@ -1352,6 +1377,7 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
     albumTitleLogoUri: String? = null,
+    albumTitleLogoRevision: Int = 0,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1422,6 +1448,7 @@ private fun ReleaseHeader(
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
                 albumTitleLogoUri = albumTitleLogoUri,
+                albumTitleLogoRevision = albumTitleLogoRevision,
             )
 } else {
         if (bleed) {

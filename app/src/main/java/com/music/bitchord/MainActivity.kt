@@ -3608,6 +3608,7 @@ private fun BitChordApp(
                             DetailScreen(
                                 page = page,
                                 albumTitleLogoUri = albumTitleLogoUri,
+                                albumTitleLogoRevision = albumTitleLogoRevision,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onTogglePlayPause = togglePlayPause,
