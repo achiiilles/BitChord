@@ -120,6 +120,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -219,16 +220,22 @@ private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
 
+private fun outfit(weight: Int) = Font(
+    R.font.outfit,
+    weight = FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+)
+
 private val OutfitFontFamily = FontFamily(
-    Font(R.font.outfit, weight = FontWeight.W100),
-    Font(R.font.outfit, weight = FontWeight.W200),
-    Font(R.font.outfit, weight = FontWeight.W300),
-    Font(R.font.outfit, weight = FontWeight.W400),
-    Font(R.font.outfit, weight = FontWeight.W500),
-    Font(R.font.outfit, weight = FontWeight.W600),
-    Font(R.font.outfit, weight = FontWeight.W700),
-    Font(R.font.outfit, weight = FontWeight.W800),
-    Font(R.font.outfit, weight = FontWeight.W900),
+    outfit(100),
+    outfit(200),
+    outfit(300),
+    outfit(400),
+    outfit(500),
+    outfit(600),
+    outfit(700),
+    outfit(800),
+    outfit(900),
 )
 
 private fun Typography.withFontFamilyForAlbum(family: FontFamily) = Typography(
