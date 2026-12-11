@@ -4129,7 +4129,9 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                if (reduceDynamicBlur || !glassActive || !progressiveBlur ||
+                    (isDetailVisible && detail?.type == BrowseType.ALBUM)
+                ) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
                         modifier = Modifier
