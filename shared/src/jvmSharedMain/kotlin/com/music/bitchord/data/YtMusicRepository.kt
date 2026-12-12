@@ -26,6 +26,7 @@ import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
+import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -746,7 +747,7 @@ object YtMusicRepository {
     suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
         val response = Innertube.browse(browseId)
         val page = if (browseId.startsWith("MPREb")) {
-            albumPageOf(response)
+            albumPageOf(response, browseId)
         } else {
             pageOf(response)
         }
@@ -767,17 +768,68 @@ object YtMusicRepository {
      * Only when that playlist is actually the better listing — see
      * [albumPlaylistOf]. Otherwise the album's own rows stand.
      */
-    private suspend fun albumPageOf(albumResponse: JsonObject): SongPage {
+    private suspend fun albumPageOf(albumResponse: JsonObject, albumBrowseId: String): SongPage {
         val metadata = pageOf(albumResponse)
         val sections = InnertubeParser.parseAlbumSections(albumResponse)
-        val playlist = albumPlaylistOf(albumResponse, metadata.songs.size)
-            ?: return metadata.copy(sections = sections)
-        return pageOf(playlist).copy(
+        val (playlist, artistShelf) = coroutineScope {
+            val playlistDeferred = async { albumPlaylistOf(albumResponse, metadata.songs.size) }
+            val artistDeferred = async { moreFromArtistShelf(metadata, albumBrowseId) }
+            playlistDeferred.await() to artistDeferred.await()
+        }
+        val allSections = sections +
+            listOfNotNull(artistShelf).withoutRepeatsOf(sections)
+        val backing = playlist ?: return metadata.copy(sections = allSections)
+        return pageOf(backing).copy(
             library = metadata.library,
             header = metadata.header,
             description = metadata.description,
-            sections = sections,
+            sections = allSections,
         )
+    }
+
+    /**
+     * A "More from" shelf for the album's lead artist: their other albums,
+     * singles and EPs off the artist page's landing shelves, merged into one
+     * strip under this album's own sections. The lead artist is read off the
+     * album header's runs — the same identities the artist picker uses — and
+     * falls back to the first track's credit. Null when the artist cannot be
+     * resolved or carries no other releases, so a failed lookup never costs
+     * the album its page.
+     */
+    private suspend fun moreFromArtistShelf(metadata: SongPage, albumBrowseId: String): HomeShelf? {
+        val headerArtist = metadata.header?.artists?.firstOrNull { it.browseId != null }
+        val leadSong = metadata.songs.firstOrNull()
+        val artistId = headerArtist?.browseId
+            ?: leadSong?.artists?.firstOrNull { it.browseId != null }?.browseId
+            ?: leadSong?.artistId
+            ?: return null
+        val landing = try {
+            artistLanding(artistId).getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "more-from-artist shelf failed for $artistId: ${e.message}")
+            null
+        } ?: return null
+        val name = headerArtist?.name
+            ?: landing.name.takeIf { it.isNotBlank() }
+            ?: leadSong?.artist?.takeIf { it.isNotBlank() }
+            ?: return null
+        val items = landing.sections.asSequence()
+            .filter { shelf ->
+                val releases = shelf.items.filter { !it.isVideo }
+                releases.isNotEmpty() &&
+                    releases.count { it.browseId?.startsWith("MPRE") == true } * 2 >= releases.size
+            }
+            .flatMap { shelf -> shelf.items.asSequence() }
+            .filter { item ->
+                !item.isVideo && item.browseId?.startsWith("MPRE") == true &&
+                    item.browseId != albumBrowseId
+            }
+            .distinctBy { it.browseId }
+            .toList()
+        if (items.isEmpty()) return null
+        return HomeShelf(title = "Mais de $name", items = items)
     }
 
     /**
