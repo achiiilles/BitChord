@@ -1014,35 +1014,18 @@ object YtMusicRepository {
      * song, and not a featuring version made for some other release.
      */
     private fun isAlbumMusicVideo(track: Song, candidate: Song): Boolean {
-        // YouTube's own word first: OMV/OFV is the clip the artist made for
-        // this song. Anything it labels otherwise is not, whatever the
-        // title claims.
+        // YouTube's own word, and only that: OMV/OFV is the clip the artist
+        // made for this song. Rows carrying no stamp are not billed as
+        // clips at all, whatever their title, channel or runtime claims —
+        // old catalogue especially is full of audio uploads and fan
+        // re-uploads that match on every one of those and are still not
+        // the clip. An album with no stamped videos simply has no strip;
+        // that beats a strip of guesses.
         val type = candidate.musicVideoType
-        if (type != null && type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV) return false
+        if (type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV) return false
 
-        // No stamp from YouTube, then: the candidate has to come from the
-        // track's own channel, or from that artist's VEVO channel. A search
-        // hit that merely matches the name and the runtime is how a fan
-        // upload with a tidy title gets billed as the clip.
-        if (type == null) {
-            // An audio upload often rides the artist's own channel, so the
-            // channel check below cannot catch it — its title does: these
-            // rows end in "(Audio)" more often than not, accents stripped
-            // by normalizedForMatch ("áudio" included).
-            if (AUDIO_WORD.containsMatchIn(normalizedForMatch(candidate.title))) return false
-            val ownChannels = track.artists.mapNotNullTo(HashSet()) { it.browseId }
-            val candidateChannels = candidate.artists.mapNotNullTo(HashSet()) { it.browseId }
-            val sameChannel = ownChannels.intersect(candidateChannels).isNotEmpty()
-            fun squashed(name: String) = name.replace(Regex("[^a-z0-9]"), "")
-            val vevoChannel = artistNamesOf(candidate).any { name ->
-                artistNamesOf(track).any {
-                    squashed(it) == squashed(name) || squashed(it) + "vevo" == squashed(name)
-                }
-            }
-            if (!sameChannel && !vevoChannel) return false
-        }
-
-        // Title wording second, for rows carrying no type: lyric videos,
+        // Title wording second: lyric videos, visualizers and live takes
+        // stamped as videos still name their kind in the title.
         // visualizers and live cuts name their kind in the title.
         val title = normalizedForMatch(candidate.title)
         if (title.split(' ').toSet().intersect(BANNED_VIDEO_WORDS).isNotEmpty()) return false
@@ -1099,9 +1082,6 @@ object YtMusicRepository {
         "lyric", "visualizer", "visualiser", "karaoke", "acoustic", "acustico",
         "nightcore", "slowed", "reverb", "letra", "legendado",
     )
-
-    /** The word "audio" anywhere in a title that carries no video stamp. */
-    private val AUDIO_WORD = Regex("""\baudio\b""")
 
     /** The same kinds named as phrases ("ao vivo" survives word splitting). */
     private val BANNED_VIDEO_PHRASES = listOf(
