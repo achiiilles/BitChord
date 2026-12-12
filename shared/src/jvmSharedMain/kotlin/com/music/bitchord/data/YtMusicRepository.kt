@@ -1025,6 +1025,11 @@ object YtMusicRepository {
         // hit that merely matches the name and the runtime is how a fan
         // upload with a tidy title gets billed as the clip.
         if (type == null) {
+            // An audio upload often rides the artist's own channel, so the
+            // channel check below cannot catch it — its title does: these
+            // rows end in "(Audio)" more often than not, accents stripped
+            // by normalizedForMatch ("áudio" included).
+            if (AUDIO_WORD.containsMatchIn(normalizedForMatch(candidate.title))) return false
             val ownChannels = track.artists.mapNotNullTo(HashSet()) { it.browseId }
             val candidateChannels = candidate.artists.mapNotNullTo(HashSet()) { it.browseId }
             val sameChannel = ownChannels.intersect(candidateChannels).isNotEmpty()
@@ -1094,6 +1099,9 @@ object YtMusicRepository {
         "lyric", "visualizer", "visualiser", "karaoke", "acoustic", "acustico",
         "nightcore", "slowed", "reverb", "letra", "legendado",
     )
+
+    /** The word "audio" anywhere in a title that carries no video stamp. */
+    private val AUDIO_WORD = Regex("""\baudio\b""")
 
     /** The same kinds named as phrases ("ao vivo" survives word splitting). */
     private val BANNED_VIDEO_PHRASES = listOf(
