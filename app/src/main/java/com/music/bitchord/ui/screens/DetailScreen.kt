@@ -143,6 +143,9 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.transformations
+import android.graphics.Bitmap
+import coil3.size.Size
+import coil3.transform.Transformation
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.layout
@@ -218,6 +221,44 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
+
+private object AlbumTitleLogoTrimTransparency : Transformation() {
+    override val cacheKey = "album-title-logo-trim-alpha-v1"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val width = input.width
+        val height = input.height
+        if (width <= 0 || height <= 0) return input
+
+        val rowPixels = IntArray(width)
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+
+        for (y in 0 until height) {
+            input.getPixels(rowPixels, 0, width, 0, y, width, 1)
+            for (x in 0 until width) {
+                if ((rowPixels[x] ushr 24) != 0) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+
+        if (right < left || bottom < top) return input
+
+        val cropWidth = right - left + 1
+        val cropHeight = bottom - top + 1
+        if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) {
+            return input
+        }
+
+        return Bitmap.createBitmap(input, left, top, cropWidth, cropHeight)
+    }
+}
 
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
@@ -1203,6 +1244,26 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     }
                 }
 
+                val titleLayoutHeightPx = remember(
+                    page.title,
+                    availableWidthPx,
+                    density,
+                    titleStyle,
+                    titleFontSize,
+                ) {
+                    textMeasurer.measure(
+                        text = page.title,
+                        style = titleStyle.copy(fontSize = titleFontSize),
+                        overflow = TextOverflow.Clip,
+                        softWrap = true,
+                        maxLines = Int.MAX_VALUE,
+                        constraints = Constraints(maxWidth = availableWidthPx),
+                    ).size.height
+                }
+                val titleSlotHeight = with(density) {
+                    titleLayoutHeightPx.toDp()
+                }
+
                 val logoContext = LocalPlatformContext.current
                 val logoRequest = remember(
                     albumTitleLogoUri,
@@ -1213,6 +1274,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     albumTitleLogoUri?.let { uri ->
                         ImageRequest.Builder(logoContext)
                             .data(uri)
+                            .transformations(AlbumTitleLogoTrimTransparency)
                             .memoryCacheKey(
                                 "album-title-logo:${page.browseId}:$albumTitleLogoRevision",
                             )
@@ -1229,34 +1291,45 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                     mutableStateOf(false)
                 }
 
-                logoRequest?.takeUnless { logoFailed }?.let { request ->
-                    AsyncImage(
-                        model = request,
-                        contentDescription = page.title,
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.CenterStart,
-                        onState = { state ->
-                            when (state) {
-                                is AsyncImagePainter.State.Success -> logoLoaded = true
-                                is AsyncImagePainter.State.Error -> logoFailed = true
-                                else -> Unit
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp, max = 84.dp)
-                            .then(
-                                if (usaTextoBranco) Modifier.vibrantChrome(enabled = true) else Modifier,
-                            ),
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(titleSlotHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    logoRequest?.takeUnless { logoFailed }?.let { request ->
+                        AsyncImage(
+                            model = request,
+                            contentDescription = page.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterStart,
+                            onState = { state ->
+                                when (state) {
+                                    is AsyncImagePainter.State.Success -> logoLoaded = true
+                                    is AsyncImagePainter.State.Error -> logoFailed = true
+                                    else -> Unit
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (usaTextoBranco) {
+                                        Modifier.vibrantChrome(enabled = true)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
 
-                if (albumTitleLogoUri == null || !logoLoaded || logoFailed) {
-                    Text(
-                        text = page.title,
-                        style = titleStyle.copy(fontSize = titleFontSize),
-                        color = textColor,
-                    )
+                    if (albumTitleLogoUri == null || !logoLoaded || logoFailed) {
+                        Text(
+                            text = page.title,
+                            style = titleStyle.copy(fontSize = titleFontSize),
+                            color = textColor,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 }
