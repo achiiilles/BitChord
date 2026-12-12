@@ -54,6 +54,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -213,9 +214,68 @@ fun Modifier.iosMenuPanel(
     } else {
         shadowed.clip(IosMenuShape).background(fill)
     }
+    val edgeGlints = if (legacyAlbumBackground != null) {
+        val peakAlpha = if (legacyAlbumBackground.luminance() >= 0.5f) 0.42f else 0.34f
+
+        Modifier.drawWithCache {
+            val lineWidth = 0.75.dp.toPx()
+            val safeEdge = 34.dp.toPx()
+            val topStart = safeEdge
+            val topEnd = minOf(size.width - safeEdge, size.width * 0.62f)
+            val bottomStart = maxOf(safeEdge, size.width * 0.38f)
+            val bottomEnd = size.width - safeEdge
+            val glintColors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = peakAlpha * 0.35f),
+                Color.White.copy(alpha = peakAlpha),
+                Color.White.copy(alpha = peakAlpha * 0.45f),
+                Color.Transparent,
+            )
+            val topBrush = Brush.horizontalGradient(
+                colors = glintColors,
+                startX = topStart,
+                endX = topEnd,
+            )
+            val bottomBrush = Brush.horizontalGradient(
+                colors = glintColors,
+                startX = bottomStart,
+                endX = bottomEnd,
+            )
+
+            onDrawWithContent {
+                drawContent()
+                if (topEnd > topStart) {
+                    drawLine(
+                        brush = topBrush,
+                        start = Offset(topStart, lineWidth / 2f),
+                        end = Offset(topEnd, lineWidth / 2f),
+                        strokeWidth = lineWidth,
+                    )
+                }
+                if (bottomEnd > bottomStart) {
+                    drawLine(
+                        brush = bottomBrush,
+                        start = Offset(bottomStart, size.height - lineWidth / 2f),
+                        end = Offset(bottomEnd, size.height - lineWidth / 2f),
+                        strokeWidth = lineWidth,
+                    )
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    val rimColor = if (legacyAlbumBackground != null) {
+        Color.White.copy(alpha = 0.12f)
+    } else {
+        rimOverride ?: colors.rim
+    }
+
     return surface
         .clip(IosMenuShape)
-        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+        .then(edgeGlints)
+        .border(0.5.dp, rimColor, IosMenuShape)
 }
 
 /** The shadow the menu panel casts. */
