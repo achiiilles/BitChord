@@ -395,6 +395,13 @@ private val CREDIT_SEPARATOR = Regex(""",\s|\s&\s|\s(?:x|and|feat\.?|ft\.?|with)
 /** Whether this reads as several artists credited together rather than one name. */
 private fun String.looksLikeCredit() = CREDIT_SEPARATOR.containsMatchIn(this)
 
+private val WIKIPEDIA_CREDIT_FOOTER = Regex(
+    """(?is)\n+\s*De Wikipedia\b.*?Creative Commons Attribution CC-BY-SA 3\.0\b.*$""",
+)
+
+private fun String.withWikipediaSourceOnly(): String =
+    WIKIPEDIA_CREDIT_FOOTER.replace(this, "\n\nFonte: Wikipedia")
+
 /**
  * Album / artist / playlist page. Rendered inside the main content area
  * rather than as a sheet, so the tab bar and mini player stay visible.
@@ -2019,7 +2026,11 @@ private fun ReleaseHeader(
 }
 
         }
-            val visibleDescription = albumDescription?.text ?: page.description
+            val visibleDescription = albumDescription?.text ?: if (page.type == BrowseType.ALBUM) {
+            page.description?.withWikipediaSourceOnly()
+        } else {
+            page.description
+        }
             if (page.type == BrowseType.ALBUM && !visibleDescription.isNullOrBlank()) {
                 Spacer(Modifier.height(16.dp))
                 AboutSection(
@@ -3042,6 +3053,7 @@ Box(
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = descriptionFontWeight ?: FontWeight. SemiBold,
         color = palette.onBackgroundVariant,
+        textAlign = TextAlign.Justify,
         maxLines = if (expanded) Int.MAX_VALUE else 2,
         overflow = TextOverflow. Ellipsis,
         onTextLayout = { result ->
