@@ -18,6 +18,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.rememberOverscrollEffect
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
@@ -765,6 +766,11 @@ fun DetailScreen(
                 } else LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    overscrollEffect = if (page.type == BrowseType.ALBUM) {
+                        null
+                    } else {
+                        rememberOverscrollEffect()
+                    },
                     // The artist photo runs edge-to-edge up under the glass bar;
                     // a release header clears the bar itself, see [ReleaseHeader].
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
