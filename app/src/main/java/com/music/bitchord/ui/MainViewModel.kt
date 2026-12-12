@@ -2930,6 +2930,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var monthlyListenerCount: String? = null
             /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
+            /** Header-run artist identities from the fetched page, when it carried a header. */
+            var headerArtists: List<ArtistRef>? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
             val remote = remoteLibrary(browseId)
             // A release downloaded whole and opened by its YouTube id — the
@@ -3011,6 +3013,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     credit = header.subtitle
                                 }
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
+                                headerArtists = header.artists
                             }
                             description = page.description
                             if (page.songs.isEmpty()) {
@@ -3039,6 +3042,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         thumbnailUrl = artwork ?: it.thumbnailUrl,
                         title = name ?: it.title,
                         subtitle = credit ?: it.subtitle,
+                        artists = headerArtists ?: it.artists,
                         suggestedSongs = suggested,
                         continuation = more,
                         library = library,

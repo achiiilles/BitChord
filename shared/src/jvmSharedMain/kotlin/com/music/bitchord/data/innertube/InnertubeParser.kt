@@ -1063,6 +1063,38 @@ object InnertubeParser {
      * YouTube alternates name and separator runs inside a bullet-delimited
      * segment, but only some names are guaranteed to carry an artist endpoint.
      */
+    /** Artist names from the header's artist run group, keeping each run's own endpoint. */
+    private fun artistRefsFromRuns(runs: List<JsonElement>): List<ArtistRef> {
+        val groups = mutableListOf<MutableList<JsonElement>>(mutableListOf())
+        runs.forEach { run ->
+            if (run.s("text")?.trim() == "•") {
+                groups += mutableListOf<JsonElement>()
+            } else {
+                groups.last() += run
+            }
+        }
+        val artistGroup = groups.firstOrNull { group ->
+            group.any { run ->
+                val browse = run.o("navigationEndpoint").o("browseEndpoint")
+                val pageType = browse.o("browseEndpointContextSupportedConfigs")
+                    .o("browseEndpointContextMusicConfig").s("pageType").orEmpty()
+                "ARTIST" in pageType
+            }
+        } ?: return emptyList()
+
+        return artistGroup.mapIndexedNotNull { index, run ->
+            // YouTube alternates artist-name and separator runs in this group.
+            if (index % 2 != 0) return@mapIndexedNotNull null
+            val name = run.s("text")?.trim()?.takeIf { it.isNotBlank() }
+                ?: return@mapIndexedNotNull null
+            val browse = run.o("navigationEndpoint").o("browseEndpoint")
+            val pageType = browse.o("browseEndpointContextSupportedConfigs")
+                .o("browseEndpointContextMusicConfig").s("pageType").orEmpty()
+            val browseId = browse.s("browseId")?.takeIf { "ARTIST" in pageType }
+            ArtistRef(name = name, browseId = browseId)
+        }.distinctBy { it.name to it.browseId }
+    }
+
     private fun artistNamesFromRuns(runs: List<JsonElement>): String? {
         val groups = mutableListOf<MutableList<JsonElement>>(mutableListOf())
         runs.forEach { run ->
@@ -1132,6 +1164,8 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        /** Artist names and only the browse ids linked to those exact header runs. */
+        val artists: List<ArtistRef> = emptyList(),
     )
 
     /**
@@ -1154,11 +1188,16 @@ object InnertubeParser {
         // "Album • 2024". Keep both; taking only the first silently loses the
         // release year on album pages. Older headers put everything in one of
         // the two lines, which is covered as well.
+        val lines = HEADER_CREDIT_LINES.map { header.o(it).a("runs").orEmpty() }
         val subtitle = HEADER_CREDIT_LINES
             .map { header.o(it).runs() }
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
+        val artists = lines.asSequence()
+            .map(::artistRefsFromRuns)
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
         return BrowseHeader(
             title = title,
             subtitle = subtitle,
@@ -1166,6 +1205,7 @@ object InnertubeParser {
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
+            artists = artists,
         )
     }
 

@@ -682,6 +682,8 @@ data class DetailPage(
      * fetched with a session; see [SubscriptionState].
      */
     val subscription: SubscriptionState? = null,
+    /** Artist identities read from this page's own header runs; null ids stay unresolved. */
+    val artists: List<ArtistRef> = emptyList(),
 )
 
 /**

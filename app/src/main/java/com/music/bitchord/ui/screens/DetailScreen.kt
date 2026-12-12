@@ -1159,6 +1159,8 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
         }
     }
 }
+    val artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() }
+    var showArtistPicker by remember(page.browseId) { mutableStateOf(false) }
     val usaTextoBranco = textColor == Color.White
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -1366,16 +1368,67 @@ Text(
         color = secondaryTextColor,
         modifier = Modifier.let { m ->
             val selectedArtist = artist
-            val id = selectedArtist?.artistId
             val artistClick = onArtistClick
-            if (selectedArtist == null || id == null || artistClick == null) {
+            val singleChoice = artistChoices.singleOrNull()
+            val canOpenArtist = artistClick != null && (
+                when {
+                    artistChoices.size > 1 -> true
+                    singleChoice != null -> singleChoice.browseId != null ||
+                        (selectedArtist?.artist == singleChoice.name && selectedArtist.artistId != null)
+                    else -> selectedArtist?.artistId != null
+                }
+            )
+            if (!canOpenArtist) {
                 m
             } else {
-                m.clip(RoundedCornerShape(6.dp))
-                    .clickable { artistClick(id, selectedArtist.artist) }
+                m.clip(RoundedCornerShape(6.dp)).clickable {
+                    when {
+                        artistChoices.size > 1 -> showArtistPicker = true
+                        singleChoice != null -> {
+                            val id = singleChoice.browseId
+                                ?: selectedArtist?.takeIf { it.artist == singleChoice.name }?.artistId
+                            if (id != null) artistClick?.invoke(id, singleChoice.name)
+                        }
+                        else -> selectedArtist?.let { fallbackArtist ->
+                            fallbackArtist.artistId?.let { id ->
+                                artistClick?.invoke(id, fallbackArtist.artist)
+                            }
+                        }
+                    }
+                }
             }
         },
     )
+                }
+
+                if (showArtistPicker) {
+                    AlertDialog(
+                        onDismissRequest = { showArtistPicker = false },
+                        title = { Text(credit) },
+                        text = {
+                            Column {
+                                artistChoices.forEach { choice ->
+                                    TextButton(
+                                        enabled = choice.browseId != null,
+                                        onClick = {
+                                            choice.browseId?.let { id ->
+                                                onArtistClick?.invoke(id, choice.name)
+                                            }
+                                            showArtistPicker = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(choice.name)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showArtistPicker = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        },
+                    )
                 }
 
 Spacer(Modifier.height(6.dp))
