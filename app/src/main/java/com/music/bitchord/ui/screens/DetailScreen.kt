@@ -89,6 +89,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -151,6 +152,7 @@ import coil3.size.Size
 import coil3.transform.Transformation
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -1169,19 +1171,45 @@ private fun NovoCabecalhoAlbum(
     albumTitleLogoUri: String? = null,
     albumTitleLogoRevision: Int = 0,
 ) {
-    var artistPhotoUrl by remember(page.browseId, artist?.artist) {
-    mutableStateOf<String?>(null)
-}
-LaunchedEffect(page.browseId, artist?.artist, page.songs) {
-    val selectedArtist = artist
-    artistPhotoUrl = if (selectedArtist == null) {
-        null
-    } else {
-        AppleArtistPhotos.photoFor(selectedArtist.artist) {
-            (page.songs as? UiState. Success)?.data.orEmpty().map { it.title }
+    // Known from the tap, before any row lands: the subtitle's credit names
+    // the lead artist, and the album's own title already proves the Apple
+    // namesake shares this catalogue (the proof reads release names as
+    // well as track names — see AppleCatalogue.sharesTitles). The lookup
+    // is a few small requests; starting it only once the rows were up put
+    // the photo seconds behind the page it belongs to. So it starts here,
+    // in a scope the tracklist landing cannot cancel, and the rows' titles
+    // get their own pass if the album title proved nothing.
+    val photoArtistName = artist?.artist ?: credit.substringBefore(',').trim()
+    var artistPhotoUrl by remember(page.browseId, photoArtistName) {
+        mutableStateOf<String?>(null)
+    }
+    val photoScope = rememberCoroutineScope()
+    var photoStartedFor by remember(page.browseId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(page.browseId, photoArtistName) {
+        val name = photoArtistName
+        if (name.isNotBlank() && photoStartedFor != name) {
+            photoStartedFor = name
+            photoScope.launch {
+                AppleArtistPhotos.photoFor(name) { listOf(page.title) }
+                    ?.let { artistPhotoUrl = it }
+            }
         }
     }
-}
+    var photoRetriedFor by remember(page.browseId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(page.songs) {
+        val titles = (page.songs as? UiState.Success)?.data.orEmpty().map { it.title }
+        val name = photoArtistName
+        if (
+            titles.isNotEmpty() &&
+            name.isNotBlank() &&
+            artistPhotoUrl == null &&
+            photoRetriedFor != name
+        ) {
+            photoRetriedFor = name
+            AppleArtistPhotos.photoFor(name, { titles }, forceRefresh = true)
+                ?.let { artistPhotoUrl = it }
+        }
+    }
     val artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() }
     val artistClick = onArtistClick
     val usaTextoBranco = textColor == Color.White

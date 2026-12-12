@@ -83,11 +83,15 @@ object AppleArtistPhotos {
      * cache miss, since it may cost a page fetch. With no titles nothing can be
      * proved, and nothing is asked or remembered. Never throws.
      */
-    suspend fun photoFor(artistName: String, catalogue: suspend () -> Collection<String>): String? {
+    suspend fun photoFor(
+        artistName: String,
+        catalogue: suspend () -> Collection<String>,
+        forceRefresh: Boolean = false,
+    ): String? {
         val name = artistName.matchKey()
         if (name.isEmpty()) return null
         val key = KEY_PREFIX + name
-        known[key]?.let { return it.ifEmpty { null } }
+        if (!forceRefresh) known[key]?.let { return it.ifEmpty { null } }
         val titles = AppleCatalogue.keys(runCatching { catalogue() }.getOrDefault(emptyList()))
         if (titles.isEmpty()) return null
         val found = withContext(Dispatchers.IO) {
