@@ -3639,11 +3639,17 @@ private fun BitChordApp(
                                 },
                                 onShuffle = { songs ->
                                     if (songs.isNotEmpty()) {
-                                        // Shuffle goes on first so the queue is built shuffled
-                                        // as it is set — the random pick here only decides
-                                        // which track leads it.
-                                        QueueShuffle.enableForNextQueue()
-                                        playDetailSongs(songs, songs.indices.random())
+                                        val shuffleAtivoNesteAlbum =
+                                            page.type == BrowseType.ALBUM &&
+                                                shuffleEnabled &&
+                                                player.song?.playbackSourceId == page.browseId
+
+                                        if (shuffleAtivoNesteAlbum) {
+                                            controller?.setShuffleModeEnabled(false)
+                                        } else {
+                                            QueueShuffle.enableForNextQueue()
+                                            playDetailSongs(songs, songs.indices.random())
+                                        }
                                     }
                                 },
                                 onSectionItemClick = { item ->
