@@ -1312,11 +1312,24 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                 var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision) {
                     mutableStateOf(false)
                 }
+                var logoAspectRatio by remember(
+                    albumTitleLogoUri,
+                    albumTitleLogoRevision,
+                ) {
+                    mutableStateOf<Float?>(null)
+                }
+
+                val logoSlotHeight = logoAspectRatio
+                    ?.takeIf { it.isFinite() && it > 0f }
+                    ?.let { aspectRatio ->
+                        (maxWidth / aspectRatio).coerceAtLeast(titleSlotHeight)
+                    }
+                    ?: titleSlotHeight
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(titleSlotHeight),
+                        .height(logoSlotHeight),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     logoRequest?.takeUnless { logoFailed }?.let { request ->
@@ -1327,20 +1340,29 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
                             alignment = Alignment.CenterStart,
                             onState = { state ->
                                 when (state) {
-                                    is AsyncImagePainter.State.Success -> logoLoaded = true
-                                    is AsyncImagePainter.State.Error -> logoFailed = true
+                                    is AsyncImagePainter.State.Success -> {
+                                        val imageSize = state.painter.intrinsicSize
+                                        logoAspectRatio =
+                                            if (
+                                                imageSize.width.isFinite() &&
+                                                imageSize.height.isFinite() &&
+                                                imageSize.width > 0f &&
+                                                imageSize.height > 0f
+                                            ) {
+                                                imageSize.width / imageSize.height
+                                            } else {
+                                                null
+                                            }
+                                        logoLoaded = true
+                                    }
+                                    is AsyncImagePainter.State.Error -> {
+                                        logoFailed = true
+                                        logoAspectRatio = null
+                                    }
                                     else -> Unit
                                 }
                             },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (usaTextoBranco) {
-                                        Modifier.vibrantChrome(enabled = true)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
