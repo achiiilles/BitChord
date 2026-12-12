@@ -5759,6 +5759,33 @@ private fun BitChordApp(
                         UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
                     },
                 ),
+                albumHeaderLayout = browseMenuFromAlbumHeader &&
+                    !target.fromCard &&
+                    target.type == BrowseType.ALBUM,
+                librarySaved = detail
+                    ?.takeIf {
+                        browseMenuFromAlbumHeader &&
+                            !target.fromCard &&
+                            target.type == BrowseType.ALBUM &&
+                            it.browseId == target.browseId
+                    }
+                    ?.library
+                    ?.saved,
+                onToggleLibrary = target.browseId
+                    ?.takeIf {
+                        signedIn &&
+                            browseMenuFromAlbumHeader &&
+                            !target.fromCard &&
+                            target.type == BrowseType.ALBUM &&
+                            detail?.browseId == it &&
+                            detail?.library != null
+                    }
+                    ?.let { albumId ->
+                        {
+                            browseActions = null
+                            viewModel.toggleLibrary(albumId)
+                        }
+                    },
                 onRenameInSheet = {
                     browseRenameInSheet = true
                     browseMenuOrigin = null

@@ -115,6 +115,11 @@ fun BrowseActionsMenu(
     onCreateMix: (() -> Unit)? = null,
     /** Removes the saved album from the account library, not its downloaded files. */
     onRemoveFromLibrary: (() -> Unit)? = null,
+    /** True only for the album page's own top-bar menu. */
+    albumHeaderLayout: Boolean = false,
+    /** Null while the page has not resolved whether this album is saved. */
+    librarySaved: Boolean? = null,
+    onToggleLibrary: (() -> Unit)? = null,
     /** Null where the menu was opened from the page it would navigate to. */
     onOpen: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
@@ -167,6 +172,9 @@ fun BrowseActionsMenu(
     var confirmingDeleteDownload by remember { mutableStateOf(false) }
 
     val playlist = target.playlist
+    val useAlbumHeaderLayout = albumHeaderLayout &&
+        !target.fromCard &&
+        target.type == BrowseType.ALBUM
     if (renaming && playlist != null && onRename != null) {
         RenamePlaylistForm(
             playlist = playlist,
@@ -213,7 +221,73 @@ fun BrowseActionsMenu(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            if (!target.fromCard) {
+            if (useAlbumHeaderLayout) {
+                IosMenuQuickActions {
+                    IosMenuQuickAction(
+                        icon = SfIcons.Radio,
+                        label = stringResource(R.string.create_mix),
+                        enabled = onCreateMix != null,
+                        onClick = { onCreateMix?.invoke() },
+                    )
+
+                    IosMenuQuickAction(
+                        icon = if (librarySaved == true) SfIcons.StarFill else SfIcons.Star,
+                        label = stringResource(
+                            if (librarySaved == true) R.string.remove else R.string.save,
+                        ),
+                        enabled = onToggleLibrary != null && librarySaved != null,
+                        onClick = { onToggleLibrary?.invoke() },
+                    )
+
+                    val active by Downloads.active.collectAsStateWithLifecycle()
+                    val requested by Downloads.requested.collectAsStateWithLifecycle()
+                    val saved by Downloads.saved.collectAsStateWithLifecycle()
+                    val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
+                        when (active[id]) {
+                            is DownloadState.Queued, is DownloadState.Running -> true
+                            else -> false
+                        }
+                    }
+                    val ids = remember(target.songs) {
+                        target.songs.mapTo(HashSet()) { it.videoId }
+                    }
+                    val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+
+                    IosMenuQuickAction(
+                        icon = when {
+                            waiting -> SfIcons.Clock
+                            downloaded -> SfIcons.Downloaded
+                            else -> SfIcons.Download
+                        },
+                        label = stringResource(
+                            when {
+                                waiting -> R.string.downloading
+                                downloaded -> R.string.downloaded
+                                else -> R.string.download
+                            },
+                        ),
+                        enabled = onDownloadAll != null,
+                        onClick = { onDownloadAll?.invoke() },
+                    )
+                }
+
+                IosMenuSeparator()
+                onAddToPlaylists?.let {
+                    ActionRow(
+                        icon = SfIcons.AddToPlaylist,
+                        label = stringResource(R.string.add_to_playlist),
+                        onClick = it,
+                    )
+                }
+                IosMenuSeparator()
+                onAddAlbumLogo?.let {
+                    ActionRow(
+                        SfIcons.Pencil,
+                        stringResource(R.string.album_customize),
+                        onClick = { customizingAlbum = true },
+                    )
+                }
+            } else if (!target.fromCard) {
                 onAddAlbumLogo?.let {
                     ActionRow(
                         SfIcons.Pencil,
@@ -238,7 +312,7 @@ fun BrowseActionsMenu(
             }
             onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
             onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
-            onCreateMix?.let {
+            onCreateMix?.takeUnless { useAlbumHeaderLayout }?.let {
                 ActionRow(
                     SfIcons.Radio,
                     stringResource(R.string.create_mix),
@@ -264,7 +338,7 @@ fun BrowseActionsMenu(
                 stringResource(R.string.add_to_queue),
                 onClick = onAddToQueue,
             )
-            onDownloadAll?.let { download ->
+            onDownloadAll?.takeUnless { useAlbumHeaderLayout }?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
                 // its page's header spends that spot on the search, and a menu that
