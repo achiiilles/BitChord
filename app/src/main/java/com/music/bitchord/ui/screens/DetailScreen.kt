@@ -1727,6 +1727,17 @@ private fun ReleaseHeader(
                     modifier = Modifier.matchParentSize(),
                 )
             }
+            // Instant underlay from the tapped card's copy, as on the album sleeve.
+            page.thumbnailUrl.artworkAt(CARD_ART_PX)
+                ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
+                ?.let { instant ->
+                    AsyncImage(
+                        model = instant,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
             AsyncImage(
                 model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                 contentDescription = null,
@@ -2439,6 +2450,13 @@ private fun PageBackground(
     val softenFoot = canvas == null && !reduceDynamicBlur &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val art = heroUrl ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX)
+    // Same instant underlay as the sleeve: the copy the tapped card already
+    // decoded, under the header-sized one still in flight.
+    val instantArt = if (heroUrl == null) {
+        page.thumbnailUrl.artworkAt(CARD_ART_PX)?.takeIf { it != art }
+    } else {
+        null
+    }
 
     Box(modifier.clipToBounds()) {
         Box(
@@ -2447,6 +2465,14 @@ private fun PageBackground(
                 .height(artHeight)
                 .offset { IntOffset(0, listState.headerTop(artHeight.toPx()).roundToInt()) },
         ) {
+            instantArt?.let { instant ->
+                AsyncImage(
+                    model = instant,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             AsyncImage(
                 model = art,
                 contentDescription = null,
@@ -2559,6 +2585,20 @@ private fun AlbumArtworkBackground(
                         .clip(SLEEVE_SHAPE)
                         .background(palette.elevated),
                 ) {
+                    // The card that was tapped carried the 480px copy, so it
+                    // is already decoded: it fills the sleeve on the first
+                    // frame while the header-sized copy is still on its way,
+                    // instead of the sleeve sitting blank until that lands.
+                    page.thumbnailUrl.artworkAt(CARD_ART_PX)
+                        ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
+                        ?.let { instant ->
+                            AsyncImage(
+                                model = instant,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                     AsyncImage(
                         model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                         contentDescription = page.title,
