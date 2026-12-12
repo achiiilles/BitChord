@@ -1190,7 +1190,7 @@ private fun NovoCabecalhoAlbum(
         if (name.isNotBlank() && photoStartedFor != name) {
             photoStartedFor = name
             photoScope.launch {
-                AppleArtistPhotos.photoFor(name) { listOf(page.title) }
+                AppleArtistPhotos.photoFor(name, catalogue = { listOf(page.title) })
                     ?.let { artistPhotoUrl = it }
             }
         }

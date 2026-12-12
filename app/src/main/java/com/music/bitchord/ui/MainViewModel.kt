@@ -1598,11 +1598,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) {
-                runCatching {
+            val restored: Map<String, Song?>? = withContext(Dispatchers.IO) {
+                val text = runCatching {
                     File(getApplication<Application>().filesDir, MANUAL_VIDEOS_FILE)
                         .takeIf { it.exists() }?.readText()
-                }.getOrNull()?.let { runCatching(ManualVideoChoices::decode).getOrNull() }
+                }.getOrNull()
+                text?.let { runCatching { ManualVideoChoices.decode(it) }.getOrNull() }
             }
             if (restored != null) ManualVideoChoices.seed(restored)
         }
