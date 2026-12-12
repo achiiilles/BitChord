@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,9 +60,51 @@ object YtMusicRepository {
      * page whose first screen has already gone up — see [albumPageOf]. One
      * entry per album opened this session; a revisit overwrites its own.
      */
-    private data class AlbumLateParts(val metadata: SongPage, val playlistId: String?)
+    private data class AlbumLateParts(val metadata: SongPage, val playlistId: String?) {
+        /** The backing listing once fetched, so a revisit reuses it instead of re-asking. */
+        @Volatile
+        var backingPage: SongPage? = null
+
+        /** The clip and more-from shelves once built, likewise reused. */
+        @Volatile
+        var lateShelves: Pair<HomeShelf?, HomeShelf?>? = null
+    }
 
     private val albumLateParts = ConcurrentHashMap<String, AlbumLateParts>()
+
+    /**
+     * Recent [browseSongs] pages, kept only in memory — a page is a few dozen
+     * KB of text, and a revisit (leave an album, tap it again) would otherwise
+     * pay the same browse round trip for exactly the same answer. Bounded by
+     * count, eldest first, so a long session on a small phone carries a
+     * handful of pages, never the whole catalogue. Nothing here touches disk:
+     * on a weak device the saving that matters is the network and parse not
+     * happening again, and that is free.
+     */
+    private data class CachedSongPage(val page: SongPage, val atMillis: Long)
+
+    private val songPageCache = ConcurrentHashMap<String, CachedSongPage>()
+
+    /** Pages this young are served without asking the network anything. */
+    private const val SONG_PAGE_FRESH_MS = 30_000L
+
+    private const val SONG_PAGE_CACHE_MAX = 16
+
+    private val songPageRefreshScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+    )
+
+    private val songPageRefreshing = ConcurrentHashMap.newKeySet<String>()
+
+    private fun storeSongPage(browseId: String, page: SongPage) {
+        songPageCache[browseId] = CachedSongPage(page, System.currentTimeMillis())
+        while (songPageCache.size > SONG_PAGE_CACHE_MAX) {
+            val eldest = songPageCache.entries.minByOrNull { it.value.atMillis }?.key ?: break
+            if (eldest == browseId) break
+            songPageCache.remove(eldest)
+            albumLateParts.remove(eldest)
+        }
+    }
 
     // (from, to) -> YouTube's own alignment between two versions, kept for
     // both directions so switching back lines up without asking again.
@@ -754,7 +797,31 @@ object YtMusicRepository {
      * first response. The rest arrives behind a page that is by then already
      * being read — see [moreSongs].
      */
-    suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
+    suspend fun browseSongs(browseId: String): Result<SongPage> {
+        val cached = songPageCache[browseId]
+        if (cached != null) {
+            // Serve what the last visit fetched right away — that is the
+            // whole point of keeping it — and refresh it behind the scenes
+            // once it has had a moment to go stale, so the next visit sees
+            // the new answer without this one waiting for it.
+            if (
+                System.currentTimeMillis() - cached.atMillis >= SONG_PAGE_FRESH_MS &&
+                songPageRefreshing.add(browseId)
+            ) {
+                songPageRefreshScope.launch {
+                    try {
+                        fetchBrowseSongs(browseId).onSuccess { storeSongPage(browseId, it) }
+                    } finally {
+                        songPageRefreshing.remove(browseId)
+                    }
+                }
+            }
+            return Result.success(cached.page)
+        }
+        return fetchBrowseSongs(browseId).onSuccess { storeSongPage(browseId, it) }
+    }
+
+    private suspend fun fetchBrowseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
         val response = Innertube.browse(browseId)
         val page = if (browseId.startsWith("MPREb")) {
             albumPageOf(response, browseId)
@@ -803,13 +870,26 @@ object YtMusicRepository {
      */
     suspend fun albumBackingPage(albumBrowseId: String): SongPage? {
         val late = albumLateParts[albumBrowseId] ?: return null
+        late.backingPage?.let { return it }
         val playlistId = late.playlistId ?: return null
         val backing = albumPlaylistOf(playlistId, late.metadata.songs.size) ?: return null
-        return pageOf(backing).copy(
+        val page = pageOf(backing).copy(
             library = late.metadata.library,
             header = late.metadata.header,
             description = late.metadata.description,
         )
+        late.backingPage = page
+        // Fold the better listing into the cached page, so a revisit draws
+        // it from the cache instead of asking for it a second time.
+        songPageCache[albumBrowseId]?.let { cached ->
+            songPageCache[albumBrowseId] = cached.copy(
+                page = cached.page.copy(
+                    songs = page.songs,
+                    continuation = page.continuation,
+                ),
+            )
+        }
+        return page
     }
 
     /**
@@ -820,15 +900,22 @@ object YtMusicRepository {
      */
     suspend fun albumExtraSections(albumBrowseId: String, existing: List<HomeShelf>): List<HomeShelf>? {
         val late = albumLateParts[albumBrowseId] ?: return null
-        val (videosShelf, moreShelf) = coroutineScope {
+        val (videosShelf, moreShelf) = late.lateShelves ?: coroutineScope {
             val videos = async { albumVideoClipsShelf(late.metadata) }
             val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
-            videos.await() to more.await()
+            (videos.await() to more.await()).also { late.lateShelves = it }
         }
         val merged = listOfNotNull(videosShelf).withoutRepeatsOf(existing) +
             existing +
             listOfNotNull(moreShelf).withoutRepeatsOf(existing)
-        return merged.takeIf { it.size != existing.size }
+        val result = merged.takeIf { it.size != existing.size } ?: return null
+        // Fold the merge into the cached page, as with the backing listing.
+        songPageCache[albumBrowseId]?.let { cached ->
+            songPageCache[albumBrowseId] = cached.copy(
+                page = cached.page.copy(sections = result),
+            )
+        }
+        return result
     }
 
     /**
