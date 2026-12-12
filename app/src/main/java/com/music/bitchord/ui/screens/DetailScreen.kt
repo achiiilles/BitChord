@@ -1341,31 +1341,6 @@ Spacer(Modifier.height(0.dp))
 
 Column {
                 Row(
-    verticalAlignment = Alignment. CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    if (artistPhotoUrl != null) {
-        AsyncImage(
-            model = artistPhotoUrl?.let { url ->
-    if (url.endsWith("/1200x630cw.png")) {
-        url.substringBeforeLast("/") + "/720x720cc.jpg"
-    } else {
-        url
-    }
-},
-            contentDescription = null,
-            contentScale = ContentScale. Crop,
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape),
-        )
-    }
-
-Text(
-        text = credit,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = secondaryTextColor,
         modifier = Modifier.let { m ->
             val selectedArtist = artist
             val artistClick = onArtistClick
@@ -1398,6 +1373,31 @@ Text(
                 }
             }
         },
+    verticalAlignment = Alignment. CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    if (artistPhotoUrl != null) {
+        AsyncImage(
+            model = artistPhotoUrl?.let { url ->
+    if (url.endsWith("/1200x630cw.png")) {
+        url.substringBeforeLast("/") + "/720x720cc.jpg"
+    } else {
+        url
+    }
+},
+            contentDescription = null,
+            contentScale = ContentScale. Crop,
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape),
+        )
+    }
+
+Text(
+        text = credit,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = secondaryTextColor,
     )
                 }
 
