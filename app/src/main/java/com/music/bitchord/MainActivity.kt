@@ -805,6 +805,7 @@ private fun BitChordApp(
     var browseMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
     /** The ⋯ [browseActions] was opened from — see [songMenuAnchor]. */
     var browseMenuAnchor by remember { mutableStateOf<Rect?>(null) }
+    var browseMenuFromAlbumHeader by remember { mutableStateOf(false) }
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
@@ -816,6 +817,7 @@ private fun BitChordApp(
     val openBrowseMenu: (BrowseTarget) -> Unit = { target ->
         browseMenuOrigin = LongPressOrigin.consume()
         browseMenuAnchor = MenuAnchor.consume()
+        browseMenuFromAlbumHeader = false
         browseRenameInSheet = false
         browseActions = target
     }
@@ -4599,6 +4601,7 @@ private fun BitChordApp(
                                                 downloadId = downloadIdFor(detail.browseId),
                                             ),
                                         )
+                                        browseMenuFromAlbumHeader = true
                                     },
                                 ) {
                                     Icon(
@@ -6017,6 +6020,9 @@ private fun BitChordApp(
                 onDismiss = { browseActions = null },
                 backdrop = pageBackdrop,
                 hazeState = hazeState,
+                legacyAlbumBackground = detailPalette.background.takeIf {
+                    browseMenuFromAlbumHeader && Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                },
             ) { target ->
                 browseMenuBody(target)
             }

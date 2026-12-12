@@ -40,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
@@ -128,9 +131,12 @@ private val LightMenu = IosMenuColors(
     pressed = Color.Black.copy(alpha = 0.07f),
 )
 
+private val LocalIosMenuColors = staticCompositionLocalOf<IosMenuColors?> { null }
+
 /** The panel colours for the theme in force. */
 @Composable
 fun iosMenuColors(): IosMenuColors {
+    LocalIosMenuColors.current?.let { return it }
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     return when {
         MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
@@ -172,6 +178,7 @@ fun Modifier.iosMenuPanel(
     rimOverride: Color? = null,
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
+    legacyAlbumBackground: Color? = null,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -186,7 +193,19 @@ fun Modifier.iosMenuPanel(
         colors.fill
     }
     val shadowed = if (castsShadow) iosMenuShadow() else this
-    val surface = if (hazeFrost) {
+    val surface = if (legacyAlbumBackground != null) {
+        val ink = if (legacyAlbumBackground.luminance() > 0.179f) Color.Black else Color.White
+        val shade = if (ink == Color.White) Color.Black else Color.White
+        shadowed.clip(IosMenuShape)
+            .background(legacyAlbumBackground)
+            .background(
+                Brush.verticalGradient(
+                    0f to shade.copy(alpha = 0.10f),
+                    0.5f to Color.Transparent,
+                    1f to shade.copy(alpha = 0.04f),
+                ),
+            )
+    } else if (hazeFrost) {
         val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
         shadowed.clip(IosMenuShape).optimizedHazeEffect(state = hazeState, style = style)
     } else if (backdropFrost) {
@@ -432,6 +451,7 @@ fun <T : Any> IosMenuPopover(
     onDismiss: () -> Unit,
     backdrop: Backdrop? = null,
     hazeState: HazeState? = null,
+    legacyAlbumBackground: Color? = null,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
@@ -493,6 +513,18 @@ fun <T : Any> IosMenuPopover(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val albumMenuColors = legacyAlbumBackground?.let { background ->
+        val ink = if (background.luminance() > 0.179f) Color.Black else Color.White
+        IosMenuColors(
+            dark = ink == Color.White,
+            fill = background,
+            rim = ink.copy(alpha = 0.20f),
+            label = ink,
+            secondaryLabel = ink,
+            separator = ink.copy(alpha = 0.16f),
+            pressed = ink.copy(alpha = 0.10f),
+        )
+    }
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
@@ -532,10 +564,13 @@ fun <T : Any> IosMenuPopover(
                     // Taps between rows land on the panel, not the scrim under it.
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
-                        translucent = true,
+                        translucent = legacyAlbumBackground == null,
                         backdrop = backdrop,
                         hazeState = hazeState,
+                        fillOverride = legacyAlbumBackground,
+                        rimOverride = albumMenuColors?.rim,
                         castsShadow = false,
+                        legacyAlbumBackground = legacyAlbumBackground,
                     ),
                 propagateMinConstraints = true,
             ) {
@@ -551,7 +586,7 @@ fun <T : Any> IosMenuPopover(
                 Column(
                     Modifier
                         .then(
-                            if (dark && !plain) {
+                            if (dark && !plain && legacyAlbumBackground == null) {
                                 Modifier.additiveChrome(true)
                             } else {
                                 Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -559,7 +594,20 @@ fun <T : Any> IosMenuPopover(
                         )
                         .padding(vertical = 8.dp),
                 ) {
-                    content(menuItem)
+                    if (albumMenuColors != null) {
+                        CompositionLocalProvider(LocalIosMenuColors provides albumMenuColors) {
+                            MaterialTheme(
+                                colorScheme = MaterialTheme.colorScheme.copy(
+                                    primary = albumMenuColors.label,
+                                    error = albumMenuColors.label,
+                                ),
+                            ) {
+                                content(menuItem)
+                            }
+                        }
+                    } else {
+                        content(menuItem)
+                    }
                 }
             }
         },
