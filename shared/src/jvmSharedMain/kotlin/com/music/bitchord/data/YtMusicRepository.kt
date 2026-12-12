@@ -1020,6 +1020,23 @@ object YtMusicRepository {
         val type = candidate.musicVideoType
         if (type != null && type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV) return false
 
+        // No stamp from YouTube, then: the candidate has to come from the
+        // track's own channel, or from that artist's VEVO channel. A search
+        // hit that merely matches the name and the runtime is how a fan
+        // upload with a tidy title gets billed as the clip.
+        if (type == null) {
+            val ownChannels = track.artists.mapNotNullTo(HashSet()) { it.browseId }
+            val candidateChannels = candidate.artists.mapNotNullTo(HashSet()) { it.browseId }
+            val sameChannel = ownChannels.intersect(candidateChannels).isNotEmpty()
+            fun squashed(name: String) = name.replace(Regex("[^a-z0-9]"), "")
+            val vevoChannel = artistNamesOf(candidate).any { name ->
+                artistNamesOf(track).any {
+                    squashed(it) == squashed(name) || squashed(it) + "vevo" == squashed(name)
+                }
+            }
+            if (!sameChannel && !vevoChannel) return false
+        }
+
         // Title wording second, for rows carrying no type: lyric videos,
         // visualizers and live cuts name their kind in the title.
         val title = normalizedForMatch(candidate.title)
@@ -1079,7 +1096,9 @@ object YtMusicRepository {
     )
 
     /** The same kinds named as phrases ("ao vivo" survives word splitting). */
-    private val BANNED_VIDEO_PHRASES = listOf("ao vivo", "sped up", "1 hour", "1 hora", "hours loop")
+    private val BANNED_VIDEO_PHRASES = listOf(
+        "ao vivo", "sped up", "1 hour", "1 hora", "hours loop", "official audio",
+    )
 
     private const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
     private const val MUSIC_VIDEO_TYPE_OFV = "MUSIC_VIDEO_TYPE_OFV"
