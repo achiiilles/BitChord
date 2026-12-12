@@ -1004,6 +1004,10 @@
 
     <string name="convert_to_audio">Convertir a audio</string>
     <string name="convert_to_video">Convertir a video</string>
+    <string name="choose_music_video">Elegir videoclip</string>
+    <string name="video_choice_auto">Automático</string>
+    <string name="video_choice_none">Sin clip para esta canción</string>
+    <string name="no_video_candidates">No se encontraron videos para esta canción</string>
 
     <string name="converting_to_audio">Convirtiendo a audio…</string>
 

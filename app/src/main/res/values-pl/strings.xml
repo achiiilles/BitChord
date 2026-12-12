@@ -894,6 +894,10 @@
 
     <string name="convert_to_audio">Konwertuj na dźwięk</string>
     <string name="convert_to_video">Konwertuj na wideo</string>
+    <string name="choose_music_video">Wybierz teledysk</string>
+    <string name="video_choice_auto">Automatycznie</string>
+    <string name="video_choice_none">Brak klipu do tego utworu</string>
+    <string name="no_video_candidates">Nie znaleziono filmów dla tego utworu</string>
 
     <string name="converting_to_audio">Konwertowanie na dźwięk…</string>
 

@@ -967,6 +967,10 @@
 
     <string name="convert_to_audio">音声に変換</string>
     <string name="convert_to_video">動画に変換</string>
+    <string name="choose_music_video">ミュージックビデオを選択</string>
+    <string name="video_choice_auto">自動</string>
+    <string name="video_choice_none">この曲のクリップなし</string>
+    <string name="no_video_candidates">この曲の動画が見つかりません</string>
 
     <string name="converting_to_audio">音声に変換中…</string>
 

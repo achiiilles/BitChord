@@ -152,6 +152,10 @@
     <string name="download_wifi_only">ดาวน์โหลดผ่าน Wi-Fi เท่านั้น</string>
     <string name="convert_to_audio">แปลงเป็นเสียง</string>
     <string name="convert_to_video">แปลงเป็นวิดีโอ</string>
+    <string name="choose_music_video">เลือกมิวสิกวิดีโอ</string>
+    <string name="video_choice_auto">อัตโนมัติ</string>
+    <string name="video_choice_none">ไม่มีคลิปสำหรับแทร็กนี้</string>
+    <string name="no_video_candidates">ไม่พบวิดีโอสำหรับแทร็กนี้</string>
     <string name="converting_to_audio">กำลังแปลงเป็นเสียง…</string>
     <string name="revert_to_original">กลับไปใช้ต้นฉบับ</string>
     <string name="spatial_audio">เสียงเชิงพื้นที่</string>

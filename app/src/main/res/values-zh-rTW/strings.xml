@@ -835,6 +835,10 @@
 
     <string name="convert_to_audio">轉換為音訊</string>
     <string name="convert_to_video">轉換為影片</string>
+    <string name="choose_music_video">選擇音樂影片</string>
+    <string name="video_choice_auto">自動</string>
+    <string name="video_choice_none">此曲目無片段</string>
+    <string name="no_video_candidates">未找到此曲目的影片</string>
 
     <string name="converting_to_audio">正在轉換為音訊…</string>
 

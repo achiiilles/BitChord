@@ -835,6 +835,10 @@
 
     <string name="convert_to_audio">Konversi ke audio</string>
     <string name="convert_to_video">Ubah ke video</string>
+    <string name="choose_music_video">Pilih video musik</string>
+    <string name="video_choice_auto">Otomatis</string>
+    <string name="video_choice_none">Tidak ada klip untuk trek ini</string>
+    <string name="no_video_candidates">Tidak ada video ditemukan untuk trek ini</string>
 
     <string name="converting_to_audio">Mengonversi ke audio…</string>
 

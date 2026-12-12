@@ -856,6 +856,10 @@
 
     <string name="convert_to_audio">ऑडियो में बदलें</string>
     <string name="convert_to_video">वीडियो में बदलें</string>
+    <string name="choose_music_video">म्यूज़िक वीडियो चुनें</string>
+    <string name="video_choice_auto">स्वचालित</string>
+    <string name="video_choice_none">इस ट्रैक के लिए कोई क्लिप नहीं</string>
+    <string name="no_video_candidates">इस ट्रैक के लिए कोई वीडियो नहीं मिला</string>
 
     <string name="converting_to_audio">ऑडियो में बदला जा रहा है…</string>
 

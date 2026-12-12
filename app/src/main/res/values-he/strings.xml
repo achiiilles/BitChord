@@ -865,6 +865,10 @@
 
     <string name="convert_to_audio">המר לאודיו</string>
     <string name="convert_to_video">המרה לווידאו</string>
+    <string name="choose_music_video">בחר קליפ</string>
+    <string name="video_choice_auto">אוטומטי</string>
+    <string name="video_choice_none">אין קליפ לשיר הזה</string>
+    <string name="no_video_candidates">לא נמצאו סרטונים לשיר הזה</string>
 
     <string name="converting_to_audio">ממיר לאודיו…</string>
 

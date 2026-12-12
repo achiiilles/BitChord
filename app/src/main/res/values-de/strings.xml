@@ -856,6 +856,10 @@
 
     <string name="convert_to_audio">In Audio umwandeln</string>
     <string name="convert_to_video">In Video umwandeln</string>
+    <string name="choose_music_video">Musikvideo auswählen</string>
+    <string name="video_choice_auto">Automatisch</string>
+    <string name="video_choice_none">Kein Clip für diesen Titel</string>
+    <string name="no_video_candidates">Keine Videos für diesen Titel gefunden</string>
 
     <string name="converting_to_audio">Wandle in Audio um…</string>
 

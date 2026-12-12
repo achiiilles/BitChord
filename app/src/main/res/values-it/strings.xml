@@ -176,6 +176,10 @@
     <string name="download_wifi_only">Scarica solo via Wi-Fi</string>
     <string name="convert_to_audio">Converti in audio</string>
     <string name="convert_to_video">Converti in video</string>
+    <string name="choose_music_video">Scegli video musicale</string>
+    <string name="video_choice_auto">Automatico</string>
+    <string name="video_choice_none">Nessun clip per questo brano</string>
+    <string name="no_video_candidates">Nessun video trovato per questo brano</string>
     <string name="converting_to_audio">Conversione in audio…</string>
     <string name="revert_to_original">Ripristina originale</string>
     <string name="spatial_audio">Audio spaziale</string>

@@ -158,6 +158,10 @@
     <string name="download_wifi_only">Yalnızca Wi-Fi üzerinden indir</string>
     <string name="convert_to_audio">Sese dönüştür</string>
     <string name="convert_to_video">Videoya dönüştür</string>
+    <string name="choose_music_video">Müzik videosu seç</string>
+    <string name="video_choice_auto">Otomatik</string>
+    <string name="video_choice_none">Bu parça için klip yok</string>
+    <string name="no_video_candidates">Bu parça için video bulunamadı</string>
     <string name="converting_to_audio">Sese dönüştürülüyor…</string>
     <string name="revert_to_original">Orijinaline geri dön</string>
     <string name="spatial_audio">Uzamsal ses</string>
