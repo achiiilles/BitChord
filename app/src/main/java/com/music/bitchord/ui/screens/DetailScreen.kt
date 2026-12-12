@@ -503,6 +503,8 @@ fun DetailScreen(
     albumTitleLogoUri: String? = null,
     /** Muda a chave da imagem sempre que o PNG deste álbum é atualizado. */
     albumTitleLogoRevision: Int = 0,
+    /** True while the current queue is in shuffled order. */
+    shuffleEnabled: Boolean = false,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -789,6 +791,7 @@ fun DetailScreen(
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
+                        isShuffleActive = shuffleEnabled && isCurrentAlbum,
                         onPlay = {
                             if (isCurrentAlbum) onTogglePlayPause() else onPlay(songs)
                         },
@@ -1517,6 +1520,7 @@ private fun ReleaseHeader(
     onDownloadAll: (() -> Unit)? = null,
     albumTitleLogoUri: String? = null,
     albumTitleLogoRevision: Int = 0,
+    isShuffleActive: Boolean = false,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1964,7 +1968,9 @@ private fun ReleaseHeader(
                 imageVector = BitChordIcons.Shuffle,
                 contentDescription = stringResource(R.string.shuffle),
                 tint = palette.onBackground,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier
+                    .size(26.dp)
+                    .alpha(if (isShuffleActive) 1f else 0.55f),
             )
         }
         Spacer(Modifier.weight(1f))

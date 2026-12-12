@@ -3612,6 +3612,7 @@ private fun BitChordApp(
                                 albumTitleLogoRevision = albumTitleLogoRevision,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
+                                shuffleEnabled = shuffleEnabled,
                                 onTogglePlayPause = togglePlayPause,
                                 listState = pageDetailListState,
                                 activeShelf = detailActiveShelf,
