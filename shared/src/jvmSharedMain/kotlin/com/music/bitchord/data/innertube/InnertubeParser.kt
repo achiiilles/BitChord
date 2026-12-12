@@ -1287,13 +1287,7 @@ object InnertubeParser {
         return contents.mapNotNull { section ->
             val carousel = section.o("musicCarouselShelfRenderer")
                 ?: return@mapNotNull null
-            val shelf = carouselShelf(carousel) ?: return@mapNotNull null
-
-            val isRequestedSection =
-                shelf.title.equals("Outras versões", ignoreCase = true) ||
-                    shelf.title.equals("Lançamentos para você", ignoreCase = true)
-
-            shelf.takeIf { isRequestedSection }
+            carouselShelf(carousel)
         }
     }
 
