@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1153,6 +1155,7 @@ fun DetailScreen(
 }
 }
 }
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NovoCabecalhoAlbum(
     page: DetailPage,
@@ -1180,7 +1183,7 @@ LaunchedEffect(page.browseId, artist?.artist, page.songs) {
     }
 }
     val artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() }
-    var showArtistPicker by remember(page.browseId) { mutableStateOf(false) }
+    val artistClick = onArtistClick
     val usaTextoBranco = textColor == Color.White
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -1383,97 +1386,122 @@ Spacer(Modifier.height(0.dp))
 
 Column {
                 Row(
-        modifier = Modifier.let { m ->
-            val selectedArtist = artist
-            val artistClick = onArtistClick
-            val singleChoice = artistChoices.singleOrNull()
-            val canOpenArtist = artistClick != null && (
-                when {
-                    artistChoices.size > 1 -> true
-                    singleChoice != null -> singleChoice.browseId != null ||
-                        (selectedArtist?.artist == singleChoice.name && selectedArtist.artistId != null)
-                    else -> selectedArtist?.artistId != null
-                }
-            )
-            if (!canOpenArtist) {
-                m
-            } else {
-                m.clip(RoundedCornerShape(6.dp)).clickable {
-                    when {
-                        artistChoices.size > 1 -> showArtistPicker = true
-                        singleChoice != null -> {
-                            val id = singleChoice.browseId
-                                ?: selectedArtist?.takeIf { it.artist == singleChoice.name }?.artistId
-                            if (id != null) artistClick?.invoke(id, singleChoice.name)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val matchingPhotoArtist = artist?.let { selectedArtist ->
+                        artistChoices
+                            .filter { it.name == selectedArtist.artist }
+                            .singleOrNull()
+                    }
+                    val photoArtistId = matchingPhotoArtist?.browseId
+                        ?.takeIf { it.isNotBlank() }
+                        ?: artist
+                            ?.takeIf { selectedArtist ->
+                                matchingPhotoArtist != null &&
+                                    selectedArtist.artist == matchingPhotoArtist.name &&
+                                    artistChoices.count {
+                                        it.name == matchingPhotoArtist.name
+                                    } == 1
+                            }
+                            ?.artistId
+                            ?.takeIf { it.isNotBlank() }
+                    val photoArtistName = matchingPhotoArtist?.name
+                    val photoOnClick: (() -> Unit)? =
+                        if (
+                            photoArtistId != null &&
+                            photoArtistName != null &&
+                            artistClick != null
+                        ) {
+                            { artistClick(photoArtistId, photoArtistName) }
+                        } else {
+                            null
                         }
-                        else -> selectedArtist?.let { fallbackArtist ->
-                            fallbackArtist.artistId?.let { id ->
-                                artistClick?.invoke(id, fallbackArtist.artist)
+
+                    if (artistPhotoUrl != null) {
+                        val imageModifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .let { base ->
+                                if (photoOnClick != null) {
+                                    base.clickable(onClick = photoOnClick)
+                                } else {
+                                    base
+                                }
+                            }
+
+                        AsyncImage(
+                            model = artistPhotoUrl?.let { url ->
+                                if (url.endsWith("/1200x630cw.png")) {
+                                    url.substringBeforeLast("/") + "/720x720cc.jpg"
+                                } else {
+                                    url
+                                }
+                            },
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = imageModifier,
+                        )
+                    }
+
+                    if (artistChoices.isEmpty()) {
+                        Text(
+                            text = credit,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = secondaryTextColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            artistChoices.forEachIndexed { index, choice ->
+                                val matchingLeadId = artist?.takeIf { selectedArtist ->
+                                    selectedArtist.artist == choice.name &&
+                                        artistChoices.count {
+                                            it.name == choice.name
+                                        } == 1
+                                }?.artistId?.takeIf { it.isNotBlank() }
+                                val browseId = choice.browseId
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: matchingLeadId
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = choice.name,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = secondaryTextColor,
+                                        modifier = if (
+                                            browseId != null && artistClick != null
+                                        ) {
+                                            Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    artistClick(browseId, choice.name)
+                                                }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+
+                                    if (index < artistChoices.lastIndex) {
+                                        Text(
+                                            text = ", ",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = secondaryTextColor,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        },
-    verticalAlignment = Alignment. CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    if (artistPhotoUrl != null) {
-        AsyncImage(
-            model = artistPhotoUrl?.let { url ->
-    if (url.endsWith("/1200x630cw.png")) {
-        url.substringBeforeLast("/") + "/720x720cc.jpg"
-    } else {
-        url
-    }
-},
-            contentDescription = null,
-            contentScale = ContentScale. Crop,
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape),
-        )
-    }
 
-Text(
-        text = credit,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = secondaryTextColor,
-    )
-                }
-
-                if (showArtistPicker) {
-                    AlertDialog(
-                        onDismissRequest = { showArtistPicker = false },
-                        title = { Text(credit) },
-                        text = {
-                            Column {
-                                artistChoices.forEach { choice ->
-                                    TextButton(
-                                        enabled = choice.browseId != null,
-                                        onClick = {
-                                            choice.browseId?.let { id ->
-                                                onArtistClick?.invoke(id, choice.name)
-                                            }
-                                            showArtistPicker = false
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(choice.name)
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showArtistPicker = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        },
-                    )
-                }
-
-Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(6.dp))
 
                 val partesMeta = meta.split(" · ").toMutableList()
 
