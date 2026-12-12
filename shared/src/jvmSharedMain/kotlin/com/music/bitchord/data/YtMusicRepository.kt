@@ -28,6 +28,7 @@ import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.sources.TrackMatcher
+import com.music.bitchord.data.model.ShelfLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -771,12 +772,12 @@ object YtMusicRepository {
     private suspend fun albumPageOf(albumResponse: JsonObject, albumBrowseId: String): SongPage {
         val metadata = pageOf(albumResponse)
         val sections = InnertubeParser.parseAlbumSections(albumResponse)
-        val (playlist, artistShelves) = coroutineScope {
+        val (playlist, moreShelf, videosShelf) = coroutineScope {
             val playlistDeferred = async { albumPlaylistOf(albumResponse, metadata.songs.size) }
-            val artistDeferred = async { artistAlbumShelves(metadata, albumBrowseId) }
-            playlistDeferred.await() to artistDeferred.await()
+            val artistDeferred = async { moreFromArtistShelf(metadata, albumBrowseId) }
+            val videosDeferred = async { albumVideoClipsShelf(metadata) }
+            Triple(playlistDeferred.await(), artistDeferred.await(), videosDeferred.await())
         }
-        val (videosShelf, moreShelf) = artistShelves
         val allSections = listOfNotNull(videosShelf).withoutRepeatsOf(sections) +
             sections +
             listOfNotNull(moreShelf).withoutRepeatsOf(sections)
@@ -790,38 +791,33 @@ object YtMusicRepository {
     }
 
     /**
-     * The two shelves one artist-page landing can feed this album: the
-     * "Videoclipes" strip — the artist's videos whose titles name one of this
-     * album's tracks — and a "More from" strip of their other albums, singles
-     * and EPs. Both ride the single landing fetch [artistAlbumShelves] already
-     * makes, so neither costs the album an extra request. The lead artist is
-     * read off the album header's runs — the same identities the artist
-     * picker uses — falling back to the first track's credit; a video whose
-     * title names no track here, and an artist who cannot be resolved at all,
-     * simply yield no shelf rather than guessing.
+     * A "More from" shelf for the album's lead artist: their other albums,
+     * singles and EPs off the artist page's landing shelves, merged into one
+     * strip under this album's own sections. The lead artist is read off the
+     * album header's runs — the same identities the artist picker uses — and
+     * falls back to the first track's credit. Null when the artist cannot be
+     * resolved or carries no other releases, so a failed lookup never costs
+     * the album its page.
      */
-    private suspend fun artistAlbumShelves(
-        metadata: SongPage,
-        albumBrowseId: String,
-    ): Pair<HomeShelf?, HomeShelf?> {
+    private suspend fun moreFromArtistShelf(metadata: SongPage, albumBrowseId: String): HomeShelf? {
         val headerArtist = metadata.header?.artists?.firstOrNull { it.browseId != null }
         val leadSong = metadata.songs.firstOrNull()
         val artistId = headerArtist?.browseId
             ?: leadSong?.artists?.firstOrNull { it.browseId != null }?.browseId
             ?: leadSong?.artistId
-            ?: return null to null
+            ?: return null
         val landing = try {
             artistLanding(artistId).getOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "artist album shelves failed for $artistId: ${e.message}")
+            Log.w(TAG, "more-from-artist shelf failed for $artistId: ${e.message}")
             null
-        } ?: return null to null
+        } ?: return null
         val name = headerArtist?.name
             ?: landing.name?.takeIf { it.isNotBlank() }
             ?: leadSong?.artist?.takeIf { it.isNotBlank() }
-            ?: return null to null
+            ?: return null
         val items = landing.sections.asSequence()
             .filter { shelf ->
                 val releases = shelf.items.filter { !it.isVideo }
@@ -835,36 +831,132 @@ object YtMusicRepository {
             }
             .distinctBy { it.browseId }
             .toList()
-        val moreShelf = if (items.isEmpty()) null else HomeShelf(title = "Mais de $name", items = items)
-
-        val trackTitles = metadata.songs.asSequence()
-            .map { normalizedForMatch(it.title) }
-            .filter { it.length >= 3 }
-            .toList()
-        val videoSource = landing.sections.firstOrNull { shelf -> shelf.items.any { it.isVideo } }
-        val videoItems = if (videoSource == null || trackTitles.isEmpty()) {
-            emptyList()
-        } else {
-            landing.sections.asSequence()
-                .filter { shelf -> shelf.items.any { it.isVideo } }
-                .flatMap { shelf -> shelf.items.asSequence() }
-                .filter { it.isVideo }
-                .filter { item ->
-                    val title = normalizedForMatch(item.title)
-                    trackTitles.any { title.contains(it) }
-                }
-                .distinctBy { it.videoId ?: it.title }
-                .toList()
-        }
-        val videosShelf = if (videoItems.isEmpty() || videoSource == null) {
-            null
-        } else {
-            videoSource.copy(title = "Videoclipes", items = videoItems)
-        }
-        return videosShelf to moreShelf
+        if (items.isEmpty()) return null
+        return HomeShelf(title = "Mais de $name", items = items)
     }
 
-    /** Lowercased, accent-free words only — enough to tell whether a video title names a track. */
+    /**
+     * The album's own music videos, at most one per track, in track order.
+     * Each track's clip is resolved the way the player resolves its
+     * Song/Video switch ([resolveVideo]) — YouTube's official pairing first,
+     * then a judged search — and still has to pass [isAlbumMusicVideo], so a
+     * lyric video, a live cut or another project's featuring version never
+     * stands in for the clip the artist shot for this album.
+     *
+     * Signed in only: the pairing that makes a pick trustworthy is not
+     * offered signed out, and a shelf built on guesses is worse than none —
+     * signed out the album simply has no video strip.
+     */
+    private suspend fun albumVideoClipsShelf(metadata: SongPage): HomeShelf? {
+        if (Innertube.cookie == null) return null
+        val tracks = metadata.songs.filter { !it.isVideo }
+        if (tracks.isEmpty()) return null
+        val clips = coroutineScope {
+            tracks.map { track ->
+                async {
+                    val candidate = try {
+                        resolveVideo(track)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "album clip lookup failed for '${track.title}': ${e.message}")
+                        null
+                    }
+                    candidate?.takeIf { isAlbumMusicVideo(track, it) }
+                }
+            }.awaitAll()
+        }.filterNotNull()
+        if (clips.isEmpty()) return null
+        val items = clips.map { clip ->
+            ShelfItem(
+                title = clip.title,
+                subtitle = clip.artist,
+                thumbnailUrl = clip.thumbnailUrl,
+                videoId = clip.videoId,
+                browseId = null,
+                isVideo = true,
+            )
+        }
+        return HomeShelf(title = "Videoclipes", items = items, layout = ShelfLayout.VIDEO)
+    }
+
+    /**
+     * Whether [candidate] is the official music video of [track] — the
+     * filmed clip, not a lyric video, visualizer or live take of the same
+     * song, and not a featuring version made for some other release.
+     */
+    private fun isAlbumMusicVideo(track: Song, candidate: Song): Boolean {
+        // YouTube's own word first: OMV/OFV is the clip the artist made for
+        // this song. Anything it labels otherwise is not, whatever the
+        // title claims.
+        val type = candidate.musicVideoType
+        if (type != null && type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV) return false
+
+        // Title wording second, for rows carrying no type: lyric videos,
+        // visualizers and live cuts name their kind in the title.
+        val title = normalizedForMatch(candidate.title)
+        if (title.split(' ').toSet().intersect(BANNED_VIDEO_WORDS).isNotEmpty()) return false
+        if (BANNED_VIDEO_PHRASES.any { title.contains(it) }) return false
+
+        // A credit the track does not have — "POP GIRL (with Yves)" against
+        // the album's plain "POP GIRL" — belongs to another project.
+        val allowedArtists = artistNamesOf(track) + featuredNamesOf(track.title)
+        fun isAllowed(name: String) = allowedArtists.any { it.contains(name) || name.contains(it) }
+        if (featuredNamesOf(candidate.title).any { !isAllowed(it) }) return false
+        if (artistNamesOf(candidate).any { !isAllowed(it) }) return false
+
+        // A filmed session runs long; the clip sits on the track's own
+        // runtime, give or take an intro or an outro.
+        val trackSec = TrackMatcher.targetOf(track).durationSec
+        val clipSec = TrackMatcher.targetOf(candidate).durationSec
+        if (trackSec != null && clipSec != null) {
+            val drift = clipSec - trackSec
+            if (drift < -30 || drift > 90) return false
+        }
+        return true
+    }
+
+    /** Every artist name a row bills, split the way bylines split them. */
+    private fun artistNamesOf(song: Song): Set<String> {
+        val names = song.artists.map { it.name }.ifEmpty { splitArtistBilling(song.artist) }
+        return names.map(::normalizedForMatch).filter { it.isNotBlank() }.toSet()
+    }
+
+    private fun splitArtistBilling(billing: String): List<String> =
+        billing.split(Regex("""[,/&×+]|\s+e\s+""", RegexOption.IGNORE_CASE))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+    /**
+     * Featuring credits named in a title (`feat.`, `ft.`, `part.`, or a
+     * bracketed `with`), normalized. A bare unbracketed "with" is left
+     * alone — titles like "Dancing With A Stranger" are not credits.
+     */
+    private fun featuredNamesOf(title: String): List<String> =
+        FEATURED_CREDIT.findAll(title).mapNotNull { match ->
+            (match.groupValues[1].ifBlank { match.groupValues[2] })
+                .takeIf { it.isNotBlank() }
+                ?.let(::normalizedForMatch)
+        }.toList()
+
+    private val FEATURED_CREDIT = Regex(
+        """(?:feat\.?|ft\.?|part\.?)\s*([^)\],&/]+)|\((?:with|feat\.?|ft\.?|part\.?)\s*([^)\]]+)\)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Video kinds that are not the filmed clip, named as single words in a title. */
+    private val BANNED_VIDEO_WORDS = setOf(
+        "lyric", "visualizer", "visualiser", "karaoke", "acoustic", "acustico",
+        "nightcore", "slowed", "reverb", "letra", "legendado",
+    )
+
+    /** The same kinds named as phrases ("ao vivo" survives word splitting). */
+    private val BANNED_VIDEO_PHRASES = listOf("ao vivo", "sped up", "1 hour", "1 hora", "hours loop")
+
+    private const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
+    private const val MUSIC_VIDEO_TYPE_OFV = "MUSIC_VIDEO_TYPE_OFV"
+
+    /** Lowercased, accent-free words only — enough to compare titles and credits. */
     private fun normalizedForMatch(text: String): String =
         java.text.Normalizer.normalize(text.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
