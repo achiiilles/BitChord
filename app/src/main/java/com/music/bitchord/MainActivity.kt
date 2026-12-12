@@ -117,6 +117,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -309,6 +310,7 @@ import com.music.bitchord.sharedui.resources.search_library_hint
 import com.music.bitchord.ui.components.TopBarDownloadButton
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.topBarContentPadding
+import com.music.bitchord.ui.components.TopBarContentHeight
 import com.music.bitchord.ui.components.topBarHeight
 import com.music.bitchord.ui.components.AppLanguageDialog
 import com.music.bitchord.ui.components.TranslationLanguageDialog
@@ -4223,6 +4225,27 @@ private fun BitChordApp(
                         modifier = Modifier
                             .align(Alignment. TopCenter)
                             .graphicsLayer { alpha = topFadeAlpha },
+                    )
+                }
+
+                if (
+                    route == null &&
+                    detailActiveShelf == null &&
+                    isDetailVisible &&
+                    detail?.type == BrowseType.ALBUM
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(topBarHeight() - TopBarContentHeight + 16.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to chromePageColor.copy(alpha = 0.78f),
+                                    0.72f to chromePageColor.copy(alpha = 0.54f),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
                     )
                 }
 
