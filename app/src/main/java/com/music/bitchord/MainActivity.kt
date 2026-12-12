@@ -4238,11 +4238,11 @@ private fun BitChordApp(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(topBarHeight() - TopBarContentHeight + 16.dp)
+                            .height(topBarHeight() - TopBarContentHeight + 4.dp)
                             .background(
                                 Brush.verticalGradient(
                                     0f to chromePageColor.copy(alpha = 0.78f),
-                                    0.72f to chromePageColor.copy(alpha = 0.54f),
+                                    0.55f to chromePageColor.copy(alpha = 0.54f),
                                     1f to Color.Transparent,
                                 ),
                             ),
