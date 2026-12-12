@@ -538,6 +538,13 @@ object YtMusicRepository {
      */
     suspend fun resolveVideo(song: Song): Song? {
         if (song.isVideo) return null
+        // The listener's own choice outranks every automatic route below —
+        // and a "no clip" answer stops the search outright.
+        if (ManualVideoChoices.hasChoice(song.videoId)) {
+            val manual = ManualVideoChoices.choiceFor(song.videoId)
+            if (manual != null) videoVersionCache[song.videoId] = manual
+            return manual
+        }
         videoVersionCache[song.videoId]?.let { return it }
         officialVersion(song, wantAudio = false)?.let { video ->
             videoVersionCache[song.videoId] = video
@@ -560,6 +567,37 @@ object YtMusicRepository {
         videoVersionCache[song.videoId] = null
         return null
     }
+
+    /**
+     * Videos the listener can choose between for [song] — their own current
+     * choice first, then YouTube's paired version, then the search hits in
+     * the order the queries return them. Unguarded on purpose: the picker is
+     * the guard, a person looking at thumbnails and channels rather than a
+     * rule looking at titles.
+     */
+    suspend fun videoCandidates(song: Song): List<Song> {
+        if (song.isVideo) return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<Song>()
+        fun offer(candidate: Song?) {
+            if (candidate != null && seen.add(candidate.videoId)) out += candidate
+        }
+        offer(ManualVideoChoices.choiceFor(song.videoId))
+        offer(officialVersion(song, wantAudio = false))
+        val target = TrackMatcher.targetOf(song)
+        for (query in TrackMatcher.queries(target)) {
+            if (out.size >= CANDIDATE_LIMIT) break
+            val candidates = search(query, SearchFilter.VIDEOS)
+                .getOrNull()
+                ?.filterIsInstance<SearchResult.Track>()
+                ?.map { it.song }
+                .orEmpty()
+            candidates.forEach(::offer)
+        }
+        return out.take(CANDIDATE_LIMIT)
+    }
+
+    private const val CANDIDATE_LIMIT = 15
 
     /**
      * The other version of [song] as YouTube Music pairs it — the pairing
@@ -919,6 +957,38 @@ object YtMusicRepository {
     }
 
     /**
+     * The clip shelf for [tracks] alone, rebuilt on demand — used when a
+     * manual video choice changes under an album page that is already open,
+     * so the strip can be redrawn without re-asking for the page. Manual
+     * choices and the runtime pairing cache make this cheap when it is
+     * already built.
+     */
+    suspend fun albumClipsShelfFor(tracks: List<Song>): HomeShelf? =
+        albumVideoClipsShelf(SongPage(songs = tracks, continuation = null))
+
+    /**
+     * Drops every cached page that mentions [audioVideoId] — as one of its
+     * tracks or as a clip on its shelf — plus their late parts, so the next
+     * visit rebuilds them around a changed manual video choice instead of
+     * serving the fold from before it.
+     */
+    fun invalidatePagesWith(audioVideoId: String) {
+        val stale = songPageCache.entries
+            .filter { (_, cached) ->
+                cached.page.songs.any { it.videoId == audioVideoId } ||
+                    cached.page.sections.any { shelf ->
+                        shelf.items.any { it.videoId == audioVideoId }
+                    }
+            }
+            .map { it.key }
+        stale.forEach { browseId ->
+            songPageCache.remove(browseId)
+            albumLateParts.remove(browseId)
+        }
+        videoVersionCache.remove(audioVideoId)
+    }
+
+    /**
      * A "More from" shelf for the album's lead artist: their other albums,
      * singles and EPs off the artist page's landing shelves, merged into one
      * strip under this album's own sections. The lead artist is read off the
@@ -982,6 +1052,11 @@ object YtMusicRepository {
         val clips = coroutineScope {
             tracks.map { track ->
                 async {
+                    // The listener's choice for this track — a video stands
+                    // even un-stamped, a "none" keeps the track out entirely.
+                    if (ManualVideoChoices.hasChoice(track.videoId)) {
+                        return@async ManualVideoChoices.choiceFor(track.videoId)
+                    }
                     val candidate = try {
                         resolveVideo(track)
                     } catch (e: CancellationException) {

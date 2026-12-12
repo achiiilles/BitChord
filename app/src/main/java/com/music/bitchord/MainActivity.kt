@@ -265,6 +265,7 @@ import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
+import com.music.bitchord.ui.components.VideoChoiceDialog
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
@@ -321,6 +322,7 @@ import com.music.bitchord.ui.components.WebDavConflictAlert
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.media3.common.Player
+import com.music.bitchord.data.ManualVideoChoices
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.model.TopPick
@@ -724,6 +726,7 @@ private fun BitChordApp(
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var discordDialog by remember { mutableStateOf<DiscordDialog?>(null) }
     var songActions by remember { mutableStateOf<Song?>(null) }
+    var videoChoiceTarget by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
     /**
      * Whether the track menu that is up was opened from the player.
@@ -4824,6 +4827,31 @@ private fun BitChordApp(
         }
         val playerRaised = showNowPlaying && playerSong != null
 
+        // The listener's own clip for a track, picked from its menu. Each
+        // answer is stored before the dialog closes, so the shelf and the
+        // player switch honour it from the next resolution on.
+        videoChoiceTarget?.let { target ->
+            VideoChoiceDialog(
+                song = target,
+                onDismiss = { videoChoiceTarget = null },
+                onAuto = {
+                    ManualVideoChoices.clear(target.videoId)
+                    viewModel.onManualVideoChanged(target.videoId)
+                    videoChoiceTarget = null
+                },
+                onNone = {
+                    ManualVideoChoices.chooseNone(target.videoId)
+                    viewModel.onManualVideoChanged(target.videoId)
+                    videoChoiceTarget = null
+                },
+                onPick = { video ->
+                    ManualVideoChoices.choose(target.videoId, video)
+                    viewModel.onManualVideoChanged(target.videoId)
+                    videoChoiceTarget = null
+                },
+            )
+        }
+
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
         // its way out — see [pageBackdrop]. Read in a scope of its own, as
@@ -5185,6 +5213,14 @@ private fun BitChordApp(
                 },
                 upgradeQualityInProgress = fromPlayer && song.videoId in qualityUpgradesInFlight,
                 onToggleAudioVersion = onToggleVersion,
+                onChooseVideo = if (!song.isVideo && song.localUri == null) {
+                    {
+                        songActions = null
+                        videoChoiceTarget = song
+                    }
+                } else {
+                    null
+                },
                 isAudioVersion = menuIsAudioVersion,
                 audioVersionMissing = song.videoId in missingVersions,
                 // Hidden outright when there's no real YouTube id behind

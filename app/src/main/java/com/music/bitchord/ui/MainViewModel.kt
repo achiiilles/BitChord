@@ -17,6 +17,7 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.data.ManualVideoChoices
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.stats.ListeningStats
@@ -1597,6 +1598,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                runCatching {
+                    File(getApplication<Application>().filesDir, MANUAL_VIDEOS_FILE)
+                        .takeIf { it.exists() }?.readText()
+                }.getOrNull()?.let { runCatching(ManualVideoChoices::decode).getOrNull() }
+            }
+            if (restored != null) ManualVideoChoices.seed(restored)
+        }
+        viewModelScope.launch {
             // drop(1): the current value is just the count so far, not a play.
             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
         }
@@ -2748,6 +2758,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** Today's Top Picks row, kept so the next launch paints it before any request. */
         private const val TOP_PICKS_FILE = "top_picks_v4.json"
 
+        /** The listener's chosen music videos per track — see ManualVideoChoices. */
+        private const val MANUAL_VIDEOS_FILE = "manual_videos_v1.json"
+
         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
         private const val ADDON_SEARCH_LIMIT = 20
@@ -3219,6 +3232,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.browseId == browseId) {
                     it.copy(songs = state)
                 } else it
+            }
+        }
+    }
+
+    /**
+     * A manual music-video choice changed for [audioVideoId]: persist it,
+     * drop the cached album pages built around the old answer, and redraw
+     * the clip strip of a page still open on that track. The player's
+     * version switch reads the choice live, so it needs nothing here.
+     */
+    fun onManualVideoChanged(audioVideoId: String) {
+        val file = File(getApplication<Application>().filesDir, MANUAL_VIDEOS_FILE)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { file.writeText(ManualVideoChoices.encode()) }
+            }
+        }
+        YtMusicRepository.invalidatePagesWith(audioVideoId)
+        val open = _detailStack.value.lastOrNull { page ->
+            (page.songs as? UiState.Success)?.data?.any { it.videoId == audioVideoId } == true
+        } ?: return
+        viewModelScope.launch {
+            val tracks = (open.songs as? UiState.Success)?.data.orEmpty()
+            val shelf = runCatching { YtMusicRepository.albumClipsShelfFor(tracks) }.getOrNull()
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId != open.browseId) {
+                    page
+                } else {
+                    val rest = page.sections.filter { it.title != "Videoclipes" }
+                    page.copy(sections = listOfNotNull(shelf) + rest)
+                }
             }
         }
     }

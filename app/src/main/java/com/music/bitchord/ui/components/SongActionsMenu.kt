@@ -164,6 +164,13 @@ fun SongActionsMenu(
      * so, greyed out, rather than offering the same dead end again.
      */
     audioVersionMissing: Boolean = false,
+    /**
+     * Opens the listener's own choice of this track's music video — the
+     * manual counterpart of the row above: instead of switching to
+     * whatever pairing resolves, the listener picks (or refuses) the clip
+     * once, and the pick is remembered. Null hides the row.
+     */
+    onChooseVideo: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     /**
      * Copies what the app logged while starting this track. Null everywhere
@@ -282,6 +289,21 @@ fun SongActionsMenu(
                     ),
                     accent = palette.accent,
                     enabled = !audioVersionMissing,
+                    onClick = it,
+                )
+            }
+        }
+
+        // Choosing the clip yourself, saved — offered for a plain audio
+        // track, where "which video is this song's?" is the listener's to
+        // say when YouTube's own catalogue cannot be trusted to.
+        if (!song.isVideo && !isOffline) {
+            onChooseVideo?.let {
+                if (startsGroup()) IosMenuSeparator()
+                ActionRow(
+                    icon = SfIcons.Video,
+                    label = stringResource(R.string.choose_music_video),
+                    accent = palette.accent,
                     onClick = it,
                 )
             }
