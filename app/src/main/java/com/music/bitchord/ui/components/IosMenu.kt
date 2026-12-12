@@ -132,7 +132,7 @@ private val LightMenu = IosMenuColors(
     pressed = Color.Black.copy(alpha = 0.07f),
 )
 
-private val LocalIosMenuColors = staticCompositionLocalOf<IosMenuColors?> { null }
+internal val LocalIosMenuColors = staticCompositionLocalOf<IosMenuColors?> { null }
 
 /** The panel colours for the theme in force. */
 @Composable
@@ -144,6 +144,20 @@ fun iosMenuColors(): IosMenuColors {
         plain -> PlainDarkMenu
         else -> DarkMenu
     }
+}
+
+/** Cores legíveis para um menu cuja superfície acompanha a paleta do álbum. */
+internal fun albumIosMenuColors(background: Color): IosMenuColors {
+    val ink = if (background.luminance() > 0.179f) Color.Black else Color.White
+    return IosMenuColors(
+        dark = ink == Color.White,
+        fill = background,
+        rim = ink.copy(alpha = 0.20f),
+        label = ink,
+        secondaryLabel = ink,
+        separator = ink.copy(alpha = 0.16f),
+        pressed = ink.copy(alpha = 0.10f),
+    )
 }
 
 /** The panel's silhouette: a large, continuously curved corner. */
@@ -573,18 +587,7 @@ fun <T : Any> IosMenuPopover(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val albumMenuColors = legacyAlbumBackground?.let { background ->
-        val ink = if (background.luminance() > 0.179f) Color.Black else Color.White
-        IosMenuColors(
-            dark = ink == Color.White,
-            fill = background,
-            rim = ink.copy(alpha = 0.20f),
-            label = ink,
-            secondaryLabel = ink,
-            separator = ink.copy(alpha = 0.16f),
-            pressed = ink.copy(alpha = 0.10f),
-        )
-    }
+    val albumMenuColors = legacyAlbumBackground?.let(::albumIosMenuColors)
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }

@@ -4811,6 +4811,17 @@ private fun BitChordApp(
                 // Same extraction for the sheets/dialogs stretch below.
                 @Composable
                 fun BoxScope.appSheets() {
+        val albumLongPressBackground = detailPalette.background.takeIf {
+            route == null &&
+                detailActiveShelf == null &&
+                detail?.type == BrowseType.ALBUM &&
+                !menuFromPlayer
+        }
+        val albumLongPressBottomClearance = if (albumLongPressBackground != null) {
+            listPadding.calculateBottomPadding()
+        } else {
+            0.dp
+        }
         val playerRaised = showNowPlaying && playerSong != null
 
         // ---- The page's still, for a menu hung over it ----
@@ -5469,6 +5480,8 @@ private fun BitChordApp(
                 item = songActions?.takeUnless { menuFromPlayer && playerRaised },
                 held = songMenuOrigin,
                 hazeState = hazeState,
+                albumPageBackground = albumLongPressBackground,
+                bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { songActions = null },
                 preview = if (menuFromQueue) {
                     { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
@@ -6051,6 +6064,8 @@ private fun BitChordApp(
                 item = browseActions,
                 held = browseMenuOrigin,
                 hazeState = hazeState,
+                albumPageBackground = albumLongPressBackground,
+                bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { browseActions = null },
                 // Tapping the lifted card opens it, as a tap on it in the list
                 // would have. Not for a Local Music grouping, which has no page.

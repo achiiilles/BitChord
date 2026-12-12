@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +46,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +92,10 @@ fun <T : Any> HeldContextMenu(
     /** Tapping the lifted item — open what it stands for. Null leaves it inert. */
     onPreviewClick: ((T) -> Unit)?,
     inPlayerSheet: Boolean = false,
+    /** Cor do fundo gerado para a página de álbum que originou o toque longo. */
+    albumPageBackground: Color? = null,
+    /** Espaço reservado abaixo do menu para o player e a navegação da página. */
+    bottomClearance: Dp = 0.dp,
     /** Optional controls-free rendering; all other origins keep their captured picture. */
     preview: (@Composable (T) -> Unit)? = null,
     actions: @Composable (T) -> Unit,
@@ -147,6 +153,7 @@ fun <T : Any> HeldContextMenu(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val albumColors = albumPageBackground?.let(::albumIosMenuColors)
     // Plain white or black at half strength, so the blur shows through as
     // frost rather than the surface greys reading as a flat slab over it. With
     // no blur behind there is nothing for that to frost, so the plate firms up
@@ -239,16 +246,30 @@ fun <T : Any> HeldContextMenu(
             }
             Column(
                 Modifier
-                    // Taps between rows land on the menu, not the scrim under it.
                     .pointerInput(Unit) {}
-                    // The same frosted plate the held item sits on, so the
-                    // item and its menu read as one thing lifted off the page.
-                    .iosMenuPanel(fillOverride = plate, rimOverride = hairline)
+                    .iosMenuPanel(
+                        fillOverride = albumPageBackground ?: plate,
+                        rimOverride = albumColors?.rim ?: hairline,
+                    )
                     .padding(vertical = 8.dp),
             ) {
-                // Added onto the plate, on a dark one only: see [IosMenuPopover].
-                Column(Modifier.additiveChrome(dark && !plain)) {
-                    actions(menuItem)
+                if (albumColors == null) {
+                    // Os menus fora da página de álbum mantêm o material atual.
+                    Column(Modifier.additiveChrome(dark && !plain)) {
+                        actions(menuItem)
+                    }
+                } else {
+                    // A paleta e o texto seguem a mesma cor calculada para o álbum.
+                    CompositionLocalProvider(LocalIosMenuColors provides albumColors) {
+                        MaterialTheme(
+                            colorScheme = MaterialTheme.colorScheme.copy(
+                                primary = albumColors.label,
+                                error = albumColors.label,
+                            ),
+                        ) {
+                            actions(menuItem)
+                        }
+                    }
                 }
             }
         },
@@ -259,7 +280,12 @@ fun <T : Any> HeldContextMenu(
         val gap = 10.dp.roundToPx()
         val pad = platePadding.roundToPx()
         val top = insets.getTop(this) + 8.dp.roundToPx()
-        val bottom = height - insets.getBottom(this) - 8.dp.roundToPx()
+        val bottom = (
+            height -
+                insets.getBottom(this) -
+                8.dp.roundToPx() -
+                bottomClearance.roundToPx()
+            ).coerceAtLeast(top)
 
         val backdrop = measurables[0].measure(Constraints.fixed(width, height))
 
