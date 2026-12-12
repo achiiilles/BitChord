@@ -819,7 +819,7 @@ object YtMusicRepository {
             null
         } ?: return null to null
         val name = headerArtist?.name
-            ?: landing.name.takeIf { it.isNotBlank() }
+            ?: landing.name?.takeIf { it.isNotBlank() }
             ?: leadSong?.artist?.takeIf { it.isNotBlank() }
             ?: return null to null
         val items = landing.sections.asSequence()
@@ -866,7 +866,7 @@ object YtMusicRepository {
 
     /** Lowercased, accent-free words only — enough to tell whether a video title names a track. */
     private fun normalizedForMatch(text: String): String =
-        java.text.Normalizer.normalize(text.lowercase(Locale), java.text.Normalizer.Form.NFD)
+        java.text.Normalizer.normalize(text.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
