@@ -771,13 +771,15 @@ object YtMusicRepository {
     private suspend fun albumPageOf(albumResponse: JsonObject, albumBrowseId: String): SongPage {
         val metadata = pageOf(albumResponse)
         val sections = InnertubeParser.parseAlbumSections(albumResponse)
-        val (playlist, artistShelf) = coroutineScope {
+        val (playlist, artistShelves) = coroutineScope {
             val playlistDeferred = async { albumPlaylistOf(albumResponse, metadata.songs.size) }
-            val artistDeferred = async { moreFromArtistShelf(metadata, albumBrowseId) }
+            val artistDeferred = async { artistAlbumShelves(metadata, albumBrowseId) }
             playlistDeferred.await() to artistDeferred.await()
         }
-        val allSections = sections +
-            listOfNotNull(artistShelf).withoutRepeatsOf(sections)
+        val (videosShelf, moreShelf) = artistShelves
+        val allSections = listOfNotNull(videosShelf).withoutRepeatsOf(sections) +
+            sections +
+            listOfNotNull(moreShelf).withoutRepeatsOf(sections)
         val backing = playlist ?: return metadata.copy(sections = allSections)
         return pageOf(backing).copy(
             library = metadata.library,
@@ -788,33 +790,38 @@ object YtMusicRepository {
     }
 
     /**
-     * A "More from" shelf for the album's lead artist: their other albums,
-     * singles and EPs off the artist page's landing shelves, merged into one
-     * strip under this album's own sections. The lead artist is read off the
-     * album header's runs — the same identities the artist picker uses — and
-     * falls back to the first track's credit. Null when the artist cannot be
-     * resolved or carries no other releases, so a failed lookup never costs
-     * the album its page.
+     * The two shelves one artist-page landing can feed this album: the
+     * "Videoclipes" strip — the artist's videos whose titles name one of this
+     * album's tracks — and a "More from" strip of their other albums, singles
+     * and EPs. Both ride the single landing fetch [artistAlbumShelves] already
+     * makes, so neither costs the album an extra request. The lead artist is
+     * read off the album header's runs — the same identities the artist
+     * picker uses — falling back to the first track's credit; a video whose
+     * title names no track here, and an artist who cannot be resolved at all,
+     * simply yield no shelf rather than guessing.
      */
-    private suspend fun moreFromArtistShelf(metadata: SongPage, albumBrowseId: String): HomeShelf? {
+    private suspend fun artistAlbumShelves(
+        metadata: SongPage,
+        albumBrowseId: String,
+    ): Pair<HomeShelf?, HomeShelf?> {
         val headerArtist = metadata.header?.artists?.firstOrNull { it.browseId != null }
         val leadSong = metadata.songs.firstOrNull()
         val artistId = headerArtist?.browseId
             ?: leadSong?.artists?.firstOrNull { it.browseId != null }?.browseId
             ?: leadSong?.artistId
-            ?: return null
+            ?: return null to null
         val landing = try {
             artistLanding(artistId).getOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "more-from-artist shelf failed for $artistId: ${e.message}")
+            Log.w(TAG, "artist album shelves failed for $artistId: ${e.message}")
             null
-        } ?: return null
+        } ?: return null to null
         val name = headerArtist?.name
             ?: landing.name.takeIf { it.isNotBlank() }
             ?: leadSong?.artist?.takeIf { it.isNotBlank() }
-            ?: return null
+            ?: return null to null
         val items = landing.sections.asSequence()
             .filter { shelf ->
                 val releases = shelf.items.filter { !it.isVideo }
@@ -828,9 +835,41 @@ object YtMusicRepository {
             }
             .distinctBy { it.browseId }
             .toList()
-        if (items.isEmpty()) return null
-        return HomeShelf(title = "Mais de $name", items = items)
+        val moreShelf = if (items.isEmpty()) null else HomeShelf(title = "Mais de $name", items = items)
+
+        val trackTitles = metadata.songs.asSequence()
+            .map { normalizedForMatch(it.title) }
+            .filter { it.length >= 3 }
+            .toList()
+        val videoSource = landing.sections.firstOrNull { shelf -> shelf.items.any { it.isVideo } }
+        val videoItems = if (videoSource == null || trackTitles.isEmpty()) {
+            emptyList()
+        } else {
+            landing.sections.asSequence()
+                .filter { shelf -> shelf.items.any { it.isVideo } }
+                .flatMap { shelf -> shelf.items.asSequence() }
+                .filter { it.isVideo }
+                .filter { item ->
+                    val title = normalizedForMatch(item.title)
+                    trackTitles.any { title.contains(it) }
+                }
+                .distinctBy { it.videoId ?: it.title }
+                .toList()
+        }
+        val videosShelf = if (videoItems.isEmpty() || videoSource == null) {
+            null
+        } else {
+            videoSource.copy(title = "Videoclipes", items = videoItems)
+        }
+        return videosShelf to moreShelf
     }
+
+    /** Lowercased, accent-free words only — enough to tell whether a video title names a track. */
+    private fun normalizedForMatch(text: String): String =
+        java.text.Normalizer.normalize(text.lowercase(Locale), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
 
     /**
      * The first response of the playlist backing an album, or null when the
