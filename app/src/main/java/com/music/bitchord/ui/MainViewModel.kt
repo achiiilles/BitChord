@@ -3057,7 +3057,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Only once the first page is on screen: [fillIn] appends to it,
             // and has nothing to append to before this.
-            more?.let { fillIn(browseId, it, thumbnailUrl ?: artwork) }
+            if (browseId.startsWith("MPREb") && state is UiState.Success) {
+                // An album's remaining parts follow behind the page already
+                // up — the backing playlist's listing when the album's own
+                // rows were a preview, then the clip and more-from shelves.
+                // None of it holds the tracklist, which was drawn from the
+                // album's own response above; each part lands on the page
+                // still open under this id, if it is still open.
+                viewModelScope.launch {
+                    var token = more
+                    val backing = runCatching { YtMusicRepository.albumBackingPage(browseId) }.getOrNull()
+                    if (backing != null && backing.songs.isNotEmpty()) {
+                        token = backing.continuation
+                        _detailStack.value = _detailStack.value.map {
+                            if (it.browseId == browseId && it.songs is UiState.Success) {
+                                it.copy(
+                                    songs = UiState.Success(
+                                        backing.songs.withArtwork(thumbnailUrl ?: artwork),
+                                    ),
+                                    continuation = backing.continuation,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                    // The walk appends, so it waits until the listing that
+                    // may have replaced the album's rows is the page up.
+                    token?.let { fillIn(browseId, it, thumbnailUrl ?: artwork) }
+                    val currentSections = _detailStack.value
+                        .firstOrNull { it.browseId == browseId }
+                        ?.sections
+                        .orEmpty()
+                    val merged = runCatching {
+                        YtMusicRepository.albumExtraSections(browseId, currentSections)
+                    }.getOrNull()
+                    if (merged != null) {
+                        _detailStack.value = _detailStack.value.map {
+                            if (it.browseId == browseId && it.songs is UiState.Success) {
+                                it.copy(sections = merged)
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                }
+            } else {
+                more?.let { fillIn(browseId, it, thumbnailUrl ?: artwork) }
+            }
         }
     }
 

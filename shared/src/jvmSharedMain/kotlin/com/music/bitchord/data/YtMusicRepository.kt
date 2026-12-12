@@ -54,6 +54,15 @@ object YtMusicRepository {
     // Cache for video version lookups from audio tracks (null means no video found).
     private val videoVersionCache = ConcurrentHashMap<String, Song?>()
 
+    /**
+     * What [albumBackingPage] and [albumExtraSections] still owe an album
+     * page whose first screen has already gone up — see [albumPageOf]. One
+     * entry per album opened this session; a revisit overwrites its own.
+     */
+    private data class AlbumLateParts(val metadata: SongPage, val playlistId: String?)
+
+    private val albumLateParts = ConcurrentHashMap<String, AlbumLateParts>()
+
     // (from, to) -> YouTube's own alignment between two versions, kept for
     // both directions so switching back lines up without asking again.
     private val versionTimeMaps = ConcurrentHashMap<Pair<String, String>, VersionTimeMap>()
@@ -772,22 +781,54 @@ object YtMusicRepository {
     private suspend fun albumPageOf(albumResponse: JsonObject, albumBrowseId: String): SongPage {
         val metadata = pageOf(albumResponse)
         val sections = InnertubeParser.parseAlbumSections(albumResponse)
-        val (playlist, moreShelf, videosShelf) = coroutineScope {
-            val playlistDeferred = async { albumPlaylistOf(albumResponse, metadata.songs.size) }
-            val artistDeferred = async { moreFromArtistShelf(metadata, albumBrowseId) }
-            val videosDeferred = async { albumVideoClipsShelf(metadata) }
-            Triple(playlistDeferred.await(), artistDeferred.await(), videosDeferred.await())
-        }
-        val allSections = listOfNotNull(videosShelf).withoutRepeatsOf(sections) +
-            sections +
-            listOfNotNull(moreShelf).withoutRepeatsOf(sections)
-        val backing = playlist ?: return metadata.copy(sections = allSections)
-        return pageOf(backing).copy(
-            library = metadata.library,
-            header = metadata.header,
-            description = metadata.description,
-            sections = allSections,
+        albumLateParts[albumBrowseId] = AlbumLateParts(
+            metadata = metadata,
+            playlistId = InnertubeParser.parseAlbumPlaylistId(albumResponse),
         )
+        // The first screen goes up on this response alone. The backing
+        // playlist's listing, the clip shelf and the artist's other
+        // releases all cost further requests — the clips one resolveVideo
+        // per track — and holding the tracklist for the slowest of them
+        // left a tapped album spinning long after its cover was up. Those
+        // parts follow behind the page instead: [albumBackingPage] and
+        // [albumExtraSections], asked for by the caller once this page is
+        // already on screen.
+        return metadata.copy(sections = sections)
+    }
+
+    /**
+     * The backing playlist's listing for an album whose own rows were only
+     * a preview — see [albumPageOf] — when it is actually the better one.
+     * Null when the album's rows stand, so the caller keeps what it drew.
+     */
+    suspend fun albumBackingPage(albumBrowseId: String): SongPage? {
+        val late = albumLateParts[albumBrowseId] ?: return null
+        val playlistId = late.playlistId ?: return null
+        val backing = albumPlaylistOf(playlistId, late.metadata.songs.size) ?: return null
+        return pageOf(backing).copy(
+            library = late.metadata.library,
+            header = late.metadata.header,
+            description = late.metadata.description,
+        )
+    }
+
+    /**
+     * The album page's late shelves — its video clips first, then the
+     * artist's other releases — merged around the sections the first
+     * response already carried. Null when neither shelf has anything the
+     * page does not already show.
+     */
+    suspend fun albumExtraSections(albumBrowseId: String, existing: List<HomeShelf>): List<HomeShelf>? {
+        val late = albumLateParts[albumBrowseId] ?: return null
+        val (videosShelf, moreShelf) = coroutineScope {
+            val videos = async { albumVideoClipsShelf(late.metadata) }
+            val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
+            videos.await() to more.await()
+        }
+        val merged = listOfNotNull(videosShelf).withoutRepeatsOf(existing) +
+            existing +
+            listOfNotNull(moreShelf).withoutRepeatsOf(existing)
+        return merged.takeIf { it.size != existing.size }
     }
 
     /**
@@ -979,8 +1020,7 @@ object YtMusicRepository {
      * playlist, and 233 once that is followed. So the album's rows win only
      * when the playlist has fewer *and* nothing more to page.
      */
-    private suspend fun albumPlaylistOf(albumResponse: JsonObject, albumRows: Int): JsonObject? {
-        val playlistId = InnertubeParser.parseAlbumPlaylistId(albumResponse) ?: return null
+    private suspend fun albumPlaylistOf(playlistId: String, albumRows: Int): JsonObject? {
         val response = try {
             Innertube.browse("VL${playlistId.removePrefix("VL")}")
         } catch (e: CancellationException) {
@@ -1087,7 +1127,9 @@ object YtMusicRepository {
         var response = Innertube.browse(browseId)
         if (browseId.startsWith("MPREb")) {
             val albumRows = InnertubeParser.collectSongsDeep(response).size
-            albumPlaylistOf(response, albumRows)?.let { response = it }
+            InnertubeParser.parseAlbumPlaylistId(response)
+                ?.let { albumPlaylistOf(it, albumRows) }
+                ?.let { response = it }
         }
         var page = 1
         // Named by the first page alone; see [InnertubeParser.podcastShow].
