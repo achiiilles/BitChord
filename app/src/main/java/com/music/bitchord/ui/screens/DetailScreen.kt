@@ -1907,6 +1907,8 @@ private fun ReleaseHeader(
             isPlaying = isPlaying,
             size = 60.dp,
             iconScale = 0.60f,
+            pauseScale = 1.20f,
+            playScale = 1.10f,
             containerColor = palette.onBackground,
         )
         return@Row
@@ -2658,6 +2660,8 @@ private fun PlayCircle(
     size: Dp,
     iconScale: Float,
     containerColor: Color,
+    pauseScale: Float = 1f,
+    playScale: Float = 1f,
     isPlaying: Boolean = false,
     iconColor: Color? = null,
     modifier: Modifier = Modifier,
@@ -2683,30 +2687,38 @@ private fun PlayCircle(
                 val glyphBlendMode = if (iconColor == null) BlendMode.Clear else BlendMode.SrcOver
 
                 if (isPlaying) {
-                    val pauseStroke = 3.6f * unit
-                    val pauseTop = origin.y + 6.6f * unit
-                    val pauseBottom = origin.y + 17.4f * unit
+                    val pauseCenterX = origin.x + 12f * unit
+                    val pauseCenterY = origin.y + 12f * unit
+                    val pauseStroke = 3.6f * unit * pauseScale
+                    val pauseTop = pauseCenterY - 5.4f * unit * pauseScale
+                    val pauseBottom = pauseCenterY + 5.4f * unit * pauseScale
+                    val pauseLeftX = pauseCenterX - 3.5f * unit * pauseScale
+                    val pauseRightX = pauseCenterX + 3.5f * unit * pauseScale
                     drawLine(
                         color = glyphColor,
-                        start = Offset(origin.x + 8.5f * unit, pauseTop),
-                        end = Offset(origin.x + 8.5f * unit, pauseBottom),
+                        start = Offset(pauseLeftX, pauseTop),
+                        end = Offset(pauseLeftX, pauseBottom),
                         strokeWidth = pauseStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                         blendMode = glyphBlendMode,
                     )
                     drawLine(
                         color = glyphColor,
-                        start = Offset(origin.x + 15.5f * unit, pauseTop),
-                        end = Offset(origin.x + 15.5f * unit, pauseBottom),
+                        start = Offset(pauseRightX, pauseTop),
+                        end = Offset(pauseRightX, pauseBottom),
                         strokeWidth = pauseStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                         blendMode = glyphBlendMode,
                     )
                 } else {
+                    val playLeftX = 13f + (6.8f - 13f) * playScale
+                    val playTipX = 13f + (19.2f - 13f) * playScale
+                    val playTopY = 12f + (4.8f - 12f) * playScale
+                    val playBottomY = 12f + (19.2f - 12f) * playScale
                     val triangle = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(origin.x + 6.8f * unit, origin.y + 4.8f * unit)
-                        lineTo(origin.x + 19.2f * unit, origin.y + 12f * unit)
-                        lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
+                        moveTo(origin.x + playLeftX * unit, origin.y + playTopY * unit)
+                        lineTo(origin.x + playTipX * unit, origin.y + 12f * unit)
+                        lineTo(origin.x + playLeftX * unit, origin.y + playBottomY * unit)
                         close()
                     }
                     drawPath(triangle, glyphColor, blendMode = glyphBlendMode)
@@ -2715,7 +2727,7 @@ private fun PlayCircle(
                         triangle,
                         glyphColor,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 2f * unit,
+                            width = 2f * unit * playScale,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
                             join = androidx.compose.ui.graphics.StrokeJoin.Round,
                         ),
