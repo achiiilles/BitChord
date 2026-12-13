@@ -602,7 +602,13 @@ fun List<HomeShelf>.withoutRepeatsOf(existing: List<HomeShelf>): List<HomeShelf>
 /** Share of the smaller shelf's items both must hold for one to count as a repeat of the other. */
 private const val REPEAT_SHELF_SHARE = 0.6
 
-private fun HomeShelf.browseKeys(): Set<String> = items.mapNotNullTo(HashSet()) { it.browseId }
+private fun HomeShelf.browseKeys(): Set<String> = items.mapNotNullTo(HashSet()) {
+    // A song item's identity is its video id when it has no browse id —
+    // clip shelf items carry only the former, and keying on browse ids
+    // alone left them invisible to the repeat check, so the album's clip
+    // strip re-added itself on every visit.
+    it.browseId ?: it.videoId
+}
 
 /** A page of the Home feed, plus the token for the next one — null once exhausted. */
 data class HomeFeed(
