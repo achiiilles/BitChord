@@ -537,6 +537,9 @@ private fun AlbumTrackMenuRows(
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
 
     if (canRate || !isOffline) {
+        // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
+        // antes do rádio devolve false e o traço acima dele some.
+        if (startsGroup()) IosMenuSeparator()
         IosMenuQuickActions {
             if (canRate) {
                 IosMenuQuickAction(
