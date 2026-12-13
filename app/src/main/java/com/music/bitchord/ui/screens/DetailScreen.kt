@@ -1806,8 +1806,8 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
                     contentDescription = null,
-                    tint = palette.onBackground,
-                    modifier = Modifier.size(26.dp),
+                    tint = if (saved) palette.accent else palette.onBackground,
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
@@ -1888,13 +1888,13 @@ private fun ReleaseHeader(
                     label = "albumDownloadState",
                 ) { state ->
                     when (state) {
-                        "loading" -> Box(Modifier.size(30.dp))
+                        "loading" -> Box(Modifier.size(24.dp))
 
                         "download" -> Icon(
                             imageVector = SfIcons.Download,
                             contentDescription = null,
                             tint = palette.onBackground,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(24.dp),
                         )
 
                         // Enquanto baixa, o anel é o botão: o progresso do
@@ -1902,7 +1902,7 @@ private fun ReleaseHeader(
                         "progress" -> AlbumDownloadRing(
                             fraction = albumDownloadProgress,
                             color = palette.onBackground,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(24.dp),
                         )
 
                         // O mesmo glifo do selo de faixa baixada, em branco e no
@@ -1911,7 +1911,7 @@ private fun ReleaseHeader(
                             imageVector = DownloadedCircleIcon,
                             contentDescription = null,
                             tint = palette.onBackground,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
@@ -1987,7 +1987,7 @@ private fun ReleaseHeader(
                 contentDescription = stringResource(R.string.shuffle),
                 tint = palette.onBackground,
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(24.dp)
                     .alpha(if (isShuffleActive) 1f else 0.55f),
             )
         }
@@ -1995,7 +1995,7 @@ private fun ReleaseHeader(
         PlayCircle(
             onClick = onPlay,
             isPlaying = isPlaying,
-            size = 60.dp,
+            size = 56.dp,
             iconScale = 0.60f,
             pauseScale = 1.20f,
             playScale = 1.10f,
