@@ -94,7 +94,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathFillType
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1025,24 +1026,23 @@ private val ArrowDownCircleFillVector: ImageVector by lazy {
         viewportWidth = 24f,
         viewportHeight = 24f,
     ).apply {
-        addPath(
+        path(
             fill = SolidColor(Color.Black),
             pathFillType = PathFillType.EvenOdd,
-            pathBuilder = {
-                moveTo(12f, 2f)
-                arcToRelative(10f, 10f, 0f, true, true, 0f, 20f)
-                arcToRelative(10f, 10f, 0f, true, true, 0f, -20f)
-                close()
-                moveTo(11f, 7f)
-                lineTo(13f, 7f)
-                lineTo(13f, 13.5f)
-                lineTo(16.8f, 13.5f)
-                lineTo(12f, 18.6f)
-                lineTo(7.2f, 13.5f)
-                lineTo(11f, 13.5f)
-                close()
-            },
-        )
+        ) {
+            moveTo(12f, 2f)
+            arcToRelative(10f, 10f, 0f, true, true, 0f, 20f)
+            arcToRelative(10f, 10f, 0f, true, true, 0f, -20f)
+            close()
+            moveTo(11f, 7f)
+            lineTo(13f, 7f)
+            lineTo(13f, 13.5f)
+            lineTo(16.8f, 13.5f)
+            lineTo(12f, 18.6f)
+            lineTo(7.2f, 13.5f)
+            lineTo(11f, 13.5f)
+            close()
+        }
     }.build()
 }
 
