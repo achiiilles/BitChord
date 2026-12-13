@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.foundation.shape.CircleShape
@@ -165,6 +166,25 @@ private val ALBUM_TRACK_STAR_COLUMN_WIDTH = 12.dp
 
 /** Space between an album track's number column and its title. */
 private val ALBUM_NUMBER_TO_TITLE_GAP = 4.dp
+
+/**
+ * A coluna da minutagem na tracklist de álbum: largura mínima fixa, medida
+ * para "12:03" em labelMedium (12sp, semibold, letterSpacing 0,25) — o mais
+ * largo que uma faixa comum mostra. Toda faixa gasta o mesmo espaço, então a
+ * hora se alinha de uma para outra, encostada à direita.
+ */
+private val ALBUM_DURATION_MIN_WIDTH = 32.dp
+
+/** O respiro entre a minutagem e o ⋮ da mesma faixa. */
+private val ALBUM_DURATION_TO_MORE_GAP = 6.dp
+
+/**
+ * Quanto o ⋮ de uma faixa de álbum pendura para fora da linha: mais que o
+ * [ROW_MORE_OUTSET] comum, porque o glifo MoreVert desenha os três pontos num
+ * viewport de 24dp e sobra quase um terço de caixa vazia à direita deles. Com
+ * 10dp os pontos encostam no fim da divisória.
+ */
+private val ALBUM_ROW_MORE_OUTSET = 10.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
@@ -843,6 +863,25 @@ private fun SongRowContent(
                 strokeWidth = 2.dp,
                 color = subtitleColor,
             )
+        } else if (alignAlbumTrackTrailing) {
+            // A minutagem da tracklist: coluna de largura mínima fixa, alinhada
+            // à direita, para "3:44" e "12:03" ocuparem o mesmo espaço e a
+            // coluna do ⋮ não andar de uma faixa para outra. widthIn e não
+            // width: uma faixa de mais de uma hora ("1:02:03") cresce para a
+            // esquerda em vez de ser cortada.
+            song.durationText?.let {
+                Box(
+                    modifier = Modifier.widthIn(min = ALBUM_DURATION_MIN_WIDTH),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = subtitleColor,
+                        maxLines = 1,
+                    )
+                }
+            }
         } else {
             song.durationText?.let {
                 Spacer(Modifier.width(8.dp))
@@ -859,12 +898,16 @@ private fun SongRowContent(
         }
         // Same sheet the long-press opens, for anyone who doesn't think to hold.
         if (onMore != null && !matching && !unavailable) {
+            if (alignAlbumTrackTrailing) {
+                // O respiro entre a minutagem e o ⋮.
+                Spacer(Modifier.width(ALBUM_DURATION_TO_MORE_GAP))
+            }
             RowMoreButton(
                 onClick = onMore,
-                modifier = if (alignAlbumTrackTrailing) {
-                    Modifier.padding(end = 12.dp)
+                outset = if (alignAlbumTrackTrailing) {
+                    ALBUM_ROW_MORE_OUTSET
                 } else {
-                    Modifier
+                    ROW_MORE_OUTSET
                 },
                 tint = subtitleColor,
             )
@@ -884,11 +927,14 @@ fun RowMoreButton(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     iconSize: Dp = 20.dp,
+    /** Quanto o botão alcança para fora da borda da linha; acima do padrão só
+     *  onde o glifo deixa muita caixa vazia à direita. */
+    outset: Dp = ROW_MORE_OUTSET,
 ) {
     Box(
         modifier = modifier
             .leftOutOfHeldPicture()
-            .hangIntoGutter(ROW_MORE_OUTSET)
+            .hangIntoGutter(outset)
             .size(36.dp)
             .menuAnchor()
             .clip(CircleShape)
