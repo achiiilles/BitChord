@@ -199,6 +199,7 @@ fun Modifier.iosMenuPanel(
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
     legacyAlbumBackground: Color? = null,
+    albumRefraction: Boolean = false,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -233,7 +234,9 @@ fun Modifier.iosMenuPanel(
     } else {
         shadowed.clip(IosMenuShape).background(fill)
     }
-    val edgeGlints = if (legacyAlbumBackground != null) {
+    val useMoonRefraction = !isGlassSupported() &&
+        (legacyAlbumBackground != null || albumRefraction)
+    val edgeGlints = if (legacyAlbumBackground != null && !useMoonRefraction) {
         val peakAlpha = if (legacyAlbumBackground.luminance() >= 0.5f) 0.42f else 0.34f
 
         Modifier.drawWithCache {
@@ -291,10 +294,24 @@ fun Modifier.iosMenuPanel(
         rimOverride ?: colors.rim
     }
 
+    val edgeDark = when {
+        useMoonRefraction && legacyAlbumBackground != null ->
+            legacyAlbumBackground.luminance() <= 0.179f
+        useMoonRefraction && fillOverride != null ->
+            fillOverride.luminance() <= 0.179f
+        else -> colors.dark
+    }
+
     return surface
         .clip(IosMenuShape)
         .then(edgeGlints)
-        .then(iosEdgeBrushstrokes(rimColor = rimColor, dark = colors.dark))
+        .then(
+            iosEdgeBrushstrokes(
+                rimColor = rimColor,
+                dark = edgeDark,
+                moonRefraction = useMoonRefraction,
+            ),
+        )
 }
 
 /**
@@ -312,6 +329,7 @@ internal fun Modifier.iosEdgeBrushstrokes(
     dark: Boolean,
     cornerRadius: Dp = 28.dp,
     pill: Boolean = false,
+    moonRefraction: Boolean = false,
 ): Modifier = drawWithCache {
     val baseWidth = 0.5.dp.toPx()
     val specWidth = 1.25.dp.toPx()
@@ -357,6 +375,27 @@ internal fun Modifier.iosEdgeBrushstrokes(
         start = Offset(right - corner - 110.dp.toPx(), bottom),
         end = Offset(right, bottom - corner - 40.dp.toPx()),
     )
+    val mainHaloBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = if (dark) 0.10f else 0.08f),
+            Color.Transparent,
+        ),
+        start = Offset(left, top + corner + 52.dp.toPx()),
+        end = Offset(left + corner + 150.dp.toPx(), top),
+    )
+    val counterHaloBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.Transparent,
+            (if (dark) Color.White else Color.Black).copy(
+                alpha = if (dark) 0.035f else 0.045f,
+            ),
+            Color.Transparent,
+        ),
+        start = Offset(right - corner - 110.dp.toPx(), bottom),
+        end = Offset(right, bottom - corner - 40.dp.toPx()),
+    )
+
     onDrawWithContent {
         drawContent()
         drawRoundRect(
@@ -369,6 +408,18 @@ internal fun Modifier.iosEdgeBrushstrokes(
             cornerRadius = CornerRadius(radiusPx),
             style = Stroke(width = baseWidth),
         )
+        if (moonRefraction) {
+            drawPath(
+                path = mainStroke,
+                brush = mainHaloBrush,
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = counterStroke,
+                brush = counterHaloBrush,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
         drawPath(
             path = mainStroke,
             brush = mainBrush,

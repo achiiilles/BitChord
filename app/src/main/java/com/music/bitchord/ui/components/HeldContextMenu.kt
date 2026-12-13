@@ -168,6 +168,8 @@ fun <T : Any> HeldContextMenu(
     // very item being held.
     val cardPlate = albumPageBackground ?: plate
     val cardHairline = albumColors?.rim ?: hairline
+    val albumEdgeRefraction = albumPageBackground != null && !isGlassSupported()
+    val albumEdgeDark = albumPageBackground?.let { it.luminance() <= 0.179f } ?: dark
     // The scrim does less work when the blur is there to push the page back,
     // and more when it is the only thing doing it.
     val scrimColor = when {
@@ -242,9 +244,10 @@ fun <T : Any> HeldContextMenu(
                     .then(
                         Modifier.iosEdgeBrushstrokes(
                             rimColor = cardHairline,
-                            dark = dark,
+                            dark = if (albumEdgeRefraction) albumEdgeDark else dark,
                             cornerRadius = CARD_RADIUS,
                             pill = isPillRow,
+                            moonRefraction = albumEdgeRefraction,
                         ),
                     )
                     .then(
@@ -276,6 +279,7 @@ fun <T : Any> HeldContextMenu(
                     .iosMenuPanel(
                         fillOverride = albumPageBackground ?: plate,
                         rimOverride = albumColors?.rim ?: hairline,
+                        albumRefraction = albumPageBackground != null,
                     )
                     .padding(vertical = 8.dp),
             ) {
