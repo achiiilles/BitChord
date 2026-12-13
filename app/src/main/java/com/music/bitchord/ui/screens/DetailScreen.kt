@@ -149,6 +149,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -299,6 +301,8 @@ private const val SEARCH_ITEM_INDEX = 1
 
 /** The inset the header text and the action pills share. */
 private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
+
+private val TituloHeavy = FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W900))
 
 /** Extra breathing room for the editorial copy on album and artist pages. */
 private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
@@ -1208,7 +1212,8 @@ private fun NovoCabecalhoAlbum(
                 val density = LocalDensity.current
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = TituloHeavy,
+                    fontWeight = FontWeight.Black,
                     lineBreak = LineBreak.Heading,
                 )
 
@@ -1327,7 +1332,7 @@ Column {
                         Text(
                             text = credit,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = secondaryTextColor,
                             modifier = Modifier.weight(1f),
                         )
@@ -1350,7 +1355,7 @@ Column {
                                     Text(
                                         text = choice.name,
                                         fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         color = secondaryTextColor,
                                         modifier = if (
                                             browseId != null && artistClick != null
@@ -1369,7 +1374,7 @@ Column {
                                         Text(
                                             text = ", ",
                                             fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             color = secondaryTextColor,
                                         )
                                     }
@@ -1407,7 +1412,7 @@ Column {
                     Text(
                         text = metaText,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = secondaryTextColor,
                     )
                 }
@@ -2076,8 +2081,8 @@ private fun ReleaseHeader(
                     palette = palette,
                     horizontalPadding = ABOUT_GUTTER,
                     showTitle = false,
-                    descriptionFontWeight = FontWeight.Medium,
-                    moreFontWeight = FontWeight.SemiBold,
+                    descriptionFontWeight = FontWeight.ExtraBold,
+                    moreFontWeight = FontWeight.ExtraBold,
                 )
             } else if (page.type == BrowseType.ALBUM) {
                 Spacer(Modifier.height(16.dp))
