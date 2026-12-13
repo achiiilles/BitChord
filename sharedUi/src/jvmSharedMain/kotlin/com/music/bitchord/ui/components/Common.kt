@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.foundation.shape.CircleShape
@@ -144,18 +145,12 @@ val ROW_DIVIDER_INSET = PAGE_GUTTER + 68.dp
  */
 val TRACK_NUMBER_WIDTH = 24.dp
 
-/**
- * Width of the slot before an album track's number, where a mini star marks
- * the listener's favourites — sized to the number glyphs, in their colour.
- */
-private val ALBUM_TRACK_STAR_WIDTH = 16.dp
-
 /** Space between an album track's number and its title. */
 private val ALBUM_NUMBER_TO_TITLE_GAP = 10.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
-    PAGE_GUTTER + ALBUM_TRACK_STAR_WIDTH + TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
+    PAGE_GUTTER + TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
 
 /**
  * How wide the floating bars at the foot of the page — the tab bar and the mini
@@ -619,51 +614,80 @@ private fun SongRowContent(
     ) {
         if (trackNumber != null) {
             if (reserveAlbumTrackStarSpace) {
-                // The favourite's mini star, sized to the number glyphs and
-                // in their colour. The slot is always there, so titles stay
-                // aligned whether a row carries one or not.
+                // Star and number share the one leading column at the page
+                // gutter: on a favourite row the mini star sits beside the
+                // number, sized to the number glyphs and in their colour.
+                // The column can grow past [TRACK_NUMBER_WIDTH] so a star
+                // beside a two-digit number fits, and the title begins
+                // right after it instead of a reserved slot further in.
                 Box(
-                    Modifier.width(ALBUM_TRACK_STAR_WIDTH),
+                    Modifier
+                        .widthIn(min = TRACK_NUMBER_WIDTH)
+                        .then(
+                            if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (trackLiked) {
+                    if (searchPlayingStyle && isCurrent && isPlaying) {
+                        SearchPlayingBars(showBackground = false)
+                    } else if (isCurrent) {
                         Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = subtitleColor,
-                            modifier = Modifier.size(14.dp),
+                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(Res.string.now_playing),
+                            tint = activeTint,
+                            modifier = Modifier.size(22.dp),
                         )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (trackLiked) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = subtitleColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = "$trackNumber",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = trackNumberFontWeight,
+                                color = subtitleColor,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
-            }
-            // Centred between the screen edge and the title (see
-            // [TRACK_NUMBER_WIDTH]). Same height as the artwork, so rows stay
-            // level.
-            Box(
-                Modifier
-                    .width(TRACK_NUMBER_WIDTH)
-                    .then(
-                        if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (searchPlayingStyle && isCurrent && isPlaying) {
-                    SearchPlayingBars(showBackground = false)
-                } else if (isCurrent) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(Res.string.now_playing),
-                        tint = activeTint,
-                        modifier = Modifier.size(22.dp),
-                    )
-                } else {
-                    Text(
-                        text = "$trackNumber",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = trackNumberFontWeight,
-                        color = subtitleColor,
-                        maxLines = 1,
-                    )
+            } else {
+                // Centred between the screen edge and the title (see
+                // [TRACK_NUMBER_WIDTH]). Same height as the artwork, so rows stay
+                // level.
+                Box(
+                    Modifier
+                        .width(TRACK_NUMBER_WIDTH)
+                        .then(
+                            if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (searchPlayingStyle && isCurrent && isPlaying) {
+                        SearchPlayingBars(showBackground = false)
+                    } else if (isCurrent) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(Res.string.now_playing),
+                            tint = activeTint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Text(
+                            text = "$trackNumber",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = trackNumberFontWeight,
+                            color = subtitleColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         } else {
