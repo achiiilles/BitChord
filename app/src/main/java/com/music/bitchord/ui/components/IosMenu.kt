@@ -471,6 +471,9 @@ fun IosMenuRow(
                     fontSize = 17.sp,
                     lineHeight = 21.sp,
                     letterSpacing = (-0.3).sp,
+                    // The page header's own meta line weight (Medium): the
+                    // menu reads in the page's voice, without going heavy.
+                    fontWeight = FontWeight.Medium,
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
