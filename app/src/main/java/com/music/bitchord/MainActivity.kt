@@ -265,6 +265,7 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.HeldContextMenu
+import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
 import com.music.bitchord.playback.QualityUpgrade
@@ -4808,6 +4809,10 @@ private fun BitChordApp(
                 detail?.type == BrowseType.ALBUM &&
                 !menuFromPlayer
         }
+        // O fundo dos menus de toque longo da página de álbum: um só para a
+        // página, então um menu abrindo sobre outro herda a mesma captura.
+        val albumMenuBackdrop = rememberAlbumMenuBackdrop()
+        val albumPageMenuBackdrop = albumMenuBackdrop.takeIf { albumLongPressBackground != null }
         val albumLongPressBottomClearance = if (albumLongPressBackground != null) {
             listPadding.calculateBottomPadding()
         } else {
@@ -5477,6 +5482,7 @@ private fun BitChordApp(
                 held = songMenuOrigin,
                 hazeState = hazeState,
                 albumPageBackground = albumLongPressBackground,
+                albumBackdrop = albumPageMenuBackdrop,
                 bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { songActions = null },
                 preview = if (menuFromQueue) {
@@ -6010,6 +6016,7 @@ private fun BitChordApp(
                 held = browseMenuOrigin,
                 hazeState = hazeState,
                 albumPageBackground = albumLongPressBackground,
+                albumBackdrop = albumPageMenuBackdrop,
                 bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { browseActions = null },
                 // Tapping the lifted card opens it, as a tap on it in the list

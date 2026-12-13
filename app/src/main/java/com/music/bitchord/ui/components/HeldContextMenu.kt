@@ -30,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -46,6 +48,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,6 +62,8 @@ import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -96,6 +101,12 @@ fun <T : Any> HeldContextMenu(
     inPlayerSheet: Boolean = false,
     /** Cor do fundo gerado para a página de álbum que originou o toque longo. */
     albumPageBackground: Color? = null,
+    /**
+     * O fundo capturado da página de álbum, quando este menu abre dentro
+     * dela. Null em todo o resto: aí o menu fica com o Haze e o véu de
+     * hoje, sem uma linha de diferença.
+     */
+    albumBackdrop: AlbumMenuBackdrop? = null,
     /** Espaço reservado abaixo do menu para o player e a navegação da página. */
     bottomClearance: Dp = 0.dp,
     /** Optional controls-free rendering; all other origins keep their captured picture. */
@@ -125,16 +136,33 @@ fun <T : Any> HeldContextMenu(
     val reduceMotion = appReduceAnimation || systemAnimationsOff
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
+    // Com o desfoque reduzido nas opções, o fundo capturado não roda: sobra
+    // o véu, que é o que aquele ajuste quer.
+    val captured = albumBackdrop
+    val localView = LocalView.current
+
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
         if (open) {
+            if (captured != null) {
+                // Dois frames: o menu entra compondo tudo, e a captura
+                // precisa da janela já desenhada. Nesses dois frames nada
+                // do menu aparece (progress 0), então a foto sai limpa —
+                // sem o véu dentro dela, que é o que faria o véu entrar
+                // duas vezes. Mesmo compasso que o IosMenuPopover já usa
+                // para esperar o still dele (IosMenu.kt:694–711).
+                withFrameNanos { }
+                withFrameNanos { }
+                captured.begin(localView, capture = !reduceDynamicBlur)
+                withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
+                    snapshotFlow { captured.settled }.first { it }
+                }
+            }
             progress.animateTo(
                 1f,
                 if (reduceMotion) {
                     tween(durationMillis = 140, easing = LinearEasing)
                 } else {
-                    // Under-damped on purpose: the small overshoot is the "pop"
-                    // of the item coming off the page.
                     spring(dampingRatio = 0.72f, stiffness = 420f)
                 },
             )
@@ -144,6 +172,9 @@ fun <T : Any> HeldContextMenu(
                 tween(durationMillis = if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing),
             )
             last = null
+            // Só aqui a foto é solta: até o menu sumir de vez, um outro que
+            // abra em cima ainda reaproveita esta.
+            captured?.end()
         }
     }
 
@@ -208,30 +239,46 @@ fun <T : Any> HeldContextMenu(
             // The page, pushed back. One alpha fades the whole of it rather
             // than a blur radius being animated per frame.
             val backdropAlpha = { progress.value.coerceIn(0f, 1f) }
-            Spacer(
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (reduceDynamicBlur) {
-                            Modifier
-                        } else {
-                            Modifier.optimizedHazeEffect(
-                                state = hazeState,
-                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
-                            ) {
-                                alpha = backdropAlpha()
-                            }
-                        },
-                    )
-                    .graphicsLayer { alpha = backdropAlpha() }
-                    .background(scrimColor)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
-                    ),
-            )
+            if (captured != null) {
+                // A página, capturada uma vez e empurrada para trás.
+                AlbumMenuBackdropSurface(
+                    state = captured,
+                    fade = backdropAlpha,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = open,
+                            onClick = onDismiss,
+                        ),
+                )
+            } else {
+                Spacer(
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (reduceDynamicBlur) {
+                                Modifier
+                            } else {
+                                Modifier.optimizedHazeEffect(
+                                    state = hazeState,
+                                    style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
+                                ) {
+                                    alpha = backdropAlpha()
+                                }
+                            },
+                        )
+                        .graphicsLayer { alpha = backdropAlpha() }
+                        .background(scrimColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = open,
+                            onClick = onDismiss,
+                        ),
+                )
+            }
             // The held item, on its plate. Sized by the layout below to the
             // item's own bounds plus the plate's margin.
             Box(
