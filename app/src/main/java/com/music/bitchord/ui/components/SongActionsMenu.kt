@@ -217,7 +217,7 @@ fun SongActionsMenu(
     // rate, save, queue into a playlist, fetch again, or share a link for.
     val isOffline = song.localUri != null
 
-    val rows: @Composable ColumnScope.() -> Unit = {
+    val rows: @Composable ColumnScope.() -> Unit = rows@{
         // An album page has its own order for a track: see
         // [AlbumTrackMenuRows]. Everything else draws the menu below.
         if (albumPage) {
