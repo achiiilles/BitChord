@@ -126,6 +126,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -237,24 +238,246 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
 
-private object AlbumTitleLogoTrimTransparency : Transformation() {
-    override val cacheKey = "album-title-logo-trim-alpha-v1"
+private class AlbumTitleLogoAutomatic(
+    private val pageBackground: Int,
+) : Transformation() {
+    override val cacheKey: String = "album-title-logo-auto-v1:$pageBackground"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val width = input.width
-        val height = input.height
-        if (width <= 0 || height <= 0) return input
+        if (input.width <= 0 || input.height <= 0) return input
 
-        val rowPixels = IntArray(width)
+        // Limita a memória usada na análise, sem alterar o arquivo salvo.
+        val longestSide = maxOf(input.width, input.height)
+        val source = if (longestSide > 2048) {
+            val factor = 2048f / longestSide.toFloat()
+            Bitmap.createScaledBitmap(
+                input,
+                (input.width * factor).roundToInt().coerceAtLeast(1),
+                (input.height * factor).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            input
+        }
+
+        val width = source.width
+        val height = source.height
+        val count = width * height
+        val pixels = IntArray(count)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        fun alpha(pixel: Int): Int = pixel ushr 24
+        fun red(pixel: Int): Int = (pixel ushr 16) and 255
+        fun green(pixel: Int): Int = (pixel ushr 8) and 255
+        fun blue(pixel: Int): Int = pixel and 255
+        fun distanceSquared(a: Int, b: Int): Int {
+            val dr = red(a) - red(b)
+            val dg = green(a) - green(b)
+            val db = blue(a) - blue(b)
+            return dr * dr + dg * dg + db * db
+        }
+
+        // Só tenta remover fundo quando a imagem praticamente não possui alpha.
+        var transparentCount = 0
+        for (pixel in pixels) {
+            if (alpha(pixel) < 250) transparentCount++
+        }
+        val mostlyOpaque = transparentCount.toLong() * 100L <= count.toLong()
+
+        if (mostlyOpaque && width >= 3 && height >= 3) {
+            // Agrupa as cores da borda em pequenos intervalos para tolerar JPEG.
+            val border = ArrayList<Int>(2 * width + 2 * height - 4)
+            for (x in 0 until width) {
+                border.add(pixels[x])
+                border.add(pixels[(height - 1) * width + x])
+            }
+            for (y in 1 until height - 1) {
+                border.add(pixels[y * width])
+                border.add(pixels[y * width + width - 1])
+            }
+
+            fun bucket(pixel: Int): Int =
+                ((red(pixel) shr 3) shl 10) or
+                    ((green(pixel) shr 3) shl 5) or
+                    (blue(pixel) shr 3)
+
+            val buckets = HashMap<Int, Int>()
+            for (pixel in border) {
+                if (alpha(pixel) >= 250) {
+                    val key = bucket(pixel)
+                    buckets[key] = (buckets[key] ?: 0) + 1
+                }
+            }
+            val dominantBucket = buckets.maxByOrNull { it.value }?.key
+            if (dominantBucket != null) {
+                var sumR = 0L
+                var sumG = 0L
+                var sumB = 0L
+                var samples = 0
+                for (pixel in border) {
+                    if (alpha(pixel) >= 250 && bucket(pixel) == dominantBucket) {
+                        sumR += red(pixel)
+                        sumG += green(pixel)
+                        sumB += blue(pixel)
+                        samples++
+                    }
+                }
+                if (samples > 0) {
+                    val background = (255 shl 24) or
+                        ((sumR / samples).toInt() shl 16) or
+                        ((sumG / samples).toInt() shl 8) or
+                        (sumB / samples).toInt()
+                    var matchingBorder = 0
+                    for (pixel in border) {
+                        if (alpha(pixel) >= 250 && distanceSquared(pixel, background) <= 20 * 20) {
+                            matchingBorder++
+                        }
+                    }
+
+                    // A borda precisa ser bastante uniforme para habilitar o recorte.
+                    if (matchingBorder.toLong() * 100L >= border.size.toLong() * 85L) {
+                        val removed = BooleanArray(count)
+                        val queue = IntArray(count)
+                        var head = 0
+                        var tail = 0
+                        fun enqueue(index: Int) {
+                            if (!removed[index] && alpha(pixels[index]) >= 250 &&
+                                distanceSquared(pixels[index], background) <= 18 * 18
+                            ) {
+                                removed[index] = true
+                                queue[tail++] = index
+                            }
+                        }
+                        for (x in 0 until width) {
+                            enqueue(x)
+                            enqueue((height - 1) * width + x)
+                        }
+                        for (y in 1 until height - 1) {
+                            enqueue(y * width)
+                            enqueue(y * width + width - 1)
+                        }
+                        while (head < tail) {
+                            val index = queue[head++]
+                            val x = index % width
+                            val y = index / width
+                            if (x > 0) enqueue(index - 1)
+                            if (x + 1 < width) enqueue(index + 1)
+                            if (y > 0) enqueue(index - width)
+                            if (y + 1 < height) enqueue(index + width)
+                        }
+
+                        // Se quase nada restou, mantém a imagem como estava.
+                        if (tail > 0 && (count - tail).toLong() * 1000L >= count.toLong()) {
+                            for (i in 0 until count) {
+                                if (removed[i]) pixels[i] = pixels[i] and 0x00FFFFFF
+                            }
+                            // Suaviza apenas pixels próximos ao fundo removido.
+                            for (i in 0 until count) {
+                                if (removed[i]) continue
+                                val x = i % width
+                                val y = i / width
+                                val touchesRemoved =
+                                    (x > 0 && removed[i - 1]) ||
+                                    (x + 1 < width && removed[i + 1]) ||
+                                    (y > 0 && removed[i - width]) ||
+                                    (y + 1 < height && removed[i + width])
+                                if (!touchesRemoved) continue
+                                val distance = kotlin.math.sqrt(
+                                    distanceSquared(pixels[i], background).toDouble(),
+                                )
+                                if (distance < 36.0) {
+                                    val newAlpha = ((distance - 18.0) / 18.0 * 255.0)
+                                        .roundToInt().coerceIn(0, alpha(pixels[i]))
+                                    pixels[i] = (newAlpha shl 24) or (pixels[i] and 0x00FFFFFF)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Só considera tingir quando parte da borda é transparente, para
+        // não recolorir uma imagem opaca inteira se a remoção não funcionar.
+        var transparentEdge = 0
+        var edgeSamples = 0
+        for (x in 0 until width) {
+            if (alpha(pixels[x]) < 16) transparentEdge++
+            if (alpha(pixels[(height - 1) * width + x]) < 16) transparentEdge++
+            edgeSamples += 2
+        }
+        for (y in 1 until height - 1) {
+            if (alpha(pixels[y * width]) < 16) transparentEdge++
+            if (alpha(pixels[y * width + width - 1]) < 16) transparentEdge++
+            edgeSamples += 2
+        }
+        val hasTransparentEdge = transparentEdge.toLong() * 100L >= edgeSamples.toLong() * 30L
+
+        // Identifica uma cor predominante apenas entre pixels bem opacos.
+        var sumR = 0L
+        var sumG = 0L
+        var sumB = 0L
+        var solidCount = 0
+        for (pixel in pixels) {
+            if (alpha(pixel) >= 230) {
+                sumR += red(pixel)
+                sumG += green(pixel)
+                sumB += blue(pixel)
+                solidCount++
+            }
+        }
+        if (solidCount > 0) {
+            val average = (255 shl 24) or
+                ((sumR / solidCount).toInt() shl 16) or
+                ((sumG / solidCount).toInt() shl 8) or
+                (sumB / solidCount).toInt()
+            var nearAverage = 0
+            for (pixel in pixels) {
+                if (alpha(pixel) >= 230 && distanceSquared(pixel, average) <= 30 * 30) {
+                    nearAverage++
+                }
+            }
+            // Conservador: todos os pixels opacos devem ser próximos da mesma cor.
+            val singleColor = nearAverage == solidCount
+
+            fun luminance(color: Int): Double {
+                fun linear(channel: Int): Double {
+                    val value = channel / 255.0
+                    return if (value <= 0.04045) value / 12.92
+                    else Math.pow((value + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * linear(red(color)) +
+                    0.7152 * linear(green(color)) +
+                    0.0722 * linear(blue(color))
+            }
+            fun contrast(a: Int, b: Int): Double {
+                val first = luminance(a)
+                val second = luminance(b)
+                return (maxOf(first, second) + 0.05) / (minOf(first, second) + 0.05)
+            }
+
+            if (hasTransparentEdge && singleColor && contrast(average, pageBackground) < 3.0) {
+                val white = -1
+                val black = -16777216
+                val ink = if (contrast(white, pageBackground) >= contrast(black, pageBackground)) {
+                    white
+                } else {
+                    black
+                }
+                for (i in 0 until count) {
+                    pixels[i] = (pixels[i] and -0x1000000) or (ink and 0x00FFFFFF)
+                }
+            }
+        }
+
+        // Mede os limites dos pixels visíveis, sem cortar bordas semitransparentes.
         var left = width
         var top = height
         var right = -1
         var bottom = -1
-
         for (y in 0 until height) {
-            input.getPixels(rowPixels, 0, width, 0, y, width, 1)
             for (x in 0 until width) {
-                if ((rowPixels[x] ushr 24) != 0) {
+                if (alpha(pixels[y * width + x]) != 0) {
                     if (x < left) left = x
                     if (x > right) right = x
                     if (y < top) top = y
@@ -262,16 +485,16 @@ private object AlbumTitleLogoTrimTransparency : Transformation() {
                 }
             }
         }
-
         if (right < left || bottom < top) return input
 
+        val processed = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
         val cropWidth = right - left + 1
         val cropHeight = bottom - top + 1
-        if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) {
-            return input
+        return if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) {
+            processed
+        } else {
+            Bitmap.createBitmap(processed, left, top, cropWidth, cropHeight)
         }
-
-        return Bitmap.createBitmap(input, left, top, cropWidth, cropHeight)
     }
 }
 
@@ -1207,6 +1430,7 @@ private fun NovoCabecalhoAlbum(
     onArtistClick: ((String, String) -> Unit)?,
     meta: String = "",
     isExplicit: Boolean = false,
+    backgroundColor: Color = Color.Black,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     albumTitleLogoUri: String? = null,
@@ -1359,47 +1583,45 @@ private fun NovoCabecalhoAlbum(
                 }
 
                 val logoContext = LocalPlatformContext.current
+                val logoBackground = backgroundColor.toArgb()
                 val logoRequest = remember(
                     albumTitleLogoUri,
                     albumTitleLogoRevision,
                     page.browseId,
                     logoContext,
+                    logoBackground,
                 ) {
                     albumTitleLogoUri?.let { uri ->
                         ImageRequest.Builder(logoContext)
                             .data(uri)
-                            .transformations(AlbumTitleLogoTrimTransparency)
+                            .size(2048, 2048)
+                            .scale(coil3.size.Scale.FIT)
+                            .transformations(AlbumTitleLogoAutomatic(logoBackground))
                             .memoryCacheKey(
-                                "album-title-logo:${page.browseId}:$albumTitleLogoRevision",
+                                "album-title-logo-auto-v1:${page.browseId}:$albumTitleLogoRevision:$logoBackground",
                             )
-                            .memoryCachePolicy(CachePolicy.DISABLED)
                             .diskCachePolicy(CachePolicy.DISABLED)
                             .build()
                     }
                 }
 
-                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision) {
+                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
                     mutableStateOf(false)
                 }
-                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision) {
+                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
                     mutableStateOf(false)
                 }
-                var logoAspectRatio by remember(
-                    albumTitleLogoUri,
-                    albumTitleLogoRevision,
-                ) {
+                var logoAspectRatio by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
                     mutableStateOf<Float?>(null)
                 }
 
-                // The logo gets to out-impose the generated title, but only
-                // so far: an uncapped full-width fit let a short logo claim
-                // several times the title's height. The cap keeps it bold
-                // without turning the header into the logo's own page.
                 val logoSlotHeight = logoAspectRatio
                     ?.takeIf { it.isFinite() && it > 0f }
                     ?.let { aspectRatio ->
-                        (maxWidth / aspectRatio)
-                            .coerceIn(titleSlotHeight, titleSlotHeight * 1.25f)
+                        (maxWidth / aspectRatio).coerceIn(
+                            titleSlotHeight,
+                            maxOf(titleSlotHeight, maxWidth * 3f),
+                        )
                     }
                     ?: titleSlotHeight
 
@@ -1407,14 +1629,14 @@ private fun NovoCabecalhoAlbum(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(logoSlotHeight),
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.TopStart,
                 ) {
                     logoRequest?.takeUnless { logoFailed }?.let { request ->
                         AsyncImage(
                             model = request,
                             contentDescription = page.title,
                             contentScale = ContentScale.Fit,
-                            alignment = Alignment.CenterStart,
+                            alignment = Alignment.TopStart,
                             onState = { state ->
                                 when (state) {
                                     is AsyncImagePainter.State.Success -> {
@@ -1716,6 +1938,7 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 meta = meta,
                 isExplicit = songs.any { it.isExplicit == true },
+                backgroundColor = palette.background,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
                 albumTitleLogoUri = albumTitleLogoUri,
@@ -3270,7 +3493,7 @@ private fun AlbumEditorialDescription(
             // but measured at full width: sharing the row with the label
             // narrowed the text box and moved words between lines compared
             // with the expanded text. So the label overlays the last line
-            // on a fade into the page background instead of taking width.
+            // instead of taking width.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3294,16 +3517,7 @@ private fun AlbumEditorialDescription(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .width(92.dp)
-                            .height(28.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        palette.background,
-                                        palette.background,
-                                    ),
-                                ),
-                            ),
+                            .height(28.dp),
                         contentAlignment = Alignment.BottomEnd,
                     ) {
                         Text(
