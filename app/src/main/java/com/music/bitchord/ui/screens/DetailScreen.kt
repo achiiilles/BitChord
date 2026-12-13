@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.rememberOverscrollEffect
 import com.music.bitchord.ui.components.liquidGlassRim
@@ -93,6 +94,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1133,25 +1135,34 @@ fun DetailScreen(
                         horizontalPadding = ARTIST_CONTENT_GUTTER,
                         titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
                     )
-                    val carouselState = rememberLazyListState()
-                    LazyRow(
-                        state = carouselState,
-                        contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
-                    ) {
-                        items(displayItems) { item ->
-                            SectionCard(
-                                item = item,
-                                palette = palette,
-                                onClick = { onSectionItemClick(item) },
-                                onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                modifier = Modifier.width(
-                                    if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH
-                                ),
-                                titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
-                                subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
-                            )
+                    key(isAlbumPage) {
+                        val carouselState = rememberLazyListState()
+                        LazyRow(
+                            state = carouselState,
+                            contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            flingBehavior = rememberSnapFlingBehavior(
+                                lazyListState = carouselState,
+                                snapPosition = if (isAlbumPage) {
+                                    SnapPosition.Start
+                                } else {
+                                    SnapPosition.Center
+                                },
+                            ),
+                        ) {
+                            items(displayItems) { item ->
+                                SectionCard(
+                                    item = item,
+                                    palette = palette,
+                                    onClick = { onSectionItemClick(item) },
+                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                    modifier = Modifier.width(
+                                        if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH
+                                    ),
+                                    titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
+                                    subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
+                                )
+                            }
                         }
                     }
                 }
