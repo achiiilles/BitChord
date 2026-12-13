@@ -53,7 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -338,7 +340,9 @@ fun FrostedTopBar(
                 }
                 if (useFloatingChrome && backButtonWithoutSurface) {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE) {
-                        actions()
+                        Box(Modifier.iconHalo()) {
+                            actions()
+                        }
                     }
                 } else if (useFloatingChrome) {
                     ArtworkPageActions(hazeState = backButtonHazeState, content = actions)
@@ -350,6 +354,24 @@ fun FrostedTopBar(
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
         RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
     }
+}
+
+/**
+ * A soft shadow pooled behind a naked icon: radial and feathered, so the
+ * glyph stays readable over whatever is scrolling underneath it without
+ * drawing the hard-edged disc the old surface was. Where the feather ends
+ * there is no edge at all — just the shadow giving out.
+ */
+private fun Modifier.iconHalo(): Modifier = drawBehind {
+    val haloRadius = size.minDimension * 0.62f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent),
+            center = center,
+            radius = haloRadius,
+        ),
+        radius = haloRadius,
+    )
 }
 
 /** Circular floating back affordance, material-matched to the navbar. */
@@ -374,7 +396,13 @@ private fun ArtworkPageBackButton(
         onClick = onClick,
         modifier = modifier
             .size(TOP_CONTROL_SIZE)
-            .then(if (showSurface) artworkPageSurface(shape = shape, hazeState = hazeState) else Modifier),
+            .then(
+                if (showSurface) {
+                    artworkPageSurface(shape = shape, hazeState = hazeState)
+                } else {
+                    Modifier.iconHalo()
+                },
+            ),
     ) {
         Icon(
             imageVector = if (showSurface) SfIcons.ArrowBack else Icons.AutoMirrored.Rounded.ArrowBack,
