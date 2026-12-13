@@ -74,7 +74,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.foundation.shape.CircleShape
@@ -145,12 +144,20 @@ val ROW_DIVIDER_INSET = PAGE_GUTTER + 68.dp
  */
 val TRACK_NUMBER_WIDTH = 24.dp
 
+/**
+ * The album track column at the page gutter, holding the number and — on a
+ * favourite row — the star beside it. Kept narrow so the title begins where
+ * the number used to begin (a reserved star slot plus the centred number
+ * glyph), and fixed-width so every title lines up on the same edge.
+ */
+private val ALBUM_TRACK_COLUMN_WIDTH = 18.dp
+
 /** Space between an album track's number and its title. */
-private val ALBUM_NUMBER_TO_TITLE_GAP = 10.dp
+private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
-    PAGE_GUTTER + TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
+    PAGE_GUTTER + ALBUM_TRACK_COLUMN_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
 
 /**
  * How wide the floating bars at the foot of the page — the tab bar and the mini
@@ -615,14 +622,14 @@ private fun SongRowContent(
         if (trackNumber != null) {
             if (reserveAlbumTrackStarSpace) {
                 // Star and number share the one leading column at the page
-                // gutter: on a favourite row the mini star sits beside the
-                // number, sized to the number glyphs and in their colour.
-                // The column can grow past [TRACK_NUMBER_WIDTH] so a star
-                // beside a two-digit number fits, and the title begins
-                // right after it instead of a reserved slot further in.
+                // gutter, just below the line that separates the album
+                // description from the tracklist: on a favourite row the
+                // mini star sits beside the number, in the number's colour.
+                // The column is fixed-width, so the title begins at the
+                // same edge on every row.
                 Box(
                     Modifier
-                        .widthIn(min = TRACK_NUMBER_WIDTH)
+                        .width(ALBUM_TRACK_COLUMN_WIDTH)
                         .then(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
@@ -644,9 +651,9 @@ private fun SongRowContent(
                                     imageVector = Icons.Rounded.Star,
                                     contentDescription = null,
                                     tint = subtitleColor,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(12.dp),
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(3.dp))
                             }
                             Text(
                                 text = "$trackNumber",
