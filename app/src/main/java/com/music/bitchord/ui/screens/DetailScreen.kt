@@ -18,6 +18,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
@@ -2326,9 +2327,10 @@ private fun ReleaseHeader(
         // Library and download are two buttons, each with its own glyph,
         // never one slot cycling meanings: the star is always the library
         // toggle (outline → filled), and the download button is born beside
-        // it once the album is saved — arrow → progress → check. A single
-        // button that turned + into an arrow into a check made "saved" and
-        // "downloaded" indistinguishable.
+        // it once the album is saved — arrow in a circle → stop in a circle
+        // while it downloads → the same arrow filled once downloaded. A
+        // single button that turned + into an arrow into a check made
+        // "saved" and "downloaded" indistinguishable.
         val libraryActionLabel = stringResource(
             if (savedToLibrary) R.string.remove_from_library else R.string.add_to_library,
         )
@@ -2426,7 +2428,22 @@ private fun ReleaseHeader(
                 AnimatedContent(
                     targetState = downloadActionState,
                     transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        // Apple's symbol-effect feel, not a plain fade: the
+                        // incoming glyph springs in from small with a touch
+                        // of overshoot while the outgoing one shrinks away.
+                        (fadeIn(tween(120)) + scaleIn(
+                            initialScale = 0.55f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )) togetherWith (fadeOut(tween(100)) + scaleOut(
+                            targetScale = 0.55f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        ))
                     },
                     label = "albumDownloadState",
                 ) { state ->
@@ -2440,39 +2457,22 @@ private fun ReleaseHeader(
                             modifier = Modifier.size(30.dp),
                         )
 
-                        "progress" -> {
-                            val progress = albumDownloadProgress
-                            Box(
-                                modifier = Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (progress != null && progress > 0f) {
-                                    CircularProgressIndicator(
-                                        progress = { progress.coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxSize(),
-                                        strokeWidth = 2.dp,
-                                        color = palette.onBackground,
-                                    )
-                                } else {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.fillMaxSize(),
-                                        strokeWidth = 2.dp,
-                                        color = palette.onBackground,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(palette.onBackground),
-                                )
-                            }
-                        }
-
-                        else -> Icon(
-                            imageVector = Icons.Rounded.Check,
+                        // The stop glyph itself is the affordance: tapping
+                        // it cancels the download (handled above).
+                        "progress" -> Icon(
+                            imageVector = SfIcons.StopCircle,
                             contentDescription = null,
                             tint = palette.onBackground,
+                            modifier = Modifier.size(30.dp),
+                        )
+
+                        // Filled circle in the page accent; the arrow is the
+                        // symbol's negative space, so the page background
+                        // shows through it.
+                        else -> Icon(
+                            imageVector = SfIcons.DownloadFill,
+                            contentDescription = null,
+                            tint = palette.accent,
                             modifier = Modifier.size(30.dp),
                         )
                     }
