@@ -1127,6 +1127,7 @@ object YtMusicRepository {
                     // even un-stamped, a "none" keeps the track out entirely.
                     if (ManualVideoChoices.hasChoice(track.videoId)) {
                         return@async ManualVideoChoices.choiceFor(track.videoId)
+                            ?.let { track to it }
                     }
                     if (!signedIn) return@async null
                     val (candidate, trusted) = try {
@@ -1138,18 +1139,23 @@ object YtMusicRepository {
                         null to false
                     }
                     candidate?.takeIf { isAlbumMusicVideo(track, it, trusted) }
+                        ?.let { track to it }
                 }
             }.awaitAll()
         }.filterNotNull()
         return clipsShelfOf(clips)
     }
 
-    private fun clipsShelfOf(clips: List<Song>): HomeShelf? {
+    private fun clipsShelfOf(clips: List<Pair<Song, Song>>): HomeShelf? {
         if (clips.isEmpty()) return null
-        val items = clips.map { clip ->
+        // Labelled by the track, not by the video's own upload title: the
+        // strip reads as the album's clips ("Babooshka — Kate Bush")
+        // instead of repeating "(Official Music Video)" and the artist's
+        // name on every card. The video itself is untouched.
+        val items = clips.map { (track, clip) ->
             ShelfItem(
-                title = clip.title,
-                subtitle = clip.artist,
+                title = track.title,
+                subtitle = track.artist,
                 thumbnailUrl = clip.thumbnailUrl,
                 videoId = clip.videoId,
                 browseId = null,
@@ -1170,12 +1176,13 @@ object YtMusicRepository {
      */
     fun cachedAlbumClipsShelfFor(tracks: List<Song>): HomeShelf? {
         val clips = tracks.filter { !it.isVideo }.mapNotNull { track ->
-            when {
+            val clip = when {
                 ManualVideoChoices.hasChoice(track.videoId) ->
                     ManualVideoChoices.choiceFor(track.videoId)
                 else -> cachedVideoVersion(track.videoId)
                     ?.takeIf { isAlbumMusicVideo(track, it, track.videoId in pairedVideoIds) }
             }
+            clip?.let { track to it }
         }
         return clipsShelfOf(clips)
     }
