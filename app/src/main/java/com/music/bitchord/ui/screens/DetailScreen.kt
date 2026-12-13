@@ -298,6 +298,9 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 /** Extra breathing room for the editorial copy on album and artist pages. */
 private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
+/** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
+private val GAP_CAPA_TITULO = 12.dp
+
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
 
@@ -1172,31 +1175,15 @@ private fun NovoCabecalhoAlbum(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
             val alturaAntiga = maxWidth * (4f / 3f)
-            val medidorReferencia = rememberTextMeasurer()
-            val densidadeReferencia = LocalDensity.current
-            val estiloReferencia = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                lineBreak = LineBreak.Heading,
-                fontSize = 36.sp,
-            )
-            val alturaLinhaReferencia = with(densidadeReferencia) {
-                medidorReferencia.measure(
-                    text = "stardust",
-                    style = estiloReferencia,
-                    softWrap = false,
-                    maxLines = 1,
-                ).size.height.toDp()
-            }
 
             // A capa quadrada começa abaixo da barra e respeita PAGE_GUTTER.
             val fimDaCapa = minOf(
                 topBarContentPadding() + (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(0.dp),
                 alturaAntiga,
             )
-            val inicioDoTitulo = maxOf(
-                alturaAntiga - alturaLinhaReferencia,
-                fimDaCapa,
-            )
+            // O título começa a uma folga fixa do pé da capa: a mesma para um,
+            // dois ou três versos, e sem depender da posição do cabeçalho antigo.
+            val inicioDoTitulo = fimDaCapa + GAP_CAPA_TITULO
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(inicioDoTitulo))
