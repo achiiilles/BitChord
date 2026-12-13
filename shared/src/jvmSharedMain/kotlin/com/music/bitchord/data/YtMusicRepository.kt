@@ -563,12 +563,23 @@ object YtMusicRepository {
             if (manual != null) videoVersionCache[song.videoId] = manual
             return manual to true
         }
-        videoVersionCache[song.videoId]?.let { return it to (song.videoId in pairedVideoIds) }
+        val cachedVideo = videoVersionCache[song.videoId]
+        if (cachedVideo != null) {
+            // A search hit remembered from before sign-in carries no stamp
+            // and no pairing provenance. Once a session exists, give
+            // YouTube's own pairing its chance to replace it below (and
+            // fall back to the cached hit when it offers nothing).
+            val settled = song.videoId in pairedVideoIds ||
+                Innertube.cookie == null ||
+                cachedVideo.musicVideoType != null
+            if (settled) return cachedVideo to (song.videoId in pairedVideoIds)
+        }
         officialVersion(song, wantAudio = false)?.let { video ->
             videoVersionCache[song.videoId] = video
             pairedVideoIds.add(song.videoId)
             return video to true
         }
+        if (cachedVideo != null) return cachedVideo to false
         val target = TrackMatcher.targetOf(song)
         for (query in TrackMatcher.queries(target)) {
             val candidates = search(query, SearchFilter.VIDEOS)
@@ -960,9 +971,18 @@ object YtMusicRepository {
     suspend fun albumExtraSections(albumBrowseId: String, existing: List<HomeShelf>): List<HomeShelf>? {
         val late = albumLateParts[albumBrowseId] ?: return null
         val (videosShelf, moreShelf) = late.lateShelves ?: coroutineScope {
+            // A build that ran before the account finished loading got no
+            // pairing at all and an empty strip for its trouble. Keeping
+            // that empty answer for the rest of the session (the old
+            // behaviour) left the album with no clips until the app was
+            // restarted, however signed in it later became — so an answer
+            // built without a session is used now but never stored.
+            val hadCookie = Innertube.cookie != null
             val videos = async { albumVideoClipsShelf(late.metadata) }
             val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
-            (videos.await() to more.await()).also { late.lateShelves = it }
+            (videos.await() to more.await()).also {
+                if (hadCookie) late.lateShelves = it
+            }
         }
         val merged = listOfNotNull(videosShelf).withoutRepeatsOf(existing) +
             existing +
