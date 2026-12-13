@@ -289,6 +289,10 @@ fun <T : Any> HeldContextMenu(
         val margin = 12.dp.roundToPx()
         val gap = 10.dp.roundToPx()
         val pad = platePadding.roundToPx()
+        // The bottom edge gets extra room: a video card's caption lines can
+        // run a few pixels past the bounds its thumbnail reported, and a
+        // plate ending exactly there slices through the artist line.
+        val padBottom = pad + 10.dp.roundToPx()
         val top = insets.getTop(this) + 8.dp.roundToPx()
         val bottom = (
             height -
@@ -305,7 +309,7 @@ fun <T : Any> HeldContextMenu(
         // pixel for pixel what was held; a full-width row is then scaled down
         // just enough for the plate to clear the screen edges.
         val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
-        val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
+        val plateH = (itemBounds.height.roundToInt() + pad + padBottom).coerceAtLeast(1)
         val card = measurables[1].measure(Constraints.fixed(plateW, plateH))
         val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
         val visualW = plateW * liftScale
