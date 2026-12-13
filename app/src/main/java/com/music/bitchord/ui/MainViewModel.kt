@@ -3252,18 +3252,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         YtMusicRepository.invalidatePagesWith(audioVideoId)
         val open = _detailStack.value.lastOrNull { page ->
-            (page.songs as? UiState.Success)?.data?.any { it.videoId == audioVideoId } == true
+            page.type == BrowseType.ALBUM &&
+                (page.songs as? UiState.Success)?.data?.any { it.videoId == audioVideoId } == true
         } ?: return
+        fun DetailPage.withClipsShelf(shelf: HomeShelf?): DetailPage {
+            val rest = sections.filter { it.title != "Videoclipes" }
+            return copy(sections = listOfNotNull(shelf) + rest)
+        }
         viewModelScope.launch {
             val tracks = (open.songs as? UiState.Success)?.data.orEmpty()
-            val shelf = runCatching { YtMusicRepository.albumClipsShelfFor(tracks) }.getOrNull()
+            // First answer from what is already known — the choice just
+            // made and pairings resolved earlier — so the strip moves with
+            // the tap, not after every track's lookup finishes.
+            val instant = YtMusicRepository.cachedAlbumClipsShelfFor(tracks)
             _detailStack.value = _detailStack.value.map { page ->
-                if (page.browseId != open.browseId) {
-                    page
-                } else {
-                    val rest = page.sections.filter { it.title != "Videoclipes" }
-                    page.copy(sections = listOfNotNull(shelf) + rest)
-                }
+                if (page.browseId == open.browseId) page.withClipsShelf(instant) else page
+            }
+            // Then the full resolution completes the strip behind it. A null
+            // here keeps the instant answer when the full pass could not run
+            // at all (signed out, where only manual choices count).
+            val shelf = runCatching { YtMusicRepository.albumClipsShelfFor(tracks) }.getOrNull()
+                ?: instant
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == open.browseId) page.withClipsShelf(shelf) else page
             }
         }
     }

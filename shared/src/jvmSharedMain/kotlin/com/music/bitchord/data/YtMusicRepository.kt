@@ -1069,6 +1069,10 @@ object YtMusicRepository {
                 }
             }.awaitAll()
         }.filterNotNull()
+        return clipsShelfOf(clips)
+    }
+
+    private fun clipsShelfOf(clips: List<Song>): HomeShelf? {
         if (clips.isEmpty()) return null
         val items = clips.map { clip ->
             ShelfItem(
@@ -1081,6 +1085,27 @@ object YtMusicRepository {
             )
         }
         return HomeShelf(title = "Videoclipes", items = items, layout = ShelfLayout.VIDEO)
+    }
+
+    /**
+     * The clip shelf built only from what is already known — the listener's
+     * manual choices and pairings resolved earlier this session — with no
+     * network at all. This is the answer shown the instant a choice is made,
+     * so the strip moves with the tap instead of after every track's lookup
+     * finishes; the full resolution ([albumClipsShelfFor]) completes it
+     * behind it. Manual choices count signed out too: they need no pairing
+     * to trust.
+     */
+    fun cachedAlbumClipsShelfFor(tracks: List<Song>): HomeShelf? {
+        val clips = tracks.filter { !it.isVideo }.mapNotNull { track ->
+            when {
+                ManualVideoChoices.hasChoice(track.videoId) ->
+                    ManualVideoChoices.choiceFor(track.videoId)
+                else -> cachedVideoVersion(track.videoId)
+                    ?.takeIf { isAlbumMusicVideo(track, it) }
+            }
+        }
+        return clipsShelfOf(clips)
     }
 
     /**
