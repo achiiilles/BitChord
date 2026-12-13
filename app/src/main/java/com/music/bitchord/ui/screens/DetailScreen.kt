@@ -3223,15 +3223,16 @@ private fun AlbumEditorialDescription(
             }
         } else {
             // Collapsed, the affordance sits on the last text line itself —
-            // bottom-aligned beside the two preview lines — instead of on a
-            // row of its own underneath them.
-            Row(
+            // but measured at full width: sharing the row with the label
+            // narrowed the text box and moved words between lines compared
+            // with the expanded text. So the label overlays the last line
+            // on a fade into the page background instead of taking width.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .let { modifier ->
                         if (clipped) modifier.clickable { expanded = true } else modifier
                     },
-                verticalAlignment = Alignment.Bottom,
             ) {
                 Text(
                     text = collapsedText,
@@ -3242,18 +3243,35 @@ private fun AlbumEditorialDescription(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { result -> clipped = result.hasVisualOverflow },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (clipped) {
-                    Text(
-                        text = stringResource(R.string.more).uppercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
-                        modifier = Modifier
-                            .padding(start = 6.dp)
-                            .clickable { expanded = true },
-                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .width(92.dp)
+                            .height(28.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        palette.background,
+                                        palette.background,
+                                    ),
+                                ),
+                            ),
+                        contentAlignment = Alignment.BottomEnd,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.more).uppercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = moreFontWeight ?: FontWeight.Bold,
+                            color = palette.onBackgroundVariant,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .clickable { expanded = true },
+                        )
+                    }
                 }
             }
         }
