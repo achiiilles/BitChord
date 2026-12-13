@@ -1295,7 +1295,9 @@ private fun BitChordApp(
     val explorePull = rememberPullToRefreshState()
     val libraryPull = rememberPullToRefreshState()
     val mixesPull = rememberPullToRefreshState()
+    val detailPull = rememberPullToRefreshState()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val detailRefreshing by viewModel.detailRefreshing.collectAsStateWithLifecycle()
     val currentFeed = when {
         route != null || detail != null -> null
         selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
@@ -3615,6 +3617,9 @@ private fun BitChordApp(
                             }
                             DetailScreen(
                                 page = page,
+                                pullState = detailPull,
+                                refreshing = detailRefreshing,
+                                onRefresh = { viewModel.refreshDetail(page.browseId) },
                                 albumTitleLogoUri = albumTitleLogoUri,
                                 albumTitleLogoRevision = albumTitleLogoRevision,
                                 currentSong = player.song,
@@ -4309,8 +4314,9 @@ private fun BitChordApp(
                             else -> scrolled || selectedTab == TAB_SEARCH
                         }
                     },
-                    refreshing = currentFeed != null && currentFeed in refreshing,
-                    pullFraction = { currentPull?.distanceFraction ?: 0f },
+                    refreshing = (currentFeed != null && currentFeed in refreshing) ||
+                        (detail != null && detailRefreshing),
+                    pullFraction = { currentPull?.distanceFraction ?: detailPull.distanceFraction },
                     // The same step the back gesture takes — see [goBack] —
                     // offered on anything pushed over a tab.
                     onBack = when {

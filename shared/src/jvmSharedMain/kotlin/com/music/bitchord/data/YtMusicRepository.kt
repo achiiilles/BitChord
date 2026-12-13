@@ -972,6 +972,12 @@ object YtMusicRepository {
      * visit rebuilds them around a changed manual video choice instead of
      * serving the fold from before it.
      */
+    /** Drops one page's cache entry and late parts — a pull-to-refresh on that page. */
+    fun invalidateBrowsePage(browseId: String) {
+        songPageCache.remove(browseId)
+        albumLateParts.remove(browseId)
+    }
+
     fun invalidatePagesWith(audioVideoId: String) {
         val stale = songPageCache.entries
             .filter { (_, cached) ->

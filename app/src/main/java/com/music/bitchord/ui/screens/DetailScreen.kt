@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.data.AppleArtistPhotos
 import android.os.Build
@@ -81,7 +82,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
@@ -425,6 +429,7 @@ private fun String.albumEditorialParagraphs(): List<String> =
  * the tint — since that picture runs edge to edge up under the bar. Nothing in
  * either is re-blurred while the page scrolls.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
     page: DetailPage,
@@ -513,7 +518,16 @@ fun DetailScreen(
     albumTitleLogoRevision: Int = 0,
     /** True while the current queue is in shuffled order. */
     shuffleEnabled: Boolean = false,
+    /**
+     * Pull-to-refresh, hoisted by the caller whose top bar draws the puck
+     * (the feeds' own arrangement). Null keeps a local state, for pages
+     * opened without a bar over them.
+     */
+    pullState: PullToRefreshState? = null,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
+    val localPull = rememberPullToRefreshState()
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
@@ -727,6 +741,11 @@ fun DetailScreen(
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtist) palette.wash else palette.background
+            PullToRefresh(
+                refreshing = refreshing,
+                onRefresh = onRefresh,
+                state = pullState ?: localPull,
+            ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 // Measured rather than read off the window. The player runs
                 // full-screen at every window size, so this page's own width in
@@ -1144,6 +1163,7 @@ fun DetailScreen(
                     )
                 }
 
+    }
     }
 } else {
     ArtistShelfGridPage(

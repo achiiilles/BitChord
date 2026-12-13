@@ -1733,6 +1733,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _refreshing = MutableStateFlow(emptySet<Feed>())
     val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
 
+    private val _detailRefreshing = MutableStateFlow(false)
+    val detailRefreshing: StateFlow<Boolean> = _detailRefreshing.asStateFlow()
+
     /**
      * Re-fetches [feed] in place. Unlike the `load*` entry points this leaves
      * the current content on screen rather than dropping back to the loading
@@ -3233,6 +3236,100 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.browseId == browseId) {
                     it.copy(songs = state)
                 } else it
+            }
+        }
+    }
+
+    /**
+     * Pull-to-refresh on an open detail page: re-fetch it in place, keeping
+     * whatever is on screen until the new answer lands (or stays, if the
+     * network is still down). The cached page is dropped first, so a refresh
+     * after a failed first load — the page showing an error — actually asks
+     * again instead of serving the failure's neighbours from cache.
+     */
+    fun refreshDetail(browseId: String) {
+        if (_detailRefreshing.value) return
+        val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
+        if (localPageState(browseId) != null) {
+            reloadLocalDetail(browseId)
+            return
+        }
+        _detailRefreshing.value = true
+        viewModelScope.launch {
+            try {
+                YtMusicRepository.invalidateBrowsePage(browseId)
+                YtMusicRepository.browseSongs(browseId).fold(
+                    onSuccess = { fetched ->
+                        _detailStack.value = _detailStack.value.map { current ->
+                            if (current.browseId == browseId) {
+                                current.copy(
+                                    songs = UiState.Success(
+                                        fetched.songs.withArtwork(current.thumbnailUrl),
+                                    ),
+                                    continuation = fetched.continuation,
+                                    sections = fetched.sections,
+                                    suggestedSongs = fetched.suggested,
+                                    library = fetched.library,
+                                    description = fetched.description,
+                                    artists = fetched.header?.artists ?: current.artists,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        if (browseId.startsWith("MPREb")) {
+                            var token = fetched.continuation
+                            val backing = runCatching {
+                                YtMusicRepository.albumBackingPage(browseId)
+                            }.getOrNull()
+                            if (backing != null && backing.songs.isNotEmpty()) {
+                                token = backing.continuation
+                                _detailStack.value = _detailStack.value.map { current ->
+                                    if (current.browseId == browseId) {
+                                        current.copy(
+                                            songs = UiState.Success(
+                                                backing.songs.withArtwork(page.thumbnailUrl),
+                                            ),
+                                            continuation = backing.continuation,
+                                        )
+                                    } else {
+                                        current
+                                    }
+                                }
+                            }
+                            token?.let { fillIn(browseId, it, page.thumbnailUrl) }
+                            val currentSections = _detailStack.value
+                                .lastOrNull { it.browseId == browseId }
+                                ?.sections
+                                .orEmpty()
+                            val merged = runCatching {
+                                YtMusicRepository.albumExtraSections(browseId, currentSections)
+                            }.getOrNull()
+                            if (merged != null) {
+                                _detailStack.value = _detailStack.value.map { current ->
+                                    if (current.browseId == browseId) {
+                                        current.copy(sections = merged)
+                                    } else {
+                                        current
+                                    }
+                                }
+                            }
+                        } else {
+                            fetched.continuation?.let { fillIn(browseId, it, page.thumbnailUrl) }
+                        }
+                    },
+                    onFailure = { error ->
+                        _detailStack.value = _detailStack.value.map { current ->
+                            if (current.browseId == browseId && current.songs !is UiState.Success) {
+                                current.copy(songs = UiState.Error(error.friendly()))
+                            } else {
+                                current
+                            }
+                        }
+                    },
+                )
+            } finally {
+                _detailRefreshing.value = false
             }
         }
     }
