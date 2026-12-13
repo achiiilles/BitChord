@@ -1,8 +1,6 @@
 package com.music.bitchord.ui.components
 
 import androidx.compose.ui.platform.LocalDensity
-import com.music.bitchord.ui.screens.OutfitFontFamily
-import com.music.bitchord.ui.screens.withFontFamilyForAlbum
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -294,7 +292,6 @@ fun <T : Any> HeldContextMenu(
                                 primary = albumColors.label,
                                 error = albumColors.label,
                             ),
-                            typography = MaterialTheme.typography.withFontFamilyForAlbum(OutfitFontFamily),
                         ) {
                             actions(menuItem)
                         }

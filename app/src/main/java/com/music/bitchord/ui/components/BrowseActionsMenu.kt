@@ -23,8 +23,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
-import com.music.bitchord.ui.screens.OutfitFontFamily
-import com.music.bitchord.ui.screens.withFontFamilyForAlbum
 
 /**
  * The album or playlist a long-press is acting on.
@@ -189,13 +187,6 @@ fun BrowseActionsMenu(
 
     if (customizingAlbum && onAddAlbumLogo != null) {
         CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-            MaterialTheme(
-                typography = if (useAlbumHeaderLayout) {
-                    MaterialTheme.typography.withFontFamilyForAlbum(OutfitFontFamily)
-                } else {
-                    MaterialTheme.typography
-                },
-            ) {
             Column(
                 modifier
                     .fillMaxWidth()
@@ -220,19 +211,11 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            }
         }
         return
     }
 
     CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-        MaterialTheme(
-            typography = if (useAlbumHeaderLayout) {
-                MaterialTheme.typography.withFontFamilyForAlbum(OutfitFontFamily)
-            } else {
-                MaterialTheme.typography
-            },
-        ) {
         Column(
             modifier
                 .fillMaxWidth()
@@ -494,7 +477,6 @@ fun BrowseActionsMenu(
                     }
                 }
             }
-        }
         }
     }
 }

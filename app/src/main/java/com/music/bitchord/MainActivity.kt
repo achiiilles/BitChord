@@ -361,8 +361,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
-import com.music.bitchord.ui.screens.OutfitFontFamily
-import com.music.bitchord.ui.screens.withFontFamilyForAlbum
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.LocalFolder
@@ -5604,18 +5602,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 legacyAlbumBackground = albumLongPressBackground,
             ) { song ->
-                // The album page speaks Outfit; a menu opened from its
-                // tracklist speaks it too. The player's own menu keeps the
-                // app's font.
-                MaterialTheme(
-                    typography = if (detail?.type == BrowseType.ALBUM && !menuFromPlayer) {
-                        MaterialTheme.typography.withFontFamilyForAlbum(OutfitFontFamily)
-                    } else {
-                        MaterialTheme.typography
-                    },
-                ) {
-                    songMenuBody(song)
-                }
+                songMenuBody(song)
             }
             // A closed menu forgets where it was held and what it hung off, so
             // whatever opens it next starts from nothing.

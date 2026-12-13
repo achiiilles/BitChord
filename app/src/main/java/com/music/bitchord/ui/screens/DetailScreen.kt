@@ -93,7 +93,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,10 +134,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -501,43 +497,6 @@ private class AlbumTitleLogoAutomatic(
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
-
-@OptIn(ExperimentalTextApi::class)
-private fun outfit(weight: Int) = Font(
-    R.font.outfit,
-    weight = FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
-)
-
-internal val OutfitFontFamily = FontFamily(
-    outfit(100),
-    outfit(200),
-    outfit(300),
-    outfit(400),
-    outfit(500),
-    outfit(600),
-    outfit(700),
-    outfit(800),
-    outfit(900),
-)
-
-internal fun Typography.withFontFamilyForAlbum(family: FontFamily) = Typography(
-    displayLarge = displayLarge.copy(fontFamily = family),
-    displayMedium = displayMedium.copy(fontFamily = family),
-    displaySmall = displaySmall.copy(fontFamily = family),
-    headlineLarge = headlineLarge.copy(fontFamily = family),
-    headlineMedium = headlineMedium.copy(fontFamily = family),
-    headlineSmall = headlineSmall.copy(fontFamily = family),
-    titleLarge = titleLarge.copy(fontFamily = family),
-    titleMedium = titleMedium.copy(fontFamily = family),
-    titleSmall = titleSmall.copy(fontFamily = family),
-    bodyLarge = bodyLarge.copy(fontFamily = family),
-    bodyMedium = bodyMedium.copy(fontFamily = family),
-    bodySmall = bodySmall.copy(fontFamily = family),
-    labelLarge = labelLarge.copy(fontFamily = family),
-    labelMedium = labelMedium.copy(fontFamily = family),
-    labelSmall = labelSmall.copy(fontFamily = family),
-)
 
 /** The artist photo, very slightly taller than it is wide. */
 private const val ARTIST_PHOTO_RATIO = 0.95f
@@ -949,16 +908,6 @@ fun DetailScreen(
             query = ""
         }
     }
-
-    val currentTypography = MaterialTheme.typography
-    val pageTypography = remember(page.type, currentTypography) {
-        if (page.type == BrowseType.ALBUM) {
-            currentTypography.withFontFamilyForAlbum(OutfitFontFamily)
-        } else {
-            currentTypography
-        }
-    }
-    MaterialTheme(typography = pageTypography) {
 
     AnimatedContent(
         targetState = activeShelf,
@@ -1417,7 +1366,6 @@ fun DetailScreen(
         onItemLongPress = onSectionItemLongPress,
         contentPadding = contentPadding,
     )
-}
 }
 }
 }
