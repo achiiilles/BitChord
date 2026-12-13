@@ -158,7 +158,13 @@ object SfIcons {
     val DeleteSweep: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTrash) }
     val Dns: ImageVector by lazy { bold(SfSymbols.Monochrome.SFServerRack) }
     val Download: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircle) }
-    val DownloadFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircleFill) }
+    /**
+     * O mesmo glifo do download, preenchido. Sem o bold(): num símbolo cujo
+     * desenho é um círculo cheio com a seta vazada por dentro, o contorno do
+     * bold entra pela seta e come quase metade da haste — a seta deixa de ser
+     * a mesma do estado vazado. Aqui quem dá o peso é o preenchimento.
+     */
+    val DownloadFill: ImageVector by lazy { SfSymbols.Monochrome.SFArrowDownCircleFill }
     val StopCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStopCircle) }
     val DragHandle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLine3Horizontal) }
     val Draw: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPencilTip) }
