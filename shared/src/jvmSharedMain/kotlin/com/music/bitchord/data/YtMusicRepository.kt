@@ -56,6 +56,14 @@ object YtMusicRepository {
     private val videoVersionCache = ConcurrentHashMap<String, Song?>()
 
     /**
+     * Audio ids whose cached video came from YouTube's own pairing (its
+     * Song/Video switch) rather than from a search — the provenance the
+     * cache value alone cannot remember, and the clip shelf's trust ladder
+     * reads: a pairing is YouTube itself vouching for the other version.
+     */
+    private val pairedVideoIds = ConcurrentHashMap.newKeySet<String>()
+
+    /**
      * What [albumBackingPage] and [albumExtraSections] still owe an album
      * page whose first screen has already gone up — see [albumPageOf]. One
      * entry per album opened this session; a revisit overwrites its own.
@@ -536,19 +544,30 @@ object YtMusicRepository {
      * This is the inverse of [resolveAudio] - it finds the music video
      * for a catalogue track. Returns null when no video version is found.
      */
-    suspend fun resolveVideo(song: Song): Song? {
-        if (song.isVideo) return null
+    suspend fun resolveVideo(song: Song): Song? = resolveVideoInternal(song).first
+
+    /**
+     * [resolveVideo] with provenance: the second half is true when the
+     * answer is the listener's own choice or YouTube's paired version — the
+     * two sources a person or YouTube itself vouches for, as opposed to a
+     * search hit a matcher picked. The album clip shelf's trust ladder
+     * reads it, because paired rows carry no music-video type stamp for
+     * that ladder to read instead.
+     */
+    private suspend fun resolveVideoInternal(song: Song): Pair<Song?, Boolean> {
+        if (song.isVideo) return null to false
         // The listener's own choice outranks every automatic route below —
         // and a "no clip" answer stops the search outright.
         if (ManualVideoChoices.hasChoice(song.videoId)) {
             val manual = ManualVideoChoices.choiceFor(song.videoId)
             if (manual != null) videoVersionCache[song.videoId] = manual
-            return manual
+            return manual to true
         }
-        videoVersionCache[song.videoId]?.let { return it }
+        videoVersionCache[song.videoId]?.let { return it to (song.videoId in pairedVideoIds) }
         officialVersion(song, wantAudio = false)?.let { video ->
             videoVersionCache[song.videoId] = video
-            return video
+            pairedVideoIds.add(song.videoId)
+            return video to true
         }
         val target = TrackMatcher.targetOf(song)
         for (query in TrackMatcher.queries(target)) {
@@ -560,12 +579,14 @@ object YtMusicRepository {
             TrackMatcher.best(candidates, target)?.let { match ->
                 Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' ($query)")
                 videoVersionCache[song.videoId] = match
-                return match
+                pairedVideoIds.remove(song.videoId)
+                return match to false
             }
         }
         Log.w(TAG, "video switch: no video match for '${song.title}' by '${song.artist}'")
         videoVersionCache[song.videoId] = null
-        return null
+        pairedVideoIds.remove(song.videoId)
+        return null to false
     }
 
     /**
@@ -992,6 +1013,7 @@ object YtMusicRepository {
             albumLateParts.remove(browseId)
         }
         videoVersionCache.remove(audioVideoId)
+        pairedVideoIds.remove(audioVideoId)
     }
 
     /**
@@ -1063,15 +1085,15 @@ object YtMusicRepository {
                     if (ManualVideoChoices.hasChoice(track.videoId)) {
                         return@async ManualVideoChoices.choiceFor(track.videoId)
                     }
-                    val candidate = try {
-                        resolveVideo(track)
+                    val (candidate, trusted) = try {
+                        resolveVideoInternal(track)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "album clip lookup failed for '${track.title}': ${e.message}")
-                        null
+                        null to false
                     }
-                    candidate?.takeIf { isAlbumMusicVideo(track, it) }
+                    candidate?.takeIf { isAlbumMusicVideo(track, it, trusted) }
                 }
             }.awaitAll()
         }.filterNotNull()
@@ -1108,7 +1130,7 @@ object YtMusicRepository {
                 ManualVideoChoices.hasChoice(track.videoId) ->
                     ManualVideoChoices.choiceFor(track.videoId)
                 else -> cachedVideoVersion(track.videoId)
-                    ?.takeIf { isAlbumMusicVideo(track, it) }
+                    ?.takeIf { isAlbumMusicVideo(track, it, track.videoId in pairedVideoIds) }
             }
         }
         return clipsShelfOf(clips)
@@ -1119,16 +1141,20 @@ object YtMusicRepository {
      * filmed clip, not a lyric video, visualizer or live take of the same
      * song, and not a featuring version made for some other release.
      */
-    private fun isAlbumMusicVideo(track: Song, candidate: Song): Boolean {
-        // YouTube's own word, and only that: OMV/OFV is the clip the artist
-        // made for this song. Rows carrying no stamp are not billed as
-        // clips at all, whatever their title, channel or runtime claims —
-        // old catalogue especially is full of audio uploads and fan
-        // re-uploads that match on every one of those and are still not
-        // the clip. An album with no stamped videos simply has no strip;
-        // that beats a strip of guesses.
+    private fun isAlbumMusicVideo(track: Song, candidate: Song, trustedPairing: Boolean = false): Boolean {
+        // The trust ladder. A stamp YouTube itself refuses (ATV, an audio
+        // track) is out outright. A video stamp (OMV/OFV) stands on its
+        // own. And YouTube's own pairing — the version its Song/Video
+        // switch offers for this very track — stands too: those rows carry
+        // no stamp to read (their renderer has nowhere to put one), and
+        // demanding one there emptied the strip of every official clip
+        // while manual picks alone survived. What never stands is a bare
+        // search hit with no stamp: old catalogue especially is full of
+        // audio uploads and fan re-uploads that match on title, channel
+        // and runtime and are still not the clip.
         val type = candidate.musicVideoType
-        if (type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV) return false
+        if (type == MUSIC_VIDEO_TYPE_ATV) return false
+        if (type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV && !trustedPairing) return false
 
         // Title wording second: lyric videos, visualizers and live takes
         // stamped as videos still name their kind in the title.
@@ -1194,6 +1220,7 @@ object YtMusicRepository {
         "ao vivo", "sped up", "1 hour", "1 hora", "hours loop", "official audio",
     )
 
+    private const val MUSIC_VIDEO_TYPE_ATV = "MUSIC_VIDEO_TYPE_ATV"
     private const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
     private const val MUSIC_VIDEO_TYPE_OFV = "MUSIC_VIDEO_TYPE_OFV"
 
