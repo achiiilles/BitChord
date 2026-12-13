@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
 import com.music.bitchord.ui.screens.OutfitFontFamily
 import com.music.bitchord.ui.screens.withFontFamilyForAlbum
 import android.provider.Settings
@@ -177,12 +178,21 @@ fun <T : Any> HeldContextMenu(
         dark -> Color.Black.copy(alpha = 0.30f)
         else -> Color.Black.copy(alpha = 0.10f)
     }
-    val cardShape = RoundedCornerShape(CARD_RADIUS)
-    val platePadding = 8.dp
+    // A short, wide item — a track row — takes pill ends, sized to its own
+    // height; a card keeps the plate's corner. Decided from the measured
+    // bounds, so an unmeasured item starts as a card and settles.
+    val isPillRow = with(LocalDensity.current) { heldItem.bounds.height < 76.dp.toPx() } &&
+        heldItem.bounds.width > heldItem.bounds.height * 2f
+    val cardShape = if (isPillRow) RoundedCornerShape(50) else RoundedCornerShape(CARD_RADIUS)
+    val platePadding = 6.dp
     // The picture's corners run parallel to the plate's. It is taken inside
     // whatever clip the item had, so a card rounded by a parent comes up
     // square — and a square on a rounded plate reads as cut out of it.
-    val pictureShape = RoundedCornerShape(CARD_RADIUS - platePadding)
+    val pictureShape = if (isPillRow) {
+        RoundedCornerShape(50)
+    } else {
+        RoundedCornerShape(CARD_RADIUS - platePadding)
+    }
 
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
@@ -231,7 +241,14 @@ fun <T : Any> HeldContextMenu(
                     .pointerInput(Unit) {}
                     .clip(cardShape)
                     .background(cardPlate)
-                    .border(0.5.dp, cardHairline, cardShape)
+                    .then(
+                        iosEdgeBrushstrokes(
+                            rimColor = cardHairline,
+                            dark = dark,
+                            cornerRadius = CARD_RADIUS,
+                            pill = isPillRow,
+                        ),
+                    )
                     .then(
                         if (onPreviewClick != null) {
                             Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
@@ -248,7 +265,9 @@ fun <T : Any> HeldContextMenu(
                     Image(
                         bitmap = image,
                         contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
+                        // Fit, never FillBounds: stretching the snapshot to a
+                        // taller plate pulled every glyph out of shape.
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().clip(pictureShape),
                     )
                 }
@@ -289,10 +308,16 @@ fun <T : Any> HeldContextMenu(
         val margin = 12.dp.roundToPx()
         val gap = 10.dp.roundToPx()
         val pad = platePadding.roundToPx()
-        // The bottom edge gets extra room: a video card's caption lines can
-        // run a few pixels past the bounds its thumbnail reported, and a
-        // plate ending exactly there slices through the artist line.
-        val padBottom = pad + 10.dp.roundToPx()
+        // The bottom edge gets extra room — on tall items only: a video
+        // card's caption lines can run a few pixels past the bounds its
+        // thumbnail reported, and a plate ending exactly there slices
+        // through the artist line. A single track row stays thin, at the
+        // tracklist's own spacing.
+        val padBottom = if (itemBounds.height.roundToInt() > 76.dp.roundToPx()) {
+            pad + 10.dp.roundToPx()
+        } else {
+            pad
+        }
         val top = insets.getTop(this) + 8.dp.roundToPx()
         val bottom = (
             height -
