@@ -242,7 +242,7 @@ fun <T : Any> HeldContextMenu(
                     .clip(cardShape)
                     .background(cardPlate)
                     .then(
-                        iosEdgeBrushstrokes(
+                        Modifier.iosEdgeBrushstrokes(
                             rimColor = cardHairline,
                             dark = dark,
                             cornerRadius = CARD_RADIUS,
