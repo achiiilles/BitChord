@@ -3104,7 +3104,26 @@ private fun AlbumEditorialDescription(
                             fontWeight = moreFontWeight ?: FontWeight.Bold,
                             color = palette.onBackgroundVariant,
                             modifier = Modifier
-                                .padding(start = 6.dp)
+                                .drawWithContent {
+                                    // O rótulo continua na segunda linha; pinta a
+                                    // cor da página atrás das letras para esconder
+                                    // o texto que passa por baixo. A borda esquerda
+                                    // entra em gradiente para não cortar letra.
+                                    val fade = 10.dp.toPx()
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colorStops = arrayOf(
+                                                0f to Color.Transparent,
+                                                (fade / size.width).coerceAtMost(1f) to palette.background,
+                                                1f to palette.background,
+                                            ),
+                                            startX = 0f,
+                                            endX = size.width,
+                                        ),
+                                    )
+                                    drawContent()
+                                }
+                                .padding(start = 12.dp)
                                 .clickable { expanded = true },
                         )
                     }
