@@ -51,9 +51,12 @@ object AppleArtistPhotos {
 
     /**
      * Marks answers made with the catalogue check. Answers stored before it
-     * were matched on name alone, so [seed] drops anything without it.
+     * were matched on name alone, so [seed] drops anything without it. v3
+     * also drops every earlier miss: artists Apple has no portrait for were
+     * remembered as photoless, and the promo-image fallback below gives
+     * them a second chance.
      */
-    private const val KEY_PREFIX = "v2|"
+    private const val KEY_PREFIX = "v3|"
 
     private val client by lazy {
         Http.client.newBuilder()
@@ -69,7 +72,8 @@ object AppleArtistPhotos {
     /** Answers from an earlier process. */
     fun seed(photos: Map<String, String>) {
         photos.forEach { (key, url) ->
-            if (key.startsWith(KEY_PREFIX) && (url.isEmpty() || isArtistPhoto(url))) known.putIfAbsent(key, url)
+            val usable = url.startsWith("https://is1-ssl.mzstatic.com/image/thumb/")
+            if (key.startsWith(KEY_PREFIX) && (url.isEmpty() || usable)) known.putIfAbsent(key, url)
         }
     }
 
@@ -123,7 +127,7 @@ object AppleArtistPhotos {
         val body = client.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build())
             .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return null
         val results = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray ?: return null
-        return results.asSequence()
+        val links = results.asSequence()
             .map { it.jsonObject }
             .filter { it.string("artistName").orEmpty().matchKey() == key }
             .filter { it.string("artistLinkUrl").orEmpty().startsWith("https://music.apple.com/") }
@@ -135,7 +139,14 @@ object AppleArtistPhotos {
             }
             .mapNotNull { it.string("artistLinkUrl")?.substringBefore('?') }
             .take(MATCHES_TRIED)
-            .firstNotNullOfOrNull(::ogImage)
+            .toList()
+        // A real portrait first. Artists Apple has no portrait uploaded for
+        // (plenty of older and smaller catalogues) fall back to the page's
+        // own promo image — name and catalogue proof above still hold, so
+        // it is provably this artist's page even when the picture is a
+        // record cover rather than a face.
+        return links.firstNotNullOfOrNull { ogImage(it, requirePortrait = true) }
+            ?: links.firstNotNullOfOrNull { ogImage(it, requirePortrait = false) }
     }
 
     private const val MATCHES_TRIED = 2
@@ -143,7 +154,7 @@ object AppleArtistPhotos {
     private fun String.matchKey(): String = AppleCatalogue.matchKey(this)
 
     /** The page's `og:image`, read off its head and the download dropped as soon as it's found. */
-    private fun ogImage(pageUrl: String): String? =
+    private fun ogImage(pageUrl: String, requirePortrait: Boolean): String? =
         client.newCall(Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT).build()).execute().use { response ->
             if (!response.isSuccessful) return null
             val source = response.body?.source() ?: return null
@@ -151,7 +162,10 @@ object AppleArtistPhotos {
             val head = StringBuilder()
             while (head.length < HEAD_LIMIT && source.read(buffer, 8_192) != -1L) {
                 head.append(buffer.readUtf8())
-                OG_IMAGE.find(head)?.let { return it.groupValues[1].takeIf(::isArtistPhoto) }
+                OG_IMAGE.find(head)?.let { found ->
+                    val url = found.groupValues[1]
+                    return if (!requirePortrait || isArtistPhoto(url)) url else null
+                }
                 if ("</head>" in head) return null
             }
             null
