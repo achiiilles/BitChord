@@ -3869,7 +3869,7 @@ private fun AlbumDownloadRing(
             imageVector = Icons.Rounded.Stop,
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(11.dp),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
