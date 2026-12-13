@@ -55,7 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -171,6 +170,10 @@ fun FrostedTopBar(
     /** Source sampled by floating top-bar surfaces when liquid glass is off. */
     backButtonHazeState: HazeState? = null,
     backButtonWithoutSurface: Boolean = false,
+    /** Cor do círculo atrás dos ícones soltos; Unspecified não desenha círculo. */
+    iconCircleColor: Color = Color.Unspecified,
+    /** 0 com a página no topo, 1 depois da faixa de rolagem. */
+    iconCircleProgress: () -> Float = { 1f },
     trailingTitle: String? = null,
     onBack: (() -> Unit)? = null,
     refreshing: Boolean = false,
@@ -297,6 +300,8 @@ fun FrostedTopBar(
                         onClick = onBack,
                         hazeState = backButtonHazeState,
                         showSurface = !backButtonWithoutSurface,
+                        circleColor = iconCircleColor,
+                        circleProgress = iconCircleProgress,
                         // The surface edge aligns with the floating navbar. The
                         // padding belongs outside the circle; its icon remains
                         // centred in the same 44dp control in every material.
@@ -340,9 +345,7 @@ fun FrostedTopBar(
                 }
                 if (useFloatingChrome && backButtonWithoutSurface) {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE) {
-                        Box(Modifier.iconHalo()) {
-                            actions()
-                        }
+                        actions()
                     }
                 } else if (useFloatingChrome) {
                     ArtworkPageActions(hazeState = backButtonHazeState, content = actions)
@@ -357,22 +360,30 @@ fun FrostedTopBar(
 }
 
 /**
- * A soft shadow pooled behind a naked icon: radial and feathered, so the
- * glyph stays readable over whatever is scrolling underneath it without
- * drawing the hard-edged disc the old surface was. Where the feather ends
- * there is no edge at all — just the shadow giving out.
+ * Um círculo liso atrás de um ícone solto: na cor de fundo da própria página,
+ * com alfa baixo, aparecendo conforme a página rola. Sem desfoque e sem barra.
  */
-private fun Modifier.iconHalo(): Modifier = drawBehind {
-    val haloRadius = size.minDimension * 0.62f
+internal fun Modifier.iconCircle(
+    color: Color,
+    progress: () -> Float = { 1f },
+): Modifier = drawBehind {
+    val fraction = progress().coerceIn(0f, 1f)
+    if (fraction <= 0f || color == Color.Unspecified) return@drawBehind
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent),
-            center = center,
-            radius = haloRadius,
-        ),
-        radius = haloRadius,
+        color = color.copy(alpha = ICON_CIRCLE_ALPHA * fraction),
+        radius = ICON_CIRCLE_RADIUS.toPx(),
+        center = center,
     )
 }
+
+/** Diâmetro do círculo atrás da seta de voltar e dos três pontinhos. */
+private val ICON_CIRCLE_DIAMETER = 40.dp
+
+/** Raio: metade do diâmetro. É o limite do círculo, sem borda suave. */
+private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
+
+/** 55% de alfa. Ajuste aqui no olho, entre 0.45f e 0.65f. */
+private val ICON_CIRCLE_ALPHA = 0.55f
 
 /** Circular floating back affordance, material-matched to the navbar. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
@@ -382,6 +393,8 @@ private fun ArtworkPageBackButton(
     hazeState: HazeState?,
     showSurface: Boolean = true,
     modifier: Modifier = Modifier,
+    circleColor: Color = Color.Unspecified,
+    circleProgress: () -> Float = { 1f },
 ) {
     val shape = CircleShape
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -397,10 +410,11 @@ private fun ArtworkPageBackButton(
         modifier = modifier
             .size(TOP_CONTROL_SIZE)
             .then(
-                if (showSurface) {
-                    artworkPageSurface(shape = shape, hazeState = hazeState)
-                } else {
-                    Modifier.iconHalo()
+                when {
+                    showSurface -> artworkPageSurface(shape = shape, hazeState = hazeState)
+                    circleColor != Color.Unspecified ->
+                        Modifier.iconCircle(color = circleColor, progress = circleProgress)
+                    else -> Modifier
                 },
             ),
     ) {

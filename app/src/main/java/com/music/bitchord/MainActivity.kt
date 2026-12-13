@@ -267,6 +267,7 @@ import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
+import com.music.bitchord.ui.components.iconCircle
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
 import com.music.bitchord.playback.QualityUpgrade
@@ -4146,6 +4147,25 @@ private fun BitChordApp(
                 } else {
                     MaterialTheme.colorScheme.background
                 }
+                // O círculo atrás dos ícones do topo da página de álbum: zero no
+                // topo, inteiro passada a faixa de rolagem. Lê o mesmo
+                // LazyListState que a página usa.
+                val albumChrome = route == null &&
+                    detailActiveShelf == null &&
+                    detail?.type == BrowseType.ALBUM
+                val albumCircleFadeStart = with(LocalDensity.current) { ALBUM_CIRCLE_FADE_START.toPx() }
+                val albumCircleFadeEnd = with(LocalDensity.current) { ALBUM_CIRCLE_FADE_END.toPx() }
+                val albumCircleProgress by remember(
+                    detailListState,
+                    albumCircleFadeStart,
+                    albumCircleFadeEnd,
+                ) {
+                    derivedStateOf {
+                        if (detailListState.firstVisibleItemIndex > 0) return@derivedStateOf 1f
+                        ((detailListState.firstVisibleItemScrollOffset - albumCircleFadeStart) /
+                            (albumCircleFadeEnd - albumCircleFadeStart)).coerceIn(0f, 1f)
+                    }
+                }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -4279,7 +4299,9 @@ private fun BitChordApp(
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
-                    backButtonWithoutSurface = route == null && detailActiveShelf == null && detail?.type == BrowseType.ALBUM,
+                    backButtonWithoutSurface = albumChrome,
+                    iconCircleColor = if (albumChrome) detailPalette.background else Color.Unspecified,
+                    iconCircleProgress = { albumCircleProgress },
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     // Search has no large in-list header to hand the title back to —
                     // the field takes that space — so its bar title is always up.
@@ -4605,7 +4627,11 @@ private fun BitChordApp(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .offset(x = 12.dp)
-                                        .menuAnchor(),
+                                        .menuAnchor()
+                                        .iconCircle(
+                                            color = detailPalette.background,
+                                            progress = { albumCircleProgress },
+                                        ),
                                     onClick = {
                                         openBrowseMenu(
                                             BrowseTarget(
@@ -6999,6 +7025,12 @@ private const val SEEK_END_GUARD_MS = 1_000L
  * between that estimate and a particular page's real header.
  */
 private val DETAIL_TITLE_DROP = 320.dp
+
+/** Rolagem, a partir do topo, em que o círculo atrás dos ícones começa a aparecer. */
+private val ALBUM_CIRCLE_FADE_START = 8.dp
+
+/** Rolagem em que ele chega ao alfa cheio e para de crescer. */
+private val ALBUM_CIRCLE_FADE_END = 64.dp
 
 /**
  * How fast, a second, a mini-player pull has to be moving when the finger
