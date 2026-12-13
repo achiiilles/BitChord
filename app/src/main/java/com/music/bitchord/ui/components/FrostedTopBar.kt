@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
@@ -382,8 +381,8 @@ private val ICON_CIRCLE_DIAMETER = 40.dp
 /** Raio: metade do diâmetro. É o limite do círculo, sem borda suave. */
 private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
 
-/** 55% de alfa. Ajuste aqui no olho, entre 0.45f e 0.65f. */
-private val ICON_CIRCLE_ALPHA = 0.55f
+/** 40% de alfa. Se em capa muito clara o ícone sumir, suba para 0.45–0.50. */
+private val ICON_CIRCLE_ALPHA = 0.40f
 
 /** Circular floating back affordance, material-matched to the navbar. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
@@ -419,13 +418,13 @@ private fun ArtworkPageBackButton(
             ),
     ) {
         Icon(
-            imageVector = if (showSurface) SfIcons.ArrowBack else Icons.AutoMirrored.Rounded.ArrowBack,
+            imageVector = if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
             contentDescription = stringResource(R.string.back),
             tint = contentColor,
             modifier = Modifier
                 .size(if (showSurface) 24.dp else 30.dp)
                 .graphicsLayer {
-                    translationX = if (showSurface) 0f else (-4).dp.toPx()
+                    translationX = 0f
                 },
         )
     }
