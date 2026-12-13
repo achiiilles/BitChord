@@ -625,6 +625,7 @@
     <string name="delete_playlist">刪除播放列表</string>
     <string name="delete_download">刪除下載內容</string>
     <string name="delete_playlist_confirmation">刪除“%1$s”？再次點按以確認。</string>
+    <string name="delete_download_dialog_message">從此裝置中移除“%1$s”？</string>
     <string name="delete_download_confirmation">從此裝置中移除“%1$s”？再次點按以確認。</string>
     <string name="running">執行中</string>
     <string name="version_alignment_status">%1$s · %2$s</string>

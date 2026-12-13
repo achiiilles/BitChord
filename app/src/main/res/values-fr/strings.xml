@@ -645,6 +645,7 @@
     <string name="delete_playlist">Supprimer la playlist</string>
     <string name="delete_download">Supprimer le téléchargement</string>
     <string name="delete_playlist_confirmation">Supprimer « %1$s » ? Appuyez de nouveau pour confirmer.</string>
+    <string name="delete_download_dialog_message">Retirer « %1$s » de cet appareil ?</string>
     <string name="delete_download_confirmation">Retirer « %1$s » de cet appareil ? Appuyez de nouveau pour confirmer.</string>
     <string name="running">En cours</string>
     <string name="version_alignment_status">%1$s · %2$s</string>

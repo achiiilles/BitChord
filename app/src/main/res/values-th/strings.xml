@@ -654,6 +654,7 @@
     <string name="delete_playlist">ลบเพลย์ลิสต์</string>
     <string name="delete_download">ลบไฟล์ที่ดาวน์โหลด</string>
     <string name="delete_playlist_confirmation">ลบ “%1$s” หรือไม่ แตะอีกครั้งเพื่อยืนยัน</string>
+    <string name="delete_download_dialog_message">นำ “%1$s” ออกจากอุปกรณ์นี้หรือไม่</string>
     <string name="delete_download_confirmation">นำ “%1$s” ออกจากอุปกรณ์นี้หรือไม่ แตะอีกครั้งเพื่อยืนยัน</string>
     <string name="running">กำลังทำงาน</string>
     <string name="version_alignment_status">%1$s · %2$s</string>

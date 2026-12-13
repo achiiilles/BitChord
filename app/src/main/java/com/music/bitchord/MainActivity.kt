@@ -3704,6 +3704,18 @@ private fun BitChordApp(
                                 albumDownloadInProgress = albumDownloadInProgress,
                                 albumDownloadProgress = albumDownloadProgress,
                                 albumDownloaded = albumDownloaded,
+                                // O botão cheio do cabeçalho, depois de perguntar e
+                                // receber sim: o mesmo delete que o menu ⋯ oferece.
+                                onRemoveAlbumDownload = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    downloadIdFor(page.browseId)?.let { id ->
+                                        { scope.launch { Downloads.deleteCollection(context, id) } }
+                                    }
+                                } else {
+                                    null
+                                },
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.

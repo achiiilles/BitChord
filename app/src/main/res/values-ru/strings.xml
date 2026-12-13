@@ -669,6 +669,7 @@
     <string name="delete_playlist">Удалить плейлист</string>
     <string name="delete_download">Удалить загрузку</string>
     <string name="delete_playlist_confirmation">Удалить «%1$s»? Нажмите ещё раз для подтверждения.</string>
+    <string name="delete_download_dialog_message">Удалить «%1$s» с этого устройства?</string>
     <string name="delete_download_confirmation">Удалить «%1$s» с этого устройства? Нажмите ещё раз для подтверждения.</string>
     <string name="running">Выполняется</string>
     <string name="version_alignment_status">%1$s · %2$s</string>

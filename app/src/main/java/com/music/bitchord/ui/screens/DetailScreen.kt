@@ -429,6 +429,11 @@ fun DetailScreen(
     /** True only when every track in the complete album listing is present on disk. */
     albumDownloaded: Boolean = false,
     /**
+     * Apaga o que este álbum foi baixado como, quando ele está no aparelho
+     * inteiro. É o que o botão cheio do cabeçalho chama. Null esconde a ação.
+     */
+    onRemoveAlbumDownload: (() -> Unit)? = null,
+    /**
      * Subscribes to this artist's channel, or unsubscribes —
      * [DetailPage.subscription] says which way round. The artist page's answer
      * to [onToggleLibrary], and null in the same circumstances: a guest, or a
@@ -766,6 +771,7 @@ fun DetailScreen(
                         albumDownloadInProgress = albumDownloadInProgress,
                         albumDownloadProgress = albumDownloadProgress,
                         albumDownloaded = albumDownloaded,
+                        onRemoveAlbumDownload = onRemoveAlbumDownload,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -1443,6 +1449,7 @@ private fun ReleaseHeader(
     albumDownloadInProgress: Boolean,
     albumDownloadProgress: Float?,
     albumDownloaded: Boolean,
+    onRemoveAlbumDownload: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
@@ -1753,6 +1760,7 @@ private fun ReleaseHeader(
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
+        var confirmingDownloadRemoval by remember(page.browseId) { mutableStateOf(false) }
         // Library and download are two buttons, each with its own glyph,
         // never one slot cycling meanings: the star is always the library
         // toggle (outline → filled), and the download button is born beside
@@ -1813,7 +1821,7 @@ private fun ReleaseHeader(
         }
         val downloadActionLabel = when (downloadActionState) {
             "progress" -> stringResource(R.string.downloading)
-            "downloaded" -> stringResource(R.string.downloaded)
+            "downloaded" -> stringResource(R.string.delete_download)
             "loading" -> ""
             else -> stringResource(R.string.download_all)
         }
@@ -1837,6 +1845,7 @@ private fun ReleaseHeader(
                         enabled = when (downloadActionState) {
                             "download" -> onDownloadAlbum != null
                             "progress" -> onCancelAlbumDownload != null
+                            "downloaded" -> onRemoveAlbumDownload != null
                             else -> false
                         },
                         onClickLabel = downloadActionLabel,
@@ -1849,6 +1858,7 @@ private fun ReleaseHeader(
                             "download" -> onDownloadAlbum?.invoke()
                             // The square inside the progress ring is the stop glyph.
                             "progress" -> onCancelAlbumDownload?.invoke()
+                            "downloaded" -> confirmingDownloadRemoval = true
                         }
                     }
                     .semantics { contentDescription = downloadActionLabel },
@@ -1929,6 +1939,31 @@ private fun ReleaseHeader(
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmingLibraryRemoval = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
+        }
+
+        if (confirmingDownloadRemoval) {
+            AlertDialog(
+                onDismissRequest = { confirmingDownloadRemoval = false },
+                title = { Text(stringResource(R.string.delete_download)) },
+                text = {
+                    Text(stringResource(R.string.delete_download_dialog_message, page.title))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmingDownloadRemoval = false
+                            onRemoveAlbumDownload?.invoke()
+                        },
+                    ) {
+                        Text(stringResource(R.string.delete))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingDownloadRemoval = false }) {
                         Text(stringResource(R.string.cancel))
                     }
                 },

@@ -644,6 +644,7 @@
     <string name="delete_playlist">प्लेलिस्ट मिटाएं</string>
     <string name="delete_download">डाउनलोड मिटाएं</string>
     <string name="delete_playlist_confirmation">“%1$s” मिटाएं? पुष्टि के लिए फिर से टैप करें।</string>
+    <string name="delete_download_dialog_message">“%1$s” को इस डिवाइस से हटाएं?</string>
     <string name="delete_download_confirmation">“%1$s” को इस डिवाइस से हटाएं? पुष्टि के लिए फिर से टैप करें।</string>
     <string name="running">चल रहा है</string>
     <string name="version_alignment_status">%1$s · %2$s</string>
