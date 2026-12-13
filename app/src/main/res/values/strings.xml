@@ -206,10 +206,6 @@
     <string name="download_wifi_only">Download over Wi-Fi only</string>
     <string name="convert_to_audio">Convert to audio</string>
     <string name="convert_to_video">Convert to video</string>
-    <string name="choose_music_video">Choose music video</string>
-    <string name="video_choice_auto">Automatic</string>
-    <string name="video_choice_none">No clip for this track</string>
-    <string name="no_video_candidates">No videos found for this track</string>
     <string name="converting_to_audio">Converting to audio…</string>
     <string name="revert_to_original">Revert to original</string>
     <string name="upgrade_quality">Upgrade quality</string>
@@ -1506,25 +1502,4 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
-
-    <string name="album_customize">Customize</string>
-    <string name="album_add_logo">Add logo</string>
-    <string name="album_remove_logo">Remove logo</string>
-    <string name="album_logo_save_failed">Couldn’t save this image. Choose a PNG, JPEG or WebP and try again.</string>
-    <string name="album_logo_remove_failed">Couldn’t remove this album logo. Try again.</string>
-    <string name="video_choice_search_hint">Type a music video search</string>
-    <string name="video_choice_search_button">Search</string>
-    <string name="video_choice_search_description">Search YouTube Music using the text you enter.</string>
-    <string name="video_choice_manual_results">Results for “%1$s”</string>
-    <string name="video_choice_suggested_results">Automatic suggestions</string>
-    <string name="video_choice_no_manual_results">No videos found for that search</string>
-    <string name="video_choice_search_failed">Couldn’t load this search. Try again.</string>
-    <string name="album_edit_logo">Edit logo position and size</string>
-    <string name="album_logo_editor_title">Adjust album logo</string>
-    <string name="album_logo_scale">Size</string>
-    <string name="album_logo_auto">Automatic fit</string>
-    <string name="video_choice_link_tag">Paste link</string>
-    <string name="video_choice_link_hint">Paste or type a YouTube video link</string>
-    <string name="video_choice_link_preview">Link preview</string>
-    <string name="video_choice_more_results">Load more</string>
 </resources>

@@ -967,10 +967,6 @@
 
     <string name="convert_to_audio">音声に変換</string>
     <string name="convert_to_video">動画に変換</string>
-    <string name="choose_music_video">ミュージックビデオを選択</string>
-    <string name="video_choice_auto">自動</string>
-    <string name="video_choice_none">この曲のクリップなし</string>
-    <string name="no_video_candidates">この曲の動画が見つかりません</string>
 
     <string name="converting_to_audio">音声に変換中…</string>
 
@@ -1599,25 +1595,4 @@
     <string name="create_mix">ミックスを作成</string>
     <string name="album_mix_title">%1$sのミックス</string>
     <string name="album_mix_started">%1$sのミックスを開始しました</string>
-
-    <string name="album_customize">カスタマイズ</string>
-    <string name="album_add_logo">ロゴを追加</string>
-    <string name="album_remove_logo">ロゴを削除</string>
-    <string name="album_logo_save_failed">この画像を保存できませんでした。背景が透明なPNGを選んでもう一度お試しください。</string>
-    <string name="album_logo_remove_failed">このアルバムのロゴを削除できませんでした。もう一度お試しください。</string>
-    <string name="video_choice_search_hint">ミュージックビデオの検索語を入力</string>
-    <string name="video_choice_search_button">検索</string>
-    <string name="video_choice_search_description">入力した文字で YouTube Music を検索します。</string>
-    <string name="video_choice_manual_results">「%1$s」の検索結果</string>
-    <string name="video_choice_suggested_results">自動のおすすめ</string>
-    <string name="video_choice_no_manual_results">この検索では動画が見つかりませんでした</string>
-    <string name="video_choice_search_failed">検索を読み込めませんでした。もう一度お試しください。</string>
-    <string name="album_edit_logo">ロゴの位置とサイズを編集</string>
-    <string name="album_logo_editor_title">アルバムロゴを調整</string>
-    <string name="album_logo_scale">サイズ</string>
-    <string name="album_logo_auto">自動調整</string>
-    <string name="video_choice_link_tag">リンクを貼り付け</string>
-    <string name="video_choice_link_hint">YouTube 動画のリンクを貼り付けるか入力</string>
-    <string name="video_choice_link_preview">リンクのプレビュー</string>
-    <string name="video_choice_more_results">さらに読み込む</string>
 </resources>

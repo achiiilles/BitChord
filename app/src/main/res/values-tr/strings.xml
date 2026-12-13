@@ -158,10 +158,6 @@
     <string name="download_wifi_only">Yalnızca Wi-Fi üzerinden indir</string>
     <string name="convert_to_audio">Sese dönüştür</string>
     <string name="convert_to_video">Videoya dönüştür</string>
-    <string name="choose_music_video">Müzik videosu seç</string>
-    <string name="video_choice_auto">Otomatik</string>
-    <string name="video_choice_none">Bu parça için klip yok</string>
-    <string name="no_video_candidates">Bu parça için video bulunamadı</string>
     <string name="converting_to_audio">Sese dönüştürülüyor…</string>
     <string name="revert_to_original">Orijinaline geri dön</string>
     <string name="spatial_audio">Uzamsal ses</string>
@@ -1584,25 +1580,4 @@
     <string name="create_mix">Mix oluştur</string>
     <string name="album_mix_title">%1$s miksi</string>
     <string name="album_mix_started">%1$s miksi başlatıldı</string>
-
-    <string name="album_customize">Özelleştir</string>
-    <string name="album_add_logo">Logo ekle</string>
-    <string name="album_remove_logo">Logoyu kaldır</string>
-    <string name="album_logo_save_failed">Bu görsel kaydedilemedi. Şeffaf arka planlı bir PNG seçip tekrar deneyin.</string>
-    <string name="album_logo_remove_failed">Bu albümün logosu kaldırılamadı. Tekrar deneyin.</string>
-    <string name="video_choice_search_hint">Müzik videosu aramak için yazın</string>
-    <string name="video_choice_search_button">Ara</string>
-    <string name="video_choice_search_description">Yazdığınız metinle YouTube Music\'te arayın.</string>
-    <string name="video_choice_manual_results">“%1$s” için sonuçlar</string>
-    <string name="video_choice_suggested_results">Otomatik öneriler</string>
-    <string name="video_choice_no_manual_results">Bu aramada video bulunamadı</string>
-    <string name="video_choice_search_failed">Arama yüklenemedi. Yeniden deneyin.</string>
-    <string name="album_edit_logo">Logonun konumunu ve boyutunu düzenle</string>
-    <string name="album_logo_editor_title">Albüm logosunu ayarla</string>
-    <string name="album_logo_scale">Boyut</string>
-    <string name="album_logo_auto">Otomatik sığdırma</string>
-    <string name="video_choice_link_tag">Bağlantıyı yapıştır</string>
-    <string name="video_choice_link_hint">Bir YouTube video bağlantısı yapıştırın veya yazın</string>
-    <string name="video_choice_link_preview">Bağlantı önizlemesi</string>
-    <string name="video_choice_more_results">Daha fazla yükle</string>
 </resources>

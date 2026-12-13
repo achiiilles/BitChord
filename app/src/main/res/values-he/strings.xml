@@ -865,10 +865,6 @@
 
     <string name="convert_to_audio">המר לאודיו</string>
     <string name="convert_to_video">המרה לווידאו</string>
-    <string name="choose_music_video">בחר קליפ</string>
-    <string name="video_choice_auto">אוטומטי</string>
-    <string name="video_choice_none">אין קליפ לשיר הזה</string>
-    <string name="no_video_candidates">לא נמצאו סרטונים לשיר הזה</string>
 
     <string name="converting_to_audio">ממיר לאודיו…</string>
 
@@ -1637,25 +1633,4 @@
     <string name="create_mix">צור מיקס</string>
     <string name="album_mix_title">המיקס של %1$s</string>
     <string name="album_mix_started">המיקס של %1$s התחיל</string>
-
-    <string name="album_customize">התאמה אישית</string>
-    <string name="album_add_logo">הוספת לוגו</string>
-    <string name="album_remove_logo">הסרת לוגו</string>
-    <string name="album_logo_save_failed">לא ניתן לשמור את התמונה הזו. בחרו קובץ PNG עם רקע שקוף ונסו שוב.</string>
-    <string name="album_logo_remove_failed">לא ניתן להסיר את הלוגו של האלבום הזה. נסו שוב.</string>
-    <string name="video_choice_search_hint">הקלידו חיפוש לקליפ מוזיקלי</string>
-    <string name="video_choice_search_button">חיפוש</string>
-    <string name="video_choice_search_description">חפשו ב-YouTube Music באמצעות הטקסט שהקלדתם.</string>
-    <string name="video_choice_manual_results">תוצאות עבור „%1$s”</string>
-    <string name="video_choice_suggested_results">הצעות אוטומטיות</string>
-    <string name="video_choice_no_manual_results">לא נמצאו סרטונים בחיפוש הזה</string>
-    <string name="video_choice_search_failed">לא ניתן לטעון את תוצאות החיפוש. נסו שוב.</string>
-    <string name="album_edit_logo">עריכת מיקום וגודל הלוגו</string>
-    <string name="album_logo_editor_title">כוונון לוגו האלבום</string>
-    <string name="album_logo_scale">גודל</string>
-    <string name="album_logo_auto">התאמה אוטומטית</string>
-    <string name="video_choice_link_tag">הדבקת קישור</string>
-    <string name="video_choice_link_hint">הדביקו או הקלידו קישור לסרטון YouTube</string>
-    <string name="video_choice_link_preview">תצוגה מקדימה של הקישור</string>
-    <string name="video_choice_more_results">טעינת תוצאות נוספות</string>
 </resources>

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
-import com.music.bitchord.data.ManualVideoChoices
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -166,13 +165,6 @@ fun SongActionsMenu(
      * so, greyed out, rather than offering the same dead end again.
      */
     audioVersionMissing: Boolean = false,
-    /**
-     * Opens the listener's own choice of this track's music video — the
-     * manual counterpart of the row above: instead of switching to
-     * whatever pairing resolves, the listener picks (or refuses) the clip
-     * once, and the pick is remembered. Null hides the row.
-     */
-    onChooseVideo: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     /**
      * Copies what the app logged while starting this track. Null everywhere
@@ -261,12 +253,10 @@ fun SongActionsMenu(
         // a substituted copy, the other for a track held on YouTube's own —
         // and between them they are the whole of the choice, which is why they
         // sit in the same group.
-        val chooseVideoApplicable = !song.isVideo && !isOffline && onChooseVideo != null
         if (
             onRollbackToOriginal != null ||
             onUpgradeQuality != null ||
-            onToggleAudioVersion != null ||
-            chooseVideoApplicable
+            onToggleAudioVersion != null
         ) {
             if (startsGroup()) IosMenuSeparator()
             (onRollbackToOriginal ?: onUpgradeQuality)?.let {
@@ -305,31 +295,6 @@ fun SongActionsMenu(
                     accent = palette.accent,
                     enabled = !audioVersionMissing,
                     onClick = it,
-                )
-            }
-
-            // Choosing the clip yourself, saved — offered for a plain audio
-            // track, where "which video is this song's?" is the listener's
-            // to say when YouTube's own catalogue cannot be trusted to.
-            // Its subtitle names the current choice, so the saved bond is
-            // visible without opening the picker.
-            if (chooseVideoApplicable) {
-                val manualChoice = remember(song.videoId) {
-                    ManualVideoChoices.choiceFor(song.videoId)
-                }
-                val manualNone = remember(song.videoId) {
-                    ManualVideoChoices.isNone(song.videoId)
-                }
-                ActionRow(
-                    icon = SfIcons.MusicNoteTv,
-                    label = stringResource(R.string.choose_music_video),
-                    accent = palette.accent,
-                    description = when {
-                        manualChoice != null -> manualChoice.title
-                        manualNone -> stringResource(R.string.video_choice_none)
-                        else -> null
-                    },
-                    onClick = { onChooseVideo?.invoke() },
                 )
             }
         }

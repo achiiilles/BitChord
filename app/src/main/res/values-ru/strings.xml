@@ -884,10 +884,6 @@
 
     <string name="convert_to_audio">Конвертировать в аудио</string>
     <string name="convert_to_video">Преобразовать в видео</string>
-    <string name="choose_music_video">Выбрать видеоклип</string>
-    <string name="video_choice_auto">Автоматически</string>
-    <string name="video_choice_none">Нет клипа для этого трека</string>
-    <string name="no_video_candidates">Видео для этого трека не найдено</string>
 
     <string name="converting_to_audio">Конвертация в аудио…</string>
 
@@ -1671,25 +1667,4 @@
     <string name="create_mix">Создать микс</string>
     <string name="album_mix_title">Микс %1$s</string>
     <string name="album_mix_started">Микс для %1$s запущен</string>
-
-    <string name="album_customize">Настроить</string>
-    <string name="album_add_logo">Добавить логотип</string>
-    <string name="album_remove_logo">Удалить логотип</string>
-    <string name="album_logo_save_failed">Не удалось сохранить это изображение. Выберите PNG с прозрачным фоном и попробуйте снова.</string>
-    <string name="album_logo_remove_failed">Не удалось удалить логотип этого альбома. Попробуйте снова.</string>
-    <string name="video_choice_search_hint">Введите запрос для поиска клипа</string>
-    <string name="video_choice_search_button">Найти</string>
-    <string name="video_choice_search_description">Ищите на YouTube Music по введённому тексту.</string>
-    <string name="video_choice_manual_results">Результаты по запросу «%1$s»</string>
-    <string name="video_choice_suggested_results">Автоматические предложения</string>
-    <string name="video_choice_no_manual_results">По этому запросу видео не найдены</string>
-    <string name="video_choice_search_failed">Не удалось загрузить результаты. Попробуйте ещё раз.</string>
-    <string name="album_edit_logo">Изменить положение и размер логотипа</string>
-    <string name="album_logo_editor_title">Настроить логотип альбома</string>
-    <string name="album_logo_scale">Размер</string>
-    <string name="album_logo_auto">Автоподбор</string>
-    <string name="video_choice_link_tag">Вставить ссылку</string>
-    <string name="video_choice_link_hint">Вставьте или введите ссылку на видео YouTube</string>
-    <string name="video_choice_link_preview">Предпросмотр ссылки</string>
-    <string name="video_choice_more_results">Загрузить ещё</string>
 </resources>

@@ -834,10 +834,6 @@
 
     <string name="convert_to_audio">轉換為音訊</string>
     <string name="convert_to_video">轉換為影片</string>
-    <string name="choose_music_video">選擇音樂影片</string>
-    <string name="video_choice_auto">自動</string>
-    <string name="video_choice_none">此曲目無片段</string>
-    <string name="no_video_candidates">未找到此曲目的影片</string>
 
     <string name="converting_to_audio">正在轉換為音訊…</string>
 
@@ -1594,20 +1590,4 @@
     <string name="replay_year_summary_minutes">收聽分鐘數</string>
     <string name="replay_year_mute">將故事靜音</string>
     <string name="replay_year_unmute">取消故事靜音</string>
-<string name="album_customize">自訂</string>
-<string name="album_add_logo">新增標誌</string>
-<string name="album_remove_logo">移除標誌</string>
-<string name="album_logo_save_failed">無法儲存此圖片。請選擇透明背景的 PNG，然後再試一次。</string>
-<string name="album_logo_remove_failed">無法移除此專輯的標誌。請再試一次。</string>
-    <string name="video_choice_search_hint">輸入要搜尋的音樂影片</string>
-    <string name="video_choice_search_button">搜尋</string>
-    <string name="video_choice_search_description">使用你輸入的文字搜尋 YouTube Music。</string>
-    <string name="video_choice_manual_results">「%1$s」的搜尋結果</string>
-    <string name="video_choice_suggested_results">自動建議</string>
-    <string name="video_choice_no_manual_results">找不到符合搜尋條件的影片</string>
-    <string name="video_choice_search_failed">無法載入搜尋結果，請再試一次。</string>
-    <string name="video_choice_link_tag">貼上連結</string>
-    <string name="video_choice_link_hint">貼上或輸入 YouTube 影片連結</string>
-    <string name="video_choice_link_preview">連結預覽</string>
-    <string name="video_choice_more_results">載入更多</string>
 </resources>

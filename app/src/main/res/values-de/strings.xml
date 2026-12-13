@@ -856,10 +856,6 @@
 
     <string name="convert_to_audio">In Audio umwandeln</string>
     <string name="convert_to_video">In Video umwandeln</string>
-    <string name="choose_music_video">Musikvideo auswählen</string>
-    <string name="video_choice_auto">Automatisch</string>
-    <string name="video_choice_none">Kein Clip für diesen Titel</string>
-    <string name="no_video_candidates">Keine Videos für diesen Titel gefunden</string>
 
     <string name="converting_to_audio">Wandle in Audio um…</string>
 
@@ -1627,25 +1623,4 @@
     <string name="create_mix">Mix erstellen</string>
     <string name="album_mix_title">%1$s-Mix</string>
     <string name="album_mix_started">Mix für %1$s gestartet</string>
-
-    <string name="album_customize">Anpassen</string>
-    <string name="album_add_logo">Logo hinzufügen</string>
-    <string name="album_remove_logo">Logo entfernen</string>
-    <string name="album_logo_save_failed">Dieses Bild konnte nicht gespeichert werden. Wähle ein PNG mit transparentem Hintergrund und versuche es erneut.</string>
-    <string name="album_logo_remove_failed">Dieses Albumlogo konnte nicht entfernt werden. Versuche es erneut.</string>
-    <string name="video_choice_search_hint">Suchbegriff für Musikvideo eingeben</string>
-    <string name="video_choice_search_button">Suchen</string>
-    <string name="video_choice_search_description">Durchsuche YouTube Music mit dem eingegebenen Text.</string>
-    <string name="video_choice_manual_results">Ergebnisse für „%1$s“</string>
-    <string name="video_choice_suggested_results">Automatische Vorschläge</string>
-    <string name="video_choice_no_manual_results">Keine Videos für diese Suche gefunden</string>
-    <string name="video_choice_search_failed">Diese Suche konnte nicht geladen werden. Versuche es erneut.</string>
-    <string name="album_edit_logo">Logo-Position und -Größe bearbeiten</string>
-    <string name="album_logo_editor_title">Albumlogo anpassen</string>
-    <string name="album_logo_scale">Größe</string>
-    <string name="album_logo_auto">Automatische Anpassung</string>
-    <string name="video_choice_link_tag">Link einfügen</string>
-    <string name="video_choice_link_hint">YouTube-Videolink einfügen oder eingeben</string>
-    <string name="video_choice_link_preview">Linkvorschau</string>
-    <string name="video_choice_more_results">Mehr laden</string>
 </resources>

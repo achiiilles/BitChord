@@ -835,10 +835,6 @@
 
     <string name="convert_to_audio">转换为音频</string>
     <string name="convert_to_video">转换为视频</string>
-    <string name="choose_music_video">选择音乐视频</string>
-    <string name="video_choice_auto">自动</string>
-    <string name="video_choice_none">此曲目无片段</string>
-    <string name="no_video_candidates">未找到此曲目的视频</string>
 
     <string name="converting_to_audio">正在转换为音频…</string>
 
@@ -1598,25 +1594,4 @@
     <string name="create_mix">创建混音</string>
     <string name="album_mix_title">%1$s 的混音</string>
     <string name="album_mix_started">已开始播放 %1$s 的混音</string>
-
-    <string name="album_customize">自定义</string>
-    <string name="album_add_logo">添加徽标</string>
-    <string name="album_remove_logo">移除徽标</string>
-    <string name="album_logo_save_failed">无法保存此图片。请选择带透明背景的 PNG 后重试。</string>
-    <string name="album_logo_remove_failed">无法移除此专辑的徽标。请重试。</string>
-    <string name="video_choice_search_hint">输入要搜索的音乐视频</string>
-    <string name="video_choice_search_button">搜索</string>
-    <string name="video_choice_search_description">使用你输入的文字在 YouTube Music 中搜索。</string>
-    <string name="video_choice_manual_results">“%1$s”的结果</string>
-    <string name="video_choice_suggested_results">自动推荐</string>
-    <string name="video_choice_no_manual_results">未找到相关视频</string>
-    <string name="video_choice_search_failed">无法加载搜索结果，请重试。</string>
-    <string name="album_edit_logo">编辑徽标位置和大小</string>
-    <string name="album_logo_editor_title">调整专辑徽标</string>
-    <string name="album_logo_scale">大小</string>
-    <string name="album_logo_auto">自动适配</string>
-    <string name="video_choice_link_tag">粘贴链接</string>
-    <string name="video_choice_link_hint">粘贴或输入 YouTube 视频链接</string>
-    <string name="video_choice_link_preview">链接预览</string>
-    <string name="video_choice_more_results">加载更多</string>
 </resources>

@@ -28,7 +28,6 @@ import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.sources.TrackMatcher
-import com.music.bitchord.data.model.ShelfLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -55,13 +54,6 @@ object YtMusicRepository {
     // Cache for video version lookups from audio tracks (null means no video found).
     private val videoVersionCache = ConcurrentHashMap<String, Song?>()
 
-    /**
-     * Audio ids whose cached video came from YouTube's own pairing (its
-     * Song/Video switch) rather than from a search — the provenance the
-     * cache value alone cannot remember, and the clip shelf's trust ladder
-     * reads: a pairing is YouTube itself vouching for the other version.
-     */
-    private val pairedVideoIds = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * What [albumBackingPage] and [albumExtraSections] still owe an album
@@ -73,26 +65,9 @@ object YtMusicRepository {
         @Volatile
         var backingPage: SongPage? = null
 
-        /** The clip and more-from shelves once built, likewise reused. */
+        /** The late shelves pair once built (second is the more-from shelf), likewise reused. */
         @Volatile
         var lateShelves: Pair<HomeShelf?, HomeShelf?>? = null
-
-        /** ManualVideoChoices generation the pair above was built under. */
-        @Volatile
-        var lateShelvesGeneration: Long = -1L
-
-        /**
-         * The tracks the page actually shows: the backing listing when it
-         * replaced the album's own rows, those rows otherwise. The metadata
-         * page can be only a handful of preview rows while the backing
-         * listing is the full tracklist on screen, so building the clip
-         * shelf from the metadata alone missed every track only the backing
-         * listing carried — manual choices picked from the shown list among
-         * them, which then vanished again on refresh (the rebuild read the
-         * metadata, the manual-change rebuild reads the shown tracks).
-         */
-        fun shownTracks(): List<Song> =
-            backingPage?.songs?.takeIf { it.isNotEmpty() } ?: metadata.songs
     }
 
     private val albumLateParts = ConcurrentHashMap<String, AlbumLateParts>()
@@ -561,42 +536,13 @@ object YtMusicRepository {
      * This is the inverse of [resolveAudio] - it finds the music video
      * for a catalogue track. Returns null when no video version is found.
      */
-    suspend fun resolveVideo(song: Song): Song? = resolveVideoInternal(song).first
-
-    /**
-     * [resolveVideo] with provenance: the second half is true when the
-     * answer is the listener's own choice or YouTube's paired version — the
-     * two sources a person or YouTube itself vouches for, as opposed to a
-     * search hit a matcher picked. The album clip shelf's trust ladder
-     * reads it, because paired rows carry no music-video type stamp for
-     * that ladder to read instead.
-     */
-    private suspend fun resolveVideoInternal(song: Song): Pair<Song?, Boolean> {
-        if (song.isVideo) return null to false
-        // The listener's own choice outranks every automatic route below —
-        // and a "no clip" answer stops the search outright.
-        if (ManualVideoChoices.hasChoice(song.videoId)) {
-            val manual = ManualVideoChoices.choiceFor(song.videoId)
-            if (manual != null) videoVersionCache[song.videoId] = manual
-            return manual to true
-        }
-        val cachedVideo = videoVersionCache[song.videoId]
-        if (cachedVideo != null) {
-            // A search hit remembered from before sign-in carries no stamp
-            // and no pairing provenance. Once a session exists, give
-            // YouTube's own pairing its chance to replace it below (and
-            // fall back to the cached hit when it offers nothing).
-            val settled = song.videoId in pairedVideoIds ||
-                Innertube.cookie == null ||
-                cachedVideo.musicVideoType != null
-            if (settled) return cachedVideo to (song.videoId in pairedVideoIds)
-        }
+    suspend fun resolveVideo(song: Song): Song? {
+        if (song.isVideo) return null
+        videoVersionCache[song.videoId]?.let { return it }
         officialVersion(song, wantAudio = false)?.let { video ->
             videoVersionCache[song.videoId] = video
-            pairedVideoIds.add(song.videoId)
-            return video to true
+            return video
         }
-        if (cachedVideo != null) return cachedVideo to false
         val target = TrackMatcher.targetOf(song)
         for (query in TrackMatcher.queries(target)) {
             val candidates = search(query, SearchFilter.VIDEOS)
@@ -607,46 +553,14 @@ object YtMusicRepository {
             TrackMatcher.best(candidates, target)?.let { match ->
                 Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' ($query)")
                 videoVersionCache[song.videoId] = match
-                pairedVideoIds.remove(song.videoId)
-                return match to false
+                return match
             }
         }
         Log.w(TAG, "video switch: no video match for '${song.title}' by '${song.artist}'")
         videoVersionCache[song.videoId] = null
-        pairedVideoIds.remove(song.videoId)
-        return null to false
+        return null
     }
 
-    /**
-     * Videos the listener can choose between for [song] — their own current
-     * choice first, then YouTube's paired version, then the search hits in
-     * the order the queries return them. Unguarded on purpose: the picker is
-     * the guard, a person looking at thumbnails and channels rather than a
-     * rule looking at titles.
-     */
-    suspend fun videoCandidates(song: Song): List<Song> {
-        if (song.isVideo) return emptyList()
-        val seen = HashSet<String>()
-        val out = ArrayList<Song>()
-        fun offer(candidate: Song?) {
-            if (candidate != null && seen.add(candidate.videoId)) out += candidate
-        }
-        offer(ManualVideoChoices.choiceFor(song.videoId))
-        offer(officialVersion(song, wantAudio = false))
-        val target = TrackMatcher.targetOf(song)
-        for (query in TrackMatcher.queries(target)) {
-            if (out.size >= CANDIDATE_LIMIT) break
-            val candidates = search(query, SearchFilter.VIDEOS)
-                .getOrNull()
-                ?.filterIsInstance<SearchResult.Track>()
-                ?.map { it.song }
-                .orEmpty()
-            candidates.forEach(::offer)
-        }
-        return out.take(CANDIDATE_LIMIT)
-    }
-
-    private const val CANDIDATE_LIMIT = 15
 
     /**
      * The other version of [song] as YouTube Music pairs it — the pairing
@@ -987,35 +901,12 @@ object YtMusicRepository {
      */
     suspend fun albumExtraSections(albumBrowseId: String, existing: List<HomeShelf>): List<HomeShelf>? {
         val late = albumLateParts[albumBrowseId] ?: return null
-        // A pair built before the listener's last manual choice does not
-        // know about it — the picker can show the choice ticked while the
-        // strip built from the stale pair leaves the track out. Rebuild
-        // whenever the choice generation has moved since the pair was made.
-        val generationAtBuild = ManualVideoChoices.generation()
-        val (videosShelf, moreShelf) = late.lateShelves
-            ?.takeIf { late.lateShelvesGeneration == generationAtBuild }
-            ?: coroutineScope {
-                // A build that ran before the account finished loading got
-                // no pairing at all and an empty strip for its trouble.
-                // Keeping that empty answer for the rest of the session
-                // left the album with no clips until the app was restarted,
-                // however signed in it later became — so an answer built
-                // without a session is used now but never stored.
-                val hadCookie = Innertube.cookie != null
-                val videos = async {
-                    albumVideoClipsShelf(SongPage(songs = late.shownTracks(), continuation = null))
-                }
-                val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
-                (videos.await() to more.await()).also {
-                    if (hadCookie) {
-                        late.lateShelves = it
-                        late.lateShelvesGeneration = generationAtBuild
-                    }
-                }
-            }
-        val merged = listOfNotNull(videosShelf).withoutRepeatsOf(existing) +
-            existing +
-            listOfNotNull(moreShelf).withoutRepeatsOf(existing)
+        val moreShelf = late.lateShelves?.second ?: coroutineScope {
+            val hadCookie = Innertube.cookie != null
+            val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
+            (null to more.await()).also { if (hadCookie) late.lateShelves = it }
+        }.second
+        val merged = existing + listOfNotNull(moreShelf).withoutRepeatsOf(existing)
         val result = merged.takeIf { it.size != existing.size } ?: return null
         // Fold the merge into the cached page, as with the backing listing.
         songPageCache[albumBrowseId]?.let { cached ->
@@ -1026,52 +917,13 @@ object YtMusicRepository {
         return result
     }
 
-    /**
-     * The clip shelf for [tracks] alone, rebuilt on demand — used when a
-     * manual video choice changes under an album page that is already open,
-     * so the strip can be redrawn without re-asking for the page. Manual
-     * choices and the runtime pairing cache make this cheap when it is
-     * already built.
-     */
-    suspend fun albumClipsShelfFor(tracks: List<Song>): HomeShelf? =
-        albumVideoClipsShelf(SongPage(songs = tracks, continuation = null))
 
-    /**
-     * Drops every cached page that mentions [audioVideoId] — as one of its
-     * tracks or as a clip on its shelf — plus their late parts, so the next
-     * visit rebuilds them around a changed manual video choice instead of
-     * serving the fold from before it.
-     */
     /** Drops one page's cache entry and late parts — a pull-to-refresh on that page. */
     fun invalidateBrowsePage(browseId: String) {
         songPageCache.remove(browseId)
         albumLateParts.remove(browseId)
     }
 
-    fun invalidatePagesWith(audioVideoId: String) {
-        val stale = songPageCache.entries
-            .filter { (_, cached) ->
-                cached.page.songs.any { it.videoId == audioVideoId } ||
-                    cached.page.sections.any { shelf ->
-                        shelf.items.any { it.videoId == audioVideoId }
-                    }
-            }
-            .map { it.key }
-        stale.forEach { browseId ->
-            songPageCache.remove(browseId)
-            albumLateParts.remove(browseId)
-        }
-        // A page whose cache entry already went (evicted, or never stored)
-        // can still hold late parts built before this choice — drop those
-        // too, or the next visit rebuilds the strip from the stale pair.
-        albumLateParts.entries
-            .filter { (_, late) ->
-                late.shownTracks().any { it.videoId == audioVideoId }
-            }
-            .forEach { (browseId, _) -> albumLateParts.remove(browseId) }
-        videoVersionCache.remove(audioVideoId)
-        pairedVideoIds.remove(audioVideoId)
-    }
 
     /**
      * A "More from" shelf for the album's lead artist: their other albums,
@@ -1118,188 +970,6 @@ object YtMusicRepository {
         return HomeShelf(title = "Mais de $name", items = items)
     }
 
-    /**
-     * The album's own music videos, at most one per track, in track order.
-     * Each track's clip is resolved the way the player resolves its
-     * Song/Video switch ([resolveVideo]) — YouTube's official pairing first,
-     * then a judged search — and still has to pass [isAlbumMusicVideo], so a
-     * lyric video, a live cut or another project's featuring version never
-     * stands in for the clip the artist shot for this album.
-     *
-     * Automatic resolution is signed in only: the pairing that makes a
-     * pick trustworthy is not offered signed out, and a shelf built on
-     * guesses is worse than none. The listener's own choices need no
-     * session, though, and are honoured either way — gating them behind
-     * the cookie made a chosen clip vanish whenever the album was opened
-     * before the account finished loading.
-     */
-    private suspend fun albumVideoClipsShelf(metadata: SongPage): HomeShelf? {
-        val tracks = metadata.songs.filter { !it.isVideo }
-        if (tracks.isEmpty()) return null
-        val signedIn = Innertube.cookie != null
-        val clips = coroutineScope {
-            tracks.map { track ->
-                async {
-                    // The listener's choice for this track — a video stands
-                    // even un-stamped, a "none" keeps the track out entirely.
-                    if (ManualVideoChoices.hasChoice(track.videoId)) {
-                        return@async ManualVideoChoices.choiceFor(track.videoId)
-                            ?.let { track to it }
-                    }
-                    if (!signedIn) return@async null
-                    val (candidate, trusted) = try {
-                        resolveVideoInternal(track)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "album clip lookup failed for '${track.title}': ${e.message}")
-                        null to false
-                    }
-                    candidate?.takeIf { isAlbumMusicVideo(track, it, trusted) }
-                        ?.let { track to it }
-                }
-            }.awaitAll()
-        }.filterNotNull()
-        return clipsShelfOf(clips)
-    }
-
-    private fun clipsShelfOf(clips: List<Pair<Song, Song>>): HomeShelf? {
-        if (clips.isEmpty()) return null
-        // Labelled by the track, not by the video's own upload title, and
-        // with no subtitle at all: the strip reads as the album's clips
-        // ("Babooshka") instead of repeating "(Official Music Video)", the
-        // artist's name, or the compilation the video was scraped from —
-        // old catalogue clips are scattered across all of those. The video
-        // itself is untouched.
-        val items = clips.map { (track, clip) ->
-            ShelfItem(
-                title = track.title,
-                subtitle = "",
-                thumbnailUrl = clip.thumbnailUrl,
-                videoId = clip.videoId,
-                browseId = null,
-                isVideo = true,
-            )
-        }
-        return HomeShelf(title = "Videoclipes", items = items, layout = ShelfLayout.VIDEO)
-    }
-
-    /**
-     * The clip shelf built only from what is already known — the listener's
-     * manual choices and pairings resolved earlier this session — with no
-     * network at all. This is the answer shown the instant a choice is made,
-     * so the strip moves with the tap instead of after every track's lookup
-     * finishes; the full resolution ([albumClipsShelfFor]) completes it
-     * behind it. Manual choices count signed out too: they need no pairing
-     * to trust.
-     */
-    fun cachedAlbumClipsShelfFor(tracks: List<Song>): HomeShelf? {
-        val clips = tracks.filter { !it.isVideo }.mapNotNull { track ->
-            val clip = when {
-                ManualVideoChoices.hasChoice(track.videoId) ->
-                    ManualVideoChoices.choiceFor(track.videoId)
-                else -> cachedVideoVersion(track.videoId)
-                    ?.takeIf { isAlbumMusicVideo(track, it, track.videoId in pairedVideoIds) }
-            }
-            clip?.let { track to it }
-        }
-        return clipsShelfOf(clips)
-    }
-
-    /**
-     * Whether [candidate] is the official music video of [track] — the
-     * filmed clip, not a lyric video, visualizer or live take of the same
-     * song, and not a featuring version made for some other release.
-     */
-    private fun isAlbumMusicVideo(track: Song, candidate: Song, trustedPairing: Boolean = false): Boolean {
-        // The trust ladder. A stamp YouTube itself refuses (ATV, an audio
-        // track) is out outright. A video stamp (OMV/OFV) stands on its
-        // own. And YouTube's own pairing — the version its Song/Video
-        // switch offers for this very track — stands too: those rows carry
-        // no stamp to read (their renderer has nowhere to put one), and
-        // demanding one there emptied the strip of every official clip
-        // while manual picks alone survived. What never stands is a bare
-        // search hit with no stamp: old catalogue especially is full of
-        // audio uploads and fan re-uploads that match on title, channel
-        // and runtime and are still not the clip.
-        val type = candidate.musicVideoType
-        if (type == MUSIC_VIDEO_TYPE_ATV) return false
-        if (type != MUSIC_VIDEO_TYPE_OMV && type != MUSIC_VIDEO_TYPE_OFV && !trustedPairing) return false
-
-        // Title wording second: lyric videos, visualizers and live takes
-        // stamped as videos still name their kind in the title.
-        // visualizers and live cuts name their kind in the title.
-        val title = normalizedForMatch(candidate.title)
-        if (title.split(' ').toSet().intersect(BANNED_VIDEO_WORDS).isNotEmpty()) return false
-        if (BANNED_VIDEO_PHRASES.any { title.contains(it) }) return false
-
-        // A credit the track does not have — "POP GIRL (with Yves)" against
-        // the album's plain "POP GIRL" — belongs to another project.
-        val allowedArtists = artistNamesOf(track) + featuredNamesOf(track.title)
-        fun isAllowed(name: String) = allowedArtists.any { it.contains(name) || name.contains(it) }
-        if (featuredNamesOf(candidate.title).any { !isAllowed(it) }) return false
-        if (artistNamesOf(candidate).any { !isAllowed(it) }) return false
-
-        // A filmed session runs long; the clip sits on the track's own
-        // runtime, give or take an intro or an outro.
-        val trackSec = TrackMatcher.targetOf(track).durationSec
-        val clipSec = TrackMatcher.targetOf(candidate).durationSec
-        if (trackSec != null && clipSec != null) {
-            val drift = clipSec - trackSec
-            if (drift < -30 || drift > 90) return false
-        }
-        return true
-    }
-
-    /** Every artist name a row bills, split the way bylines split them. */
-    private fun artistNamesOf(song: Song): Set<String> {
-        val names = song.artists.map { it.name }.ifEmpty { splitArtistBilling(song.artist) }
-        return names.map(::normalizedForMatch).filter { it.isNotBlank() }.toSet()
-    }
-
-    private fun splitArtistBilling(billing: String): List<String> =
-        billing.split(Regex("""[,/&×+]|\s+e\s+""", RegexOption.IGNORE_CASE))
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-
-    /**
-     * Featuring credits named in a title (`feat.`, `ft.`, `part.`, or a
-     * bracketed `with`), normalized. A bare unbracketed "with" is left
-     * alone — titles like "Dancing With A Stranger" are not credits.
-     */
-    private fun featuredNamesOf(title: String): List<String> =
-        FEATURED_CREDIT.findAll(title).mapNotNull { match ->
-            (match.groupValues[1].ifBlank { match.groupValues[2] })
-                .takeIf { it.isNotBlank() }
-                ?.let(::normalizedForMatch)
-        }.toList()
-
-    private val FEATURED_CREDIT = Regex(
-        """(?:feat\.?|ft\.?|part\.?)\s*([^)\],&/]+)|\((?:with|feat\.?|ft\.?|part\.?)\s*([^)\]]+)\)""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** Video kinds that are not the filmed clip, named as single words in a title. */
-    private val BANNED_VIDEO_WORDS = setOf(
-        "lyric", "visualizer", "visualiser", "karaoke", "acoustic", "acustico",
-        "nightcore", "slowed", "reverb", "letra", "legendado",
-    )
-
-    /** The same kinds named as phrases ("ao vivo" survives word splitting). */
-    private val BANNED_VIDEO_PHRASES = listOf(
-        "ao vivo", "sped up", "1 hour", "1 hora", "hours loop", "official audio",
-    )
-
-    private const val MUSIC_VIDEO_TYPE_ATV = "MUSIC_VIDEO_TYPE_ATV"
-    private const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
-    private const val MUSIC_VIDEO_TYPE_OFV = "MUSIC_VIDEO_TYPE_OFV"
-
-    /** Lowercased, accent-free words only — enough to compare titles and credits. */
-    private fun normalizedForMatch(text: String): String =
-        java.text.Normalizer.normalize(text.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
 
     /**
      * The first response of the playlist backing an album, or null when the

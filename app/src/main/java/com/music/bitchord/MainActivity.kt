@@ -15,7 +15,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -138,9 +137,6 @@ import com.music.bitchord.auth.DiscordLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
-import com.music.bitchord.data.AlbumTitleLogoAdjustment
-import com.music.bitchord.data.AlbumTitleLogoAdjustmentStore
-import com.music.bitchord.data.AlbumTitleLogoStore
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.listentogether.JamInviteLink
@@ -268,8 +264,6 @@ import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
-import com.music.bitchord.ui.components.VideoChoiceDialog
-import com.music.bitchord.ui.components.AlbumVideoChoiceSheet
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
@@ -326,7 +320,6 @@ import com.music.bitchord.ui.components.WebDavConflictAlert
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.media3.common.Player
-import com.music.bitchord.data.ManualVideoChoices
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.model.TopPick
@@ -362,7 +355,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.onSizeChanged
 import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
-import com.music.bitchord.ui.screens.AlbumLogoEditorPanel
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
@@ -732,7 +724,6 @@ private fun BitChordApp(
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var discordDialog by remember { mutableStateOf<DiscordDialog?>(null) }
     var songActions by remember { mutableStateOf<Song?>(null) }
-    var videoChoiceTarget by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
     /**
      * Whether the track menu that is up was opened from the player.
@@ -1429,45 +1420,6 @@ private fun BitChordApp(
 
     val scope = rememberCoroutineScope()
 
-    var pendingAlbumLogoBrowseId by rememberSaveable {
-        mutableStateOf<String?>(null)
-    }
-    var albumTitleLogoRevision by remember {
-        mutableIntStateOf(0)
-    }
-    var albumLogoAdjustmentRevision by remember { mutableIntStateOf(0) }
-    var albumLogoEditor by remember { mutableStateOf<AlbumLogoEditorSession?>(null) }
-    val albumLogoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { selectedUri ->
-        val browseId = pendingAlbumLogoBrowseId
-        pendingAlbumLogoBrowseId = null
-
-        if (selectedUri != null && browseId != null) {
-            scope.launch {
-                try {
-                    val staged = withContext(Dispatchers.IO) {
-                        AlbumTitleLogoStore.stage(context, selectedUri)
-                    }
-                    albumLogoEditor = AlbumLogoEditorSession(
-                        browseId = browseId,
-                        title = topDetail?.takeIf { it.browseId == browseId }?.title.orEmpty(),
-                        imageUri = Uri.fromFile(staged).toString(),
-                        stagedFilePath = staged.absolutePath,
-                        initial = AlbumTitleLogoAdjustmentStore.get(context, browseId),
-                    )
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.album_logo_save_failed),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }
-    }
 
     // Copies tracks to the WebDAV server, leaving the local files alone.
     // A clash suspends the batch on WebDavUploads.conflict until the dialog
@@ -3618,35 +3570,11 @@ private fun BitChordApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
-                            val albumTitleLogoUri = remember(
-                                page.browseId,
-                                page.type,
-                                albumTitleLogoRevision,
-                            ) {
-                                if (page.type == BrowseType.ALBUM) {
-                                    AlbumTitleLogoStore.uri(context, page.browseId)?.toString()
-                                } else {
-                                    null
-                                }
-                            }
-                            val albumTitleLogoAdjustment = remember(
-                                page.browseId,
-                                albumLogoAdjustmentRevision,
-                            ) {
-                                if (page.type == BrowseType.ALBUM) {
-                                    AlbumTitleLogoAdjustmentStore.get(context, page.browseId)
-                                } else {
-                                    AlbumTitleLogoAdjustment()
-                                }
-                            }
                             DetailScreen(
                                 page = page,
                                 pullState = detailPull,
                                 refreshing = detailRefreshing,
                                 onRefresh = { viewModel.refreshDetail(page.browseId) },
-                                albumTitleLogoUri = albumTitleLogoUri,
-                                albumTitleLogoRevision = albumTitleLogoRevision,
-                                albumTitleLogoAdjustment = albumTitleLogoAdjustment,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 shuffleEnabled = shuffleEnabled,
@@ -4875,53 +4803,6 @@ private fun BitChordApp(
         }
         val playerRaised = showNowPlaying && playerSong != null
 
-        // The listener's own clip for a track, picked from its menu. Each
-        // answer is stored before the dialog closes, so the shelf and the
-        // player switch honour it from the next resolution on.
-        videoChoiceTarget?.let { target ->
-            val dismissChoice: () -> Unit = {
-                videoChoiceTarget = null
-            }
-            val chooseAutomatic: () -> Unit = {
-                ManualVideoChoices.clear(target.videoId)
-                viewModel.onManualVideoChanged(target.videoId)
-                videoChoiceTarget = null
-            }
-            val chooseNoClip: () -> Unit = {
-                ManualVideoChoices.chooseNone(target.videoId)
-                viewModel.onManualVideoChanged(target.videoId)
-                videoChoiceTarget = null
-            }
-            val chooseClip: (Song) -> Unit = { video ->
-                ManualVideoChoices.choose(target.videoId, video)
-                viewModel.onManualVideoChanged(target.videoId)
-                videoChoiceTarget = null
-            }
-
-            // openSongMenu sets menuFromPlayer=false for rows opened from the
-            // page. The player's menu sets it true. The page check prevents the
-            // album-only sheet from appearing in any other screen.
-            val albumPageChoice = detail?.type == BrowseType.ALBUM && !menuFromPlayer
-
-            if (albumPageChoice) {
-                AlbumVideoChoiceSheet(
-                    song = target,
-                    albumBackground = detailPalette.background,
-                    onDismiss = dismissChoice,
-                    onAuto = chooseAutomatic,
-                    onNone = chooseNoClip,
-                    onPick = chooseClip,
-                )
-            } else {
-                VideoChoiceDialog(
-                    song = target,
-                    onDismiss = dismissChoice,
-                    onAuto = chooseAutomatic,
-                    onNone = chooseNoClip,
-                    onPick = chooseClip,
-                )
-            }
-        }
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
@@ -5284,19 +5165,6 @@ private fun BitChordApp(
                 },
                 upgradeQualityInProgress = fromPlayer && song.videoId in qualityUpgradesInFlight,
                 onToggleAudioVersion = onToggleVersion,
-                onChooseVideo = if (
-                    !song.isVideo &&
-                    song.localUri == null &&
-                    !fromPlayer &&
-                    detail?.type == BrowseType.ALBUM
-                ) {
-                    {
-                        songActions = null
-                        videoChoiceTarget = song
-                    }
-                } else {
-                    null
-                },
                 isAudioVersion = menuIsAudioVersion,
                 audioVersionMissing = song.videoId in missingVersions,
                 // Hidden outright when there's no real YouTube id behind
@@ -5868,14 +5736,6 @@ private fun BitChordApp(
             // A playlist imported onto this device (signed out, or YouTube
             // refused it) is the user's to rename and delete as well.
             val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
-            val logoBrowseId = target.browseId?.takeIf {
-                !target.fromCard &&
-                    target.type == BrowseType.ALBUM &&
-                    remote
-            }
-            val hasAlbumTitleLogo = remember(logoBrowseId, albumTitleLogoRevision) {
-                logoBrowseId?.let { AlbumTitleLogoStore.uri(context, it) != null } == true
-            }
             BrowseActionsMenu(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
@@ -5917,71 +5777,6 @@ private fun BitChordApp(
                     browseMenuOrigin = null
                 },
                 startRenaming = browseRenameInSheet,
-                onAddAlbumLogo = logoBrowseId?.let { albumId ->
-                    {
-                        browseActions = null
-                        pendingAlbumLogoBrowseId = albumId
-                        albumLogoPicker.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                            ),
-                        )
-                    }
-                },
-                onEditAlbumLogo = if (hasAlbumTitleLogo) {
-                    logoBrowseId?.let { albumId ->
-                        {
-                            browseActions = null
-                            val savedUri = AlbumTitleLogoStore.uri(context, albumId)
-                            if (savedUri != null) {
-                                albumLogoEditor = AlbumLogoEditorSession(
-                                    browseId = albumId,
-                                    title = target.title,
-                                    imageUri = savedUri.toString(),
-                                    stagedFilePath = null,
-                                    initial = AlbumTitleLogoAdjustmentStore.get(context, albumId),
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
-                onRemoveAlbumLogo = if (hasAlbumTitleLogo) {
-                    logoBrowseId?.let { albumId ->
-                        {
-                            browseActions = null
-                            scope.launch {
-                                try {
-                                    val removed = withContext(Dispatchers.IO) {
-                                        AlbumTitleLogoStore.remove(context, albumId)
-                                    }
-                                    if (removed) {
-                                        AlbumTitleLogoAdjustmentStore.clear(context, albumId)
-                                        albumTitleLogoRevision++
-                                        albumLogoAdjustmentRevision++
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.album_logo_remove_failed),
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    }
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.album_logo_remove_failed),
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
                 onPlay = act { songs ->
@@ -6240,56 +6035,6 @@ private fun BitChordApp(
             }
         }
 
-        albumLogoEditor?.let { editor ->
-            AlbumLogoEditorPanel(
-                imageUri = editor.imageUri,
-                browseId = editor.browseId,
-                revision = albumTitleLogoRevision,
-                albumTitle = editor.title,
-                backgroundColor = detailPalette.background,
-                initial = editor.initial,
-                onDismiss = {
-                    albumLogoEditor = null
-                    editor.stagedFilePath?.let { path ->
-                        scope.launch(Dispatchers.IO) {
-                            AlbumTitleLogoStore.discardStaged(File(path))
-                        }
-                    }
-                },
-                onSave = { adjustment ->
-                    scope.launch {
-                        try {
-                            editor.stagedFilePath?.let { path ->
-                                withContext(Dispatchers.IO) {
-                                    AlbumTitleLogoStore.save(
-                                        context,
-                                        editor.browseId,
-                                        Uri.fromFile(File(path)),
-                                    )
-                                    AlbumTitleLogoStore.discardStaged(File(path))
-                                }
-                            }
-                            AlbumTitleLogoAdjustmentStore.set(
-                                context,
-                                editor.browseId,
-                                adjustment,
-                            )
-                            if (editor.stagedFilePath != null) albumTitleLogoRevision++
-                            albumLogoAdjustmentRevision++
-                            albumLogoEditor = null
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.album_logo_save_failed),
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
-                },
-            )
-        }
 
         // ---- Welcome (once; under the sign-in WebView it can open) ----
         // There from the first frame, so no way in; on the way out it drops
@@ -6953,14 +6698,6 @@ private fun BitChordApp(
  * see [SourceRegistry.addonsLeftOutOfDownloads]. Process-wide rather than
  * remembered by the composition, so turning the phone doesn't say it again.
  */
-private data class AlbumLogoEditorSession(
-    val browseId: String,
-    val title: String,
-    val imageUri: String,
-    val stagedFilePath: String?,
-    val initial: AlbumTitleLogoAdjustment,
-)
-
 private val explainedDownloadExclusions = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
 /** UIKit's sheet curve: leaves at once, settles long — a sheet let go of, not pushed. */

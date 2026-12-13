@@ -2,7 +2,6 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.trackArtSize
-import com.music.bitchord.data.AlbumTitleLogoAdjustment
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
@@ -245,470 +244,6 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
 
-private class AlbumTitleLogoAutomatic(
-    private val pageBackground: Int,
-) : Transformation() {
-    override val cacheKey: String = "album-title-logo-auto-v1:$pageBackground"
-
-    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        if (input.width <= 0 || input.height <= 0) return input
-
-        // Limita a memória usada na análise, sem alterar o arquivo salvo.
-        val longestSide = maxOf(input.width, input.height)
-        val source = if (longestSide > 2048) {
-            val factor = 2048f / longestSide.toFloat()
-            Bitmap.createScaledBitmap(
-                input,
-                (input.width * factor).roundToInt().coerceAtLeast(1),
-                (input.height * factor).roundToInt().coerceAtLeast(1),
-                true,
-            )
-        } else {
-            input
-        }
-
-        val width = source.width
-        val height = source.height
-        val count = width * height
-        val pixels = IntArray(count)
-        source.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        fun alpha(pixel: Int): Int = pixel ushr 24
-        fun red(pixel: Int): Int = (pixel ushr 16) and 255
-        fun green(pixel: Int): Int = (pixel ushr 8) and 255
-        fun blue(pixel: Int): Int = pixel and 255
-        fun distanceSquared(a: Int, b: Int): Int {
-            val dr = red(a) - red(b)
-            val dg = green(a) - green(b)
-            val db = blue(a) - blue(b)
-            return dr * dr + dg * dg + db * db
-        }
-
-        // Só tenta remover fundo quando a imagem praticamente não possui alpha.
-        var transparentCount = 0
-        for (pixel in pixels) {
-            if (alpha(pixel) < 250) transparentCount++
-        }
-        val mostlyOpaque = transparentCount.toLong() * 100L <= count.toLong()
-
-        if (mostlyOpaque && width >= 3 && height >= 3) {
-            // Agrupa as cores da borda em pequenos intervalos para tolerar JPEG.
-            val border = ArrayList<Int>(2 * width + 2 * height - 4)
-            for (x in 0 until width) {
-                border.add(pixels[x])
-                border.add(pixels[(height - 1) * width + x])
-            }
-            for (y in 1 until height - 1) {
-                border.add(pixels[y * width])
-                border.add(pixels[y * width + width - 1])
-            }
-
-            fun bucket(pixel: Int): Int =
-                ((red(pixel) shr 3) shl 10) or
-                    ((green(pixel) shr 3) shl 5) or
-                    (blue(pixel) shr 3)
-
-            val buckets = HashMap<Int, Int>()
-            for (pixel in border) {
-                if (alpha(pixel) >= 250) {
-                    val key = bucket(pixel)
-                    buckets[key] = (buckets[key] ?: 0) + 1
-                }
-            }
-            val dominantBucket = buckets.maxByOrNull { it.value }?.key
-            if (dominantBucket != null) {
-                var sumR = 0L
-                var sumG = 0L
-                var sumB = 0L
-                var samples = 0
-                for (pixel in border) {
-                    if (alpha(pixel) >= 250 && bucket(pixel) == dominantBucket) {
-                        sumR += red(pixel)
-                        sumG += green(pixel)
-                        sumB += blue(pixel)
-                        samples++
-                    }
-                }
-                if (samples > 0) {
-                    val background = (255 shl 24) or
-                        ((sumR / samples).toInt() shl 16) or
-                        ((sumG / samples).toInt() shl 8) or
-                        (sumB / samples).toInt()
-                    var matchingBorder = 0
-                    for (pixel in border) {
-                        if (alpha(pixel) >= 250 && distanceSquared(pixel, background) <= 20 * 20) {
-                            matchingBorder++
-                        }
-                    }
-
-                    // A borda precisa ser bastante uniforme para habilitar o recorte.
-                    if (matchingBorder.toLong() * 100L >= border.size.toLong() * 85L) {
-                        val removed = BooleanArray(count)
-                        val queue = IntArray(count)
-                        var head = 0
-                        var tail = 0
-                        fun enqueue(index: Int) {
-                            if (!removed[index] && alpha(pixels[index]) >= 250 &&
-                                distanceSquared(pixels[index], background) <= 18 * 18
-                            ) {
-                                removed[index] = true
-                                queue[tail++] = index
-                            }
-                        }
-                        for (x in 0 until width) {
-                            enqueue(x)
-                            enqueue((height - 1) * width + x)
-                        }
-                        for (y in 1 until height - 1) {
-                            enqueue(y * width)
-                            enqueue(y * width + width - 1)
-                        }
-                        while (head < tail) {
-                            val index = queue[head++]
-                            val x = index % width
-                            val y = index / width
-                            if (x > 0) enqueue(index - 1)
-                            if (x + 1 < width) enqueue(index + 1)
-                            if (y > 0) enqueue(index - width)
-                            if (y + 1 < height) enqueue(index + width)
-                        }
-
-                        // Se quase nada restou, mantém a imagem como estava.
-                        if (tail > 0 && (count - tail).toLong() * 1000L >= count.toLong()) {
-                            for (i in 0 until count) {
-                                if (removed[i]) pixels[i] = pixels[i] and 0x00FFFFFF
-                            }
-                            // Suaviza apenas pixels próximos ao fundo removido.
-                            for (i in 0 until count) {
-                                if (removed[i]) continue
-                                val x = i % width
-                                val y = i / width
-                                val touchesRemoved =
-                                    (x > 0 && removed[i - 1]) ||
-                                    (x + 1 < width && removed[i + 1]) ||
-                                    (y > 0 && removed[i - width]) ||
-                                    (y + 1 < height && removed[i + width])
-                                if (!touchesRemoved) continue
-                                val distance = kotlin.math.sqrt(
-                                    distanceSquared(pixels[i], background).toDouble(),
-                                )
-                                if (distance < 36.0) {
-                                    val newAlpha = ((distance - 18.0) / 18.0 * 255.0)
-                                        .roundToInt().coerceIn(0, alpha(pixels[i]))
-                                    pixels[i] = (newAlpha shl 24) or (pixels[i] and 0x00FFFFFF)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Só considera tingir quando parte da borda é transparente, para
-        // não recolorir uma imagem opaca inteira se a remoção não funcionar.
-        var transparentEdge = 0
-        var edgeSamples = 0
-        for (x in 0 until width) {
-            if (alpha(pixels[x]) < 16) transparentEdge++
-            if (alpha(pixels[(height - 1) * width + x]) < 16) transparentEdge++
-            edgeSamples += 2
-        }
-        for (y in 1 until height - 1) {
-            if (alpha(pixels[y * width]) < 16) transparentEdge++
-            if (alpha(pixels[y * width + width - 1]) < 16) transparentEdge++
-            edgeSamples += 2
-        }
-        val hasTransparentEdge = transparentEdge.toLong() * 100L >= edgeSamples.toLong() * 30L
-
-        // Identifica uma cor predominante apenas entre pixels bem opacos.
-        var sumR = 0L
-        var sumG = 0L
-        var sumB = 0L
-        var solidCount = 0
-        for (pixel in pixels) {
-            if (alpha(pixel) >= 230) {
-                sumR += red(pixel)
-                sumG += green(pixel)
-                sumB += blue(pixel)
-                solidCount++
-            }
-        }
-        if (solidCount > 0) {
-            val average = (255 shl 24) or
-                ((sumR / solidCount).toInt() shl 16) or
-                ((sumG / solidCount).toInt() shl 8) or
-                (sumB / solidCount).toInt()
-            var nearAverage = 0
-            for (pixel in pixels) {
-                if (alpha(pixel) >= 230 && distanceSquared(pixel, average) <= 30 * 30) {
-                    nearAverage++
-                }
-            }
-            // Conservador: todos os pixels opacos devem ser próximos da mesma cor.
-            val singleColor = nearAverage == solidCount
-
-            fun luminance(color: Int): Double {
-                fun linear(channel: Int): Double {
-                    val value = channel / 255.0
-                    return if (value <= 0.04045) value / 12.92
-                    else Math.pow((value + 0.055) / 1.055, 2.4)
-                }
-                return 0.2126 * linear(red(color)) +
-                    0.7152 * linear(green(color)) +
-                    0.0722 * linear(blue(color))
-            }
-            fun contrast(a: Int, b: Int): Double {
-                val first = luminance(a)
-                val second = luminance(b)
-                return (maxOf(first, second) + 0.05) / (minOf(first, second) + 0.05)
-            }
-
-            if (hasTransparentEdge && singleColor && contrast(average, pageBackground) < 3.0) {
-                val white = -1
-                val black = -16777216
-                val ink = if (contrast(white, pageBackground) >= contrast(black, pageBackground)) {
-                    white
-                } else {
-                    black
-                }
-                for (i in 0 until count) {
-                    pixels[i] = (pixels[i] and -0x1000000) or (ink and 0x00FFFFFF)
-                }
-            }
-        }
-
-        // Mede os limites dos pixels visíveis, sem cortar bordas semitransparentes.
-        var left = width
-        var top = height
-        var right = -1
-        var bottom = -1
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                if (alpha(pixels[y * width + x]) != 0) {
-                    if (x < left) left = x
-                    if (x > right) right = x
-                    if (y < top) top = y
-                    if (y > bottom) bottom = y
-                }
-            }
-        }
-        if (right < left || bottom < top) return input
-
-        val processed = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        val cropWidth = right - left + 1
-        val cropHeight = bottom - top + 1
-        return if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) {
-            processed
-        } else {
-            Bitmap.createBitmap(processed, left, top, cropWidth, cropHeight)
-        }
-    }
-}
-
-@Composable
-internal fun AlbumTitleLogoImage(
-    imageUri: String,
-    browseId: String,
-    revision: Int,
-    backgroundColor: Color,
-    adjustment: AlbumTitleLogoAdjustment?,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-    onState: (AsyncImagePainter.State) -> Unit = {},
-) {
-    val context = LocalPlatformContext.current
-    val backgroundArgb = backgroundColor.toArgb()
-    val request = remember(imageUri, browseId, revision, backgroundArgb, context) {
-        ImageRequest.Builder(context)
-            .data(imageUri)
-            .size(2048, 2048)
-            .scale(coil3.size.Scale.FIT)
-            .transformations(AlbumTitleLogoAutomatic(backgroundArgb))
-            .memoryCacheKey("album-title-logo-auto-v1:$browseId:$revision:$backgroundArgb:$imageUri")
-            .diskCachePolicy(CachePolicy.DISABLED)
-            .build()
-    }
-    val manual = adjustment?.takeIf { it.cropEnabled }?.bounded()
-    AsyncImage(
-        model = request,
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Fit,
-        alignment = Alignment.Center,
-        onState = onState,
-        modifier = modifier.graphicsLayer {
-            if (manual != null) {
-                scaleX = manual.scale
-                scaleY = manual.scale
-                translationX = manual.offsetX * size.width
-                translationY = manual.offsetY * size.height
-            }
-        },
-    )
-}
-
-@Composable
-internal fun AlbumLogoEditorPanel(
-    imageUri: String,
-    browseId: String,
-    revision: Int,
-    albumTitle: String,
-    backgroundColor: Color,
-    initial: AlbumTitleLogoAdjustment,
-    onSave: (AlbumTitleLogoAdjustment) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var edit by remember(imageUri, browseId) {
-        mutableStateOf(initial.bounded())
-    }
-    BackHandler(onBack = onDismiss)
-    val density = LocalDensity.current
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.46f))
-                .clickable(onClick = onDismiss),
-        )
-        val panelHeight = minOf(
-            maxHeight,
-            (maxHeight * 0.37f).coerceIn(230.dp, 360.dp),
-        )
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(panelHeight)
-                // Consome toques em áreas vazias do painel sem fechar pelo scrim.
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {},
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.album_logo_editor_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val cropSide = minOf(maxWidth - 48.dp, maxHeight - 8.dp)
-                        .coerceAtLeast(72.dp)
-                    val overscan = 22.dp
-                    val cropSidePx = with(density) { cropSide.toPx() }
-
-                    Box(
-                        modifier = Modifier
-                            .size(cropSide + overscan * 2)
-                            .clipToBounds()
-                            .pointerInput(browseId, cropSidePx) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    edit = edit.copy(
-                                        offsetX = (edit.offsetX + dragAmount.x / cropSidePx)
-                                            .coerceIn(-1.5f, 1.5f),
-                                        offsetY = (edit.offsetY + dragAmount.y / cropSidePx)
-                                            .coerceIn(-1.5f, 1.5f),
-                                        cropEnabled = true,
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(cropSide).background(backgroundColor)) {
-                            AlbumTitleLogoImage(
-                                imageUri = imageUri,
-                                browseId = browseId,
-                                revision = revision,
-                                backgroundColor = backgroundColor,
-                                adjustment = edit,
-                                contentDescription = albumTitle,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Canvas(
-                            Modifier
-                                .matchParentSize()
-                                .graphicsLayer {
-                                    compositingStrategy = CompositingStrategy.Offscreen
-                                },
-                        ) {
-                            val side = cropSide.toPx()
-                            val left = (size.width - side) / 2f
-                            val top = (size.height - side) / 2f
-                            if (edit.cropEnabled) {
-                                drawRect(Color.Black.copy(alpha = 0.56f))
-                                drawRect(
-                                    color = Color.Transparent,
-                                    topLeft = Offset(left, top),
-                                    size = androidx.compose.ui.geometry.Size(side, side),
-                                    blendMode = BlendMode.Clear,
-                                )
-                            }
-                            drawRect(
-                                color = Color.White.copy(alpha = 0.9f),
-                                topLeft = Offset(left, top),
-                                size = androidx.compose.ui.geometry.Size(side, side),
-                                style = Stroke(width = 1.dp.toPx()),
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.album_logo_scale),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = edit.scale.coerceIn(0.25f, 4f),
-                    onValueChange = { value ->
-                        edit = edit.copy(scale = value, cropEnabled = true)
-                    },
-                    valueRange = 0.25f..4f,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { edit = AlbumTitleLogoAdjustment() },
-                    ) {
-                        Text(stringResource(R.string.album_logo_auto))
-                    }
-                    Button(onClick = { onSave(edit.bounded()) }) {
-                        Text(stringResource(R.string.save))
-                    }
-                }
-            }
-        }
-    }
-}
 
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
@@ -919,11 +454,6 @@ fun DetailScreen(
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
     /** Usa o controle do player sem substituir a fila atual. */
     onTogglePlayPause: () -> Unit = {},
-    /** URI do PNG privado do álbum; null mantém o título de texto. */
-    albumTitleLogoUri: String? = null,
-    /** Muda a chave da imagem sempre que o PNG deste álbum é atualizado. */
-    albumTitleLogoRevision: Int = 0,
-    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
     /** True while the current queue is in shuffled order. */
     shuffleEnabled: Boolean = false,
     /**
@@ -1209,9 +739,6 @@ fun DetailScreen(
                 } else {
                     ReleaseHeader(
                         page = page,
-                        albumTitleLogoUri = albumTitleLogoUri,
-                        albumTitleLogoRevision = albumTitleLogoRevision,
-                        albumTitleLogoAdjustment = albumTitleLogoAdjustment,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
@@ -1596,12 +1123,8 @@ private fun NovoCabecalhoAlbum(
     onArtistClick: ((String, String) -> Unit)?,
     meta: String = "",
     isExplicit: Boolean = false,
-    backgroundColor: Color = Color.Black,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
-    albumTitleLogoUri: String? = null,
-    albumTitleLogoRevision: Int = 0,
-    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1729,92 +1252,12 @@ private fun NovoCabecalhoAlbum(
                     }
                 }
 
-                val titleLayoutHeightPx = remember(
-                    page.title,
-                    availableWidthPx,
-                    density,
-                    titleStyle,
-                    titleFontSize,
-                ) {
-                    textMeasurer.measure(
-                        text = page.title,
-                        style = titleStyle.copy(fontSize = titleFontSize),
-                        overflow = TextOverflow.Clip,
-                        softWrap = true,
-                        maxLines = Int.MAX_VALUE,
-                        constraints = Constraints(maxWidth = availableWidthPx),
-                    ).size.height
-                }
-                val titleSlotHeight = with(density) {
-                    titleLayoutHeightPx.toDp()
-                }
-
-                val logoAspectRatio = remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
-                    mutableStateOf<Float?>(null)
-                }
-                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
-                    mutableStateOf(false)
-                }
-                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
-                    mutableStateOf(false)
-                }
-                val manualLogo = albumTitleLogoAdjustment.bounded()
-                val automaticLogoHeight = logoAspectRatio.value
-                    ?.takeIf { it.isFinite() && it > 0f }
-                    ?.let { ratio ->
-                        (maxWidth / ratio).coerceIn(
-                            titleSlotHeight,
-                            maxOf(titleSlotHeight, maxWidth * 3f),
-                        )
-                    }
-                    ?: titleSlotHeight
-                val logoSlotHeight = if (manualLogo.cropEnabled) maxWidth else automaticLogoHeight
-                val logoBoxModifier = Modifier
-                    .fillMaxWidth()
-                    .height(logoSlotHeight)
-                    .then(if (manualLogo.cropEnabled) Modifier.clipToBounds() else Modifier)
-
-                Box(
-                    modifier = logoBoxModifier,
-                    contentAlignment = if (manualLogo.cropEnabled) Alignment.Center else Alignment.CenterStart,
-                ) {
-                    if (albumTitleLogoUri != null && !logoFailed) {
-                        AlbumTitleLogoImage(
-                            imageUri = albumTitleLogoUri,
-                            browseId = page.browseId,
-                            revision = albumTitleLogoRevision,
-                            backgroundColor = backgroundColor,
-                            adjustment = manualLogo.takeIf { it.cropEnabled },
-                            contentDescription = page.title,
-                            modifier = Modifier.fillMaxSize(),
-                            onState = { state ->
-                                when (state) {
-                                    is AsyncImagePainter.State.Success -> {
-                                        val imageSize = state.painter.intrinsicSize
-                                        logoAspectRatio.value = if (
-                                            imageSize.width.isFinite() && imageSize.height.isFinite() &&
-                                            imageSize.width > 0f && imageSize.height > 0f
-                                        ) imageSize.width / imageSize.height else null
-                                        logoLoaded = true
-                                    }
-                                    is AsyncImagePainter.State.Error -> {
-                                        logoFailed = true
-                                        logoAspectRatio.value = null
-                                    }
-                                    else -> Unit
-                                }
-                            },
-                        )
-                    }
-                    if (albumTitleLogoUri == null || !logoLoaded || logoFailed) {
-                        Text(
-                            text = page.title,
-                            style = titleStyle.copy(fontSize = titleFontSize),
-                            color = textColor,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
+                Text(
+                    text = page.title,
+                    style = titleStyle.copy(fontSize = titleFontSize),
+                    color = textColor,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 }
 }
@@ -2010,9 +1453,6 @@ private fun ReleaseHeader(
     albumDownloaded: Boolean,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
-    albumTitleLogoUri: String? = null,
-    albumTitleLogoRevision: Int = 0,
-    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
     isShuffleActive: Boolean = false,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
@@ -2080,12 +1520,8 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 meta = meta,
                 isExplicit = songs.any { it.isExplicit == true },
-                backgroundColor = palette.background,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
-                albumTitleLogoUri = albumTitleLogoUri,
-                albumTitleLogoRevision = albumTitleLogoRevision,
-                albumTitleLogoAdjustment = albumTitleLogoAdjustment,
             )
 } else {
         if (bleed) {

@@ -54,13 +54,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -79,7 +74,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -199,7 +193,6 @@ fun Modifier.iosMenuPanel(
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
     legacyAlbumBackground: Color? = null,
-    albumRefraction: Boolean = false,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -234,203 +227,10 @@ fun Modifier.iosMenuPanel(
     } else {
         shadowed.clip(IosMenuShape).background(fill)
     }
-    val useMoonRefraction = !isGlassSupported() &&
-        (legacyAlbumBackground != null || albumRefraction)
-    val edgeGlints = if (legacyAlbumBackground != null && !useMoonRefraction) {
-        val peakAlpha = if (legacyAlbumBackground.luminance() >= 0.5f) 0.42f else 0.34f
-
-        Modifier.drawWithCache {
-            val lineWidth = 0.75.dp.toPx()
-            val safeEdge = 34.dp.toPx()
-            val topStart = safeEdge
-            val topEnd = minOf(size.width - safeEdge, size.width * 0.62f)
-            val bottomStart = maxOf(safeEdge, size.width * 0.38f)
-            val bottomEnd = size.width - safeEdge
-            val glintColors = listOf(
-                Color.Transparent,
-                Color.White.copy(alpha = peakAlpha * 0.35f),
-                Color.White.copy(alpha = peakAlpha),
-                Color.White.copy(alpha = peakAlpha * 0.45f),
-                Color.Transparent,
-            )
-            val topBrush = Brush.horizontalGradient(
-                colors = glintColors,
-                startX = topStart,
-                endX = topEnd,
-            )
-            val bottomBrush = Brush.horizontalGradient(
-                colors = glintColors,
-                startX = bottomStart,
-                endX = bottomEnd,
-            )
-
-            onDrawWithContent {
-                drawContent()
-                if (topEnd > topStart) {
-                    drawLine(
-                        brush = topBrush,
-                        start = Offset(topStart, lineWidth / 2f),
-                        end = Offset(topEnd, lineWidth / 2f),
-                        strokeWidth = lineWidth,
-                    )
-                }
-                if (bottomEnd > bottomStart) {
-                    drawLine(
-                        brush = bottomBrush,
-                        start = Offset(bottomStart, size.height - lineWidth / 2f),
-                        end = Offset(bottomEnd, size.height - lineWidth / 2f),
-                        strokeWidth = lineWidth,
-                    )
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    val rimColor = if (legacyAlbumBackground != null) {
-        Color.White.copy(alpha = 0.12f)
-    } else {
-        rimOverride ?: colors.rim
-    }
-
-    val edgeDark = when {
-        useMoonRefraction && legacyAlbumBackground != null ->
-            legacyAlbumBackground.luminance() <= 0.179f
-        useMoonRefraction && fillOverride != null ->
-            fillOverride.luminance() <= 0.179f
-        else -> colors.dark
-    }
 
     return surface
         .clip(IosMenuShape)
-        .then(edgeGlints)
-        .then(
-            iosEdgeBrushstrokes(
-                rimColor = rimColor,
-                dark = edgeDark,
-                moonRefraction = useMoonRefraction,
-            ),
-        )
-}
-
-/**
- * Edge light as brushstrokes, not a rim: a uniform specular all the way
- * round read as a frame with its corners cut off, and covered edges the
- * light never asked to touch. Instead the quiet base line stays, and the
- * light lands in two short strokes — the painter's highlight along the
- * top-left corner, feathering out at both ends, and a much fainter
- * answering catch at the bottom-right. Where a stroke ends, nothing is
- * drawn at all. [pill] rounds the corners by half the height instead of
- * [cornerRadius], for a plate shaped like a pill.
- */
-internal fun Modifier.iosEdgeBrushstrokes(
-    rimColor: Color,
-    dark: Boolean,
-    cornerRadius: Dp = 28.dp,
-    pill: Boolean = false,
-    moonRefraction: Boolean = false,
-): Modifier = drawWithCache {
-    val baseWidth = 0.5.dp.toPx()
-    val specWidth = 1.25.dp.toPx()
-    val radiusPx = if (pill) size.height / 2f else cornerRadius.toPx()
-    val inset = specWidth / 2f
-    val left = inset
-    val top = inset
-    val right = size.width - inset
-    val bottom = size.height - inset
-    val corner = (radiusPx - inset).coerceAtLeast(0f)
-
-    val mainStroke = Path().apply {
-        val alongTop = (corner + 110.dp.toPx()).coerceAtMost(right - corner)
-        val downLeft = (corner + 36.dp.toPx()).coerceAtMost(bottom - corner)
-        moveTo(left, top + downLeft)
-        lineTo(left, top + corner)
-        quadraticBezierTo(left, top, left + corner, top)
-        lineTo(left + alongTop, top)
-    }
-    val mainBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            if (dark) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.75f),
-            Color.Transparent,
-        ),
-        start = Offset(left, top + corner + 52.dp.toPx()),
-        end = Offset(left + corner + 150.dp.toPx(), top),
-    )
-    val counterStroke = Path().apply {
-        val alongBottom = (corner + 56.dp.toPx()).coerceAtMost(right - corner)
-        val upRight = (corner + 24.dp.toPx()).coerceAtMost(bottom - corner)
-        moveTo(right - alongBottom, bottom)
-        lineTo(right - corner, bottom)
-        quadraticBezierTo(right, bottom, right, bottom - corner)
-        lineTo(right, bottom - upRight)
-    }
-    val counterBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
-            Color.Transparent,
-        ),
-        start = Offset(right - corner - 110.dp.toPx(), bottom),
-        end = Offset(right, bottom - corner - 40.dp.toPx()),
-    )
-    val mainHaloBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = if (dark) 0.10f else 0.08f),
-            Color.Transparent,
-        ),
-        start = Offset(left, top + corner + 52.dp.toPx()),
-        end = Offset(left + corner + 150.dp.toPx(), top),
-    )
-    val counterHaloBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            (if (dark) Color.White else Color.Black).copy(
-                alpha = if (dark) 0.035f else 0.045f,
-            ),
-            Color.Transparent,
-        ),
-        start = Offset(right - corner - 110.dp.toPx(), bottom),
-        end = Offset(right, bottom - corner - 40.dp.toPx()),
-    )
-
-    onDrawWithContent {
-        drawContent()
-        drawRoundRect(
-            color = rimColor,
-            topLeft = Offset(baseWidth / 2f, baseWidth / 2f),
-            size = androidx.compose.ui.geometry.Size(
-                width = size.width - baseWidth,
-                height = size.height - baseWidth,
-            ),
-            cornerRadius = CornerRadius(radiusPx),
-            style = Stroke(width = baseWidth),
-        )
-        if (moonRefraction) {
-            drawPath(
-                path = mainStroke,
-                brush = mainHaloBrush,
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-            )
-            drawPath(
-                path = counterStroke,
-                brush = counterHaloBrush,
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-        drawPath(
-            path = mainStroke,
-            brush = mainBrush,
-            style = Stroke(width = specWidth, cap = StrokeCap.Round),
-        )
-        drawPath(
-            path = counterStroke,
-            brush = counterBrush,
-            style = Stroke(width = specWidth, cap = StrokeCap.Round),
-        )
-    }
+        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
 }
 
 /** The shadow the menu panel casts. */

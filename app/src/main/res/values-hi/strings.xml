@@ -856,10 +856,6 @@
 
     <string name="convert_to_audio">ऑडियो में बदलें</string>
     <string name="convert_to_video">वीडियो में बदलें</string>
-    <string name="choose_music_video">म्यूज़िक वीडियो चुनें</string>
-    <string name="video_choice_auto">स्वचालित</string>
-    <string name="video_choice_none">इस ट्रैक के लिए कोई क्लिप नहीं</string>
-    <string name="no_video_candidates">इस ट्रैक के लिए कोई वीडियो नहीं मिला</string>
 
     <string name="converting_to_audio">ऑडियो में बदला जा रहा है…</string>
 
@@ -1627,25 +1623,4 @@
     <string name="create_mix">मिक्स बनाएं</string>
     <string name="album_mix_title">%1$s मिक्स</string>
     <string name="album_mix_started">%1$s का मिक्स शुरू हुआ</string>
-
-    <string name="album_customize">कस्टमाइज़ करें</string>
-    <string name="album_add_logo">लोगो जोड़ें</string>
-    <string name="album_remove_logo">लोगो हटाएँ</string>
-    <string name="album_logo_save_failed">यह इमेज सेव नहीं हो सकी। पारदर्शी बैकग्राउंड वाला PNG चुनें और फिर कोशिश करें।</string>
-    <string name="album_logo_remove_failed">इस एल्बम का लोगो हटाया नहीं जा सका। फिर कोशिश करें।</string>
-    <string name="video_choice_search_hint">म्यूज़िक वीडियो खोजने के लिए लिखें</string>
-    <string name="video_choice_search_button">खोजें</string>
-    <string name="video_choice_search_description">आपके लिखे पाठ से YouTube Music पर खोजें।</string>
-    <string name="video_choice_manual_results">“%1$s” के परिणाम</string>
-    <string name="video_choice_suggested_results">स्वचालित सुझाव</string>
-    <string name="video_choice_no_manual_results">इस खोज के लिए कोई वीडियो नहीं मिला</string>
-    <string name="video_choice_search_failed">यह खोज लोड नहीं हो सकी। फिर से कोशिश करें।</string>
-    <string name="album_edit_logo">लोगो की स्थिति और आकार बदलें</string>
-    <string name="album_logo_editor_title">एल्बम लोगो समायोजित करें</string>
-    <string name="album_logo_scale">आकार</string>
-    <string name="album_logo_auto">स्वचालित फ़िट</string>
-    <string name="video_choice_link_tag">लिंक चिपकाएँ</string>
-    <string name="video_choice_link_hint">YouTube वीडियो लिंक चिपकाएँ या लिखें</string>
-    <string name="video_choice_link_preview">लिंक का पूर्वावलोकन</string>
-    <string name="video_choice_more_results">और लोड करें</string>
 </resources>

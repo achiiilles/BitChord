@@ -17,7 +17,6 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
-import com.music.bitchord.data.ManualVideoChoices
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.stats.ListeningStats
@@ -1598,16 +1597,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
-            val restored: Map<String, Song?>? = withContext(Dispatchers.IO) {
-                val text = runCatching {
-                    File(getApplication<Application>().filesDir, MANUAL_VIDEOS_FILE)
-                        .takeIf { it.exists() }?.readText()
-                }.getOrNull()
-                text?.let { runCatching { ManualVideoChoices.decode(it) }.getOrNull() }
-            }
-            if (restored != null) ManualVideoChoices.seed(restored)
-        }
-        viewModelScope.launch {
             // drop(1): the current value is just the count so far, not a play.
             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
         }
@@ -2762,8 +2751,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** Today's Top Picks row, kept so the next launch paints it before any request. */
         private const val TOP_PICKS_FILE = "top_picks_v4.json"
 
-        /** The listener's chosen music videos per track — see ManualVideoChoices. */
-        private const val MANUAL_VIDEOS_FILE = "manual_videos_v1.json"
 
         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
@@ -3334,47 +3321,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * A manual music-video choice changed for [audioVideoId]: persist it,
-     * drop the cached album pages built around the old answer, and redraw
-     * the clip strip of a page still open on that track. The player's
-     * version switch reads the choice live, so it needs nothing here.
-     */
-    fun onManualVideoChanged(audioVideoId: String) {
-        val file = File(getApplication<Application>().filesDir, MANUAL_VIDEOS_FILE)
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { file.writeText(ManualVideoChoices.encode()) }
-            }
-        }
-        YtMusicRepository.invalidatePagesWith(audioVideoId)
-        val open = _detailStack.value.lastOrNull { page ->
-            page.type == BrowseType.ALBUM &&
-                (page.songs as? UiState.Success)?.data?.any { it.videoId == audioVideoId } == true
-        } ?: return
-        fun DetailPage.withClipsShelf(shelf: HomeShelf?): DetailPage {
-            val rest = sections.filter { it.title != "Videoclipes" }
-            return copy(sections = listOfNotNull(shelf) + rest)
-        }
-        viewModelScope.launch {
-            val tracks = (open.songs as? UiState.Success)?.data.orEmpty()
-            // First answer from what is already known — the choice just
-            // made and pairings resolved earlier — so the strip moves with
-            // the tap, not after every track's lookup finishes.
-            val instant = YtMusicRepository.cachedAlbumClipsShelfFor(tracks)
-            _detailStack.value = _detailStack.value.map { page ->
-                if (page.browseId == open.browseId) page.withClipsShelf(instant) else page
-            }
-            // Then the full resolution completes the strip behind it. A null
-            // here keeps the instant answer when the full pass could not run
-            // at all (signed out, where only manual choices count).
-            val shelf = runCatching { YtMusicRepository.albumClipsShelfFor(tracks) }.getOrNull()
-                ?: instant
-            _detailStack.value = _detailStack.value.map { page ->
-                if (page.browseId == open.browseId) page.withClipsShelf(shelf) else page
-            }
-        }
-    }
 
     /**
      * The listing behind a page whose tracks come from this device or a file

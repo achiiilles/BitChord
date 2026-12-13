@@ -149,13 +149,6 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
-    /**
-     * YouTube's own classification off the row's watch endpoint
-     * (`MUSIC_VIDEO_TYPE_OMV`/`OFV` for an official video, `ATV` for the
-     * catalogue audio) — null where the row carried none. The album video
-     * shelf trusts this over title wording wherever it is present.
-     */
-    val musicVideoType: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
