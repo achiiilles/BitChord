@@ -33,7 +33,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
@@ -94,6 +93,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathFillType
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1010,12 +1011,47 @@ fun SearchPlayingBars(
  * that can claim a file a file manager has since deleted, until something asks
  * for it and the record is pruned.
  */
+/**
+ * SF Symbols' arrow.down.circle.fill, drawn here because this module also
+ * builds for the desktop, whose target has no port of the symbol library:
+ * a filled circle with the arrow knocked out of it (even-odd fill), tinted
+ * by the caller.
+ */
+private val ArrowDownCircleFillVector: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ArrowDownCircleFill",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            fill = SolidColor(Color.Black),
+            pathFillType = PathFillType.EvenOdd,
+            pathBuilder = {
+                moveTo(12f, 2f)
+                arcToRelative(10f, 10f, 0f, true, true, 0f, 20f)
+                arcToRelative(10f, 10f, 0f, true, true, 0f, -20f)
+                close()
+                moveTo(11f, 7f)
+                lineTo(13f, 7f)
+                lineTo(13f, 13.5f)
+                lineTo(16.8f, 13.5f)
+                lineTo(12f, 18.6f)
+                lineTo(7.2f, 13.5f)
+                lineTo(11f, 13.5f)
+                close()
+            },
+        )
+    }.build()
+}
+
 @Composable
 fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier) {
     if (videoId !in AppUi.host.downloadedIds()) return
     Spacer(Modifier.width(8.dp))
     Icon(
-        Icons.Rounded.DownloadDone,
+        ArrowDownCircleFillVector,
         contentDescription = stringResource(Res.string.downloaded),
         tint = tint,
         modifier = modifier.size(16.dp),
@@ -1024,48 +1060,12 @@ fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier)
 
 @Composable
 private fun DownloadedTrackMark(color: Color) {
-    val description = stringResource(Res.string.downloaded)
-    Canvas(
-        modifier = Modifier
-            .size(12.dp)
-            .graphicsLayer {
-                compositingStrategy =
-                    androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-            }
-            .semantics { contentDescription = description },
-    ) {
-        drawCircle(color = color)
-
-        val stroke = 1.35.dp.toPx()
-        val centerX = size.width / 2f
-        val tipY = size.height * 0.74f
-        val clearBlend = androidx.compose.ui.graphics.BlendMode.Clear
-
-        drawLine(
-            color = Color.Transparent,
-            start = Offset(centerX, size.height * 0.26f),
-            end = Offset(centerX, tipY),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-            blendMode = clearBlend,
-        )
-        drawLine(
-            color = Color.Transparent,
-            start = Offset(size.width * 0.27f, size.height * 0.49f),
-            end = Offset(centerX, tipY),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-            blendMode = clearBlend,
-        )
-        drawLine(
-            color = Color.Transparent,
-            start = Offset(centerX, tipY),
-            end = Offset(size.width * 0.73f, size.height * 0.49f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-            blendMode = clearBlend,
-        )
-    }
+    Icon(
+        imageVector = ArrowDownCircleFillVector,
+        contentDescription = stringResource(Res.string.downloaded),
+        tint = color,
+        modifier = Modifier.size(14.dp),
+    )
 }
 
 /**
