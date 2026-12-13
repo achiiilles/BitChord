@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
@@ -314,7 +315,14 @@ fun <T : Any> HeldContextMenu(
         // thumbnail reported, and a plate ending exactly there slices
         // through the artist line. A single track row stays thin, at the
         // tracklist's own spacing.
-        val padBottom = if (heldItem.bounds.height.roundToInt() > 76.dp.roundToPx()) {
+        val videoWithoutCaptionOnAlbum = albumPageBackground != null &&
+            (menuItem as? Song)?.let {
+                it.isVideo && it.artist.isNullOrBlank()
+            } == true
+        val padBottom = if (
+            heldItem.bounds.height.roundToInt() > 76.dp.roundToPx() &&
+            !videoWithoutCaptionOnAlbum
+        ) {
             pad + 10.dp.roundToPx()
         } else {
             pad

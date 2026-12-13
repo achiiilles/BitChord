@@ -816,13 +816,16 @@ fun VideoShelfCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = localizeCardSubtitle(item.subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = subtitleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val subtitle = localizeCardSubtitle(item.subtitle)
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
