@@ -1,6 +1,5 @@
 package com.music.bitchord.ui.components
 
-import com.music.bitchord.ui.icons.BrokenHeart
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
@@ -23,6 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ThumbDown
+import com.music.bitchord.data.ManualVideoChoices
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -235,7 +237,10 @@ fun SongActionsMenu(
                 // feed on the device for one to steer.
                 if (signedIn && !isOffline) {
                     IosMenuQuickAction(
-                        icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
+                        // A thumb, not a broken heart: dislike is a steering
+                        // signal, and the filled thumb in the accent tint
+                        // reads as its active half of the like pair.
+                        icon = Icons.Rounded.ThumbDown,
                         label = stringResource(R.string.dislike),
                         tint = if (disliked) palette.accent else null,
                         onClick = onToggleDislike,
@@ -256,7 +261,13 @@ fun SongActionsMenu(
         // a substituted copy, the other for a track held on YouTube's own —
         // and between them they are the whole of the choice, which is why they
         // sit in the same group.
-        if (onRollbackToOriginal != null || onUpgradeQuality != null || onToggleAudioVersion != null) {
+        val chooseVideoApplicable = !song.isVideo && !isOffline && onChooseVideo != null
+        if (
+            onRollbackToOriginal != null ||
+            onUpgradeQuality != null ||
+            onToggleAudioVersion != null ||
+            chooseVideoApplicable
+        ) {
             if (startsGroup()) IosMenuSeparator()
             (onRollbackToOriginal ?: onUpgradeQuality)?.let {
                 ActionRow(
@@ -278,7 +289,11 @@ fun SongActionsMenu(
             // into it.
             onToggleAudioVersion?.let {
                 ActionRow(
-                    icon = if (isAudioVersion) SfIcons.Video else SfIcons.MusicNote,
+                    // A swap, not a camera: converting is exchanging the
+                    // version playing now, while choosing (below) is
+                    // picking which clip that exchange should land on.
+                    // The same icon on both rows made them read as one.
+                    icon = Icons.Rounded.SwapHoriz,
                     label = stringResource(
                         when {
                             audioVersionMissing && isAudioVersion -> R.string.no_video_version
@@ -292,30 +307,75 @@ fun SongActionsMenu(
                     onClick = it,
                 )
             }
-        }
 
-        // Choosing the clip yourself, saved — offered for a plain audio
-        // track, where "which video is this song's?" is the listener's to
-        // say when YouTube's own catalogue cannot be trusted to.
-        if (!song.isVideo && !isOffline) {
-            onChooseVideo?.let {
-                if (startsGroup()) IosMenuSeparator()
+            // Choosing the clip yourself, saved — offered for a plain audio
+            // track, where "which video is this song's?" is the listener's
+            // to say when YouTube's own catalogue cannot be trusted to.
+            // Its subtitle names the current choice, so the saved bond is
+            // visible without opening the picker.
+            if (chooseVideoApplicable) {
+                val manualChoice = remember(song.videoId) {
+                    ManualVideoChoices.choiceFor(song.videoId)
+                }
+                val manualNone = remember(song.videoId) {
+                    ManualVideoChoices.isNone(song.videoId)
+                }
                 ActionRow(
                     icon = SfIcons.Video,
                     label = stringResource(R.string.choose_music_video),
                     accent = palette.accent,
-                    onClick = it,
+                    description = when {
+                        manualChoice != null -> manualChoice.title
+                        manualNone -> stringResource(R.string.video_choice_none)
+                        else -> null
+                    },
+                    onClick = { onChooseVideo?.invoke() },
                 )
             }
         }
 
-        // The account's rows, or for a local file or download the offline
-        // player's own pair: a heart that files the track under this device's
-        // Liked playlist, and the device's playlists. [likeStatus] is that
-        // playlist's answer there, not YouTube's, and neither needs an account.
-        // Remove stands without an account too: a playlist imported onto
-        // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null) {
+        // Where the track goes next — the primary intent of a track menu,
+        // so it leads the list proper: play it next, queue it, or let the
+        // radio take it from here.
+        if (startsGroup()) IosMenuSeparator()
+        if (!fromQueue) {
+            ActionRow(
+                icon = SfIcons.PlayNext,
+                label = stringResource(R.string.play_next),
+                accent = palette.accent,
+                onClick = onPlayNext,
+            )
+            ActionRow(
+                icon = SfIcons.PlayLast,
+                label = stringResource(R.string.add_to_queue),
+                onClick = onAddToQueue,
+            )
+        }
+        ActionRow(
+            icon = SfIcons.Radio,
+            label = stringResource(R.string.start_radio),
+            accent = palette.accent,
+            onClick = onStartRadio,
+        )
+
+        // Organising the track: the account's playlist rows, or for a local
+        // file or download the offline player's own pair — a heart that
+        // files the track under this device's Liked playlist, and the
+        // device's playlists. [likeStatus] is that playlist's answer
+        // there, not YouTube's, and neither needs an account. Remove stands
+        // without an account too: a playlist imported onto this device is
+        // the user's to edit while signed out. What is kept of the track
+        // (its download and cache rows) rides in this group rather than
+        // one of its own because for a device file they can all be absent,
+        // and a group may not be empty.
+        if (
+            canRate ||
+            onRemoveFromPlaylist != null ||
+            onDownload != null ||
+            onRemoveFromCache != null ||
+            onUploadToWebDav != null ||
+            onRemoveFromHistory != null
+        ) {
             if (startsGroup()) IosMenuSeparator()
             if (canRate) {
                 ActionRow(
@@ -333,34 +393,8 @@ fun SongActionsMenu(
                     onClick = it,
                 )
             }
-        }
-
-        // Where the track goes next, and what is kept of it. The file rows
-        // ride in this group rather than one of their own because for a
-        // device file they can all be absent, and a group may not be empty.
-        if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
-        if (!fromQueue) {
-            ActionRow(
-                icon = SfIcons.PlayNext,
-                label = stringResource(R.string.play_next),
-                accent = palette.accent,
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                icon = SfIcons.PlayLast,
-                label = stringResource(R.string.add_to_queue),
-                accent = palette.accent,
-                onClick = onAddToQueue,
-            )
-        }
-        DownloadRow(song, palette, isOffline, onDownload)
-        onRemoveFromCache?.let {
+            DownloadRow(song, palette, isOffline, onDownload)
+            onRemoveFromCache?.let {
             ActionRow(
                 icon = SfIcons.Trash,
                 label = stringResource(R.string.remove_from_cache),
@@ -369,13 +403,14 @@ fun SongActionsMenu(
             )
         }
         WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
-        onRemoveFromHistory?.let {
-            ActionRow(
-                icon = SfIcons.History,
-                label = stringResource(R.string.remove_from_history),
-                accent = palette.accent,
-                onClick = it,
-            )
+            onRemoveFromHistory?.let {
+                ActionRow(
+                    icon = SfIcons.History,
+                    label = stringResource(R.string.remove_from_history),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
         }
 
         if (startsGroup()) IosMenuSeparator()

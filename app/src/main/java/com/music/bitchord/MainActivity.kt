@@ -5603,6 +5603,7 @@ private fun BitChordApp(
                 onDismiss = { songActions = null },
                 backdrop = pageBackdrop,
                 hazeState = hazeState,
+                legacyAlbumBackground = albumLongPressBackground,
             ) { song ->
                 // The album page speaks Outfit; a menu opened from its
                 // tracklist speaks it too. The player's own menu keeps the
