@@ -1187,9 +1187,10 @@ private fun NovoCabecalhoAlbum(
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
             val alturaAntiga = maxWidth * (4f / 3f)
 
-            // A capa quadrada começa abaixo da barra e respeita PAGE_GUTTER.
+            // A capa quadrada começa abaixo da barra e respeita ABOUT_GUTTER,
+            // a mesma margem do texto embaixo dela.
             val fimDaCapa = minOf(
-                topBarContentPadding() + (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(0.dp),
+                topBarContentPadding() + (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp),
                 alturaAntiga,
             )
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
@@ -2532,7 +2533,7 @@ private fun AlbumArtworkBackground(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = PAGE_GUTTER)
+                        .padding(horizontal = ABOUT_GUTTER)
                         .padding(top = topBarContentPadding())
                         .aspectRatio(1f)
                         .clip(SLEEVE_SHAPE)
