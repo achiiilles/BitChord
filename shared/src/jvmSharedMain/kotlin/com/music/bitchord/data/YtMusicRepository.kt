@@ -1148,14 +1148,16 @@ object YtMusicRepository {
 
     private fun clipsShelfOf(clips: List<Pair<Song, Song>>): HomeShelf? {
         if (clips.isEmpty()) return null
-        // Labelled by the track, not by the video's own upload title: the
-        // strip reads as the album's clips ("Babooshka — Kate Bush")
-        // instead of repeating "(Official Music Video)" and the artist's
-        // name on every card. The video itself is untouched.
+        // Labelled by the track, not by the video's own upload title, and
+        // with no subtitle at all: the strip reads as the album's clips
+        // ("Babooshka") instead of repeating "(Official Music Video)", the
+        // artist's name, or the compilation the video was scraped from —
+        // old catalogue clips are scattered across all of those. The video
+        // itself is untouched.
         val items = clips.map { (track, clip) ->
             ShelfItem(
                 title = track.title,
-                subtitle = track.artist,
+                subtitle = "",
                 thumbnailUrl = clip.thumbnailUrl,
                 videoId = clip.videoId,
                 browseId = null,
