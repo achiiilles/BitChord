@@ -20,7 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.rememberOverscrollEffect
 import com.music.bitchord.ui.components.liquidGlassRim
@@ -363,17 +362,6 @@ private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
-
-private object AlbumRecommendationSnapPosition : SnapPosition {
-    override fun position(
-        layoutSize: Int,
-        itemSize: Int,
-        beforeContentPadding: Int,
-        afterContentPadding: Int,
-        itemIndex: Int,
-        itemCount: Int,
-    ): Int = 0
-}
 
 /**
  * How far past the foot of the artist photo the name is allowed to hang.
@@ -1150,14 +1138,7 @@ fun DetailScreen(
                         state = carouselState,
                         contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        flingBehavior = rememberSnapFlingBehavior(
-                            lazyListState = carouselState,
-                            snapPosition = if (isAlbumPage) {
-                                AlbumRecommendationSnapPosition
-                            } else {
-                                SnapPosition.Center
-                            },
-                        ),
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
                     ) {
                         items(displayItems) { item ->
                             SectionCard(
