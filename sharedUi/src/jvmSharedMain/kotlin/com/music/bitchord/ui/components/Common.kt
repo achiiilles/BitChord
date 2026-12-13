@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -144,13 +145,17 @@ val ROW_DIVIDER_INSET = PAGE_GUTTER + 68.dp
 val TRACK_NUMBER_WIDTH = 24.dp
 
 /**
- * A largura extra deixa espaço antes do número para uma estrela futura.
- * O espaço depois do número é reduzido na mesma medida, então o título não muda de posição.
+ * Width of the slot before an album track's number, where a mini star marks
+ * the listener's favourites — sized to the number glyphs, in their colour.
  */
-private val ALBUM_TRACK_NUMBER_WIDTH = TRACK_NUMBER_WIDTH + PAGE_GUTTER
+private val ALBUM_TRACK_STAR_WIDTH = 16.dp
+
+/** Space between an album track's number and its title. */
+private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
-val NUMBERED_ROW_DIVIDER_INSET = PAGE_GUTTER + TRACK_NUMBER_WIDTH + PAGE_GUTTER
+val NUMBERED_ROW_DIVIDER_INSET =
+    PAGE_GUTTER + ALBUM_TRACK_STAR_WIDTH + TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
 
 /**
  * How wide the floating bars at the foot of the page — the tab bar and the mini
@@ -356,6 +361,8 @@ fun SongRow(
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
     reserveAlbumTrackStarSpace: Boolean = false,
+    /** This track is a favourite — the mini star by its number on album rows. */
+    trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
     /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
@@ -390,6 +397,7 @@ fun SongRow(
             trackSubtitleFontWeight = trackSubtitleFontWeight,
             trackNumberFontWeight = trackNumberFontWeight,
             reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
+            trackLiked = trackLiked,
             trackTitleColor = trackTitleColor,
             trailing = trailing,
         )
@@ -540,6 +548,7 @@ private fun SongRowContent(
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
     reserveAlbumTrackStarSpace: Boolean = false,
+    trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -609,15 +618,30 @@ private fun SongRowContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
+            if (reserveAlbumTrackStarSpace) {
+                // The favourite's mini star, sized to the number glyphs and
+                // in their colour. The slot is always there, so titles stay
+                // aligned whether a row carries one or not.
+                Box(
+                    Modifier.width(ALBUM_TRACK_STAR_WIDTH),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (trackLiked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = subtitleColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
             // Centred between the screen edge and the title (see
             // [TRACK_NUMBER_WIDTH]). Same height as the artwork, so rows stay
             // level.
             Box(
                 Modifier
-                    .width(
-                        if (reserveAlbumTrackStarSpace) ALBUM_TRACK_NUMBER_WIDTH
-                        else TRACK_NUMBER_WIDTH,
-                    )
+                    .width(TRACK_NUMBER_WIDTH)
                     .then(
                         if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                     ),
@@ -661,12 +685,13 @@ private fun SongRowContent(
         }
         // A number is followed by the page gutter again, so the gap from the
         // screen edge to the number and from the number to the title match,
-        // whatever its digit count.
+        // whatever its digit count — on album rows that gap is the short
+        // [ALBUM_NUMBER_TO_TITLE_GAP], the number sitting closer to its title.
         Spacer(
             Modifier.width(
                 when {
                     trackNumber == null -> 14.dp
-                    reserveAlbumTrackStarSpace -> 0.dp
+                    reserveAlbumTrackStarSpace -> ALBUM_NUMBER_TO_TITLE_GAP
                     else -> PAGE_GUTTER
                 },
             ),

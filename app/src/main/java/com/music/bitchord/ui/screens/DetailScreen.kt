@@ -3,6 +3,8 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.model.LikeStatus
 import android.os.Build
 import com.music.bitchord.R
 
@@ -569,6 +571,7 @@ fun DetailScreen(
     val signatureEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
     val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
+    val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
     var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
     // Opened from a track, the title is the whole credit ("A, B & C") until the
     // page loads and swaps in the one artist's name. Searching a credit finds
@@ -1029,6 +1032,7 @@ fun DetailScreen(
                             trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
                             trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
                             reserveAlbumTrackStarSpace = numbered,
+                            trackLiked = likeOverrides[song.videoId] == LikeStatus.LIKE,
                             onClick = {
                                 onSongClick(queue, position)
                             },
