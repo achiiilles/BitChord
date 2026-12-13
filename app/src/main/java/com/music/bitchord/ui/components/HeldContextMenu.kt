@@ -160,6 +160,13 @@ fun <T : Any> HeldContextMenu(
     // to stay legible over the bare scrim.
     val plate = (if (dark) Color.Black else Color.White).copy(alpha = if (reduceDynamicBlur) 0.85f else 0.5f)
     val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    // On an album page the menu panel already sits, solid, on the album's
+    // own colour; the held card takes the same ground and rim so the two
+    // read as one material. At half strength the plate let the item behind
+    // it — and the page header behind that — ghost through, doubling the
+    // very item being held.
+    val cardPlate = albumPageBackground ?: plate
+    val cardHairline = albumColors?.rim ?: hairline
     // The scrim does less work when the blur is there to push the page back,
     // and more when it is the only thing doing it.
     val scrimColor = when {
@@ -221,8 +228,8 @@ fun <T : Any> HeldContextMenu(
                     .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, cardShape, clip = false))
                     .pointerInput(Unit) {}
                     .clip(cardShape)
-                    .background(plate)
-                    .border(0.5.dp, hairline, cardShape)
+                    .background(cardPlate)
+                    .border(0.5.dp, cardHairline, cardShape)
                     .then(
                         if (onPreviewClick != null) {
                             Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
@@ -356,7 +363,7 @@ fun <T : Any> HeldContextMenu(
                     scaleX = liftScale
                     scaleY = liftScale
                     alpha = p.coerceIn(0f, 1f)
-                } else {
+                } else if (open) {
                     val scale = lerp(1f, liftScale, p)
                     scaleX = scale
                     scaleY = scale
@@ -365,6 +372,26 @@ fun <T : Any> HeldContextMenu(
                     // Quick, because it starts over the very item it copies:
                     // only the plate and shadow arriving are new.
                     alpha = (p * 3f).coerceIn(0f, 1f)
+                } else {
+                    // On the way out the copy lands first and only then
+                    // fades, in place over the item it copies: travel runs
+                    // on the first stretch of the exit (p 1 → 0.3), and the
+                    // fade on the next (0.3 → 0.12) while the scrim lifts
+                    // behind it. Fading mid-travel instead dissolved the
+                    // copy above the original reappearing beneath it —
+                    // two of the item at once. Landed and aligned, the
+                    // crossfade is the one place they may overlap unseen.
+                    val travel = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    val scale = lerp(1f, liftScale, travel)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = lerp(fromDx, 0f, travel)
+                    translationY = lerp(fromDy, 0f, travel)
+                    alpha = if (travel > 0f) {
+                        1f
+                    } else {
+                        ((p - 0.12f) / 0.18f).coerceIn(0f, 1f)
+                    }
                 }
             }
             menu.placeWithLayer(menuX, menuY) {
@@ -380,8 +407,12 @@ fun <T : Any> HeldContextMenu(
                     val scale = lerp(0.55f, 1f, p)
                     scaleX = scale
                     scaleY = scale
-                    translationX = lerp(fromDx, 0f, p)
-                    translationY = lerp(fromDy, 0f, p)
+                    // Travels with the card: on the way in with the shared
+                    // progress, on the way out with the card's own landing,
+                    // so the menu never drifts away from the item it left.
+                    val travel = if (open) p else ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    translationX = lerp(fromDx, 0f, travel)
+                    translationY = lerp(fromDy, 0f, travel)
                 }
             }
         }
