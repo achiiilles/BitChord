@@ -5913,6 +5913,11 @@ private fun BitChordApp(
                             },
                     )
                 }.takeIf { downloadable },
+                // The tile in the album page's own menu answers the same way
+                // the header does: a tap on the running download calls it off.
+                onCancelDownload = target.browseId
+                    ?.let { id -> { requestedDownloads[id].orEmpty().forEach(Downloads::cancel) } }
+                    .takeIf { downloadable },
                 // The same link a share off YouTube Music's own overflow
                 // gives — built from the browse id rather than fetched,
                 // since nothing about it depends on the tracks or the

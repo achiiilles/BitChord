@@ -368,6 +368,10 @@ fun SongRow(
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
     /** Shows a small downloaded mark after the title when a page opts in. */
     showDownloadedMarkAfterTitle: Boolean = false,
+    /** O desenho do selo. O app passa SfIcons.DownloadFill; o desktop fica com o daqui. */
+    downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
+    /** Null deixa cada selo no tamanho que já tinha: 16dp na ponta, 14dp depois do título. */
+    downloadedMarkSize: Dp? = null,
     /** Whether this row is the current item in the player's queue. */
     isCurrent: Boolean = false,
     /** Distinguishes active playback from the same current item while paused. */
@@ -417,6 +421,8 @@ fun SongRow(
             subtitleColor = subtitleColor,
             downloadedTint = downloadedTint,
             showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
+            downloadedMarkIcon = downloadedMarkIcon,
+            downloadedMarkSize = downloadedMarkSize,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
             activeTint = activeTint,
@@ -785,7 +791,11 @@ private fun SongRowContent(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(5.dp))
-                    DownloadedTrackMark(color = subtitleColor)
+                    DownloadedTrackMark(
+                        color = subtitleColor,
+                        icon = downloadedMarkIcon,
+                        size = downloadedMarkSize ?: 14.dp,
+                    )
                 }
             } else {
                 ExplicitSongTitle(
@@ -836,7 +846,12 @@ private fun SongRowContent(
             }
         }
         if (downloadedTint != null && !showDownloadedMarkAfterTitle) {
-            DownloadedBadge(song.videoId, downloadedTint)
+            DownloadedBadge(
+                song.videoId,
+                downloadedTint,
+                icon = downloadedMarkIcon,
+                size = downloadedMarkSize ?: 16.dp,
+            )
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))
@@ -1112,24 +1127,36 @@ private val ArrowDownCircleFillVector: ImageVector by lazy {
 val DownloadedCircleIcon: ImageVector get() = ArrowDownCircleFillVector
 
 @Composable
-fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier) {
+fun DownloadedBadge(
+    videoId: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    // O desenho vem de quem chama: o app passa o símbolo do SfIcons, e este
+    // módulo fica com o vetor de casa, que é o único que o desktop tem.
+    icon: ImageVector = ArrowDownCircleFillVector,
+    size: Dp = 16.dp,
+) {
     if (videoId !in AppUi.host.downloadedIds()) return
     Spacer(Modifier.width(8.dp))
     Icon(
-        ArrowDownCircleFillVector,
+        icon,
         contentDescription = stringResource(Res.string.downloaded),
         tint = tint,
-        modifier = modifier.size(16.dp),
+        modifier = modifier.size(size),
     )
 }
 
 @Composable
-private fun DownloadedTrackMark(color: Color) {
+private fun DownloadedTrackMark(
+    color: Color,
+    icon: ImageVector = ArrowDownCircleFillVector,
+    size: Dp = 14.dp,
+) {
     Icon(
-        imageVector = ArrowDownCircleFillVector,
+        imageVector = icon,
         contentDescription = stringResource(Res.string.downloaded),
         tint = color,
-        modifier = Modifier.size(14.dp),
+        modifier = Modifier.size(size),
     )
 }
 

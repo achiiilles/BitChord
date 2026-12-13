@@ -158,13 +158,7 @@ object SfIcons {
     val DeleteSweep: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTrash) }
     val Dns: ImageVector by lazy { bold(SfSymbols.Monochrome.SFServerRack) }
     val Download: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircle) }
-    /**
-     * O mesmo glifo do download, preenchido. Sem o bold(): num símbolo cujo
-     * desenho é um círculo cheio com a seta vazada por dentro, o contorno do
-     * bold entra pela seta e come quase metade da haste — a seta deixa de ser
-     * a mesma do estado vazado. Aqui quem dá o peso é o preenchimento.
-     */
-    val DownloadFill: ImageVector by lazy { SfSymbols.Monochrome.SFArrowDownCircleFill }
+    val DownloadFill: ImageVector by lazy { plain(SfSymbols.Monochrome.SFArrowDownCircleFill) }
     val StopCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStopCircle) }
     val DragHandle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLine3Horizontal) }
     val Draw: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPencilTip) }
@@ -310,6 +304,24 @@ object SfIcons {
     }
 
     /**
+     * O símbolo como veio, só que opaco e sobre o mesmo canvas de [CANVAS].
+     *
+     * É o par de [bold] para símbolo preenchido cujo desenho é um recorte: num
+     * círculo cheio com a seta vazada por dentro, o contorno do bold entra pela
+     * seta e come a haste. Aqui quem dá o peso é o preenchimento, então nada é
+     * traçado por cima, mas o símbolo ainda passa pelo canvas, senão o
+     * viewport fica do tamanho dos próprios limites e o Icon estica o glifo até
+     * encher a caixa.
+     */
+    private fun plain(regular: ImageVector): ImageVector = canvas(
+        name = regular.name + ".plain",
+        width = regular.viewportWidth,
+        height = regular.viewportHeight,
+    ) {
+        copyInto(this, regular.root, extraStroke = 0f)
+    }
+
+    /**
      * Adds every node of [group] to [builder], each fully opaque and traced with
      * [extraStroke] more line — Bold's by default. Give it Apple's own Regular
      * vectors: a symbol already made bold here would be thickened twice.
@@ -338,9 +350,14 @@ object SfIcons {
                     name = node.name,
                     fill = node.fill,
                     fillAlpha = 1f,
-                    // A filled shape's outline traced in its own colour: every
-                    // line grows by the stroke's width, half on each side.
-                    stroke = node.stroke ?: node.fill,
+                    // Sem espessura e sem traço próprio não há traço: traçar
+                    // um caminho cheio com o próprio preenchimento desenha a
+                    // borda do recorte, que é justamente o que come a seta.
+                    stroke = if (extraStroke > 0f || node.stroke != null) {
+                        node.stroke ?: node.fill
+                    } else {
+                        null
+                    },
                     strokeAlpha = 1f,
                     strokeLineWidth = node.strokeLineWidth + extraStroke,
                     strokeLineCap = node.strokeLineCap,

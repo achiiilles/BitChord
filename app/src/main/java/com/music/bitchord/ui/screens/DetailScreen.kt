@@ -12,8 +12,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -89,13 +87,11 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -217,8 +213,13 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_LOADING
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_PROGRESS
+import com.music.bitchord.ui.components.DownloadGlyph
 import com.music.bitchord.ui.components.DownloadedBadge
-import com.music.bitchord.ui.components.DownloadedCircleIcon
+import com.music.bitchord.ui.components.rememberDownloadAction
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
@@ -984,6 +985,7 @@ fun DetailScreen(
                             subtitleColor = palette.onBackgroundVariant,
                             downloadedTint = downloadedTint,
                             showDownloadedMarkAfterTitle = numbered,
+                            downloadedMarkIcon = SfIcons.DownloadFill,
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
@@ -1761,7 +1763,6 @@ private fun ReleaseHeader(
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
-        var confirmingDownloadRemoval by remember(page.browseId) { mutableStateOf(false) }
         // Library and download are two buttons, each with its own glyph,
         // never one slot cycling meanings: the star is always the library
         // toggle (outline → filled), and the download button is born beside
@@ -1812,22 +1813,33 @@ private fun ReleaseHeader(
             }
         }
 
-        val downloadActionState = when {
-            // Until the track list lands, "downloaded" cannot be computed
-            // (it is a check over those very tracks): empty until known.
-            page.songs is UiState.Loading && !albumDownloadInProgress -> "loading"
-            albumDownloadInProgress -> "progress"
-            albumDownloaded -> "downloaded"
-            else -> "download"
-        }
-        val downloadActionLabel = when (downloadActionState) {
-            "progress" -> stringResource(R.string.downloading)
-            "downloaded" -> stringResource(R.string.delete_download)
-            "loading" -> ""
-            else -> stringResource(R.string.download_all)
-        }
+
+        val downloadAction = rememberDownloadAction(
+            state = when {
+                // Until the track list lands, "downloaded" cannot be computed
+                // (it is a check over those very tracks): empty until known.
+                page.songs is UiState.Loading && !albumDownloadInProgress ->
+                    DOWNLOAD_STATE_LOADING
+                albumDownloadInProgress -> DOWNLOAD_STATE_PROGRESS
+                albumDownloaded -> DOWNLOAD_STATE_DOWNLOADED
+                else -> DOWNLOAD_STATE_DOWNLOAD
+            },
+            title = page.title,
+            downloadLabel = stringResource(R.string.download_all),
+            // Another album is another download: a trash armed on this one has
+            // nothing to delete on the next.
+            resetKey = page.browseId,
+            onDownload = onDownloadAlbum,
+            onCancel = onCancelAlbumDownload,
+            onRemove = onRemoveAlbumDownload,
+        )
         AnimatedVisibility(
-            visible = savedToLibrary || albumDownloadInProgress,
+            // The downloaded state is part of what makes the button exist: an
+            // album off the library whose files are on disk has to be able to
+            // take them off, and until now its button simply vanished.
+            visible = savedToLibrary ||
+                albumDownloadInProgress ||
+                downloadAction.state == DOWNLOAD_STATE_DOWNLOADED,
             enter = expandHorizontally(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                 expandFrom = Alignment.Start,
@@ -1843,78 +1855,24 @@ private fun ReleaseHeader(
                     .size(44.dp)
                     .clip(CircleShape)
                     .clickable(
-                        enabled = when (downloadActionState) {
-                            "download" -> onDownloadAlbum != null
-                            "progress" -> onCancelAlbumDownload != null
-                            "downloaded" -> onRemoveAlbumDownload != null
-                            else -> false
-                        },
-                        onClickLabel = downloadActionLabel,
+                        enabled = downloadAction.enabled,
+                        onClickLabel = downloadAction.label,
                         interactionSource = remember {
                             androidx.compose.foundation.interaction.MutableInteractionSource()
                         },
                         indication = null,
-                    ) {
-                        when (downloadActionState) {
-                            "download" -> onDownloadAlbum?.invoke()
-                            // The square inside the progress ring is the stop glyph.
-                            "progress" -> onCancelAlbumDownload?.invoke()
-                            "downloaded" -> confirmingDownloadRemoval = true
-                        }
-                    }
-                    .semantics { contentDescription = downloadActionLabel },
+                        onClick = downloadAction.onClick,
+                    )
+                    .semantics { contentDescription = downloadAction.description },
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(
-                    targetState = downloadActionState,
-                    transitionSpec = {
-                        // Apple's symbol-effect feel, not a plain fade: the
-                        // incoming glyph springs in from small with a touch
-                        // of overshoot while the outgoing one shrinks away.
-                        (fadeIn(tween(120)) + scaleIn(
-                            initialScale = 0.55f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                        )) togetherWith (fadeOut(tween(100)) + scaleOut(
-                            targetScale = 0.55f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                        ))
-                    },
-                    label = "albumDownloadState",
-                ) { state ->
-                    when (state) {
-                        "loading" -> Box(Modifier.size(24.dp))
-
-                        "download" -> Icon(
-                            imageVector = SfIcons.Download,
-                            contentDescription = null,
-                            tint = palette.onBackground,
-                            modifier = Modifier.size(24.dp),
-                        )
-
-                        // Enquanto baixa, o anel é o botão: o progresso do
-                        // álbum com o quadrado de parar dentro dele.
-                        "progress" -> AlbumDownloadRing(
-                            fraction = albumDownloadProgress,
-                            color = palette.onBackground,
-                            modifier = Modifier.size(24.dp),
-                        )
-
-                        // O mesmo glifo do selo de faixa baixada, em branco e no
-                        // tamanho dos outros ícones do cabeçalho.
-                        else -> Icon(
-                            imageVector = DownloadedCircleIcon,
-                            contentDescription = null,
-                            tint = palette.onBackground,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
+                DownloadGlyph(
+                    action = downloadAction,
+                    tint = palette.onBackground,
+                    activeTint = palette.accent,
+                    size = 24.dp,
+                    progressFraction = albumDownloadProgress,
+                )
             }
         }
 
@@ -1946,30 +1904,6 @@ private fun ReleaseHeader(
             )
         }
 
-        if (confirmingDownloadRemoval) {
-            AlertDialog(
-                onDismissRequest = { confirmingDownloadRemoval = false },
-                title = { Text(stringResource(R.string.delete_download)) },
-                text = {
-                    Text(stringResource(R.string.delete_download_dialog_message, page.title))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            confirmingDownloadRemoval = false
-                            onRemoveAlbumDownload?.invoke()
-                        },
-                    ) {
-                        Text(stringResource(R.string.delete))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmingDownloadRemoval = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
-            )
-        }
         val haptics = rememberHaptics()
         Box(
             modifier = Modifier
@@ -3379,7 +3313,11 @@ private fun CompactSongRow(
             )
         }
         if (downloadedTint != null) {
-            DownloadedBadge(song.videoId, downloadedTint)
+            DownloadedBadge(
+                song.videoId,
+                downloadedTint,
+                icon = SfIcons.DownloadFill,
+            )
         }
         RowMoreButton(onClick = onLongPress, tint = palette.onBackgroundVariant)
     }
@@ -3461,7 +3399,11 @@ private fun SuggestedSongRow(
             )
         }
         if (downloadedTint != null) {
-            DownloadedBadge(song.videoId, downloadedTint)
+            DownloadedBadge(
+                song.videoId,
+                downloadedTint,
+                icon = SfIcons.DownloadFill,
+            )
         }
         Spacer(Modifier.width(8.dp))
         Box(
@@ -3828,44 +3770,3 @@ private fun List<Song>.playtime(): String? {
     }
 }
 
-/**
- * O anel de progresso do download do álbum.
- *
- * O valor chega em degraus: uma faixa por vez, mais a fração da faixa que está
- * rodando. Sem animação o arco salta a cada faixa concluída e lê como
- * travamento, não como progresso, então ele persegue o valor com um tween e
- * ponta arredondada. O quadrado de parar fica dentro do anel; quem recebe o
- * toque é o Box de 44dp do cabeçalho, que já chama onCancelAlbumDownload.
- */
-@Composable
-private fun AlbumDownloadRing(
-    fraction: Float?,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val target = (fraction ?: 0f).coerceIn(0f, 1f)
-    // Nunca zero absoluto: um anel parado no nada lê como travado, e o primeiro
-    // traço já lê como começando.
-    val swept by animateFloatAsState(
-        targetValue = target.coerceAtLeast(0.02f),
-        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
-        label = "albumDownloadRing",
-    )
-    Box(modifier, contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            progress = { swept },
-            modifier = Modifier.fillMaxSize(),
-            color = color,
-            trackColor = color.copy(alpha = 0.22f),
-            strokeWidth = 2.5.dp,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-        )
-        Icon(
-            imageVector = Icons.Rounded.Stop,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(14.dp),
-        )
-    }
-}

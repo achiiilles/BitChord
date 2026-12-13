@@ -122,6 +122,12 @@ fun BrowseActionsMenu(
     onOpen: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
     /**
+     * Calls off a download already running for this release, the way the
+     * release header's own button does. Null leaves the tile reporting progress
+     * without answering taps.
+     */
+    onCancelDownload: (() -> Unit)? = null,
+    /**
      * Shares the release's own YouTube Music link — the album/playlist
      * counterpart to a track's own Share tile in [SongActionsMenu]. Null for
      * anything with no such link to share: an artist card, or a page built
@@ -211,26 +217,36 @@ fun BrowseActionsMenu(
                     }
                     val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
 
-                    IosMenuQuickAction(
-                        icon = when {
-                            waiting -> SfIcons.Clock
-                            downloaded -> SfIcons.Downloaded
-                            else -> SfIcons.Download
+                    val downloadAction = rememberDownloadAction(
+                        // No "loading" state here: off a card the tracks are
+                        // not in hand yet, and tapping is what fetches them.
+                        state = when {
+                            waiting -> DOWNLOAD_STATE_PROGRESS
+                            downloaded -> DOWNLOAD_STATE_DOWNLOADED
+                            else -> DOWNLOAD_STATE_DOWNLOAD
                         },
-                        label = stringResource(
-                            when {
-                                waiting -> R.string.downloading
-                                downloaded -> R.string.downloaded
-                                else -> R.string.download
-                            },
-                        ),
-                        // Once the album is complete the slot reports the
-                        // state instead of acting: a button that only
-                        // re-asks for the same download teaches the menu to
-                        // be ignored. Deleting lives at the tail, below.
-                        enabled = onDownloadAll != null && !downloaded && !waiting,
-                        onClick = { onDownloadAll?.invoke() },
+                        title = target.title,
+                        downloadLabel = stringResource(R.string.download),
+                        resetKey = target.browseId,
+                        onDownload = onDownloadAll,
+                        onCancel = onCancelDownload,
+                        onRemove = onDeleteDownload,
                     )
+                    IosMenuQuickAction(
+                        label = downloadAction.label,
+                        enabled = downloadAction.enabled,
+                        onClick = downloadAction.onClick,
+                    ) { color ->
+                        DownloadGlyph(
+                            action = downloadAction,
+                            tint = color,
+                            activeTint = color,
+                            size = 23.dp,
+                            // A destructive question keeps the red it had as a
+                            // row before it became a glyph.
+                            armedTint = MaterialTheme.colorScheme.error,
+                        )
+                    }
 
                     IosMenuQuickAction(
                         icon = SfIcons.Radio,
@@ -267,20 +283,6 @@ fun BrowseActionsMenu(
                 IosMenuSeparator()
                 onShare?.let {
                     ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
-                }
-                if (onDeleteDownload != null) {
-                    if (confirmingDeleteDownload) {
-                        ActionRow(
-                            icon = SfIcons.Trash,
-                            label = stringResource(R.string.delete_download_confirmation, target.title),
-                            tint = MaterialTheme.colorScheme.error,
-                            onClick = onDeleteDownload,
-                        )
-                    } else {
-                        ActionRow(SfIcons.Trash, stringResource(R.string.delete_download)) {
-                            confirmingDeleteDownload = true
-                        }
-                    }
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {

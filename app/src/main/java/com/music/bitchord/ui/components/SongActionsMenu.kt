@@ -653,16 +653,6 @@ private fun RowScope.SongDownloadTile(
         onDispose { Downloads.dismissFailure(song.videoId) }
     }
 
-    // Two taps: the first arms the bin, the second deletes. The arming
-    // lets go of itself after three seconds, and closes with the menu.
-    var armed by remember(song.videoId) { mutableStateOf(false) }
-    LaunchedEffect(armed, song.videoId) {
-        if (armed) {
-            delay(3_000)
-            armed = false
-        }
-    }
-
     val error = MaterialTheme.colorScheme.error
     when (val state = active[song.videoId]) {
         is DownloadState.Queued -> IosMenuQuickAction(
@@ -685,27 +675,28 @@ private fun RowScope.SongDownloadTile(
         )
 
         null -> if (file != null) {
+            val remove = rememberDownloadAction(
+                // The tile already knows the file is there: this is the
+                // downloaded state, not a guess.
+                state = DOWNLOAD_STATE_DOWNLOADED,
+                title = song.title,
+                downloadLabel = stringResource(R.string.download),
+                resetKey = song.videoId,
+                onDownload = onDownload,
+                onCancel = null,
+                onRemove = { scope.launch { Downloads.delete(context, song.videoId) } },
+            )
             IosMenuQuickAction(
-                label = if (armed) {
-                    stringResource(R.string.delete_confirm_short)
-                } else {
-                    stringResource(R.string.downloaded)
-                },
-                tint = if (armed) error else palette.accent,
-                onClick = {
-                    if (armed) {
-                        armed = false
-                        scope.launch { Downloads.delete(context, song.videoId) }
-                    } else {
-                        armed = true
-                    }
-                },
+                label = remove.label,
+                enabled = remove.enabled,
+                onClick = remove.onClick,
             ) { color ->
-                Icon(
-                    imageVector = if (armed) SfIcons.Trash else SfIcons.DownloadFill,
-                    contentDescription = null,
+                DownloadGlyph(
+                    action = remove,
                     tint = color,
-                    modifier = Modifier.size(23.dp),
+                    activeTint = palette.accent,
+                    size = 23.dp,
+                    armedTint = MaterialTheme.colorScheme.error,
                 )
             }
         } else {
