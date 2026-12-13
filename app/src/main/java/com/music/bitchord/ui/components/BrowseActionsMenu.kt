@@ -222,14 +222,14 @@ fun BrowseActionsMenu(
                 .verticalScroll(rememberScrollState()),
         ) {
             if (useAlbumHeaderLayout) {
+                // Ordered by how the menu is actually used, top first: the
+                // quick row holds the frequent, reversible verbs for this
+                // album (save, download, mix); below it the listening
+                // intent (play, shuffle, next, queue), then organising
+                // (playlists), then the tail — share, the rare customise,
+                // and the one destructive row alone at the end, where a
+                // reaching thumb cannot land on it by mistake.
                 IosMenuQuickActions {
-                    IosMenuQuickAction(
-                        icon = SfIcons.Radio,
-                        label = stringResource(R.string.create_mix),
-                        enabled = onCreateMix != null,
-                        onClick = { onCreateMix?.invoke() },
-                    )
-
                     IosMenuQuickAction(
                         icon = if (librarySaved == true) SfIcons.StarFill else SfIcons.Star,
                         label = stringResource(
@@ -266,10 +266,35 @@ fun BrowseActionsMenu(
                                 else -> R.string.download
                             },
                         ),
-                        enabled = onDownloadAll != null,
+                        // Once the album is complete the slot reports the
+                        // state instead of acting: a button that only
+                        // re-asks for the same download teaches the menu to
+                        // be ignored. Deleting lives at the tail, below.
+                        enabled = onDownloadAll != null && !downloaded && !waiting,
                         onClick = { onDownloadAll?.invoke() },
                     )
+
+                    IosMenuQuickAction(
+                        icon = SfIcons.Radio,
+                        label = stringResource(R.string.create_mix),
+                        enabled = onCreateMix != null,
+                        onClick = { onCreateMix?.invoke() },
+                    )
                 }
+
+                IosMenuSeparator()
+                onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
+                onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+                ActionRow(
+                    SfIcons.PlayNext,
+                    stringResource(R.string.play_next),
+                    onClick = onPlayNext,
+                )
+                ActionRow(
+                    SfIcons.PlayLast,
+                    stringResource(R.string.add_to_queue),
+                    onClick = onAddToQueue,
+                )
 
                 IosMenuSeparator()
                 onAddToPlaylists?.let {
@@ -279,13 +304,31 @@ fun BrowseActionsMenu(
                         onClick = it,
                     )
                 }
+
                 IosMenuSeparator()
+                onShare?.let {
+                    ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
+                }
                 onAddAlbumLogo?.let {
                     ActionRow(
                         SfIcons.Pencil,
                         stringResource(R.string.album_customize),
                         onClick = { customizingAlbum = true },
                     )
+                }
+                if (onDeleteDownload != null) {
+                    if (confirmingDeleteDownload) {
+                        ActionRow(
+                            icon = SfIcons.Trash,
+                            label = stringResource(R.string.delete_download_confirmation, target.title),
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = onDeleteDownload,
+                        )
+                    } else {
+                        ActionRow(SfIcons.Trash, stringResource(R.string.delete_download)) {
+                            confirmingDeleteDownload = true
+                        }
+                    }
                 }
             } else if (!target.fromCard) {
                 onAddAlbumLogo?.let {
@@ -310,8 +353,12 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
-            onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            onPlay?.takeUnless { useAlbumHeaderLayout }?.let {
+                ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it)
+            }
+            onShuffle?.takeUnless { useAlbumHeaderLayout }?.let {
+                ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it)
+            }
             onCreateMix?.takeUnless { useAlbumHeaderLayout }?.let {
                 ActionRow(
                     SfIcons.Radio,
@@ -328,16 +375,18 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            ActionRow(
-                SfIcons.PlayNext,
-                stringResource(R.string.play_next),
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                SfIcons.PlayLast,
-                stringResource(R.string.add_to_queue),
-                onClick = onAddToQueue,
-            )
+            if (!useAlbumHeaderLayout) {
+                ActionRow(
+                    SfIcons.PlayNext,
+                    stringResource(R.string.play_next),
+                    onClick = onPlayNext,
+                )
+                ActionRow(
+                    SfIcons.PlayLast,
+                    stringResource(R.string.add_to_queue),
+                    onClick = onAddToQueue,
+                )
+            }
             onDownloadAll?.takeUnless { useAlbumHeaderLayout }?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
@@ -386,7 +435,7 @@ fun BrowseActionsMenu(
                     onClick = it,
                 )
             }
-            onShare?.let {
+            onShare?.takeUnless { useAlbumHeaderLayout }?.let {
                 ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
             }
             onTogglePin?.let {
@@ -420,7 +469,7 @@ fun BrowseActionsMenu(
                     ActionRow(SfIcons.Trash, stringResource(R.string.delete_playlist)) { confirmingDelete = true }
                 }
             }
-            if (onDeleteDownload != null) {
+            if (onDeleteDownload != null && !useAlbumHeaderLayout) {
                 if (confirmingDeleteDownload) {
                     ActionRow(
                         icon = SfIcons.Trash,
