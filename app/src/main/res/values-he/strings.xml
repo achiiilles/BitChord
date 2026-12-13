@@ -1650,4 +1650,8 @@
     <string name="video_choice_suggested_results">הצעות אוטומטיות</string>
     <string name="video_choice_no_manual_results">לא נמצאו סרטונים בחיפוש הזה</string>
     <string name="video_choice_search_failed">לא ניתן לטעון את תוצאות החיפוש. נסו שוב.</string>
+    <string name="video_choice_link_tag">הדבקת קישור</string>
+    <string name="video_choice_link_hint">הדביקו או הקלידו קישור לסרטון YouTube</string>
+    <string name="video_choice_link_preview">תצוגה מקדימה של הקישור</string>
+    <string name="video_choice_more_results">טעינת תוצאות נוספות</string>
 </resources>

@@ -1523,4 +1523,8 @@
     <string name="album_logo_editor_title">Adjust album logo</string>
     <string name="album_logo_scale">Size</string>
     <string name="album_logo_auto">Automatic fit</string>
+    <string name="video_choice_link_tag">Paste link</string>
+    <string name="video_choice_link_hint">Paste or type a YouTube video link</string>
+    <string name="video_choice_link_preview">Link preview</string>
+    <string name="video_choice_more_results">Load more</string>
 </resources>

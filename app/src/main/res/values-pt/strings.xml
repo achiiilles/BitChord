@@ -1654,4 +1654,8 @@
     <string name="album_logo_editor_title">Ajustar logo do álbum</string>
     <string name="album_logo_scale">Tamanho</string>
     <string name="album_logo_auto">Ajuste automático</string>
+    <string name="video_choice_link_tag">Colar link</string>
+    <string name="video_choice_link_hint">Cole ou digite o link de um vídeo do YouTube</string>
+    <string name="video_choice_link_preview">Prévia do link</string>
+    <string name="video_choice_more_results">Carregar mais</string>
 </resources>

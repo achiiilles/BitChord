@@ -1612,4 +1612,8 @@
     <string name="video_choice_suggested_results">自動のおすすめ</string>
     <string name="video_choice_no_manual_results">この検索では動画が見つかりませんでした</string>
     <string name="video_choice_search_failed">検索を読み込めませんでした。もう一度お試しください。</string>
+    <string name="video_choice_link_tag">リンクを貼り付け</string>
+    <string name="video_choice_link_hint">YouTube 動画のリンクを貼り付けるか入力</string>
+    <string name="video_choice_link_preview">リンクのプレビュー</string>
+    <string name="video_choice_more_results">さらに読み込む</string>
 </resources>

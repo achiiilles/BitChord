@@ -1597,4 +1597,8 @@
     <string name="video_choice_suggested_results">Otomatik öneriler</string>
     <string name="video_choice_no_manual_results">Bu aramada video bulunamadı</string>
     <string name="video_choice_search_failed">Arama yüklenemedi. Yeniden deneyin.</string>
+    <string name="video_choice_link_tag">Bağlantıyı yapıştır</string>
+    <string name="video_choice_link_hint">Bir YouTube video bağlantısı yapıştırın veya yazın</string>
+    <string name="video_choice_link_preview">Bağlantı önizlemesi</string>
+    <string name="video_choice_more_results">Daha fazla yükle</string>
 </resources>

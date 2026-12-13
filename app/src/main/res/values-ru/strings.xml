@@ -1684,4 +1684,8 @@
     <string name="video_choice_suggested_results">Автоматические предложения</string>
     <string name="video_choice_no_manual_results">По этому запросу видео не найдены</string>
     <string name="video_choice_search_failed">Не удалось загрузить результаты. Попробуйте ещё раз.</string>
+    <string name="video_choice_link_tag">Вставить ссылку</string>
+    <string name="video_choice_link_hint">Вставьте или введите ссылку на видео YouTube</string>
+    <string name="video_choice_link_preview">Предпросмотр ссылки</string>
+    <string name="video_choice_more_results">Загрузить ещё</string>
 </resources>

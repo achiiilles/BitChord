@@ -1640,4 +1640,8 @@
     <string name="video_choice_suggested_results">स्वचालित सुझाव</string>
     <string name="video_choice_no_manual_results">इस खोज के लिए कोई वीडियो नहीं मिला</string>
     <string name="video_choice_search_failed">यह खोज लोड नहीं हो सकी। फिर से कोशिश करें।</string>
+    <string name="video_choice_link_tag">लिंक चिपकाएँ</string>
+    <string name="video_choice_link_hint">YouTube वीडियो लिंक चिपकाएँ या लिखें</string>
+    <string name="video_choice_link_preview">लिंक का पूर्वावलोकन</string>
+    <string name="video_choice_more_results">और लोड करें</string>
 </resources>

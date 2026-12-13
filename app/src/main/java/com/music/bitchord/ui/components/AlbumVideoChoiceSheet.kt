@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,20 +14,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,109 +46,168 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
-import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.ManualVideoChoices
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.Normalizer
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
-import kotlin.math.abs
 
-/**
- * Seletor de videoclipes usado somente quando a escolha vem da página de álbum.
- * O Dialog genérico do player permanece em VideoChoiceDialog.kt.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbumVideoChoiceSheet(
     song: Song,
+    albumBackground: Color,
     onDismiss: () -> Unit,
     onAuto: () -> Unit,
     onNone: () -> Unit,
     onPick: (Song) -> Unit,
 ) {
-    val candidates by produceState<List<Song>?>(null, song.videoId) {
-        value = YtMusicRepository.videoCandidates(song)
+    val automaticCandidates by produceState<List<Song>?>(null, song.videoId) {
+        value = try {
+            YtMusicRepository.videoCandidates(song)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
     val hasChoice = ManualVideoChoices.hasChoice(song.videoId)
     val chosenId = ManualVideoChoices.choiceFor(song.videoId)?.videoId
     val onSurface = MaterialTheme.colorScheme.onSurface
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-
-    var searchText by remember(song.videoId) {
-        mutableStateOf(
-            listOf(song.title, song.artist)
-                .filter { it.isNotBlank() }
-                .joinToString(" "),
-        )
-    }
-    var submittedQuery by remember(song.videoId) { mutableStateOf<String?>(null) }
-    var manualCandidates by remember(song.videoId) { mutableStateOf<List<Song>>(emptyList()) }
-    var manualSearchStarted by remember(song.videoId) { mutableStateOf(false) }
-    var manualSearchLoading by remember(song.videoId) { mutableStateOf(false) }
-    var manualSearchFailed by remember(song.videoId) { mutableStateOf(false) }
-
-    val searchScope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    val submitManualSearch: () -> Unit = {
-        val query = searchText.trim()
-        if (query.isNotEmpty() && !manualSearchLoading) {
-            submittedQuery = query
-            manualCandidates = emptyList()
-            manualSearchStarted = true
-            manualSearchLoading = true
-            manualSearchFailed = false
+    var linkMode by remember(song.videoId) { mutableStateOf(false) }
+    var searchText by remember(song.videoId) {
+        mutableStateOf(listOf(song.title, song.artist).filter(String::isNotBlank).joinToString(" "))
+    }
+    var submittedQuery by remember(song.videoId) { mutableStateOf("") }
+    var manualRows by remember(song.videoId) { mutableStateOf(emptyList<Song>()) }
+    var manualStarted by remember(song.videoId) { mutableStateOf(false) }
+    var manualLoading by remember(song.videoId) { mutableStateOf(false) }
+    var manualLoadingMore by remember(song.videoId) { mutableStateOf(false) }
+    var manualFailed by remember(song.videoId) { mutableStateOf(false) }
+    var continuation by remember(song.videoId) { mutableStateOf<String?>(null) }
+    var linkPreview by remember(song.videoId) { mutableStateOf<Song?>(null) }
+    var linkLoading by remember(song.videoId) { mutableStateOf(false) }
+    var linkFailed by remember(song.videoId) { mutableStateOf(false) }
 
-            searchScope.launch {
-                try {
-                    YtMusicRepository.search(query, SearchFilter.VIDEOS).fold(
-                        onSuccess = { rows ->
-                            manualCandidates = rows
-                                .mapNotNull(::videoSongFromSearchResult)
-                                .distinctBy { it.videoId }
-                        },
-                        onFailure = {
-                            manualSearchFailed = true
-                        },
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    manualSearchFailed = true
-                } finally {
-                    manualSearchLoading = false
+    val runSearchOrLink: () -> Unit = {
+        val input = searchText.trim()
+        if (input.isNotEmpty() && !manualLoading && !linkLoading) {
+            focusManager.clearFocus()
+            if (linkMode) {
+                linkPreview = null
+                linkFailed = false
+                linkLoading = true
+                scope.launch {
+                    try {
+                        linkPreview = youtubeVideoPreview(input)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        linkFailed = true
+                    } finally {
+                        linkLoading = false
+                    }
+                }
+            } else {
+                submittedQuery = input
+                manualRows = emptyList()
+                continuation = null
+                manualStarted = true
+                manualFailed = false
+                manualLoading = true
+                scope.launch {
+                    try {
+                        YtMusicRepository.searchPage(input, SearchFilter.VIDEOS).fold(
+                            onSuccess = { page ->
+                                manualRows = songsFromVideoSearch(page.rows)
+                                continuation = page.continuation
+                            },
+                            onFailure = { manualFailed = true },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        manualFailed = true
+                    } finally {
+                        manualLoading = false
+                    }
                 }
             }
         }
     }
 
+    val loadMore: () -> Unit = {
+        val token = continuation
+        if (token != null && !manualLoadingMore) {
+            manualLoadingMore = true
+            manualFailed = false
+            scope.launch {
+                try {
+                    YtMusicRepository.searchContinuation(token, SearchFilter.VIDEOS).fold(
+                        onSuccess = { page ->
+                            manualRows = (manualRows + songsFromVideoSearch(page.rows)).distinctBy { it.videoId }
+                            continuation = page.continuation
+                        },
+                        onFailure = { manualFailed = true },
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    manualFailed = true
+                } finally {
+                    manualLoadingMore = false
+                }
+            }
+        }
+    }
+
+    val verifiedAutomatic = automaticCandidates?.let { rows ->
+        val target = TrackMatcher.targetOf(song)
+        rows.withIndex()
+            .mapNotNull { indexed ->
+                val candidate = indexed.value
+                if (!candidate.isVideo || !sharesLinkedArtistId(song, candidate)) return@mapNotNull null
+                val score = TrackMatcher.score(candidate, target) ?: return@mapNotNull null
+                Triple(indexed.index, candidate, score)
+            }
+            .sortedWith(compareByDescending<Triple<Int, Song, Int>> { it.third }.thenBy { it.first })
+            .map { it.second }
+            .distinctBy { it.videoId }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 28.dp,
-            topEnd = 28.dp,
-        ),
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = albumBackground,
         contentColor = onSurface,
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
@@ -152,172 +219,165 @@ internal fun AlbumVideoChoiceSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = stringResource(R.string.choose_music_video),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
                     color = onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = song.title,
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                    ),
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                     color = onSurface.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            ChoiceLine(
-                label = stringResource(R.string.video_choice_auto),
-                checked = !hasChoice,
-                onClick = onAuto,
-            )
-            ChoiceLine(
-                label = stringResource(R.string.video_choice_none),
-                checked = hasChoice && chosenId == null,
-                onClick = onNone,
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = searchText,
-                        onValueChange = { searchText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(stringResource(R.string.video_choice_search_hint))
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                submitManualSearch()
-                                focusManager.clearFocus()
-                            },
-                        ),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            submitManualSearch()
-                            focusManager.clearFocus()
-                        },
-                        enabled = searchText.isNotBlank() && !manualSearchLoading,
-                        modifier = Modifier.height(56.dp),
-                    ) {
-                        Text(stringResource(R.string.video_choice_search_button))
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.video_choice_search_description),
-                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = onSurface.copy(alpha = 0.62f),
+                ChoiceTag(
+                    label = stringResource(R.string.video_choice_auto),
+                    checked = !hasChoice && !linkMode,
+                    onSurface = onSurface,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAuto,
+                )
+                ChoiceTag(
+                    label = stringResource(R.string.video_choice_none),
+                    checked = hasChoice && chosenId == null,
+                    onSurface = onSurface,
+                    modifier = Modifier.weight(1f),
+                    onClick = onNone,
+                )
+                ChoiceTag(
+                    label = stringResource(R.string.video_choice_link_tag),
+                    checked = linkMode,
+                    onSurface = onSurface,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        linkMode = !linkMode
+                        linkPreview = null
+                        linkFailed = false
+                        searchText = if (linkMode) "" else listOf(song.title, song.artist)
+                            .filter(String::isNotBlank).joinToString(" ")
+                    },
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                shape = RoundedCornerShape(26.dp),
+                placeholder = {
+                    Text(
+                        stringResource(if (linkMode) R.string.video_choice_link_hint else R.string.video_choice_search_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(
+                        onClick = runSearchOrLink,
+                        enabled = searchText.isNotBlank() && !manualLoading && !linkLoading,
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search))
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (linkMode) KeyboardType.Uri else KeyboardType.Text,
+                    imeAction = if (linkMode) ImeAction.Go else ImeAction.Search,
+                ),
+                keyboardActions = KeyboardActions(
+                    onSearch = { runSearchOrLink() },
+                    onGo = { runSearchOrLink() },
+                ),
+            )
 
+            HorizontalDivider(color = onSurface.copy(alpha = 0.12f))
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 18.dp),
             ) {
-                if (manualSearchStarted) {
-                    item(key = "manual-results-title") {
+                if (manualStarted) {
+                    item(key = "manual-heading") {
                         ResultsHeading(
-                            text = stringResource(
-                                R.string.video_choice_manual_results,
-                                submittedQuery.orEmpty(),
-                            ),
+                            stringResource(R.string.video_choice_manual_results, submittedQuery),
+                            onSurface,
                         )
                     }
                     when {
-                        manualSearchLoading -> item(key = "manual-results-loading") {
-                            LoadingResults(onSurface = onSurface)
+                        manualLoading -> item(key = "manual-loading") { LoadingResults(onSurface) }
+                        manualFailed && manualRows.isEmpty() -> item(key = "manual-error") {
+                            EmptyResults(stringResource(R.string.failed), onSurface)
                         }
-                        manualSearchFailed -> item(key = "manual-results-error") {
-                            EmptyResults(
-                                text = stringResource(R.string.video_choice_search_failed),
-                                onSurface = onSurface,
-                            )
+                        manualRows.isEmpty() -> item(key = "manual-empty") {
+                            EmptyResults(stringResource(R.string.video_choice_no_manual_results), onSurface)
                         }
-                        manualCandidates.isEmpty() -> item(key = "manual-results-empty") {
-                            EmptyResults(
-                                text = stringResource(R.string.video_choice_no_manual_results),
-                                onSurface = onSurface,
-                            )
-                        }
-                        else -> items(
-                            items = rankVideoCandidates(manualCandidates, song),
-                            key = { "manual-${it.videoId}" },
-                        ) { candidate ->
-                            VideoCandidateRow(
-                                candidate = candidate,
-                                selected = candidate.videoId == chosenId,
-                                onPick = { onPick(candidate) },
-                            )
+                        else -> items(manualRows, key = { "manual-${it.videoId}" }) { candidate ->
+                            VideoCandidateRow(candidate, candidate.videoId == chosenId) { onPick(candidate) }
                         }
                     }
-                    item(key = "manual-results-divider") {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(top = 8.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
+                    if (manualRows.isNotEmpty() && continuation != null) {
+                        item(key = "manual-more") {
+                            TextButton(onClick = loadMore, enabled = !manualLoadingMore) {
+                                if (manualLoadingMore) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.size(8.dp))
+                                }
+                                Text(stringResource(R.string.video_choice_more_results))
+                            }
+                        }
+                    }
+                    if (manualFailed && manualRows.isNotEmpty()) {
+                        item(key = "manual-more-error") {
+                            EmptyResults(stringResource(R.string.failed), onSurface)
+                        }
+                    }
+                    HorizontalDivider()
+                }
+
+                if (linkMode) {
+                    if (linkLoading) item(key = "link-loading") { LoadingResults(onSurface) }
+                    if (linkFailed) item(key = "link-error") {
+                        EmptyResults(stringResource(R.string.failed), onSurface)
+                    }
+                    linkPreview?.let { preview ->
+                        item(key = "link-heading") {
+                            ResultsHeading(stringResource(R.string.video_choice_link_preview), onSurface)
+                        }
+                        item(key = "link-preview-${preview.videoId}") {
+                            VideoCandidateRow(preview, preview.videoId == chosenId) { onPick(preview) }
+                        }
                     }
                 }
 
-                item(key = "automatic-results-title") {
-                    ResultsHeading(stringResource(R.string.video_choice_suggested_results))
+                item(key = "automatic-heading") {
+                    ResultsHeading(stringResource(R.string.video_choice_suggested_results), onSurface)
                 }
-                when (val list = candidates) {
-                    null -> item(key = "automatic-results-loading") {
-                        LoadingResults(onSurface = onSurface)
+                when {
+                    automaticCandidates == null -> item(key = "automatic-loading") { LoadingResults(onSurface) }
+                    verifiedAutomatic.isNullOrEmpty() -> item(key = "automatic-empty") {
+                        EmptyResults(stringResource(R.string.no_video_candidates), onSurface)
                     }
-                    else -> {
-                        val ranked = rankVideoCandidates(list, song)
-                        if (ranked.isEmpty()) {
-                            item(key = "automatic-results-empty") {
-                                EmptyResults(
-                                    text = stringResource(R.string.no_video_candidates),
-                                    onSurface = onSurface,
-                                )
-                            }
-                        } else {
-                            items(
-                                items = ranked,
-                                key = { "automatic-${it.videoId}" },
-                            ) { candidate ->
-                                VideoCandidateRow(
-                                    candidate = candidate,
-                                    selected = candidate.videoId == chosenId,
-                                    onPick = { onPick(candidate) },
-                                )
-                            }
-                        }
+                    else -> items(verifiedAutomatic, key = { "automatic-${it.videoId}" }) { candidate ->
+                        VideoCandidateRow(candidate, candidate.videoId == chosenId) { onPick(candidate) }
                     }
                 }
             }
@@ -326,54 +386,71 @@ internal fun AlbumVideoChoiceSheet(
 }
 
 @Composable
-private fun ResultsHeading(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.W600),
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-}
-
-@Composable
-private fun LoadingResults(onSurface: androidx.compose.ui.graphics.Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(112.dp),
-        contentAlignment = Alignment.Center,
+private fun ChoiceTag(
+    label: String,
+    checked: Boolean,
+    onSurface: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(onSurface.copy(alpha = if (checked) 0.16f else 0.07f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(color = onSurface.copy(alpha = 0.65f))
+        if (checked) {
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = onSurface, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.size(3.dp))
+        }
+        Text(
+            text = label,
+            color = onSurface,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun EmptyResults(
-    text: String,
-    onSurface: androidx.compose.ui.graphics.Color,
-) {
+private fun ResultsHeading(text: String, onSurface: Color) {
     Text(
         text = text,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = onSurface.copy(alpha = 0.68f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.W600),
+        color = onSurface,
     )
 }
 
 @Composable
-private fun VideoCandidateRow(
-    candidate: Song,
-    selected: Boolean,
-    onPick: () -> Unit,
-) {
+private fun LoadingResults(onSurface: Color) {
+    Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = onSurface.copy(alpha = 0.7f))
+    }
+}
+
+@Composable
+private fun EmptyResults(text: String, onSurface: Color) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = onSurface.copy(alpha = 0.7f),
+    )
+}
+
+@Composable
+private fun VideoCandidateRow(candidate: Song, selected: Boolean, onPick: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -382,30 +459,27 @@ private fun VideoCandidateRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(width = 112.dp, height = 63.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(onSurface.copy(alpha = 0.08f)),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.size(11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = candidate.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                ),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
                 color = onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = listOf(candidate.artist, candidate.durationText)
-                .filter { !it.isNullOrBlank() }
+            val metadata = listOf(candidate.artist, candidate.durationText)
+                .filterNot { it.isNullOrBlank() }
                 .joinToString(" • ")
-            if (meta.isNotBlank()) {
+            if (metadata.isNotBlank()) {
                 Text(
-                    text = meta,
+                    text = metadata,
                     modifier = Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                    color = onSurface.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = onSurface.copy(alpha = 0.65f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -413,139 +487,79 @@ private fun VideoCandidateRow(
         }
         if (selected) {
             Icon(
-                imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
+                Icons.Rounded.Check,
                 contentDescription = null,
                 tint = onSurface,
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .size(20.dp),
+                modifier = Modifier.padding(start = 8.dp).size(20.dp),
             )
         }
     }
 }
 
-/**
- * Ordena sem filtrar. O TrackMatcher só coloca as correspondências estritas
- * primeiro; todas as outras continuam visíveis. A pontuação aproximada usa
- * palavras do título e do artista, e a duração só ajuda quando ambos os lados
- * informam esse dado. Empates mantêm a ordem que veio do serviço.
- */
-private fun rankVideoCandidates(candidates: List<Song>, targetSong: Song): List<Song> {
-    val target = TrackMatcher.targetOf(targetSong)
-    val wantedTitle = videoMatchTokens(targetSong.title)
-    val wantedArtist = videoMatchTokens(targetSong.artist)
-    val normalizedArtist = normalizeVideoMatch(targetSong.artist)
-    val wantedSeconds = TrackMatcher.secondsOf(targetSong.durationText)
+private fun songsFromVideoSearch(rows: List<SearchResult>): List<Song> = rows.mapNotNull { result ->
+    when (result) {
+        is SearchResult.TopTrack -> result.song
+        is SearchResult.Track -> result.song
+        is SearchResult.Browse -> null
+    }
+}.distinctBy { it.videoId }
 
-    return candidates.withIndex()
-        .sortedWith(
-            compareByDescending<IndexedValue<Song>> { indexed ->
-                val candidate = indexed.value
-                val strictScore = TrackMatcher.score(candidate, target) ?: 0
-
-                val candidateTitle = videoMatchTokens(candidate.title)
-                    .filterNot { it in VIDEO_TITLE_FILLER }
-                    .toSet()
-                val titleOverlap = wantedTitle.intersect(candidateTitle).size
-                val titleCoverage = if (wantedTitle.isEmpty()) {
-                    0.0
-                } else {
-                    titleOverlap.toDouble() / wantedTitle.size
-                }
-                val titleScore = when {
-                    wantedTitle.isEmpty() -> 0
-                    candidateTitle == wantedTitle -> 1000
-                    candidateTitle.containsAll(wantedTitle) -> 900
-                    titleCoverage >= 0.8 -> 700
-                    titleCoverage >= 0.5 -> 450
-                    titleCoverage > 0.0 -> 180
-                    else -> 0
-                }
-
-                val candidateArtistText = normalizeVideoMatch(candidate.artist)
-                val candidateArtist = videoMatchTokens(candidate.artist).toSet()
-                val artistOverlap = wantedArtist.intersect(candidateArtist).size
-                val artistCoverage = if (wantedArtist.isEmpty()) {
-                    0.0
-                } else {
-                    artistOverlap.toDouble() / wantedArtist.size
-                }
-                val artistInTitle = wantedArtist.isNotEmpty() && candidateTitle.containsAll(wantedArtist)
-                val artistScore = when {
-                    wantedArtist.isEmpty() -> 0
-                    candidateArtistText == normalizedArtist -> 300
-                    artistInTitle -> 240
-                    artistCoverage >= 0.8 -> 200
-                    artistCoverage >= 0.5 -> 120
-                    artistCoverage > 0.0 -> 40
-                    else -> 0
-                }
-
-                val candidateSeconds = TrackMatcher.secondsOf(candidate.durationText)
-                val durationScore = if (wantedSeconds == null || candidateSeconds == null) {
-                    0
-                } else {
-                    when (abs(wantedSeconds - candidateSeconds)) {
-                        in 0..3 -> 40
-                        in 4..10 -> 25
-                        in 11..30 -> 10
-                        else -> 0
-                    }
-                }
-
-                strictScore * 10_000 + titleScore * 10 + artistScore * 10 + durationScore
-            }.thenBy { it.index },
-        )
-        .map { it.value }
+private fun sharesLinkedArtistId(track: Song, candidate: Song): Boolean {
+    val trackIds = buildSet {
+        track.artistId?.takeIf(String::isNotBlank)?.let(::add)
+        track.artists.mapNotNullTo(this) { it.browseId?.takeIf(String::isNotBlank) }
+    }
+    if (trackIds.isEmpty()) return false
+    val candidateIds = buildSet {
+        candidate.artistId?.takeIf(String::isNotBlank)?.let(::add)
+        candidate.artists.mapNotNullTo(this) { it.browseId?.takeIf(String::isNotBlank) }
+    }
+    return candidateIds.any(trackIds::contains)
 }
 
-private fun videoSongFromSearchResult(result: SearchResult): Song? = when (result) {
-    is SearchResult.TopTrack -> result.song
-    is SearchResult.Track -> result.song
-    is SearchResult.Browse -> null
-}
-
-private fun videoMatchTokens(text: String): Set<String> =
-    normalizeVideoMatch(text)
-        .split(Regex("[^\\p{L}\\p{N}]+"))
-        .filter { it.isNotBlank() }
-        .toSet()
-
-private fun normalizeVideoMatch(text: String): String =
-    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .trim()
-
-private val VIDEO_TITLE_FILLER = setOf(
-    "official", "video", "music", "clip", "videoclipe", "mv", "hd", "uhd", "4k",
-    "lyrics", "lyric", "letra", "legendado", "subtitle", "subtitles", "audio", "full",
-)
-
-@Composable
-private fun ChoiceLine(label: String, checked: Boolean, onClick: () -> Unit) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-            color = onSurface,
-            modifier = Modifier.weight(1f),
+private suspend fun youtubeVideoPreview(rawUrl: String): Song = withContext(Dispatchers.IO) {
+    val id = youtubeVideoId(rawUrl) ?: error("Unsupported YouTube video URL")
+    val canonicalUrl = "https://www.youtube.com/watch?v=$id"
+    val encodedUrl = URLEncoder.encode(canonicalUrl, Charsets.UTF_8.name())
+    val connection = (URL("https://www.youtube.com/oembed?url=$encodedUrl&format=json")
+        .openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10_000
+        readTimeout = 10_000
+    }
+    try {
+        if (connection.responseCode !in 200..299) error("YouTube did not return a preview")
+        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val json = JSONObject(body)
+        val title = json.optString("title").takeIf { it.isNotBlank() }
+            ?: error("YouTube preview has no title")
+        Song(
+            videoId = id,
+            title = title,
+            artist = json.optString("author_name"),
+            thumbnailUrl = json.optString("thumbnail_url").takeIf { it.isNotBlank() },
+            isVideo = true,
         )
-        if (checked) {
-            Icon(
-                imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
-                contentDescription = null,
-                tint = onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+    } finally {
+        connection.disconnect()
     }
 }
+
+private fun youtubeVideoId(rawUrl: String): String? {
+    val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return null
+    if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("https", "http")) return null
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+    val parts = uri.pathSegments
+    val candidate = when (host) {
+        "youtu.be", "www.youtu.be" -> parts.firstOrNull()
+        "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com" -> when {
+            parts.firstOrNull() == "watch" -> uri.getQueryParameter("v")
+            parts.size >= 2 && parts[0] in setOf("shorts", "embed", "live") -> parts[1]
+            else -> null
+        }
+        else -> null
+    }
+    return candidate?.takeIf { YOUTUBE_VIDEO_ID.matches(it) }
+}
+
+private val YOUTUBE_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")

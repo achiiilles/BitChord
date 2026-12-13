@@ -1487,4 +1487,8 @@
     <string name="video_choice_suggested_results">자동 추천</string>
     <string name="video_choice_no_manual_results">검색 결과에서 동영상을 찾을 수 없습니다</string>
     <string name="video_choice_search_failed">검색 결과를 불러오지 못했습니다. 다시 시도하세요.</string>
+    <string name="video_choice_link_tag">링크 붙여넣기</string>
+    <string name="video_choice_link_hint">YouTube 동영상 링크를 붙여넣거나 입력하세요</string>
+    <string name="video_choice_link_preview">링크 미리보기</string>
+    <string name="video_choice_more_results">더 불러오기</string>
 </resources>

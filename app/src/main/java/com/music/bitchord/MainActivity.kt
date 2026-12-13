@@ -4906,6 +4906,7 @@ private fun BitChordApp(
             if (albumPageChoice) {
                 AlbumVideoChoiceSheet(
                     song = target,
+                    albumBackground = detailPalette.background,
                     onDismiss = dismissChoice,
                     onAuto = chooseAutomatic,
                     onNone = chooseNoClip,

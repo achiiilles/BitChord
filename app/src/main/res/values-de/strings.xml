@@ -1640,4 +1640,8 @@
     <string name="video_choice_suggested_results">Automatische Vorschläge</string>
     <string name="video_choice_no_manual_results">Keine Videos für diese Suche gefunden</string>
     <string name="video_choice_search_failed">Diese Suche konnte nicht geladen werden. Versuche es erneut.</string>
+    <string name="video_choice_link_tag">Link einfügen</string>
+    <string name="video_choice_link_hint">YouTube-Videolink einfügen oder eingeben</string>
+    <string name="video_choice_link_preview">Linkvorschau</string>
+    <string name="video_choice_more_results">Mehr laden</string>
 </resources>
