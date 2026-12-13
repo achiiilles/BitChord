@@ -1374,10 +1374,15 @@ private fun NovoCabecalhoAlbum(
                     mutableStateOf<Float?>(null)
                 }
 
+                // The logo gets to out-impose the generated title, but only
+                // so far: an uncapped full-width fit let a short logo claim
+                // several times the title's height. The cap keeps it bold
+                // without turning the header into the logo's own page.
                 val logoSlotHeight = logoAspectRatio
                     ?.takeIf { it.isFinite() && it > 0f }
                     ?.let { aspectRatio ->
-                        (maxWidth / aspectRatio).coerceAtLeast(titleSlotHeight)
+                        (maxWidth / aspectRatio)
+                            .coerceIn(titleSlotHeight, titleSlotHeight * 1.75f)
                     }
                     ?: titleSlotHeight
 
