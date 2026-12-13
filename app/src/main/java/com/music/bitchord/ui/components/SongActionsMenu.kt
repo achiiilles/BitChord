@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.ThumbDown
 import com.music.bitchord.data.ManualVideoChoices
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -241,7 +240,7 @@ fun SongActionsMenu(
                         // A thumb, not a broken heart: dislike is a steering
                         // signal, and the filled thumb in the accent tint
                         // reads as its active half of the like pair.
-                        icon = Icons.Rounded.ThumbDown,
+                        icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
                         label = stringResource(R.string.dislike),
                         tint = if (disliked) palette.accent else null,
                         onClick = onToggleDislike,

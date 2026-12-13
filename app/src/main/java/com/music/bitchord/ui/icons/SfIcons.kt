@@ -9,6 +9,7 @@ import com.composables.sfsymbols.SfSymbols
 import com.composables.sfsymbols.monochrome.SFApplewatch
 import com.composables.sfsymbols.monochrome.SFArchivebox
 import com.composables.sfsymbols.monochrome.SFArrowDownCircle
+import com.composables.sfsymbols.monochrome.SFArrowDownCircleFill
 import com.composables.sfsymbols.monochrome.SFArrowDownDocument
 import com.composables.sfsymbols.monochrome.SFArrowRightCircle
 import com.composables.sfsymbols.monochrome.SFArrowTrianglehead2Clockwise
@@ -44,6 +45,8 @@ import com.composables.sfsymbols.monochrome.SFGaugeWithDotsNeedle67percent
 import com.composables.sfsymbols.monochrome.SFGearshape
 import com.composables.sfsymbols.monochrome.SFGlobe
 import com.composables.sfsymbols.monochrome.SFHandTap
+import com.composables.sfsymbols.monochrome.SFHandThumbsdown
+import com.composables.sfsymbols.monochrome.SFHandThumbsdownFill
 import com.composables.sfsymbols.monochrome.SFHeadphones
 import com.composables.sfsymbols.monochrome.SFHeart
 import com.composables.sfsymbols.monochrome.SFHeartFill
@@ -75,6 +78,7 @@ import com.composables.sfsymbols.monochrome.SFPerson2BadgeGearshape
 import com.composables.sfsymbols.monochrome.SFPersonCropCircle
 import com.composables.sfsymbols.monochrome.SFPersonCropCircleBadgePlus
 import com.composables.sfsymbols.monochrome.SFPersonCropCircleFill
+import com.composables.sfsymbols.monochrome.SFPhotoStack
 import com.composables.sfsymbols.monochrome.SFPin
 import com.composables.sfsymbols.monochrome.SFPlay
 import com.composables.sfsymbols.monochrome.SFPlayCircle
@@ -94,6 +98,7 @@ import com.composables.sfsymbols.monochrome.SFSquareGrid2x2
 import com.composables.sfsymbols.monochrome.SFSquareStack
 import com.composables.sfsymbols.monochrome.SFStar
 import com.composables.sfsymbols.monochrome.SFStarFill
+import com.composables.sfsymbols.monochrome.SFStopCircle
 import com.composables.sfsymbols.monochrome.SFStopwatch
 import com.composables.sfsymbols.monochrome.SFSunMax
 import com.composables.sfsymbols.monochrome.SFTag
@@ -154,6 +159,8 @@ object SfIcons {
     val DeleteSweep: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTrash) }
     val Dns: ImageVector by lazy { bold(SfSymbols.Monochrome.SFServerRack) }
     val Download: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircle) }
+    val DownloadFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircleFill) }
+    val StopCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStopCircle) }
     val DragHandle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLine3Horizontal) }
     val Draw: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPencilTip) }
     val ErrorOutline: ImageVector by lazy { bold(SfSymbols.Monochrome.SFExclamationmarkCircle) }
@@ -185,6 +192,7 @@ object SfIcons {
     val Notes: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextAlignleft) }
     val Performance: ImageVector by lazy { bold(SfSymbols.Monochrome.SFGaugeWithDotsNeedle67percent) }
     val Person: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPerson) }
+    val PhotoStack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPhotoStack) }
     val PlayCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlayCircle) }
     val PlaylistPlay: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNoteList) }
     val RadioButtonChecked: ImageVector by lazy { bold(SfSymbols.Monochrome.SFRecordCircle) }
@@ -234,6 +242,8 @@ object SfIcons {
     val Sliders: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSliderHorizontal3) }
     val Star: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStar) }
     val StarFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStarFill) }
+    val ThumbsDown: ImageVector by lazy { bold(SfSymbols.Monochrome.SFHandThumbsdown) }
+    val ThumbsDownFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFHandThumbsdownFill) }
     val Trash: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTrash) }
     val Upgrade: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSparkles) }
     val Upload: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowUpCircle) }

@@ -200,13 +200,13 @@ fun BrowseActionsMenu(
                     Text(stringResource(R.string.back))
                 }
                 ActionRow(
-                    SfIcons.Pencil,
+                    SfIcons.PhotoStack,
                     stringResource(R.string.album_add_logo),
                     onClick = onAddAlbumLogo,
                 )
                 onEditAlbumLogo?.let { editLogo ->
                     ActionRow(
-                        SfIcons.Pencil,
+                        SfIcons.PhotoStack,
                         stringResource(R.string.album_edit_logo),
                         onClick = editLogo,
                     )
