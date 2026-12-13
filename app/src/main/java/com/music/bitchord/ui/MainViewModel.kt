@@ -3250,13 +3250,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshDetail(browseId: String) {
         if (_detailRefreshing.value) return
         val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
-        if (localPageState(browseId) != null) {
-            reloadLocalDetail(browseId)
-            return
-        }
         _detailRefreshing.value = true
         viewModelScope.launch {
             try {
+                if (localPageState(browseId) != null) {
+                    reloadLocalDetail(browseId)
+                    return@launch
+                }
                 YtMusicRepository.invalidateBrowsePage(browseId)
                 YtMusicRepository.browseSongs(browseId).fold(
                     onSuccess = { fetched ->
