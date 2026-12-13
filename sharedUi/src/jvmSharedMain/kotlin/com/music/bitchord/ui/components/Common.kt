@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -147,19 +148,27 @@ val ROW_DIVIDER_INSET = PAGE_GUTTER + 68.dp
 val TRACK_NUMBER_WIDTH = 24.dp
 
 /**
- * The album track column at the page gutter, holding the number and — on a
- * favourite row — the star beside it. Kept narrow so the title begins where
- * the number used to begin (a reserved star slot plus the centred number
- * glyph), and fixed-width so every title lines up on the same edge.
+ * The album track's number column at the page gutter: fixed width on every
+ * row, with or without a star beside it, and wide enough for two digits. A
+ * release runs past nine tracks, and a column sized for one digit pushes the
+ * second one into the title.
  */
-private val ALBUM_TRACK_COLUMN_WIDTH = 18.dp
+private val ALBUM_TRACK_NUMBER_WIDTH = 20.dp
 
-/** Space between an album track's number and its title. */
-private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
+/**
+ * The star column, to the left of the number: on a favourite row the mini
+ * star sits in it, in the page gutter the way the album header's library
+ * star does. Fixed width, and drawn outside the row's flow, so neither the
+ * number nor the title ever moves for it.
+ */
+private val ALBUM_TRACK_STAR_COLUMN_WIDTH = 12.dp
+
+/** Space between an album track's number column and its title. */
+private val ALBUM_NUMBER_TO_TITLE_GAP = 4.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
-    PAGE_GUTTER + ALBUM_TRACK_COLUMN_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
+    PAGE_GUTTER + ALBUM_TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
 
 /**
  * How wide the floating bars at the foot of the page — the tab bar and the mini
@@ -623,48 +632,55 @@ private fun SongRowContent(
     ) {
         if (trackNumber != null) {
             if (reserveAlbumTrackStarSpace) {
-                // Star and number share the one leading column at the page
-                // gutter, just below the line that separates the album
-                // description from the tracklist: on a favourite row the
-                // mini star sits beside the number, in the number's colour.
-                // The column is fixed-width, so the title begins at the
-                // same edge on every row.
+                // Two fixed columns, star then number: on a favourite row the
+                // mini star sits in a column of its own, in the page gutter to
+                // the left of the number, and the number keeps the gutter edge
+                // and its width on every row, so the titles all begin on the
+                // same line whether or not a star is there. The star is drawn
+                // outside the row's flow (an offset inside the number's box),
+                // which is what lets it take a column of its own without
+                // moving the number or the title.
                 Box(
                     Modifier
-                        .width(ALBUM_TRACK_COLUMN_WIDTH)
+                        .width(ALBUM_TRACK_NUMBER_WIDTH)
                         .then(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
-                    contentAlignment = Alignment.Center,
                 ) {
                     if (searchPlayingStyle && isCurrent && isPlaying) {
-                        SearchPlayingBars(showBackground = false)
+                        SearchPlayingBars(
+                            Modifier.align(Alignment.Center),
+                            showBackground = false,
+                        )
                     } else if (isCurrent) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(Res.string.now_playing),
                             tint = activeTint,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(22.dp),
                         )
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (trackLiked) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Star,
-                                    contentDescription = null,
-                                    tint = subtitleColor,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Spacer(Modifier.width(3.dp))
-                            }
-                            Text(
-                                text = "$trackNumber",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = trackNumberFontWeight,
-                                color = subtitleColor,
-                                maxLines = 1,
+                        if (trackLiked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
+                                    .size(12.dp),
                             )
                         }
+                        Text(
+                            text = "$trackNumber",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = trackNumberFontWeight,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     }
                 }
             } else {
