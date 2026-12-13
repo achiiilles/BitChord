@@ -279,7 +279,7 @@ private fun outfit(weight: Int) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
 )
 
-private val OutfitFontFamily = FontFamily(
+internal val OutfitFontFamily = FontFamily(
     outfit(100),
     outfit(200),
     outfit(300),
@@ -291,7 +291,7 @@ private val OutfitFontFamily = FontFamily(
     outfit(900),
 )
 
-private fun Typography.withFontFamilyForAlbum(family: FontFamily) = Typography(
+internal fun Typography.withFontFamilyForAlbum(family: FontFamily) = Typography(
     displayLarge = displayLarge.copy(fontFamily = family),
     displayMedium = displayMedium.copy(fontFamily = family),
     displaySmall = displaySmall.copy(fontFamily = family),
