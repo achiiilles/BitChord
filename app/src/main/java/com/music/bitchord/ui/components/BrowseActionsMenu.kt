@@ -162,6 +162,7 @@ fun BrowseActionsMenu(
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
     onAddAlbumLogo: (() -> Unit)? = null,
+    onEditAlbumLogo: (() -> Unit)? = null,
     onRemoveAlbumLogo: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
@@ -203,6 +204,13 @@ fun BrowseActionsMenu(
                     stringResource(R.string.album_add_logo),
                     onClick = onAddAlbumLogo,
                 )
+                onEditAlbumLogo?.let { editLogo ->
+                    ActionRow(
+                        SfIcons.Pencil,
+                        stringResource(R.string.album_edit_logo),
+                        onClick = editLogo,
+                    )
+                }
                 onRemoveAlbumLogo?.let { removeLogo ->
                     ActionRow(
                         SfIcons.Trash,
@@ -224,11 +232,11 @@ fun BrowseActionsMenu(
             if (useAlbumHeaderLayout) {
                 // Ordered by how the menu is actually used, top first: the
                 // quick row holds the frequent, reversible verbs for this
-                // album (save, download, mix); below it the listening
-                // intent (play, shuffle, next, queue), then organising
-                // (playlists), then the tail — share, the rare customise,
-                // and the one destructive row alone at the end, where a
-                // reaching thumb cannot land on it by mistake.
+                // album (save, download, mix, playlist); below it the
+                // listening intent (play, shuffle, next, queue), then the
+                // tail — share, the rare customise, and the one destructive
+                // row alone at the end, where a reaching thumb cannot land
+                // on it by mistake.
                 // No library toggle here: the header's star button owns
                 // saving this album. Two controls for one act, with two
                 // different glyphs, was the incongruence this layout had.
@@ -274,6 +282,16 @@ fun BrowseActionsMenu(
                         enabled = onCreateMix != null,
                         onClick = { onCreateMix?.invoke() },
                     )
+
+                    // Shortened to fit the tile beside the mix: the full
+                    // "add to playlist" only ellipsises at this width.
+                    onAddToPlaylists?.let {
+                        IosMenuQuickAction(
+                            icon = SfIcons.AddToPlaylist,
+                            label = stringResource(R.string.playlist_action),
+                            onClick = it,
+                        )
+                    }
                 }
 
                 IosMenuSeparator()
@@ -289,15 +307,6 @@ fun BrowseActionsMenu(
                     stringResource(R.string.add_to_queue),
                     onClick = onAddToQueue,
                 )
-
-                IosMenuSeparator()
-                onAddToPlaylists?.let {
-                    ActionRow(
-                        icon = SfIcons.AddToPlaylist,
-                        label = stringResource(R.string.add_to_playlist),
-                        onClick = it,
-                    )
-                }
 
                 IosMenuSeparator()
                 onShare?.let {
