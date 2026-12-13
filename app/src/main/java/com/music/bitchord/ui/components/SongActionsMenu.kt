@@ -321,7 +321,7 @@ fun SongActionsMenu(
                     ManualVideoChoices.isNone(song.videoId)
                 }
                 ActionRow(
-                    icon = SfIcons.Video,
+                    icon = SfIcons.MusicNoteTv,
                     label = stringResource(R.string.choose_music_video),
                     accent = palette.accent,
                     description = when {
@@ -597,7 +597,7 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
 
         null -> if (file != null) {
             ActionRow(
-                icon = SfIcons.Downloaded,
+                icon = SfIcons.DownloadFill,
                 label = stringResource(R.string.saved_to_downloads),
                 value = stringResource(R.string.delete),
                 tint = palette.accent,
