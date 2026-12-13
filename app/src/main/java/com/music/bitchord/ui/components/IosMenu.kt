@@ -56,7 +56,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -286,10 +288,67 @@ fun Modifier.iosMenuPanel(
         rimOverride ?: colors.rim
     }
 
+    // Liquid-glass edge light, after the fashion of it: a uniform hairline
+    // disappears against a dark cover, so the rim is drawn in two passes —
+    // the quiet base line, then a specular sweep brightest at the top-left
+    // (where the light is assumed to come from) and falling away around
+    // the panel. One stroke of the same colour all the way round was the
+    // old rim, and on a dark album it simply was not there.
+    val edgeLight = Modifier.drawWithCache {
+        val baseWidth = 0.5.dp.toPx()
+        val specWidth = 1.dp.toPx()
+        val radius = CornerRadius(28.dp.toPx())
+        val darkPanel = colors.dark
+        val sweep = Brush.linearGradient(
+            colors = if (darkPanel) {
+                listOf(
+                    Color.White.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.12f),
+                    Color.White.copy(alpha = 0.05f),
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.12f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.05f),
+                    Color.Black.copy(alpha = 0.10f),
+                )
+            },
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRoundRect(
+                color = rimColor,
+                topLeft = Offset(baseWidth / 2f, baseWidth / 2f),
+                size = androidx.compose.ui.geometry.Size(
+                    width = size.width - baseWidth,
+                    height = size.height - baseWidth,
+                ),
+                cornerRadius = radius,
+                style = Stroke(width = baseWidth),
+            )
+            drawRoundRect(
+                brush = sweep,
+                topLeft = Offset(specWidth / 2f, specWidth / 2f),
+                size = androidx.compose.ui.geometry.Size(
+                    width = size.width - specWidth,
+                    height = size.height - specWidth,
+                ),
+                cornerRadius = radius,
+                style = Stroke(width = specWidth),
+            )
+        }
+    }
+
     return surface
         .clip(IosMenuShape)
         .then(edgeGlints)
-        .border(0.5.dp, rimColor, IosMenuShape)
+        .then(edgeLight)
 }
 
 /** The shadow the menu panel casts. */
