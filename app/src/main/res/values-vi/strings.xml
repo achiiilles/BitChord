@@ -1551,6 +1551,10 @@
     <string name="video_choice_suggested_results">Đề xuất tự động</string>
     <string name="video_choice_no_manual_results">Không tìm thấy video nào cho tìm kiếm này</string>
     <string name="video_choice_search_failed">Không tải được kết quả tìm kiếm. Hãy thử lại.</string>
+    <string name="album_edit_logo">Chỉnh sửa vị trí và kích thước logo</string>
+    <string name="album_logo_editor_title">Điều chỉnh logo album</string>
+    <string name="album_logo_scale">Kích thước</string>
+    <string name="album_logo_auto">Tự động vừa</string>
     <string name="video_choice_link_tag">Dán đường liên kết</string>
     <string name="video_choice_link_hint">Dán hoặc nhập đường liên kết video YouTube</string>
     <string name="video_choice_link_preview">Bản xem trước liên kết</string>

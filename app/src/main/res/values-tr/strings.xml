@@ -1597,6 +1597,10 @@
     <string name="video_choice_suggested_results">Otomatik öneriler</string>
     <string name="video_choice_no_manual_results">Bu aramada video bulunamadı</string>
     <string name="video_choice_search_failed">Arama yüklenemedi. Yeniden deneyin.</string>
+    <string name="album_edit_logo">Logonun konumunu ve boyutunu düzenle</string>
+    <string name="album_logo_editor_title">Albüm logosunu ayarla</string>
+    <string name="album_logo_scale">Boyut</string>
+    <string name="album_logo_auto">Otomatik sığdırma</string>
     <string name="video_choice_link_tag">Bağlantıyı yapıştır</string>
     <string name="video_choice_link_hint">Bir YouTube video bağlantısı yapıştırın veya yazın</string>
     <string name="video_choice_link_preview">Bağlantı önizlemesi</string>

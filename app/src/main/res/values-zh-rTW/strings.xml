@@ -1611,6 +1611,10 @@
     <string name="video_choice_suggested_results">自動建議</string>
     <string name="video_choice_no_manual_results">找不到符合搜尋條件的影片</string>
     <string name="video_choice_search_failed">無法載入搜尋結果，請再試一次。</string>
+    <string name="album_edit_logo">編輯標誌位置與大小</string>
+    <string name="album_logo_editor_title">調整專輯標誌</string>
+    <string name="album_logo_scale">大小</string>
+    <string name="album_logo_auto">自動調整</string>
     <string name="video_choice_link_tag">貼上連結</string>
     <string name="video_choice_link_hint">貼上或輸入 YouTube 影片連結</string>
     <string name="video_choice_link_preview">連結預覽</string>

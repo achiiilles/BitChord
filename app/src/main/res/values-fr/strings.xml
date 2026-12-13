@@ -1646,6 +1646,10 @@
     <string name="video_choice_suggested_results">Suggestions automatiques</string>
     <string name="video_choice_no_manual_results">Aucune vidéo trouvée pour cette recherche</string>
     <string name="video_choice_search_failed">Impossible de charger cette recherche. Réessayez.</string>
+    <string name="album_edit_logo">Modifier la position et la taille du logo</string>
+    <string name="album_logo_editor_title">Ajuster le logo de l’album</string>
+    <string name="album_logo_scale">Taille</string>
+    <string name="album_logo_auto">Ajustement automatique</string>
     <string name="video_choice_link_tag">Coller le lien</string>
     <string name="video_choice_link_hint">Collez ou saisissez un lien vidéo YouTube</string>
     <string name="video_choice_link_preview">Aperçu du lien</string>

@@ -1640,6 +1640,10 @@
     <string name="video_choice_suggested_results">स्वचालित सुझाव</string>
     <string name="video_choice_no_manual_results">इस खोज के लिए कोई वीडियो नहीं मिला</string>
     <string name="video_choice_search_failed">यह खोज लोड नहीं हो सकी। फिर से कोशिश करें।</string>
+    <string name="album_edit_logo">लोगो की स्थिति और आकार बदलें</string>
+    <string name="album_logo_editor_title">एल्बम लोगो समायोजित करें</string>
+    <string name="album_logo_scale">आकार</string>
+    <string name="album_logo_auto">स्वचालित फ़िट</string>
     <string name="video_choice_link_tag">लिंक चिपकाएँ</string>
     <string name="video_choice_link_hint">YouTube वीडियो लिंक चिपकाएँ या लिखें</string>
     <string name="video_choice_link_preview">लिंक का पूर्वावलोकन</string>
