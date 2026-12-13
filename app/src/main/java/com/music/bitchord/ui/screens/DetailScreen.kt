@@ -149,8 +149,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -301,8 +299,6 @@ private const val SEARCH_ITEM_INDEX = 1
 
 /** The inset the header text and the action pills share. */
 private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
-
-private val TituloHeavy = FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W900))
 
 /** Extra breathing room for the editorial copy on album and artist pages. */
 private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
@@ -1212,8 +1208,7 @@ private fun NovoCabecalhoAlbum(
                 val density = LocalDensity.current
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = TituloHeavy,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.ExtraBold,
                     lineBreak = LineBreak.Heading,
                 )
 
@@ -2081,8 +2076,8 @@ private fun ReleaseHeader(
                     palette = palette,
                     horizontalPadding = ABOUT_GUTTER,
                     showTitle = false,
-                    descriptionFontWeight = FontWeight.ExtraBold,
-                    moreFontWeight = FontWeight.ExtraBold,
+                    descriptionFontWeight = FontWeight.Bold,
+                    moreFontWeight = FontWeight.Bold,
                 )
             } else if (page.type == BrowseType.ALBUM) {
                 Spacer(Modifier.height(16.dp))
