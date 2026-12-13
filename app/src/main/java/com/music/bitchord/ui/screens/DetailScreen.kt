@@ -3171,14 +3171,17 @@ private fun AlbumEditorialDescription(
             paragraphs.forEachIndexed { index, paragraph ->
                 Text(
                     text = paragraph,
-                    style = MaterialTheme.typography.bodyLarge,
+                    // A Wikipedia lead paragraph runs long; the looser
+                    // leading and the wider paragraph gap are what keep it
+                    // from reading as one unbroken wall.
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                     color = palette.onBackgroundVariant,
                     textAlign = TextAlign.Start,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            bottom = if (index < paragraphs.lastIndex) 10.dp else 0.dp,
+                            bottom = if (index < paragraphs.lastIndex) 16.dp else 0.dp,
                         )
                         .clickable { expanded = false },
                 )
