@@ -3737,6 +3737,20 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                onCancelAlbumDownload = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    {
+                                        albumDownloadsPreparing =
+                                            albumDownloadsPreparing - page.browseId
+                                        requestedDownloads[page.browseId]
+                                            .orEmpty()
+                                            .forEach { Downloads.cancel(it) }
+                                    }
+                                } else {
+                                    null
+                                },
                                 albumDownloadInProgress = albumDownloadInProgress,
                                 albumDownloadProgress = albumDownloadProgress,
                                 albumDownloaded = albumDownloaded,

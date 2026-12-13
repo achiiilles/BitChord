@@ -474,6 +474,8 @@ fun DetailScreen(
     onToggleLibrary: (() -> Unit)? = null,
     /** Downloads this whole album after the user explicitly taps its button. */
     onDownloadAlbum: (() -> Unit)? = null,
+    /** Tapping the album button mid-download calls the whole download off. */
+    onCancelAlbumDownload: (() -> Unit)? = null,
     /** True while the full album list is being fetched or any of its tracks is active. */
     albumDownloadInProgress: Boolean = false,
     /** Aggregate fraction from 0f to 1f when the active downloads report bytes. */
@@ -830,6 +832,7 @@ fun DetailScreen(
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAlbum = onDownloadAlbum,
+                        onCancelAlbumDownload = onCancelAlbumDownload,
                         albumDownloadInProgress = albumDownloadInProgress,
                         albumDownloadProgress = albumDownloadProgress,
                         albumDownloaded = albumDownloaded,
@@ -1624,6 +1627,7 @@ private fun ReleaseHeader(
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
     onDownloadAlbum: (() -> Unit)?,
+    onCancelAlbumDownload: (() -> Unit)?,
     albumDownloadInProgress: Boolean,
     albumDownloadProgress: Float?,
     albumDownloaded: Boolean,
@@ -1942,6 +1946,11 @@ private fun ReleaseHeader(
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
         val albumActionState = when {
+            // Until the track list lands, "downloaded" cannot be computed
+            // (it is a check over those very tracks): showing the download
+            // arrow first and the check a moment later read as the button
+            // changing its mind. Empty until the state is known.
+            page.songs is UiState.Loading && !albumDownloadInProgress -> "loading"
             albumDownloadInProgress -> "progress"
             !savedToLibrary -> "add"
             albumDownloaded -> "downloaded"
@@ -1951,11 +1960,13 @@ private fun ReleaseHeader(
             "add" -> stringResource(R.string.add_to_library)
             "downloaded" -> stringResource(R.string.remove_from_library)
             "progress" -> stringResource(R.string.downloading)
+            "loading" -> ""
             else -> stringResource(R.string.download_all)
         }
         val albumActionEnabled = when (albumActionState) {
             "add", "downloaded" -> library != null
             "download" -> onDownloadAlbum != null
+            "progress" -> onCancelAlbumDownload != null
             else -> false
         }
 
@@ -1980,6 +1991,8 @@ private fun ReleaseHeader(
                         }
                         "download" -> onDownloadAlbum?.invoke()
                         "downloaded" -> confirmingLibraryRemoval = true
+                        // The square inside the progress ring is the stop glyph.
+                        "progress" -> onCancelAlbumDownload?.invoke()
                     }
                 }
                 .semantics { contentDescription = albumActionLabel },
@@ -1993,6 +2006,8 @@ private fun ReleaseHeader(
                 label = "albumLibraryDownloadState",
             ) { state ->
                 when (state) {
+                    "loading" -> Box(Modifier.size(30.dp))
+
                     "add" -> Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
