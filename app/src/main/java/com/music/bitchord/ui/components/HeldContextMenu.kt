@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -51,10 +56,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
@@ -111,6 +122,8 @@ fun <T : Any> HeldContextMenu(
     bottomClearance: Dp = 0.dp,
     /** Optional controls-free rendering; all other origins keep their captured picture. */
     preview: (@Composable (T) -> Unit)? = null,
+    /** O card de lançamento da página de álbum: capa sozinha, legenda solta embaixo. */
+    coverOnly: Boolean = false,
     actions: @Composable (T) -> Unit,
 ) {
     val requested = if (item != null && held != null) item to held else null
@@ -283,11 +296,24 @@ fun <T : Any> HeldContextMenu(
             // item's own bounds plus the plate's margin.
             Box(
                 Modifier
-                    .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, cardShape, clip = false))
+                    .then(
+                        if (coverOnly || reduceMotion) {
+                            Modifier
+                        } else {
+                            Modifier.shadow(20.dp, cardShape, clip = false)
+                        },
+                    )
                     .pointerInput(Unit) {}
-                    .clip(cardShape)
-                    .background(cardPlate)
-                    .border(0.5.dp, cardHairline, cardShape)
+                    .then(
+                        if (coverOnly) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .clip(cardShape)
+                                .background(cardPlate)
+                                .border(0.5.dp, cardHairline, cardShape)
+                        },
+                    )
                     .then(
                         if (onPreviewClick != null) {
                             Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
@@ -295,7 +321,7 @@ fun <T : Any> HeldContextMenu(
                             Modifier
                         },
                     )
-                    .padding(platePadding),
+                    .then(if (coverOnly) Modifier else Modifier.padding(platePadding)),
             ) {
                 val renderPreview = if (requested != null) preview else lastPreview
                 if (renderPreview != null) {
@@ -375,17 +401,45 @@ fun <T : Any> HeldContextMenu(
 
         // The held item, in this layout's own coordinates.
         val itemBounds = heldItem.bounds.translate(-overlayOffset)
-        // The plate at the item's own size, so at rest the picture on it is
-        // pixel for pixel what was held; a full-width row is then scaled down
-        // just enough for the plate to clear the screen edges.
-        val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
-        val plateH = (itemBounds.height.roundToInt() + pad + padBottom).coerceAtLeast(1)
-        val card = measurables[1].measure(Constraints.fixed(plateW, plateH))
+        // A placa vai no tamanho do item, para em repouso a imagem nela ser
+        // pixel a pixel o que foi segurado. O card de lançamento da página de
+        // álbum é o único que não é placa: a capa sozinha, crescida, com a
+        // legenda embaixo — por isso é medido em vez de fixado, já que a
+        // altura passa a ser a capa mais as linhas da legenda.
+        val coverW = (itemBounds.width * HELD_COVER_GROWTH).roundToInt().coerceAtLeast(1)
+        val plateW = if (coverOnly) {
+            coverW
+        } else {
+            (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
+        }
+        val card = if (coverOnly) {
+            measurables[1].measure(
+                Constraints(
+                    minWidth = plateW,
+                    maxWidth = plateW,
+                    maxHeight = (bottom - top).coerceAtLeast(0),
+                ),
+            )
+        } else {
+            val plateH = (itemBounds.height.roundToInt() + pad + padBottom).coerceAtLeast(1)
+            measurables[1].measure(Constraints.fixed(plateW, plateH))
+        }
+        val plateH = card.height
         val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
         val visualW = plateW * liftScale
         val visualH = plateH * liftScale
 
-        val menuWidth = (width - margin * 2).coerceAtMost(IosMenuWidth.roundToPx()).coerceAtLeast(0)
+        // O painel abraça o que tem dentro, até o teto de IosMenuWidth: a
+        // largura fixa deixava vazio à direita de todo menu cujo rótulo mais
+        // longo era curto. O piso de 200dp é o que a fileira de tiles precisa
+        // para "Playlist" caber inteiro numa das três colunas.
+        val menuCap = (width - margin * 2)
+            .coerceAtMost(IosMenuWidth.roundToPx())
+            .coerceAtLeast(0)
+        val menuWidth = measurables[2]
+            .maxIntrinsicWidth(Int.MAX_VALUE)
+            .coerceAtLeast(HELD_MENU_MIN_WIDTH.roundToPx().coerceAtMost(menuCap))
+            .coerceAtMost(menuCap)
         val menuMaxHeight = (bottom - top - visualH.roundToInt() - gap).coerceAtLeast(0)
         val menu = measurables[2].measure(
             Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight),
@@ -497,6 +551,74 @@ fun <T : Any> HeldContextMenu(
 }
 
 private val CARD_RADIUS = 20.dp
+
+// Card levantado da página de álbum. Ajuste só aqui.
+/** Quanto a capa cresce sobre a largura do card na seção: 150dp → ~177dp. */
+private val HELD_COVER_GROWTH = 1.18f
+/** Canto da capa: hoje é 14dp (CARD_RADIUS 20 − platePadding 6). */
+private val HELD_COVER_RADIUS = 8.dp
+/** A mesma sombra que a placa tinha; agora é ela que dá o relevo. */
+private val HELD_COVER_ELEVATION = 20.dp
+/** Respiro entre a capa e a legenda. */
+private val HELD_CAPTION_GAP = 8.dp
+/** Título: 13sp semibold, branco cheio. */
+private val HELD_CAPTION_TITLE_SIZE = 13.sp
+private val HELD_CAPTION_TITLE_LINE = 17.sp
+/** Subtítulo: 12sp, a 65% do branco — legível sem competir com o título. */
+private val HELD_CAPTION_SUBTITLE_SIZE = 12.sp
+private val HELD_CAPTION_SUBTITLE_LINE = 16.sp
+private const val HELD_CAPTION_SUBTITLE_ALPHA = 0.65f
+/** Piso de largura do menu — ver o item 5. */
+private val HELD_MENU_MIN_WIDTH = 200.dp
+
+/**
+ * O card que um toque longo levanta na página de álbum: só a capa, um pouco
+ * maior do que ela está na seção, e o lançamento nomeado embaixo como legenda
+ * solta sobre a cor da página — a caixa em volta recortava o card da seção, e
+ * o fundo que ela punha atrás da capa repetia o que a página já era.
+ *
+ * [contentColor] vem da paleta da página: branco sobre o fundo escuro que ela
+ * gera, escuro quando o álbum clareia a página.
+ */
+@Composable
+internal fun AlbumCardCoverPreview(
+    target: BrowseTarget,
+    contentColor: Color = Color.White,
+) {
+    Column(horizontalAlignment = Alignment.Start) {
+        AsyncImage(
+            model = target.thumbnailUrl.artworkAt(CARD_ART_PX),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .shadow(HELD_COVER_ELEVATION, RoundedCornerShape(HELD_COVER_RADIUS), clip = false)
+                .clip(RoundedCornerShape(HELD_COVER_RADIUS))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Spacer(Modifier.height(HELD_CAPTION_GAP))
+        Text(
+            text = target.title,
+            color = contentColor,
+            fontSize = HELD_CAPTION_TITLE_SIZE,
+            lineHeight = HELD_CAPTION_TITLE_LINE,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (target.subtitle.isNotBlank()) {
+            Text(
+                text = target.subtitle,
+                color = contentColor.copy(alpha = HELD_CAPTION_SUBTITLE_ALPHA),
+                fontSize = HELD_CAPTION_SUBTITLE_SIZE,
+                lineHeight = HELD_CAPTION_SUBTITLE_LINE,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
 
 private suspend fun PointerInputScope.swallowAll() {
     awaitPointerEventScope {

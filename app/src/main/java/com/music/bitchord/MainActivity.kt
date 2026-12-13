@@ -264,6 +264,7 @@ import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
+import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.HeldItem
@@ -5850,7 +5851,7 @@ private fun BitChordApp(
                         }
                     },
                 onOpen = target.browseId
-                    ?.takeIf { target.fromCard }
+                    ?.takeIf { target.fromCard && albumLongPressBackground == null }
                     ?.let { id ->
                         {
                             browseActions = null
@@ -6018,6 +6019,15 @@ private fun BitChordApp(
                 albumPageBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
                 bottomClearance = albumLongPressBottomClearance,
+                // Card de uma das seções da página de álbum: sobe como capa
+                // sozinha, com o nome embaixo. Todo outro toque longo segue
+                // subindo a captura do card na placa.
+                coverOnly = albumLongPressBackground != null,
+                preview = if (albumLongPressBackground != null) {
+                    { target -> AlbumCardCoverPreview(target, detailPalette.onBackground) }
+                } else {
+                    null
+                },
                 onDismiss = { browseActions = null },
                 // Tapping the lifted card opens it, as a tap on it in the list
                 // would have. Not for a Local Music grouping, which has no page.

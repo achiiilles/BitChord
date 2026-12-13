@@ -298,8 +298,81 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            onPlay?.takeUnless { useAlbumHeaderLayout }?.let {
-                ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it)
+            // O menu de card abre como o do cabeçalho do álbum: uma fileira de
+            // tiles para o que se toca — tocar, baixar e playlist — e o resto
+            // em lista. Grupos são desenhados conforme têm o que mostrar, e a
+            // divisória vai *antes* de um grupo, nunca depois — assim um menu
+            // cujo último grupo ficou vazio não termina numa linha solta.
+            val cardMenu = target.fromCard && !useAlbumHeaderLayout
+            var drawnAny = false
+            fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+            // Lido antes dos tiles: o tile do download também diz em que estado
+            // está, e a linha do download (fora do card) usa o mesmo cálculo.
+            val active by Downloads.active.collectAsStateWithLifecycle()
+            val requested by Downloads.requested.collectAsStateWithLifecycle()
+            val saved by Downloads.saved.collectAsStateWithLifecycle()
+            // Only the tracks *this release* asked for — two releases can share
+            // a track, and reading the whole queue would show this release
+            // waiting on a download some other one started. Failed entries stay
+            // in [Downloads.active] until dismissed, and a failure is not a wait.
+            val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
+                when (active[id]) {
+                    is DownloadState.Queued, is DownloadState.Running -> true
+                    else -> false
+                }
+            }
+            // The same reading [DownloadedBadge] does per row: a release counts
+            // as downloaded once every one of its tracks is in the saved set,
+            // not from any record of the release itself. Empty for a card whose
+            // page was never opened, which is not an answer either way.
+            val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
+            val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+
+            if (cardMenu) {
+                if (onPlay != null || onDownloadAll != null || onAddToPlaylists != null) {
+                    if (startsGroup()) IosMenuSeparator()
+                    IosMenuQuickActions {
+                        onPlay?.let {
+                            IosMenuQuickAction(
+                                icon = SfIcons.Play,
+                                label = stringResource(R.string.play),
+                                onClick = it,
+                            )
+                        }
+                        onDownloadAll?.let { download ->
+                            IosMenuQuickAction(
+                                icon = when {
+                                    waiting -> SfIcons.Clock
+                                    downloaded -> SfIcons.Downloaded
+                                    else -> SfIcons.Download
+                                },
+                                label = stringResource(
+                                    when {
+                                        waiting -> R.string.downloading
+                                        downloaded -> R.string.downloaded
+                                        else -> R.string.download
+                                    },
+                                ),
+                                enabled = !downloaded && !waiting,
+                                onClick = download,
+                            )
+                        }
+                        // "Playlist", não "Adicionar à playlist": é o rótulo
+                        // que cabe numa das três colunas — o mesmo do cabeçalho.
+                        onAddToPlaylists?.let {
+                            IosMenuQuickAction(
+                                icon = SfIcons.AddToPlaylist,
+                                label = stringResource(R.string.playlist_action),
+                                onClick = it,
+                            )
+                        }
+                    }
+                }
+                // Grupo do meio: aleatório na frente, e as filas logo abaixo.
+                if (onShuffle != null || !useAlbumHeaderLayout) {
+                    if (startsGroup()) IosMenuSeparator()
+                }
             }
             onShuffle?.takeUnless { useAlbumHeaderLayout }?.let {
                 ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it)
@@ -310,15 +383,6 @@ fun BrowseActionsMenu(
                     stringResource(R.string.create_mix),
                     onClick = it,
                 )
-            }
-            if (target.fromCard) {
-                onAddToPlaylists?.let {
-                    ActionRow(
-                        icon = SfIcons.AddToPlaylist,
-                        label = stringResource(R.string.add_to_playlist),
-                        onClick = it,
-                    )
-                }
             }
             if (!useAlbumHeaderLayout) {
                 ActionRow(
@@ -332,39 +396,20 @@ fun BrowseActionsMenu(
                     onClick = onAddToQueue,
                 )
             }
-            onDownloadAll?.takeUnless { useAlbumHeaderLayout }?.let { download ->
+            onDownloadAll?.takeUnless { useAlbumHeaderLayout || cardMenu }?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
                 // its page's header spends that spot on the search, and a menu that
                 // can't say "already on the device" leaves the question open. The
                 // tap is left live in every state: [Downloads.enqueue] leaves a
                 // track that is saved, queued or running alone.
-                val active by Downloads.active.collectAsStateWithLifecycle()
-                val requested by Downloads.requested.collectAsStateWithLifecycle()
-                val saved by Downloads.saved.collectAsStateWithLifecycle()
-                // Only the tracks *this release* asked for — two releases can share
-                // a track, and reading the whole queue would show this release
-                // waiting on a download some other one started. Failed entries stay
-                // in [Downloads.active] until dismissed, and a failure is not a wait.
-                val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
-                    when (active[id]) {
-                        is DownloadState.Queued, is DownloadState.Running -> true
-                        else -> false
-                    }
-                }
-                // The same reading [DownloadedBadge] does per row: a release counts
-                // as downloaded once every one of its tracks is in the saved set,
-                // not from any record of the release itself. Empty for a card whose
-                // page was never opened, which is not an answer either way.
-                val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
-                val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
                 ActionRow(
                     icon = when {
                         waiting -> SfIcons.Clock
                         downloaded -> SfIcons.Downloaded
                         else -> SfIcons.Download
                     },
-                    label = stringResource(R.string.download_all),
+                    label = stringResource(R.string.download),
                     value = when {
                         waiting -> stringResource(R.string.downloading)
                         downloaded -> stringResource(R.string.downloaded)
@@ -372,6 +417,13 @@ fun BrowseActionsMenu(
                     },
                     onClick = download,
                 )
+            }
+            // Último grupo: abrir (onde ele ainda existe) e compartilhar — na
+            // página de álbum, com o gate do item 4, sobra só o compartilhar,
+            // sozinho. Um card de Música local não tem link para compartilhar
+            // e o grupo simplesmente não abre.
+            if (cardMenu && (onOpen != null || onShare != null)) {
+                if (startsGroup()) IosMenuSeparator()
             }
             onOpen?.let {
                 ActionRow(
