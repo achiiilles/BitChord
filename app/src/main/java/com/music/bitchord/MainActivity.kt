@@ -5219,7 +5219,12 @@ private fun BitChordApp(
                 },
                 upgradeQualityInProgress = fromPlayer && song.videoId in qualityUpgradesInFlight,
                 onToggleAudioVersion = onToggleVersion,
-                onChooseVideo = if (!song.isVideo && song.localUri == null) {
+                onChooseVideo = if (
+                    !song.isVideo &&
+                    song.localUri == null &&
+                    !fromPlayer &&
+                    detail?.type == BrowseType.ALBUM
+                ) {
                     {
                         songActions = null
                         videoChoiceTarget = song
