@@ -58,6 +58,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -288,37 +290,58 @@ fun Modifier.iosMenuPanel(
         rimOverride ?: colors.rim
     }
 
-    // Liquid-glass edge light, after the fashion of it: a uniform hairline
-    // disappears against a dark cover, so the rim is drawn in two passes —
-    // the quiet base line, then a specular sweep brightest at the top-left
-    // (where the light is assumed to come from) and falling away around
-    // the panel. One stroke of the same colour all the way round was the
-    // old rim, and on a dark album it simply was not there.
+    // Edge light as brushstrokes, not a rim: a uniform specular all the
+    // way round read as a frame with its corners cut off, and covered
+    // edges the light never asked to touch. Instead the quiet base line
+    // stays, and the light lands in two short strokes — the painter's
+    // highlight along the top-left corner, feathering out at both ends,
+    // and a much fainter answering catch at the bottom-right. Where the
+    // stroke ends, nothing is drawn at all.
     val edgeLight = Modifier.drawWithCache {
         val baseWidth = 0.5.dp.toPx()
-        val specWidth = 1.dp.toPx()
-        val radius = CornerRadius(28.dp.toPx())
+        val specWidth = 1.25.dp.toPx()
+        val radiusPx = 28.dp.toPx()
+        val inset = specWidth / 2f
+        val left = inset
+        val top = inset
+        val right = size.width - inset
+        val bottom = size.height - inset
+        val corner = radiusPx - inset
         val darkPanel = colors.dark
-        val sweep = Brush.linearGradient(
-            colors = if (darkPanel) {
-                listOf(
-                    Color.White.copy(alpha = 0.42f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.Transparent,
-                    Color.White.copy(alpha = 0.12f),
-                    Color.White.copy(alpha = 0.05f),
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.12f),
-                    Color.Transparent,
-                    Color.Black.copy(alpha = 0.05f),
-                    Color.Black.copy(alpha = 0.10f),
-                )
-            },
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
+
+        val mainStroke = Path().apply {
+            val alongTop = (corner + 110.dp.toPx()).coerceAtMost(right - corner)
+            val downLeft = (corner + 36.dp.toPx()).coerceAtMost(bottom - corner)
+            moveTo(left, top + downLeft)
+            lineTo(left, top + corner)
+            quadraticBezierTo(left, top, left + corner, top)
+            lineTo(left + alongTop, top)
+        }
+        val mainBrush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                if (darkPanel) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.75f),
+                Color.Transparent,
+            ),
+            start = Offset(left, top + corner + 52.dp.toPx()),
+            end = Offset(left + corner + 150.dp.toPx(), top),
+        )
+        val counterStroke = Path().apply {
+            val alongBottom = (corner + 56.dp.toPx()).coerceAtMost(right - corner)
+            val upRight = (corner + 24.dp.toPx()).coerceAtMost(bottom - corner)
+            moveTo(right - alongBottom, bottom)
+            lineTo(right - corner, bottom)
+            quadraticBezierTo(right, bottom, right, bottom - corner)
+            lineTo(right, bottom - upRight)
+        }
+        val counterBrush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                if (darkPanel) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
+                Color.Transparent,
+            ),
+            start = Offset(right - corner - 110.dp.toPx(), bottom),
+            end = Offset(right, bottom - corner - 40.dp.toPx()),
         )
         onDrawWithContent {
             drawContent()
@@ -329,18 +352,18 @@ fun Modifier.iosMenuPanel(
                     width = size.width - baseWidth,
                     height = size.height - baseWidth,
                 ),
-                cornerRadius = radius,
+                cornerRadius = CornerRadius(radiusPx),
                 style = Stroke(width = baseWidth),
             )
-            drawRoundRect(
-                brush = sweep,
-                topLeft = Offset(specWidth / 2f, specWidth / 2f),
-                size = androidx.compose.ui.geometry.Size(
-                    width = size.width - specWidth,
-                    height = size.height - specWidth,
-                ),
-                cornerRadius = radius,
-                style = Stroke(width = specWidth),
+            drawPath(
+                path = mainStroke,
+                brush = mainBrush,
+                style = Stroke(width = specWidth, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = counterStroke,
+                brush = counterBrush,
+                style = Stroke(width = specWidth, cap = StrokeCap.Round),
             )
         }
     }
