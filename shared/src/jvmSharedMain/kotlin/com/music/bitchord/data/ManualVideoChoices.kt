@@ -43,6 +43,12 @@ object ManualVideoChoices {
             // thread at launch, and a choice made before it landed must not
             // be wiped by the older snapshot arriving afterwards.
             choices.putAll(restored)
+            // A shelf built before this restore landed (the file reads on a
+            // background thread at launch, while an album page can already
+            // be up) recorded the pre-restore generation as fresh and would
+            // keep hiding the restored choices for the rest of the session.
+            // A non-empty restore is a change like any other: bump.
+            if (restored.isNotEmpty()) generation++
         }
     }
 

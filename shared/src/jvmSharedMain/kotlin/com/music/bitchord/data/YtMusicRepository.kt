@@ -80,6 +80,19 @@ object YtMusicRepository {
         /** ManualVideoChoices generation the pair above was built under. */
         @Volatile
         var lateShelvesGeneration: Long = -1L
+
+        /**
+         * The tracks the page actually shows: the backing listing when it
+         * replaced the album's own rows, those rows otherwise. The metadata
+         * page can be only a handful of preview rows while the backing
+         * listing is the full tracklist on screen, so building the clip
+         * shelf from the metadata alone missed every track only the backing
+         * listing carried — manual choices picked from the shown list among
+         * them, which then vanished again on refresh (the rebuild read the
+         * metadata, the manual-change rebuild reads the shown tracks).
+         */
+        fun shownTracks(): List<Song> =
+            backingPage?.songs?.takeIf { it.isNotEmpty() } ?: metadata.songs
     }
 
     private val albumLateParts = ConcurrentHashMap<String, AlbumLateParts>()
@@ -989,7 +1002,9 @@ object YtMusicRepository {
                 // however signed in it later became — so an answer built
                 // without a session is used now but never stored.
                 val hadCookie = Innertube.cookie != null
-                val videos = async { albumVideoClipsShelf(late.metadata) }
+                val videos = async {
+                    albumVideoClipsShelf(SongPage(songs = late.shownTracks(), continuation = null))
+                }
                 val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
                 (videos.await() to more.await()).also {
                     if (hadCookie) {
@@ -1050,7 +1065,9 @@ object YtMusicRepository {
         // can still hold late parts built before this choice — drop those
         // too, or the next visit rebuilds the strip from the stale pair.
         albumLateParts.entries
-            .filter { (_, late) -> late.metadata.songs.any { it.videoId == audioVideoId } }
+            .filter { (_, late) ->
+                late.shownTracks().any { it.videoId == audioVideoId }
+            }
             .forEach { (browseId, _) -> albumLateParts.remove(browseId) }
         videoVersionCache.remove(audioVideoId)
         pairedVideoIds.remove(audioVideoId)
