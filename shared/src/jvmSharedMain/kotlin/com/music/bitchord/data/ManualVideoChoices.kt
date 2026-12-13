@@ -56,6 +56,11 @@ object ManualVideoChoices {
         choices[audioVideoId]
     }
 
+    /** The listener decided this track has no clip. */
+    fun isNone(audioVideoId: String): Boolean = synchronized(lock) {
+        choices.containsKey(audioVideoId) && choices[audioVideoId] == null
+    }
+
     /** This video is the track's clip, stamped or not. */
     fun choose(audioVideoId: String, video: Song) {
         synchronized(lock) {

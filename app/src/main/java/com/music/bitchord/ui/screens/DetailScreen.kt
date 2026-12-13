@@ -2025,11 +2025,11 @@ private fun ReleaseHeader(
         AnimatedVisibility(
             visible = savedToLibrary || albumDownloadInProgress,
             enter = expandHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBounciness, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                 expandFrom = Alignment.Start,
             ) + fadeIn(tween(180)) + scaleIn(
                 initialScale = 0.6f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBounciness, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
             ),
         ) {

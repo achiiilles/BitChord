@@ -4282,10 +4282,6 @@ private fun BitChordApp(
                 }
 
                 FrostedTopBar(
-                    // Above the page content: the refresh puck slides out
-                    // from under this bar over whatever leads the page, and
-                    // an opaque cover drawn later would slice it in half.
-                    modifier = Modifier.zIndex(2f),
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4345,7 +4341,10 @@ private fun BitChordApp(
                         route != null || detail != null || selectedMoodGenre != null -> goBack
                         else -> null
                     },
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    // Above the page content: the refresh puck slides out
+                    // from under this bar over whatever leads the page, and
+                    // an opaque cover drawn later would slice it in half.
+                    modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
                     // Only on the Search tab itself, not on anything pushed over it.
                     accessory = if (
                         selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null

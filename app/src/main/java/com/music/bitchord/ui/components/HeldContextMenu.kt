@@ -313,7 +313,7 @@ fun <T : Any> HeldContextMenu(
         // thumbnail reported, and a plate ending exactly there slices
         // through the artist line. A single track row stays thin, at the
         // tracklist's own spacing.
-        val padBottom = if (itemBounds.height.roundToInt() > 76.dp.roundToPx()) {
+        val padBottom = if (heldItem.bounds.height.roundToInt() > 76.dp.roundToPx()) {
             pad + 10.dp.roundToPx()
         } else {
             pad
