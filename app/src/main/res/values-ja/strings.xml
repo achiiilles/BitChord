@@ -287,6 +287,7 @@
     <string name="create_playlist">プレイリストを作成</string>
     <string name="customize_card">カードをカスタマイズ</string>
     <string name="customize_card_subtitle">ステータス、文言、両方のボタン</string>
+    <string name="delete_confirm_short">削除？</string>
     <string name="delete">削除</string>
     <string name="disconnect">接続を解除</string>
     <string name="discord">Discord</string>

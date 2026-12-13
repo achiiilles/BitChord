@@ -302,6 +302,7 @@
     <string name="create_playlist">Создать плейлист</string>
     <string name="customize_card">Настроить карточку</string>
     <string name="customize_card_subtitle">Статус, текст и обе кнопки</string>
+    <string name="delete_confirm_short">Удалить?</string>
     <string name="delete">Удалить</string>
     <string name="disconnect">Отключить</string>
     <string name="discord">Discord</string>

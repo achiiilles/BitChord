@@ -499,6 +499,7 @@
     <string name="customize_card">Customize the card</string>
     <string name="customize_card_subtitle">Status, wording and both buttons</string>
     <string name="delete">Delete</string>
+    <string name="delete_confirm_short">Delete?</string>
     <string name="disconnect">Disconnect</string>
     <string name="discord">Discord</string>
     <string name="discord_account">Discord account</string>

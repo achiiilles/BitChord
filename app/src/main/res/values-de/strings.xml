@@ -292,6 +292,7 @@
     <string name="create_playlist">Playlist erstellen</string>
     <string name="customize_card">Karte anpassen</string>
     <string name="customize_card_subtitle">Status, Text und beide Schaltflächen</string>
+    <string name="delete_confirm_short">Löschen?</string>
     <string name="delete">Löschen</string>
     <string name="disconnect">Trennen</string>
     <string name="discord">Discord</string>

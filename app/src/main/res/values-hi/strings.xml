@@ -292,6 +292,7 @@
     <string name="create_playlist">प्लेलिस्ट बनाएं</string>
     <string name="customize_card">कार्ड कस्टमाइज़ करें</string>
     <string name="customize_card_subtitle">स्टेटस, शब्द और दोनों बटन</string>
+    <string name="delete_confirm_short">मिटाएं?</string>
     <string name="delete">मिटाएं</string>
     <string name="disconnect">डिसकनेक्ट करें</string>
     <string name="discord">Discord</string>

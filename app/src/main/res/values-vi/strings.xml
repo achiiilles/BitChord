@@ -331,6 +331,7 @@
     <string name="create_playlist">Tạo danh sách phát</string>
     <string name="customize_card">Tùy chỉnh thẻ</string>
     <string name="customize_card_subtitle">Trạng thái, câu từ và cả hai nút</string>
+    <string name="delete_confirm_short">Xóa?</string>
     <string name="delete">Xóa</string>
     <string name="disconnect">Ngắt kết nối</string>
     <string name="discord">Discord</string>

@@ -297,6 +297,7 @@
     <string name="album_mix_started">Mix de %1$s iniciado</string>
     <string name="customize_card">Personalizar o cartão</string>
     <string name="customize_card_subtitle">Status, texto e ambos os botões</string>
+    <string name="delete_confirm_short">Excluir?</string>
     <string name="delete">Excluir</string>
     <string name="disconnect">Desconectar</string>
     <string name="discord">Discord</string>

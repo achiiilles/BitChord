@@ -293,6 +293,7 @@
     <string name="create_playlist">צור רשימת השמעה</string>
     <string name="customize_card">התאם אישית כרטיס</string>
     <string name="customize_card_subtitle">סטטוס, ניסוח ושני הכפתורים</string>
+    <string name="delete_confirm_short">מחק?</string>
     <string name="delete">מחק</string>
     <string name="disconnect">התנתק</string>
     <string name="discord">דיסקורד</string>

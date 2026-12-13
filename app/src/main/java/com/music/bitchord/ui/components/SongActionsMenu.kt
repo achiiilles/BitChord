@@ -6,11 +6,13 @@ import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
 
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,6 +44,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -188,6 +195,13 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    /**
+     * A row of an album page's own track list: that page orders the menu its
+     * own way, see [AlbumTrackMenuRows]. Every other caller (the player's ⋯,
+     * a queue row, a playlist, an artist page, a feed) leaves it false and
+     * draws the menu below exactly as it did before.
+     */
+    albumPage: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -204,6 +218,32 @@ fun SongActionsMenu(
     val isOffline = song.localUri != null
 
     val rows: @Composable ColumnScope.() -> Unit = {
+        // An album page has its own order for a track: see
+        // [AlbumTrackMenuRows]. Everything else draws the menu below.
+        if (albumPage) {
+            AlbumTrackMenuRows(
+                song = song,
+                palette = palette,
+                liked = liked,
+                disliked = disliked,
+                canRate = isOffline || signedIn,
+                showDislike = signedIn && !isOffline,
+                isOffline = isOffline,
+                onToggleLike = onToggleLike,
+                onToggleDislike = onToggleDislike,
+                onDownload = onDownload,
+                onAddToPlaylist = onAddToPlaylist,
+                onStartRadio = onStartRadio,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onOpenAlbum = onOpenAlbum,
+                onOpenArtist = onOpenArtist,
+                onShowSongInfo = { showingSongInfo = true },
+                onShare = onShare,
+                resolvingLinks = resolvingLinks,
+            )
+            return@rows
+        }
         // Groups are drawn as they turn out to have something in them, and the
         // separator goes *before* a group, never after — so a menu whose last
         // group is empty doesn't end on a stray line.
@@ -455,6 +495,254 @@ fun SongActionsMenu(
             } else {
                 rows()
             }
+        }
+    }
+}
+
+/**
+ * The track menu as an album page orders it.
+ *
+ * The three things done to a song far more often than anything else lead
+ * as tiles: rate it, keep it on the phone, file it into a playlist. The
+ * radio comes next, alone, where the clip picker used to sit; then the
+ * queue's two rows; then where the track goes (album, artist, info); and
+ * last, behind its own line, the one row that rates the song down.
+ *
+ * Only the album page draws this: the player's menu, a queue row, a
+ * playlist or an artist page keep the generic menu in [SongActionsMenu].
+ */
+@Composable
+private fun AlbumTrackMenuRows(
+    song: Song,
+    palette: ArtworkPalette,
+    liked: Boolean,
+    disliked: Boolean,
+    canRate: Boolean,
+    showDislike: Boolean,
+    isOffline: Boolean,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
+    onDownload: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onStartRadio: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onShowSongInfo: () -> Unit,
+    onShare: (() -> Unit)? = null,
+    resolvingLinks: Boolean,
+) {
+    var drawnAny = false
+    fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+    if (canRate || !isOffline) {
+        IosMenuQuickActions {
+            if (canRate) {
+                IosMenuQuickAction(
+                    icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                    label = stringResource(R.string.like),
+                    tint = if (liked) palette.accent else null,
+                    onClick = onToggleLike,
+                )
+            }
+            if (!isOffline) {
+                SongDownloadTile(song, palette, onDownload)
+            }
+            if (canRate) {
+                IosMenuQuickAction(
+                    icon = SfIcons.AddToPlaylist,
+                    label = stringResource(R.string.playlist_action),
+                    onClick = onAddToPlaylist,
+                )
+            }
+        }
+    }
+
+    // Alone in its group, where the clip picker used to be: handing the
+    // track over to the radio is a bigger ask than the two rows under it.
+    if (startsGroup()) IosMenuSeparator()
+    ActionRow(
+        icon = SfIcons.Radio,
+        label = stringResource(R.string.start_radio),
+        accent = palette.accent,
+        onClick = onStartRadio,
+    )
+
+    if (startsGroup()) IosMenuSeparator()
+    ActionRow(
+        icon = SfIcons.PlayNext,
+        label = stringResource(R.string.play_next),
+        accent = palette.accent,
+        onClick = onPlayNext,
+    )
+    ActionRow(
+        icon = SfIcons.PlayLast,
+        label = stringResource(R.string.add_to_queue),
+        onClick = onAddToQueue,
+    )
+
+    // Names where each one leads under it, as a menu's "Go to" does.
+    if (startsGroup()) IosMenuSeparator()
+    when (val id = song.albumId) {
+        null -> if (resolvingLinks) {
+            LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album), palette)
+        } else -> ActionRow(
+            SfIcons.Album,
+            stringResource(R.string.open_album),
+            accent = palette.accent,
+            description = song.albumName,
+        ) { onOpenAlbum(id) }
+    }
+    when (val id = song.artistId) {
+        null -> if (resolvingLinks) {
+            LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+        } else -> ActionRow(
+            SfIcons.Artist,
+            stringResource(R.string.open_artist),
+            accent = palette.accent,
+            description = song.artist.takeIf { it.isNotBlank() },
+        ) { onOpenArtist(id) }
+    }
+    ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
+    onShare?.let {
+        ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+    }
+
+    // Last, alone, behind its own line: the one row here that rates the
+    // song down rather than queueing it.
+    if (showDislike) {
+        IosMenuSeparator()
+        ActionRow(
+            icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
+            label = stringResource(R.string.dislike),
+            tint = if (disliked) palette.accent else null,
+            accent = palette.accent,
+            onClick = onToggleDislike,
+        )
+    }
+}
+
+/**
+ * The download of one track as a tile, with the same three states the
+ * album header's own button has.
+ *
+ * State, cancellation and deletion are read and answered here rather than
+ * threaded through the menu's signature, exactly as [DownloadRow] does
+ * for the row version: they change while the menu is open, and the caller
+ * has nothing to add to them.
+ */
+@Composable
+private fun RowScope.SongDownloadTile(
+    song: Song,
+    palette: ArtworkPalette,
+    onDownload: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val active by Downloads.active.collectAsStateWithLifecycle()
+    val saved by Downloads.saved.collectAsStateWithLifecycle()
+    val recorded = saved[song.videoId]
+    val file by produceState(recorded?.let(Uri::parse), song.videoId, recorded) {
+        value = Downloads.savedUri(context, song.videoId)
+    }
+    DisposableEffect(song.videoId) {
+        onDispose { Downloads.dismissFailure(song.videoId) }
+    }
+
+    // Two taps: the first arms the bin, the second deletes. The arming
+    // lets go of itself after three seconds, and closes with the menu.
+    var armed by remember(song.videoId) { mutableStateOf(false) }
+    LaunchedEffect(armed, song.videoId) {
+        if (armed) {
+            delay(3_000)
+            armed = false
+        }
+    }
+
+    val error = MaterialTheme.colorScheme.error
+    when (val state = active[song.videoId]) {
+        is DownloadState.Queued -> IosMenuQuickAction(
+            label = stringResource(R.string.queued),
+            tint = palette.accent,
+            onClick = { Downloads.cancel(song.videoId) },
+        ) { color -> DownloadRingGlyph(0f, color) }
+
+        is DownloadState.Running -> IosMenuQuickAction(
+            label = stringResource(R.string.downloading),
+            tint = palette.accent,
+            onClick = { Downloads.cancel(song.videoId) },
+        ) { color -> DownloadRingGlyph(state.fraction, color) }
+
+        is DownloadState.Failed -> IosMenuQuickAction(
+            icon = SfIcons.ErrorOutline,
+            label = stringResource(R.string.retry),
+            tint = error,
+            onClick = onDownload,
+        )
+
+        null -> if (file != null) {
+            IosMenuQuickAction(
+                label = if (armed) {
+                    stringResource(R.string.delete_confirm_short)
+                } else {
+                    stringResource(R.string.downloaded)
+                },
+                tint = if (armed) error else palette.accent,
+                onClick = {
+                    if (armed) {
+                        armed = false
+                        scope.launch { Downloads.delete(context, song.videoId) }
+                    } else {
+                        armed = true
+                    }
+                },
+            ) { color ->
+                Icon(
+                    imageVector = if (armed) SfIcons.Trash else SfIcons.DownloadFill,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+        } else {
+            IosMenuQuickAction(
+                icon = SfIcons.Download,
+                label = stringResource(R.string.download),
+                tint = palette.accent,
+                onClick = onDownload,
+            )
+        }
+    }
+}
+
+/** The download's progress as a ring, drawn inside a menu tile. */
+@Composable
+private fun DownloadRingGlyph(fraction: Float, color: Color) {
+    Canvas(Modifier.size(23.dp)) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawArc(
+            color = color.copy(alpha = 0.25f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke),
+        )
+        val sweep = 360f * fraction.coerceIn(0f, 1f)
+        if (sweep > 0f) {
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
         }
     }
 }

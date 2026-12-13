@@ -311,6 +311,7 @@
     <string name="create_playlist">สร้างเพลย์ลิสต์</string>
     <string name="customize_card">ปรับแต่งการ์ด</string>
     <string name="customize_card_subtitle">สถานะ ข้อความ และปุ่มทั้งสอง</string>
+    <string name="delete_confirm_short">ลบ?</string>
     <string name="delete">ลบ</string>
     <string name="disconnect">ยกเลิกการเชื่อมต่อ</string>
     <string name="discord">Discord</string>

@@ -293,6 +293,7 @@
     <string name="create_playlist">Créer une playlist</string>
     <string name="customize_card">Personnaliser la carte</string>
     <string name="customize_card_subtitle">Statut, texte et les deux boutons</string>
+    <string name="delete_confirm_short">Supprimer ?</string>
     <string name="delete">Supprimer</string>
     <string name="disconnect">Déconnecter</string>
     <string name="discord">Discord</string>

@@ -287,6 +287,7 @@
     <string name="create_playlist">建立播放列表</string>
     <string name="customize_card">自定義卡片</string>
     <string name="customize_card_subtitle">狀態、文字和兩個按鈕</string>
+    <string name="delete_confirm_short">刪除？</string>
     <string name="delete">刪除</string>
     <string name="disconnect">斷開連線</string>
     <string name="discord">Discord</string>

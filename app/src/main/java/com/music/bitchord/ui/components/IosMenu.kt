@@ -301,6 +301,7 @@ fun IosMenuQuickActions(content: @Composable RowScope.() -> Unit) {
     )
 }
 
+
 /** One tile of [IosMenuQuickActions]: the glyph over a short label. */
 @Composable
 fun RowScope.IosMenuQuickAction(
@@ -309,6 +310,35 @@ fun RowScope.IosMenuQuickAction(
     tint: Color? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
+) {
+    IosMenuQuickAction(
+        label = label,
+        tint = tint,
+        enabled = enabled,
+        onClick = onClick,
+    ) { color ->
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint ?: color,
+            modifier = Modifier.size(23.dp),
+        )
+    }
+}
+
+/**
+ * The same tile with a glyph drawn rather than an icon: a progress ring,
+ * a badge over an icon, anything the tile's 23dp needs. [glyph] is handed
+ * the tile's own content colour, so it follows the enabled state and any
+ * [tint] the caller set.
+ */
+@Composable
+fun RowScope.IosMenuQuickAction(
+    label: String,
+    tint: Color? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    glyph: @Composable (contentColor: Color) -> Unit,
 ) {
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
@@ -325,12 +355,9 @@ fun RowScope.IosMenuQuickAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint ?: color,
-            modifier = Modifier.size(23.dp),
-        )
+        Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
+            glyph(tint ?: color)
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,

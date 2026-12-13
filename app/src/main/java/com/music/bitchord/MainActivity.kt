@@ -5012,6 +5012,10 @@ private fun BitChordApp(
             SongActionsMenu(
                 song = song,
                 fromQueue = fromQueue,
+                // A row of the album page's own track list gets that page's
+                // order; the player's ⋯, a queue row or any other page's row
+                // keeps the generic menu.
+                albumPage = !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
                 onPlayNext = { playNext(song); songActions = null },

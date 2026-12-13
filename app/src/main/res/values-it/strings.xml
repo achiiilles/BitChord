@@ -335,6 +335,7 @@
     <string name="create_playlist">Crea playlist</string>
     <string name="customize_card">Personalizza la scheda</string>
     <string name="customize_card_subtitle">Stato, testo ed entrambi i pulsanti</string>
+    <string name="delete_confirm_short">Elimina?</string>
     <string name="delete">Elimina</string>
     <string name="disconnect">Disconnetti</string>
     <string name="discord">Discord</string>

@@ -317,6 +317,7 @@
     <string name="create_playlist">Çalma listesi oluştur</string>
     <string name="customize_card">Kartı özelleştir</string>
     <string name="customize_card_subtitle">Durum, metin ve her iki düğme</string>
+    <string name="delete_confirm_short">Sil?</string>
     <string name="delete">Sil</string>
     <string name="disconnect">Bağlantıyı kes</string>
     <string name="discord">Discord</string>

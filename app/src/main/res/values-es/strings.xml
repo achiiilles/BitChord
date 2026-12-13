@@ -305,6 +305,7 @@
     <string name="create_playlist">Crear playlist</string>
     <string name="customize_card">Personalizar la tarjeta</string>
     <string name="customize_card_subtitle">Estado, textos y ambos botones</string>
+    <string name="delete_confirm_short">¿Eliminar?</string>
     <string name="delete">Eliminar</string>
     <string name="disconnect">Desconectar</string>
     <string name="discord">Discord</string>
