@@ -33,6 +33,44 @@ object AlbumTitleLogoStore {
             ?.let { Uri.fromFile(it) }
     }
 
+    fun stage(context: Context, source: Uri): File {
+        val directory = File(context.cacheDir, "album-title-logo-staging")
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("Não foi possível criar a pasta temporária da logo.")
+        }
+        val temporary = File.createTempFile("album-logo-", ".tmp", directory)
+        try {
+            val input = context.contentResolver.openInputStream(source)
+                ?: throw IOException("Não foi possível abrir a imagem escolhida.")
+            input.use { sourceStream ->
+                temporary.outputStream().use { target -> sourceStream.copyTo(target) }
+            }
+            val bounds = android.graphics.BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            android.graphics.BitmapFactory.decodeFile(temporary.absolutePath, bounds)
+            val extension = when (bounds.outMimeType?.lowercase()) {
+                "image/png" -> ".png"
+                "image/jpeg" -> ".jpg"
+                "image/webp" -> ".webp"
+                else -> throw IOException("Formato de imagem não compatível.")
+            }
+            val staged = File(directory, "${temporary.nameWithoutExtension}$extension")
+            if (!temporary.renameTo(staged)) {
+                temporary.copyTo(staged, overwrite = true)
+                temporary.delete()
+            }
+            return staged
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        }
+    }
+
+    fun discardStaged(file: File) {
+        file.delete()
+    }
+
     /** Copia a seleção para dentro do app; a URI temporária não fica armazenada. */
     fun save(context: Context, browseId: String, source: Uri): File {
         val destination = fileFor(context, browseId)

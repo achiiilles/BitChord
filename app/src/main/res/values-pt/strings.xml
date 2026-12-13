@@ -1641,7 +1641,7 @@
     <string name="album_customize">Personalizar</string>
     <string name="album_add_logo">Adicionar logo</string>
     <string name="album_remove_logo">Remover logo</string>
-    <string name="album_logo_save_failed">Não foi possível salvar esta imagem. Escolha um PNG com fundo transparente e tente novamente.</string>
+    <string name="album_logo_save_failed">Não foi possível salvar esta imagem. Escolha PNG, JPEG ou WebP e tente novamente.</string>
     <string name="album_logo_remove_failed">Não foi possível remover o logo deste álbum. Tente novamente.</string>
     <string name="video_choice_search_hint">Digite o que quer procurar</string>
     <string name="video_choice_search_button">Buscar</string>
@@ -1650,4 +1650,8 @@
     <string name="video_choice_suggested_results">Sugestões automáticas</string>
     <string name="video_choice_no_manual_results">Nenhum vídeo encontrado para essa pesquisa</string>
     <string name="video_choice_search_failed">Não foi possível carregar a pesquisa. Tente novamente.</string>
+    <string name="album_edit_logo">Editar posição e tamanho da logo</string>
+    <string name="album_logo_editor_title">Ajustar logo do álbum</string>
+    <string name="album_logo_scale">Tamanho</string>
+    <string name="album_logo_auto">Ajuste automático</string>
 </resources>

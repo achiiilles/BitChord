@@ -2,6 +2,7 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.trackArtSize
+import com.music.bitchord.data.AlbumTitleLogoAdjustment
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
@@ -41,12 +42,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,6 +87,9 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -115,6 +122,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -494,6 +503,211 @@ private class AlbumTitleLogoAutomatic(
     }
 }
 
+@Composable
+internal fun AlbumTitleLogoImage(
+    imageUri: String,
+    browseId: String,
+    revision: Int,
+    backgroundColor: Color,
+    adjustment: AlbumTitleLogoAdjustment?,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    onState: (AsyncImagePainter.State) -> Unit = {},
+) {
+    val context = LocalPlatformContext.current
+    val backgroundArgb = backgroundColor.toArgb()
+    val request = remember(imageUri, browseId, revision, backgroundArgb, context) {
+        ImageRequest.Builder(context)
+            .data(imageUri)
+            .size(2048, 2048)
+            .scale(coil3.size.Scale.FIT)
+            .transformations(AlbumTitleLogoAutomatic(backgroundArgb))
+            .memoryCacheKey("album-title-logo-auto-v1:$browseId:$revision:$backgroundArgb:$imageUri")
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .build()
+    }
+    val manual = adjustment?.takeIf { it.cropEnabled }?.bounded()
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        alignment = Alignment.Center,
+        onState = onState,
+        modifier = modifier.graphicsLayer {
+            if (manual != null) {
+                scaleX = manual.scale
+                scaleY = manual.scale
+                translationX = manual.offsetX * size.width
+                translationY = manual.offsetY * size.height
+            }
+        },
+    )
+}
+
+@Composable
+internal fun AlbumLogoEditorPanel(
+    imageUri: String,
+    browseId: String,
+    revision: Int,
+    albumTitle: String,
+    backgroundColor: Color,
+    initial: AlbumTitleLogoAdjustment,
+    onSave: (AlbumTitleLogoAdjustment) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var edit by remember(imageUri, browseId) {
+        mutableStateOf(initial.bounded())
+    }
+    BackHandler(onBack = onDismiss)
+    val density = LocalDensity.current
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.46f))
+                .clickable(onClick = onDismiss),
+        )
+        val panelHeight = minOf(
+            maxHeight,
+            (maxHeight * 0.37f).coerceIn(230.dp, 360.dp),
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(panelHeight)
+                // Consome toques em áreas vazias do painel sem fechar pelo scrim.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {},
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.album_logo_editor_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val cropSide = minOf(maxWidth - 48.dp, maxHeight - 8.dp)
+                        .coerceAtLeast(72.dp)
+                    val overscan = 22.dp
+                    val cropSidePx = with(density) { cropSide.toPx() }
+
+                    Box(
+                        modifier = Modifier
+                            .size(cropSide + overscan * 2)
+                            .clipToBounds()
+                            .pointerInput(browseId, cropSidePx) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    edit = edit.copy(
+                                        offsetX = (edit.offsetX + dragAmount.x / cropSidePx)
+                                            .coerceIn(-1.5f, 1.5f),
+                                        offsetY = (edit.offsetY + dragAmount.y / cropSidePx)
+                                            .coerceIn(-1.5f, 1.5f),
+                                        cropEnabled = true,
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(cropSide).background(backgroundColor)) {
+                            AlbumTitleLogoImage(
+                                imageUri = imageUri,
+                                browseId = browseId,
+                                revision = revision,
+                                backgroundColor = backgroundColor,
+                                adjustment = edit,
+                                contentDescription = albumTitle,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Canvas(
+                            Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                },
+                        ) {
+                            val side = cropSide.toPx()
+                            val left = (size.width - side) / 2f
+                            val top = (size.height - side) / 2f
+                            if (edit.cropEnabled) {
+                                drawRect(Color.Black.copy(alpha = 0.56f))
+                                drawRect(
+                                    color = Color.Transparent,
+                                    topLeft = Offset(left, top),
+                                    size = androidx.compose.ui.geometry.Size(side, side),
+                                    blendMode = BlendMode.Clear,
+                                )
+                            }
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.9f),
+                                topLeft = Offset(left, top),
+                                size = androidx.compose.ui.geometry.Size(side, side),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.album_logo_scale),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = edit.scale.coerceIn(0.25f, 4f),
+                    onValueChange = { value ->
+                        edit = edit.copy(scale = value, cropEnabled = true)
+                    },
+                    valueRange = 0.25f..4f,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { edit = AlbumTitleLogoAdjustment() },
+                    ) {
+                        Text(stringResource(R.string.album_logo_auto))
+                    }
+                    Button(onClick = { onSave(edit.bounded()) }) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+            }
+        }
+    }
+}
+
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
@@ -707,6 +921,7 @@ fun DetailScreen(
     albumTitleLogoUri: String? = null,
     /** Muda a chave da imagem sempre que o PNG deste álbum é atualizado. */
     albumTitleLogoRevision: Int = 0,
+    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
     /** True while the current queue is in shuffled order. */
     shuffleEnabled: Boolean = false,
     /**
@@ -994,6 +1209,7 @@ fun DetailScreen(
                         page = page,
                         albumTitleLogoUri = albumTitleLogoUri,
                         albumTitleLogoRevision = albumTitleLogoRevision,
+                        albumTitleLogoAdjustment = albumTitleLogoAdjustment,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
@@ -1383,6 +1599,7 @@ private fun NovoCabecalhoAlbum(
     secondaryTextColor: Color = Color.White,
     albumTitleLogoUri: String? = null,
     albumTitleLogoRevision: Int = 0,
+    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1530,89 +1747,63 @@ private fun NovoCabecalhoAlbum(
                     titleLayoutHeightPx.toDp()
                 }
 
-                val logoContext = LocalPlatformContext.current
-                val logoBackground = backgroundColor.toArgb()
-                val logoRequest = remember(
-                    albumTitleLogoUri,
-                    albumTitleLogoRevision,
-                    page.browseId,
-                    logoContext,
-                    logoBackground,
-                ) {
-                    albumTitleLogoUri?.let { uri ->
-                        ImageRequest.Builder(logoContext)
-                            .data(uri)
-                            .size(2048, 2048)
-                            .scale(coil3.size.Scale.FIT)
-                            .transformations(AlbumTitleLogoAutomatic(logoBackground))
-                            .memoryCacheKey(
-                                "album-title-logo-auto-v1:${page.browseId}:$albumTitleLogoRevision:$logoBackground",
-                            )
-                            .diskCachePolicy(CachePolicy.DISABLED)
-                            .build()
-                    }
-                }
-
-                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
-                    mutableStateOf(false)
-                }
-                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
-                    mutableStateOf(false)
-                }
-                var logoAspectRatio by remember(albumTitleLogoUri, albumTitleLogoRevision, logoBackground) {
+                val logoAspectRatio = remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
                     mutableStateOf<Float?>(null)
                 }
-
-                val logoSlotHeight = logoAspectRatio
+                var logoLoaded by remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
+                    mutableStateOf(false)
+                }
+                var logoFailed by remember(albumTitleLogoUri, albumTitleLogoRevision, backgroundColor) {
+                    mutableStateOf(false)
+                }
+                val manualLogo = albumTitleLogoAdjustment.bounded()
+                val automaticLogoHeight = logoAspectRatio.value
                     ?.takeIf { it.isFinite() && it > 0f }
-                    ?.let { aspectRatio ->
-                        (maxWidth / aspectRatio).coerceIn(
+                    ?.let { ratio ->
+                        (maxWidth / ratio).coerceIn(
                             titleSlotHeight,
                             maxOf(titleSlotHeight, maxWidth * 3f),
                         )
                     }
                     ?: titleSlotHeight
+                val logoSlotHeight = if (manualLogo.cropEnabled) maxWidth else automaticLogoHeight
+                val logoBoxModifier = Modifier
+                    .fillMaxWidth()
+                    .height(logoSlotHeight)
+                    .then(if (manualLogo.cropEnabled) Modifier.clipToBounds() else Modifier)
 
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(logoSlotHeight),
-                    contentAlignment = Alignment.TopStart,
+                    modifier = logoBoxModifier,
+                    contentAlignment = if (manualLogo.cropEnabled) Alignment.Center else Alignment.CenterStart,
                 ) {
-                    logoRequest?.takeUnless { logoFailed }?.let { request ->
-                        AsyncImage(
-                            model = request,
+                    if (albumTitleLogoUri != null && !logoFailed) {
+                        AlbumTitleLogoImage(
+                            imageUri = albumTitleLogoUri,
+                            browseId = page.browseId,
+                            revision = albumTitleLogoRevision,
+                            backgroundColor = backgroundColor,
+                            adjustment = manualLogo.takeIf { it.cropEnabled },
                             contentDescription = page.title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.TopStart,
+                            modifier = Modifier.fillMaxSize(),
                             onState = { state ->
                                 when (state) {
                                     is AsyncImagePainter.State.Success -> {
                                         val imageSize = state.painter.intrinsicSize
-                                        logoAspectRatio =
-                                            if (
-                                                imageSize.width.isFinite() &&
-                                                imageSize.height.isFinite() &&
-                                                imageSize.width > 0f &&
-                                                imageSize.height > 0f
-                                            ) {
-                                                imageSize.width / imageSize.height
-                                            } else {
-                                                null
-                                            }
+                                        logoAspectRatio.value = if (
+                                            imageSize.width.isFinite() && imageSize.height.isFinite() &&
+                                            imageSize.width > 0f && imageSize.height > 0f
+                                        ) imageSize.width / imageSize.height else null
                                         logoLoaded = true
                                     }
                                     is AsyncImagePainter.State.Error -> {
                                         logoFailed = true
-                                        logoAspectRatio = null
+                                        logoAspectRatio.value = null
                                     }
                                     else -> Unit
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
                         )
                     }
-
                     if (albumTitleLogoUri == null || !logoLoaded || logoFailed) {
                         Text(
                             text = page.title,
@@ -1819,6 +2010,7 @@ private fun ReleaseHeader(
     onDownloadAll: (() -> Unit)? = null,
     albumTitleLogoUri: String? = null,
     albumTitleLogoRevision: Int = 0,
+    albumTitleLogoAdjustment: AlbumTitleLogoAdjustment = AlbumTitleLogoAdjustment(),
     isShuffleActive: Boolean = false,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
@@ -1891,6 +2083,7 @@ private fun ReleaseHeader(
                 secondaryTextColor = palette.onBackgroundVariant,
                 albumTitleLogoUri = albumTitleLogoUri,
                 albumTitleLogoRevision = albumTitleLogoRevision,
+                albumTitleLogoAdjustment = albumTitleLogoAdjustment,
             )
 } else {
         if (bleed) {
