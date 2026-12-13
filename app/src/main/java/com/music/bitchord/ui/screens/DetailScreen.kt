@@ -3150,7 +3150,14 @@ private fun AlbumEditorialDescription(
 ) {
     var expanded by remember(text) { mutableStateOf(false) }
     var clipped by remember(text) { mutableStateOf(false) }
-    val paragraphs = remember(text) { text.albumEditorialParagraphs() }
+    // The credit rides at the end of the last paragraph in the raw text;
+    // lift it out so the expanded footer can set it on the same line as
+    // the collapse control instead of leaving two half-empty rows.
+    val sourceSuffix = "\n\nFonte: Wikipedia"
+    val hasSource = text.endsWith(sourceSuffix)
+    val paragraphs = remember(text) {
+        (if (hasSource) text.removeSuffix(sourceSuffix) else text).albumEditorialParagraphs()
+    }
     val collapsedText = remember(paragraphs) { paragraphs.joinToString("\n\n") }
 
     Column(
@@ -3195,26 +3202,51 @@ private fun AlbumEditorialDescription(
         }
 
         if (clipped || expanded) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (expanded) {
-                        stringResource(R.string.less)
-                    } else {
-                        stringResource(R.string.more).uppercase()
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = moreFontWeight ?: FontWeight.Bold,
-                    color = palette.onBackgroundVariant,
+            if (expanded && hasSource) {
+                Row(
                     modifier = Modifier
-                        .clickable { expanded = !expanded }
-                        .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                )
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Fonte: Wikipedia",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = palette.onBackgroundVariant.copy(alpha = 0.75f),
+                    )
+                    Text(
+                        text = stringResource(R.string.less),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = moreFontWeight ?: FontWeight.Bold,
+                        color = palette.onBackgroundVariant,
+                        modifier = Modifier
+                            .clickable { expanded = false }
+                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (expanded) {
+                            stringResource(R.string.less)
+                        } else {
+                            stringResource(R.string.more).uppercase()
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = moreFontWeight ?: FontWeight.Bold,
+                        color = palette.onBackgroundVariant,
+                        modifier = Modifier
+                            .clickable { expanded = !expanded }
+                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                    )
+                }
             }
         }
     }
