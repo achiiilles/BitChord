@@ -32,9 +32,16 @@ object ManualVideoChoices {
     private val lock = Any()
     private val choices = HashMap<String, Song?>()
 
+    /** Bump on every change; a shelf built at an older generation is stale. */
+    private var generation = 0L
+
+    fun generation(): Long = synchronized(lock) { generation }
+
     fun seed(restored: Map<String, Song?>) {
         synchronized(lock) {
-            choices.clear()
+            // Merge, never clear: the restore reads the file on a background
+            // thread at launch, and a choice made before it landed must not
+            // be wiped by the older snapshot arriving afterwards.
             choices.putAll(restored)
         }
     }
@@ -51,17 +58,26 @@ object ManualVideoChoices {
 
     /** This video is the track's clip, stamped or not. */
     fun choose(audioVideoId: String, video: Song) {
-        synchronized(lock) { choices[audioVideoId] = video }
+        synchronized(lock) {
+            choices[audioVideoId] = video
+            generation++
+        }
     }
 
     /** This track has no clip, even if an automatic pairing exists. */
     fun chooseNone(audioVideoId: String) {
-        synchronized(lock) { choices[audioVideoId] = null }
+        synchronized(lock) {
+            choices[audioVideoId] = null
+            generation++
+        }
     }
 
     /** Back to the automatic pairing. */
     fun clear(audioVideoId: String) {
-        synchronized(lock) { choices.remove(audioVideoId) }
+        synchronized(lock) {
+            choices.remove(audioVideoId)
+            generation++
+        }
     }
 
     fun snapshot(): Map<String, Song?> = synchronized(lock) {

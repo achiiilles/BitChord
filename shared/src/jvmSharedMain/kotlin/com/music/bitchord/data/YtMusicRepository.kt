@@ -76,6 +76,10 @@ object YtMusicRepository {
         /** The clip and more-from shelves once built, likewise reused. */
         @Volatile
         var lateShelves: Pair<HomeShelf?, HomeShelf?>? = null
+
+        /** ManualVideoChoices generation the pair above was built under. */
+        @Volatile
+        var lateShelvesGeneration: Long = -1L
     }
 
     private val albumLateParts = ConcurrentHashMap<String, AlbumLateParts>()
@@ -970,20 +974,30 @@ object YtMusicRepository {
      */
     suspend fun albumExtraSections(albumBrowseId: String, existing: List<HomeShelf>): List<HomeShelf>? {
         val late = albumLateParts[albumBrowseId] ?: return null
-        val (videosShelf, moreShelf) = late.lateShelves ?: coroutineScope {
-            // A build that ran before the account finished loading got no
-            // pairing at all and an empty strip for its trouble. Keeping
-            // that empty answer for the rest of the session (the old
-            // behaviour) left the album with no clips until the app was
-            // restarted, however signed in it later became — so an answer
-            // built without a session is used now but never stored.
-            val hadCookie = Innertube.cookie != null
-            val videos = async { albumVideoClipsShelf(late.metadata) }
-            val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
-            (videos.await() to more.await()).also {
-                if (hadCookie) late.lateShelves = it
+        // A pair built before the listener's last manual choice does not
+        // know about it — the picker can show the choice ticked while the
+        // strip built from the stale pair leaves the track out. Rebuild
+        // whenever the choice generation has moved since the pair was made.
+        val generationAtBuild = ManualVideoChoices.generation()
+        val (videosShelf, moreShelf) = late.lateShelves
+            ?.takeIf { late.lateShelvesGeneration == generationAtBuild }
+            ?: coroutineScope {
+                // A build that ran before the account finished loading got
+                // no pairing at all and an empty strip for its trouble.
+                // Keeping that empty answer for the rest of the session
+                // left the album with no clips until the app was restarted,
+                // however signed in it later became — so an answer built
+                // without a session is used now but never stored.
+                val hadCookie = Innertube.cookie != null
+                val videos = async { albumVideoClipsShelf(late.metadata) }
+                val more = async { moreFromArtistShelf(late.metadata, albumBrowseId) }
+                (videos.await() to more.await()).also {
+                    if (hadCookie) {
+                        late.lateShelves = it
+                        late.lateShelvesGeneration = generationAtBuild
+                    }
+                }
             }
-        }
         val merged = listOfNotNull(videosShelf).withoutRepeatsOf(existing) +
             existing +
             listOfNotNull(moreShelf).withoutRepeatsOf(existing)
@@ -1032,6 +1046,12 @@ object YtMusicRepository {
             songPageCache.remove(browseId)
             albumLateParts.remove(browseId)
         }
+        // A page whose cache entry already went (evicted, or never stored)
+        // can still hold late parts built before this choice — drop those
+        // too, or the next visit rebuilds the strip from the stale pair.
+        albumLateParts.entries
+            .filter { (_, late) -> late.metadata.songs.any { it.videoId == audioVideoId } }
+            .forEach { (browseId, _) -> albumLateParts.remove(browseId) }
         videoVersionCache.remove(audioVideoId)
         pairedVideoIds.remove(audioVideoId)
     }
@@ -1089,14 +1109,17 @@ object YtMusicRepository {
      * lyric video, a live cut or another project's featuring version never
      * stands in for the clip the artist shot for this album.
      *
-     * Signed in only: the pairing that makes a pick trustworthy is not
-     * offered signed out, and a shelf built on guesses is worse than none —
-     * signed out the album simply has no video strip.
+     * Automatic resolution is signed in only: the pairing that makes a
+     * pick trustworthy is not offered signed out, and a shelf built on
+     * guesses is worse than none. The listener's own choices need no
+     * session, though, and are honoured either way — gating them behind
+     * the cookie made a chosen clip vanish whenever the album was opened
+     * before the account finished loading.
      */
     private suspend fun albumVideoClipsShelf(metadata: SongPage): HomeShelf? {
-        if (Innertube.cookie == null) return null
         val tracks = metadata.songs.filter { !it.isVideo }
         if (tracks.isEmpty()) return null
+        val signedIn = Innertube.cookie != null
         val clips = coroutineScope {
             tracks.map { track ->
                 async {
@@ -1105,6 +1128,7 @@ object YtMusicRepository {
                     if (ManualVideoChoices.hasChoice(track.videoId)) {
                         return@async ManualVideoChoices.choiceFor(track.videoId)
                     }
+                    if (!signedIn) return@async null
                     val (candidate, trusted) = try {
                         resolveVideoInternal(track)
                     } catch (e: CancellationException) {
