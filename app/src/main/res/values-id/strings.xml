@@ -1604,4 +1604,11 @@
     <string name="album_remove_logo">Hapus logo</string>
     <string name="album_logo_save_failed">Gambar ini tidak dapat disimpan. Pilih PNG dengan latar belakang transparan lalu coba lagi.</string>
     <string name="album_logo_remove_failed">Logo album ini tidak dapat dihapus. Coba lagi.</string>
+    <string name="video_choice_search_hint">Ketik pencarian video musik</string>
+    <string name="video_choice_search_button">Cari</string>
+    <string name="video_choice_search_description">Cari di YouTube Music menggunakan teks yang Anda masukkan.</string>
+    <string name="video_choice_manual_results">Hasil untuk “%1$s”</string>
+    <string name="video_choice_suggested_results">Saran otomatis</string>
+    <string name="video_choice_no_manual_results">Tidak ada video yang ditemukan untuk pencarian ini</string>
+    <string name="video_choice_search_failed">Pencarian ini tidak dapat dimuat. Coba lagi.</string>
 </resources>

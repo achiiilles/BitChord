@@ -1610,4 +1610,11 @@
     <string name="album_remove_logo">ลบโลโก้</string>
     <string name="album_logo_save_failed">บันทึกรูปภาพนี้ไม่ได้ โปรดเลือกไฟล์ PNG ที่มีพื้นหลังโปร่งใสแล้วลองอีกครั้ง</string>
     <string name="album_logo_remove_failed">ลบโลโก้ของอัลบั้มนี้ไม่ได้ โปรดลองอีกครั้ง</string>
+    <string name="video_choice_search_hint">พิมพ์คำค้นหามิวสิกวิดีโอ</string>
+    <string name="video_choice_search_button">ค้นหา</string>
+    <string name="video_choice_search_description">ค้นหาใน YouTube Music ด้วยข้อความที่คุณพิมพ์</string>
+    <string name="video_choice_manual_results">ผลการค้นหาสำหรับ “%1$s”</string>
+    <string name="video_choice_suggested_results">คำแนะนำอัตโนมัติ</string>
+    <string name="video_choice_no_manual_results">ไม่พบวิดีโอสำหรับการค้นหานี้</string>
+    <string name="video_choice_search_failed">โหลดผลการค้นหาไม่สำเร็จ โปรดลองอีกครั้ง</string>
 </resources>

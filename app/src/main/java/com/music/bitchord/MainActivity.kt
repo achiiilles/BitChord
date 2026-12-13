@@ -266,6 +266,7 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.VideoChoiceDialog
+import com.music.bitchord.ui.components.AlbumVideoChoiceSheet
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
@@ -4837,25 +4838,47 @@ private fun BitChordApp(
         // answer is stored before the dialog closes, so the shelf and the
         // player switch honour it from the next resolution on.
         videoChoiceTarget?.let { target ->
-            VideoChoiceDialog(
-                song = target,
-                onDismiss = { videoChoiceTarget = null },
-                onAuto = {
-                    ManualVideoChoices.clear(target.videoId)
-                    viewModel.onManualVideoChanged(target.videoId)
-                    videoChoiceTarget = null
-                },
-                onNone = {
-                    ManualVideoChoices.chooseNone(target.videoId)
-                    viewModel.onManualVideoChanged(target.videoId)
-                    videoChoiceTarget = null
-                },
-                onPick = { video ->
-                    ManualVideoChoices.choose(target.videoId, video)
-                    viewModel.onManualVideoChanged(target.videoId)
-                    videoChoiceTarget = null
-                },
-            )
+            val dismissChoice: () -> Unit = {
+                videoChoiceTarget = null
+            }
+            val chooseAutomatic: () -> Unit = {
+                ManualVideoChoices.clear(target.videoId)
+                viewModel.onManualVideoChanged(target.videoId)
+                videoChoiceTarget = null
+            }
+            val chooseNoClip: () -> Unit = {
+                ManualVideoChoices.chooseNone(target.videoId)
+                viewModel.onManualVideoChanged(target.videoId)
+                videoChoiceTarget = null
+            }
+            val chooseClip: (Song) -> Unit = { video ->
+                ManualVideoChoices.choose(target.videoId, video)
+                viewModel.onManualVideoChanged(target.videoId)
+                videoChoiceTarget = null
+            }
+
+            // openSongMenu sets menuFromPlayer=false for rows opened from the
+            // page. The player's menu sets it true. The page check prevents the
+            // album-only sheet from appearing in any other screen.
+            val albumPageChoice = detail?.type == BrowseType.ALBUM && !menuFromPlayer
+
+            if (albumPageChoice) {
+                AlbumVideoChoiceSheet(
+                    song = target,
+                    onDismiss = dismissChoice,
+                    onAuto = chooseAutomatic,
+                    onNone = chooseNoClip,
+                    onPick = chooseClip,
+                )
+            } else {
+                VideoChoiceDialog(
+                    song = target,
+                    onDismiss = dismissChoice,
+                    onAuto = chooseAutomatic,
+                    onNone = chooseNoClip,
+                    onPick = chooseClip,
+                )
+            }
         }
 
         // ---- The page's still, for a menu hung over it ----

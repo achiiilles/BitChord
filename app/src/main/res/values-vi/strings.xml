@@ -1544,4 +1544,11 @@
     <string name="album_remove_logo">Xóa logo</string>
     <string name="album_logo_save_failed">Không thể lưu hình ảnh này. Hãy chọn PNG có nền trong suốt rồi thử lại.</string>
     <string name="album_logo_remove_failed">Không thể xóa logo của album này. Hãy thử lại.</string>
+    <string name="video_choice_search_hint">Nhập nội dung tìm video ca nhạc</string>
+    <string name="video_choice_search_button">Tìm kiếm</string>
+    <string name="video_choice_search_description">Tìm trên YouTube Music bằng nội dung bạn nhập.</string>
+    <string name="video_choice_manual_results">Kết quả cho “%1$s”</string>
+    <string name="video_choice_suggested_results">Đề xuất tự động</string>
+    <string name="video_choice_no_manual_results">Không tìm thấy video nào cho tìm kiếm này</string>
+    <string name="video_choice_search_failed">Không tải được kết quả tìm kiếm. Hãy thử lại.</string>
 </resources>

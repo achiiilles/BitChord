@@ -1643,4 +1643,11 @@
     <string name="album_remove_logo">הסרת לוגו</string>
     <string name="album_logo_save_failed">לא ניתן לשמור את התמונה הזו. בחרו קובץ PNG עם רקע שקוף ונסו שוב.</string>
     <string name="album_logo_remove_failed">לא ניתן להסיר את הלוגו של האלבום הזה. נסו שוב.</string>
+    <string name="video_choice_search_hint">הקלידו חיפוש לקליפ מוזיקלי</string>
+    <string name="video_choice_search_button">חיפוש</string>
+    <string name="video_choice_search_description">חפשו ב-YouTube Music באמצעות הטקסט שהקלדתם.</string>
+    <string name="video_choice_manual_results">תוצאות עבור „%1$s”</string>
+    <string name="video_choice_suggested_results">הצעות אוטומטיות</string>
+    <string name="video_choice_no_manual_results">לא נמצאו סרטונים בחיפוש הזה</string>
+    <string name="video_choice_search_failed">לא ניתן לטעון את תוצאות החיפוש. נסו שוב.</string>
 </resources>

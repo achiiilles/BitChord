@@ -1633,4 +1633,11 @@
     <string name="album_remove_logo">लोगो हटाएँ</string>
     <string name="album_logo_save_failed">यह इमेज सेव नहीं हो सकी। पारदर्शी बैकग्राउंड वाला PNG चुनें और फिर कोशिश करें।</string>
     <string name="album_logo_remove_failed">इस एल्बम का लोगो हटाया नहीं जा सका। फिर कोशिश करें।</string>
+    <string name="video_choice_search_hint">म्यूज़िक वीडियो खोजने के लिए लिखें</string>
+    <string name="video_choice_search_button">खोजें</string>
+    <string name="video_choice_search_description">आपके लिखे पाठ से YouTube Music पर खोजें।</string>
+    <string name="video_choice_manual_results">“%1$s” के परिणाम</string>
+    <string name="video_choice_suggested_results">स्वचालित सुझाव</string>
+    <string name="video_choice_no_manual_results">इस खोज के लिए कोई वीडियो नहीं मिला</string>
+    <string name="video_choice_search_failed">यह खोज लोड नहीं हो सकी। फिर से कोशिश करें।</string>
 </resources>

@@ -1480,4 +1480,11 @@
     <string name="album_remove_logo">로고 삭제</string>
     <string name="album_logo_save_failed">이 이미지를 저장할 수 없습니다. 배경이 투명한 PNG를 선택한 후 다시 시도하세요.</string>
     <string name="album_logo_remove_failed">이 앨범의 로고를 삭제할 수 없습니다. 다시 시도하세요.</string>
+    <string name="video_choice_search_hint">뮤직비디오 검색어 입력</string>
+    <string name="video_choice_search_button">검색</string>
+    <string name="video_choice_search_description">입력한 문구로 YouTube Music에서 검색합니다.</string>
+    <string name="video_choice_manual_results">“%1$s” 검색 결과</string>
+    <string name="video_choice_suggested_results">자동 추천</string>
+    <string name="video_choice_no_manual_results">검색 결과에서 동영상을 찾을 수 없습니다</string>
+    <string name="video_choice_search_failed">검색 결과를 불러오지 못했습니다. 다시 시도하세요.</string>
 </resources>

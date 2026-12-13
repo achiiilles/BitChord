@@ -1643,4 +1643,11 @@
     <string name="album_remove_logo">Remover logo</string>
     <string name="album_logo_save_failed">Não foi possível salvar esta imagem. Escolha um PNG com fundo transparente e tente novamente.</string>
     <string name="album_logo_remove_failed">Não foi possível remover o logo deste álbum. Tente novamente.</string>
+    <string name="video_choice_search_hint">Digite o que quer procurar</string>
+    <string name="video_choice_search_button">Buscar</string>
+    <string name="video_choice_search_description">Pesquise no YouTube Music com o texto que você escrever.</string>
+    <string name="video_choice_manual_results">Resultados para “%1$s”</string>
+    <string name="video_choice_suggested_results">Sugestões automáticas</string>
+    <string name="video_choice_no_manual_results">Nenhum vídeo encontrado para essa pesquisa</string>
+    <string name="video_choice_search_failed">Não foi possível carregar a pesquisa. Tente novamente.</string>
 </resources>
