@@ -151,9 +151,15 @@ fun Modifier.longPressMenuClickable(
             capture.pending = null
             val layer = graphicsContext.createGraphicsLayer()
             val trimLeft = capture.trimLeft
-            val width = (size.width - trimLeft - capture.trimRight).roundToInt().coerceAtLeast(1)
+            // A couple of pixels of bleed on each side: glyphs whose ink
+            // falls just outside their layout box (a "2", an accented
+            // capital) were sliced flat where the layer edge cut the
+            // drawing, reading as the first letter nibbled away.
+            val bleed = 2f
+            val width = (size.width - trimLeft - capture.trimRight + bleed * 2f)
+                .roundToInt().coerceAtLeast(1)
             layer.record(size = IntSize(width, size.height.roundToInt())) {
-                translate(left = -trimLeft) { this@drawWithContent.drawContent() }
+                translate(left = -trimLeft + bleed) { this@drawWithContent.drawContent() }
             }
             scope.launch {
                 try {
