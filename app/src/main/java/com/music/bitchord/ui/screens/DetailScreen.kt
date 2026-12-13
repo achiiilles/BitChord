@@ -1396,7 +1396,7 @@ private fun NovoCabecalhoAlbum(
                     ?.takeIf { it.isFinite() && it > 0f }
                     ?.let { aspectRatio ->
                         (maxWidth / aspectRatio)
-                            .coerceIn(titleSlotHeight, titleSlotHeight * 1.75f)
+                            .coerceIn(titleSlotHeight, titleSlotHeight * 1.25f)
                     }
                     ?: titleSlotHeight
 
