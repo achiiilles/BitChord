@@ -155,7 +155,7 @@ private val ALBUM_NUMBER_TO_TITLE_GAP = 10.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
-    PAGE_GUTTER + ALBUM_TRACK_STAR_WIDTH + TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
+    PAGE_GUTTER + ALBUM_TRACK_STAR_WIDTH + TRACK_NUMBER_WIDTH + 6.dp
 
 /**
  * How wide the floating bars at the foot of the page — the tab bar and the mini
