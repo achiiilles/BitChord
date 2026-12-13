@@ -12,8 +12,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
@@ -1956,31 +1959,15 @@ private fun ReleaseHeader(
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
         var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
-        val albumActionState = when {
-            // Until the track list lands, "downloaded" cannot be computed
-            // (it is a check over those very tracks): showing the download
-            // arrow first and the check a moment later read as the button
-            // changing its mind. Empty until the state is known.
-            page.songs is UiState.Loading && !albumDownloadInProgress -> "loading"
-            albumDownloadInProgress -> "progress"
-            !savedToLibrary -> "add"
-            albumDownloaded -> "downloaded"
-            else -> "download"
-        }
-        val albumActionLabel = when (albumActionState) {
-            "add" -> stringResource(R.string.add_to_library)
-            "downloaded" -> stringResource(R.string.remove_from_library)
-            "progress" -> stringResource(R.string.downloading)
-            "loading" -> ""
-            else -> stringResource(R.string.download_all)
-        }
-        val albumActionEnabled = when (albumActionState) {
-            "add", "downloaded" -> library != null
-            "download" -> onDownloadAlbum != null
-            "progress" -> onCancelAlbumDownload != null
-            else -> false
-        }
-
+        // Library and download are two buttons, each with its own glyph,
+        // never one slot cycling meanings: the star is always the library
+        // toggle (outline → filled), and the download button is born beside
+        // it once the album is saved — arrow → progress → check. A single
+        // button that turned + into an arrow into a check made "saved" and
+        // "downloaded" indistinguishable.
+        val libraryActionLabel = stringResource(
+            if (savedToLibrary) R.string.remove_from_library else R.string.add_to_library,
+        )
         Box(
             modifier = Modifier
                 .offset(x = (-7).dp)
@@ -1988,86 +1975,143 @@ private fun ReleaseHeader(
                 .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
                 .clip(CircleShape)
                 .clickable(
-                    enabled = albumActionEnabled,
-                    onClickLabel = albumActionLabel,
+                    enabled = library != null,
+                    onClickLabel = libraryActionLabel,
                     interactionSource = remember {
                         androidx.compose.foundation.interaction.MutableInteractionSource()
                     },
                     indication = null,
                 ) {
-                    when (albumActionState) {
-                        "add" -> {
-                            libraryHaptics.play(Haptic.ToggleOn)
-                            onToggleLibrary?.invoke()
-                        }
-                        "download" -> onDownloadAlbum?.invoke()
-                        "downloaded" -> confirmingLibraryRemoval = true
-                        // The square inside the progress ring is the stop glyph.
-                        "progress" -> onCancelAlbumDownload?.invoke()
+                    if (savedToLibrary) {
+                        confirmingLibraryRemoval = true
+                    } else {
+                        libraryHaptics.play(Haptic.ToggleOn)
+                        onToggleLibrary?.invoke()
                     }
                 }
-                .semantics { contentDescription = albumActionLabel },
+                .semantics { contentDescription = libraryActionLabel },
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
-                targetState = albumActionState,
+                targetState = savedToLibrary,
                 transitionSpec = {
                     fadeIn(tween(180)) togetherWith fadeOut(tween(140))
                 },
-                label = "albumLibraryDownloadState",
-            ) { state ->
-                when (state) {
-                    "loading" -> Box(Modifier.size(30.dp))
+                label = "albumLibraryStar",
+            ) { saved ->
+                Icon(
+                    imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
+                    contentDescription = null,
+                    tint = palette.onBackground,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
 
-                    "add" -> Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = palette.onBackground,
-                        modifier = Modifier.size(30.dp),
-                    )
-
-                    "download" -> Icon(
-                        imageVector = SfIcons.Download,
-                        contentDescription = null,
-                        tint = palette.onBackground,
-                        modifier = Modifier.size(30.dp),
-                    )
-
-                    "progress" -> {
-                        val progress = albumDownloadProgress
-                        Box(
-                            modifier = Modifier.size(24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (progress != null && progress > 0f) {
-                                CircularProgressIndicator(
-                                    progress = { progress.coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxSize(),
-                                    strokeWidth = 2.dp,
-                                    color = palette.onBackground,
-                                )
-                            } else {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    strokeWidth = 2.dp,
-                                    color = palette.onBackground,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.onBackground),
-                            )
+        val downloadActionState = when {
+            // Until the track list lands, "downloaded" cannot be computed
+            // (it is a check over those very tracks): empty until known.
+            page.songs is UiState.Loading && !albumDownloadInProgress -> "loading"
+            albumDownloadInProgress -> "progress"
+            albumDownloaded -> "downloaded"
+            else -> "download"
+        }
+        val downloadActionLabel = when (downloadActionState) {
+            "progress" -> stringResource(R.string.downloading)
+            "downloaded" -> stringResource(R.string.downloaded)
+            "loading" -> ""
+            else -> stringResource(R.string.download_all)
+        }
+        AnimatedVisibility(
+            visible = savedToLibrary || albumDownloadInProgress,
+            enter = expandHorizontally(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBounciness, stiffness = Spring.StiffnessMediumLow),
+                expandFrom = Alignment.Start,
+            ) + fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.6f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBounciness, stiffness = Spring.StiffnessMediumLow),
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
+            ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (-7).dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = when (downloadActionState) {
+                            "download" -> onDownloadAlbum != null
+                            "progress" -> onCancelAlbumDownload != null
+                            else -> false
+                        },
+                        onClickLabel = downloadActionLabel,
+                        interactionSource = remember {
+                            androidx.compose.foundation.interaction.MutableInteractionSource()
+                        },
+                        indication = null,
+                    ) {
+                        when (downloadActionState) {
+                            "download" -> onDownloadAlbum?.invoke()
+                            // The square inside the progress ring is the stop glyph.
+                            "progress" -> onCancelAlbumDownload?.invoke()
                         }
                     }
+                    .semantics { contentDescription = downloadActionLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = downloadActionState,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "albumDownloadState",
+                ) { state ->
+                    when (state) {
+                        "loading" -> Box(Modifier.size(30.dp))
 
-                    else -> Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = palette.onBackground,
-                        modifier = Modifier.size(30.dp),
-                    )
+                        "download" -> Icon(
+                            imageVector = SfIcons.Download,
+                            contentDescription = null,
+                            tint = palette.onBackground,
+                            modifier = Modifier.size(30.dp),
+                        )
+
+                        "progress" -> {
+                            val progress = albumDownloadProgress
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (progress != null && progress > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxSize(),
+                                        strokeWidth = 2.dp,
+                                        color = palette.onBackground,
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.fillMaxSize(),
+                                        strokeWidth = 2.dp,
+                                        color = palette.onBackground,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(RoundedCornerShape(1.dp))
+                                        .background(palette.onBackground),
+                                )
+                            }
+                        }
+
+                        else -> Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = palette.onBackground,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
                 }
             }
         }

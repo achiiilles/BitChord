@@ -246,16 +246,10 @@ fun BrowseActionsMenu(
                 // (playlists), then the tail — share, the rare customise,
                 // and the one destructive row alone at the end, where a
                 // reaching thumb cannot land on it by mistake.
+                // No library toggle here: the header's star button owns
+                // saving this album. Two controls for one act, with two
+                // different glyphs, was the incongruence this layout had.
                 IosMenuQuickActions {
-                    IosMenuQuickAction(
-                        icon = if (librarySaved == true) SfIcons.StarFill else SfIcons.Star,
-                        label = stringResource(
-                            if (librarySaved == true) R.string.remove else R.string.save,
-                        ),
-                        enabled = onToggleLibrary != null && librarySaved != null,
-                        onClick = { onToggleLibrary?.invoke() },
-                    )
-
                     val active by Downloads.active.collectAsStateWithLifecycle()
                     val requested by Downloads.requested.collectAsStateWithLifecycle()
                     val saved by Downloads.saved.collectAsStateWithLifecycle()
