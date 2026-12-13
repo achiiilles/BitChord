@@ -12,6 +12,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -87,6 +89,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
@@ -134,6 +137,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -214,6 +218,7 @@ import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DownloadedBadge
+import com.music.bitchord.ui.components.DownloadedCircleIcon
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
@@ -1881,22 +1886,20 @@ private fun ReleaseHeader(
                             modifier = Modifier.size(30.dp),
                         )
 
-                        // The stop glyph itself is the affordance: tapping
-                        // it cancels the download (handled above).
-                        "progress" -> Icon(
-                            imageVector = SfIcons.StopCircle,
-                            contentDescription = null,
-                            tint = palette.onBackground,
+                        // Enquanto baixa, o anel é o botão: o progresso do
+                        // álbum com o quadrado de parar dentro dele.
+                        "progress" -> AlbumDownloadRing(
+                            fraction = albumDownloadProgress,
+                            color = palette.onBackground,
                             modifier = Modifier.size(30.dp),
                         )
 
-                        // Filled circle in the page accent; the arrow is the
-                        // symbol's negative space, so the page background
-                        // shows through it.
+                        // O mesmo glifo do selo de faixa baixada, em branco e no
+                        // tamanho dos outros ícones do cabeçalho.
                         else -> Icon(
-                            imageVector = SfIcons.DownloadFill,
+                            imageVector = DownloadedCircleIcon,
                             contentDescription = null,
-                            tint = palette.accent,
+                            tint = palette.onBackground,
                             modifier = Modifier.size(30.dp),
                         )
                     }
@@ -3786,5 +3789,47 @@ private fun List<Song>.playtime(): String? {
         minutes <= 0 -> null
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
+    }
+}
+
+/**
+ * O anel de progresso do download do álbum.
+ *
+ * O valor chega em degraus: uma faixa por vez, mais a fração da faixa que está
+ * rodando. Sem animação o arco salta a cada faixa concluída e lê como
+ * travamento, não como progresso, então ele persegue o valor com um tween e
+ * ponta arredondada. O quadrado de parar fica dentro do anel; quem recebe o
+ * toque é o Box de 44dp do cabeçalho, que já chama onCancelAlbumDownload.
+ */
+@Composable
+private fun AlbumDownloadRing(
+    fraction: Float?,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val target = (fraction ?: 0f).coerceIn(0f, 1f)
+    // Nunca zero absoluto: um anel parado no nada lê como travado, e o primeiro
+    // traço já lê como começando.
+    val swept by animateFloatAsState(
+        targetValue = target.coerceAtLeast(0.02f),
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+        label = "albumDownloadRing",
+    )
+    Box(modifier, contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            progress = { swept },
+            modifier = Modifier.fillMaxSize(),
+            color = color,
+            trackColor = color.copy(alpha = 0.22f),
+            strokeWidth = 2.5.dp,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+        )
+        Icon(
+            imageVector = Icons.Rounded.Stop,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(11.dp),
+        )
     }
 }

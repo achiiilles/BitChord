@@ -1062,6 +1062,9 @@ private val ArrowDownCircleFillVector: ImageVector by lazy {
     }.build()
 }
 
+/** O mesmo glifo do selo de faixa baixada, para quem quiser o desenho em outro tamanho. */
+val DownloadedCircleIcon: ImageVector get() = ArrowDownCircleFillVector
+
 @Composable
 fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier) {
     if (videoId !in AppUi.host.downloadedIds()) return
