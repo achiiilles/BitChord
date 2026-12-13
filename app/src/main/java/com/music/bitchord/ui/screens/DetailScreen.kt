@@ -3187,24 +3187,43 @@ private fun AlbumEditorialDescription(
                 )
             }
         } else {
-            Text(
-                text = collapsedText,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                color = palette.onBackgroundVariant,
-                textAlign = TextAlign.Start,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { result -> clipped = result.hasVisualOverflow },
+            // Collapsed, the affordance sits on the last text line itself —
+            // bottom-aligned beside the two preview lines — instead of on a
+            // row of its own underneath them.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .let { modifier ->
                         if (clipped) modifier.clickable { expanded = true } else modifier
                     },
-            )
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = collapsedText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                    color = palette.onBackgroundVariant,
+                    textAlign = TextAlign.Start,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result -> clipped = result.hasVisualOverflow },
+                    modifier = Modifier.weight(1f),
+                )
+                if (clipped) {
+                    Text(
+                        text = stringResource(R.string.more).uppercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = moreFontWeight ?: FontWeight.Bold,
+                        color = palette.onBackgroundVariant,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .clickable { expanded = true },
+                    )
+                }
+            }
         }
 
-        if (clipped || expanded) {
+        if (expanded) {
             if (expanded && hasSource) {
                 Row(
                     modifier = Modifier
