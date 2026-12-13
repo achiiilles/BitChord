@@ -111,6 +111,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
@@ -4281,6 +4282,10 @@ private fun BitChordApp(
                 }
 
                 FrostedTopBar(
+                    // Above the page content: the refresh puck slides out
+                    // from under this bar over whatever leads the page, and
+                    // an opaque cover drawn later would slice it in half.
+                    modifier = Modifier.zIndex(2f),
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
