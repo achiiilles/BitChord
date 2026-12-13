@@ -151,7 +151,7 @@ val TRACK_NUMBER_WIDTH = 24.dp
 private val ALBUM_TRACK_STAR_WIDTH = 16.dp
 
 /** Space between an album track's number and its title. */
-private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
+private val ALBUM_NUMBER_TO_TITLE_GAP = 10.dp
 
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
@@ -631,7 +631,7 @@ private fun SongRowContent(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
                             tint = subtitleColor,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
