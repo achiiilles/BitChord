@@ -356,6 +356,20 @@ fun BrowseActionsMenu(
             val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
             val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
 
+            // A fração do release inteiro, para o anel do tile do card: salvas
+            // contam 1, rodando contam a fração dela, o resto 0.
+            val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
+            val albumFraction = if (requestedIds.isEmpty()) {
+                null
+            } else {
+                (requestedIds.sumOf { id ->
+                    when {
+                        id in saved -> 1.0
+                        else -> (active[id] as? DownloadState.Running)?.fraction?.toDouble() ?: 0.0
+                    }
+                } / requestedIds.size).toFloat()
+            }
+
             if (cardMenu) {
                 if (onPlay != null || onDownloadAll != null || onAddToPlaylists != null) {
                     if (startsGroup()) IosMenuSeparator()
