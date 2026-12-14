@@ -63,10 +63,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -185,17 +183,23 @@ fun <T : Any> HeldContextMenu(
     // tem de estar FORA dela. Ali quem segura a origem fora do desenho é o menu
     // estar aberto, porque o progresso ainda está em 0 (ver heldCoverage).
     val hidesForCapture = captured != null && !reduceDynamicBlur
-    // A saída da FAIXA da tracklist da página de álbum: a única em que a cópia
-    // já pousa do tamanho da linha (escala 1) e em que o cruzamento com ela
-    // precisa de tempo. Fora da página de álbum, e no card da capa, nada muda.
-    val albumRowExit = albumPageBackground != null && !coverOnly
+    // A linha larga e baixa (a faixa da tracklist) sobe com placa justa. Fica
+    // aqui, e não mais abaixo, porque a saída precisa saber se o item é linha.
+    val isPillRow = with(LocalDensity.current) { heldItem.bounds.height < 76.dp.toPx() } &&
+        heldItem.bounds.width > heldItem.bounds.height * 2f
+    // A saída da página de álbum: o card da capa e a faixa da tracklist, as
+    // duas cópias que pousam no item. Fora da página de álbum nada muda.
+    val albumExit = albumPageBackground != null && (coverOnly || isPillRow)
+    // A vez passando da cópia para a origem: 1 é a cópia na tela com a origem
+    // fora dela, 0 é o item já entregue à página. Separado do movimento de
+    // propósito: a troca só pode acontecer com as duas no mesmo tamanho e no
+    // mesmo lugar, e o movimento é quem leva as duas até lá.
+    val handed = remember { Animatable(1f) }
     val isOpen = rememberUpdatedState(open)
     LaunchedEffect(covered, heldItem, hidesForCapture) {
         if (!hidesForCapture && covered) {
             LongPressOrigin.cover(heldItem.bounds) {
-                if (coverOnly && !isOpen.value) cardExitCoverage(progress.value)
-                else if (albumRowExit && !isOpen.value) rowExitCoverage(progress.value)
-                else heldCoverage(progress.value)
+                if (albumExit && !isOpen.value) handed.value else heldCoverage(progress.value)
             }
         }
     }
@@ -205,6 +209,7 @@ fun <T : Any> HeldContextMenu(
 
     LaunchedEffect(open) {
         if (open) {
+            handed.snapTo(1f)
             if (captured != null) {
                 // Dois frames: o menu entra compondo tudo, e a captura
                 // precisa da janela já desenhada. Nesses dois frames nada
@@ -220,8 +225,7 @@ fun <T : Any> HeldContextMenu(
                     if (hidesForCapture) {
                         LongPressOrigin.cover(heldItem.bounds) {
                             if (isOpen.value) 1f
-                            else if (coverOnly) cardExitCoverage(progress.value)
-                            else if (albumRowExit) rowExitCoverage(progress.value)
+                            else if (albumExit) handed.value
                             else heldCoverage(progress.value)
                         }
                     }
@@ -246,10 +250,27 @@ fun <T : Any> HeldContextMenu(
                 },
             )
         } else {
-            progress.animateTo(
-                0f,
-                tween(durationMillis = if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing),
-            )
+            // Duas fases na página de álbum, uma só fora dela.
+            // 1) o movimento: o item volta para o lugar numa curva só, que sai
+            //    e chega com velocidade zero;
+            // 2) a troca: só depois do movimento, com a cópia já no tamanho e
+            //    no lugar da origem, em 30 ms.
+            val motionMs = when {
+                reduceMotion -> 110
+                albumExit -> ALBUM_EXIT_MOTION_MS
+                else -> 230
+            }
+            progress.animateTo(0f, tween(durationMillis = motionMs, easing = FastOutSlowInEasing))
+            if (albumExit) {
+                if (reduceMotion) {
+                    handed.snapTo(0f)
+                } else {
+                    handed.animateTo(
+                        0f,
+                        tween(durationMillis = ALBUM_EXIT_HANDOFF_MS, easing = LinearEasing),
+                    )
+                }
+            }
             // O card já pousou de volta no lugar: a origem volta a aparecer.
             LongPressOrigin.uncover()
             last = null
@@ -330,8 +351,6 @@ fun <T : Any> HeldContextMenu(
     // A short, wide item — a track row — takes pill ends, sized to its own
     // height; a card keeps the plate's corner. Decided from the measured
     // bounds, so an unmeasured item starts as a card and settles.
-    val isPillRow = with(LocalDensity.current) { heldItem.bounds.height < 76.dp.toPx() } &&
-        heldItem.bounds.width > heldItem.bounds.height * 2f
     val cardShape = if (isPillRow) RoundedCornerShape(50) else RoundedCornerShape(CARD_RADIUS)
     val platePadding = 6.dp
 
@@ -482,7 +501,7 @@ fun <T : Any> HeldContextMenu(
                                 // página de álbum continua Fit, porque ali a placa às
                                 // vezes é mais alta que a foto e Crop cortaria a
                                 // legenda.
-                                contentScale = if (albumRowExit && isPillRow) {
+                                contentScale = if (albumExit && isPillRow) {
                                     ContentScale.Crop
                                 } else {
                                     ContentScale.Fit
@@ -566,12 +585,12 @@ fun <T : Any> HeldContextMenu(
         // álbum é o único que não é placa: a capa sozinha, crescida, com a
         // legenda embaixo — por isso é medido em vez de fixado, já que a
         // altura passa a ser a capa mais as linhas da legenda.
-        val coverW = (itemBounds.width * HELD_COVER_GROWTH).roundToInt().coerceAtLeast(1)
-        val plateW = if (coverOnly) {
-            coverW
-        } else {
-            (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
-        }
+        // A placa é o item, no tamanho do item. O card da capa não cresce mais
+        // na placa: quem cresce é ele inteiro, na escala do levantamento
+        // (liftScale abaixo). É o que permite ele voltar ao tamanho da origem
+        // com o texto no tamanho do texto da página.
+        val plateW = (itemBounds.width.roundToInt() + if (coverOnly) 0 else pad * 2)
+            .coerceAtLeast(1)
         val card = if (coverOnly) {
             measurables[1].measure(
                 Constraints(
@@ -585,11 +604,15 @@ fun <T : Any> HeldContextMenu(
             measurables[1].measure(Constraints.fixed(plateW, plateH))
         }
         val plateH = card.height
-        val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
-        // Onde a cópia pousa: na largura do card da fileira, não na da placa. No
-        // card da página de álbum a placa é a capa crescida (HELD_COVER_GROWTH),
-        // então para voltar ao lugar exato esses 18% têm de descer na saída.
-        val landScale = (itemBounds.width / plateW).coerceIn(0f, 1f)
+        // Quanto o item cresce ao ser levantado. O card da capa cresce inteiro,
+        // capa e legenda na mesma escala, para poder voltar sem virar outro
+        // objeto; a faixa não cresce (1); os outros itens só encolhem se não
+        // couberem na tela.
+        val liftScale = if (coverOnly) {
+            HELD_COVER_GROWTH
+        } else {
+            ((width - margin * 2f) / plateW).coerceAtMost(1f)
+        }
         val visualW = plateW * liftScale
         val visualH = plateH * liftScale
 
@@ -680,7 +703,9 @@ fun <T : Any> HeldContextMenu(
                     scaleY = liftScale
                     alpha = p.coerceIn(0f, 1f)
                 } else if (open) {
-                    val scale = lerp(1f, liftScale, p)
+                    // A entrada não muda: o card da capa abre já na escala do
+                    // levantamento, como abria na placa de 177dp.
+                    val scale = if (coverOnly) HELD_COVER_GROWTH else lerp(1f, liftScale, p)
                     scaleX = scale
                     scaleY = scale
                     translationX = lerp(fromDx, 0f, p)
@@ -688,39 +713,19 @@ fun <T : Any> HeldContextMenu(
                     // Quick, because it starts over the very item it copies:
                     // only the plate and shadow arriving are new.
                     alpha = (p * 3f).coerceIn(0f, 1f)
-                } else if (coverOnly) {
-                    // Saída do card da página de álbum: uma peça só, do
-                    // começo ao fim dos 230 ms. O card desce inteiro (acelera
-                    // e freia, sem a emenda em p = 0.3), a escala chega na
-                    // largura do card na fileira - os 18% da capa levantada
-                    // descem com a origem ainda escondida - e só no último
-                    // trecho a cópia desbota, cruzando com a origem que volta
-                    // na mesma curva (cardExitCoverage). A entrada continua
-                    // idêntica, no ramo de cima.
-                    val land = p.coerceIn(0f, 1f)
-                    val scale = lerp(landScale, liftScale, land)
+                } else if (albumExit) {
+                    // Saída da página de álbum, o card da capa e a faixa da
+                    // tracklist no mesmo ramo: um objeto só. A escala e a
+                    // posição andam juntas, na curva do próprio tween, que sai
+                    // e chega com velocidade zero. Em p = 0 a cópia está do
+                    // tamanho da origem e centrada nela, pixel a pixel, e a
+                    // troca de quem aparece (handed) só começa ali.
+                    val scale = lerp(1f, liftScale, p)
                     scaleX = scale
                     scaleY = scale
-                    translationX = lerp(fromDx, 0f, land)
-                    translationY = lerp(fromDy, 0f, land)
-                    alpha = cardExitCoverage(land)
-                } else if (albumRowExit) {
-                    // Saída da faixa da tracklist da página de álbum: uma
-                    // curva só. A cópia volta para a linha com freada de
-                    // verdade - land x land percorre a distância e chega com
-                    // velocidade zero, sem a emenda em p = 0.3 -, e no último
-                    // trecho ela desbota enquanto a origem volta na mesma curva
-                    // (rowExitCoverage). O cruzamento passa de 36 ms para os
-                    // 127 ms que faltam, e em p = 0 só a linha está na tela.
-                    val land = ((p - ROW_EXIT_CROSS_AT) / (1f - ROW_EXIT_CROSS_AT))
-                        .coerceIn(0f, 1f)
-                    val travel = land * land
-                    val scale = lerp(1f, liftScale, travel)
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = lerp(fromDx, 0f, travel)
-                    translationY = lerp(fromDy, 0f, travel)
-                    alpha = rowExitCoverage(p)
+                    translationX = lerp(fromDx, 0f, p)
+                    translationY = lerp(fromDy, 0f, p)
+                    alpha = handed.value
                 } else {
                     // On the way out the copy lands first and only then
                     // fades, in place over the item it copies: travel runs
@@ -759,7 +764,10 @@ fun <T : Any> HeldContextMenu(
                     // Travels with the card: on the way in with the shared
                     // progress, on the way out with the card's own landing,
                     // so the menu never drifts away from the item it left.
-                    val travel = if (open) p else ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    // Na página de álbum a saída é a entrada ao contrário, no
+                    // mesmo p: o painel acompanha o item do primeiro quadro ao
+                    // último, em vez de esperar parado até p = 0,3.
+                    val travel = if (open || albumExit) p else ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
                     translationX = lerp(fromDx, 0f, travel)
                     translationY = lerp(fromDy, 0f, travel)
                 }
@@ -777,30 +785,11 @@ fun <T : Any> HeldContextMenu(
 internal fun heldCoverage(progress: Float): Float =
     ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
 
-/**
- * Alfa da cópia e cobertura da origem na saída do card da página de álbum:
- * cheio até o último [CARD_EXIT_FADE_FROM] do progresso, zero quando ele
- * pousa. As duas pontas usam esta mesma função, então a cópia e a origem
- * trocam no mesmo quadro - é o cruzamento que faltava.
- */
-internal fun cardExitCoverage(progress: Float): Float =
-    (progress / CARD_EXIT_FADE_FROM).coerceIn(0f, 1f)
-
-/**
- * Alfa da cópia e cobertura da origem na saída da FAIXA da tracklist da página
- * de álbum: cheio enquanto ela viaja, zero quando encosta na linha. As duas
- * pontas usam esta mesma função, então a cópia e a linha trocam no mesmo
- * quadro, e a soma das duas é 1 em todo quadro: não há escurecida no meio nem
- * duas na tela no fim.
- */
-internal fun rowExitCoverage(progress: Float): Float =
-    (progress / ROW_EXIT_CROSS_AT).coerceIn(0f, 1f)
-
-/** Ajuste só aqui: fração final do progresso em que a cópia do card desbota. */
-private const val CARD_EXIT_FADE_FROM = 0.14f
-/** Ajuste só aqui: onde a cópia da faixa encosta na linha e começa o
- *  cruzamento. 0.30 = os mesmos 103 ms da viagem de hoje. */
-private const val ROW_EXIT_CROSS_AT = 0.30f
+/** Movimento da saída na página de álbum: 170 ms, uma curva só, sem mola. */
+private const val ALBUM_EXIT_MOTION_MS = 170
+/** A troca da cópia pela origem, depois do movimento: 30 ms, dois quadros a
+ *  60 Hz. É o menor tempo que garante o mesmo quadro nos dois desenhos. */
+private const val ALBUM_EXIT_HANDOFF_MS = 30
 private val CARD_RADIUS = 20.dp
 
 /** Abertura do fundo: 260 ms numa curva monótona, sem overshoot. Ajuste só aqui. */
@@ -810,21 +799,18 @@ private const val BACKDROP_ENTER_MS = 260
 private const val BACKDROP_EXIT_MS = 220
 
 // Card levantado da página de álbum. Ajuste só aqui.
-/** Quanto a capa cresce sobre a largura do card na seção: 150dp → ~177dp. */
+/** Quanto o card cresce ao ser levantado: o card inteiro, capa e legenda, na
+ *  mesma escala (150dp -> 177dp). Não é só a capa: é a escala do levantamento,
+ *  e é ela que volta a 1,00 na saída. */
 private val HELD_COVER_GROWTH = 1.18f
-/** Canto da capa: hoje é 14dp (CARD_RADIUS 20 − platePadding 6). */
-private val HELD_COVER_RADIUS = 8.dp
+/** Canto da capa: o mesmo do card na fileira (10dp), para o canto não pular no
+ *  instante da troca. Na escala do levantamento ele aparece com ~11,8dp, que é
+ *  o que você vê hoje com o card aberto. */
+private val HELD_COVER_RADIUS = 10.dp
 /** A mesma sombra que a placa tinha; agora é ela que dá o relevo. */
 private val HELD_COVER_ELEVATION = 20.dp
 /** Respiro entre a capa e a legenda. */
 private val HELD_CAPTION_GAP = 8.dp
-/** Título: 13sp semibold. */
-private val HELD_CAPTION_TITLE_SIZE = 13.sp
-private val HELD_CAPTION_TITLE_LINE = 17.sp
-/** Subtítulo: 12sp. No escuro, 65% do branco; no claro, a cor secundária da paleta. */
-private val HELD_CAPTION_SUBTITLE_SIZE = 12.sp
-private val HELD_CAPTION_SUBTITLE_LINE = 16.sp
-private const val HELD_CAPTION_SUBTITLE_ALPHA = 0.65f
 
 /** Sombra atrás da legenda branca do tema escuro; no claro ela não entra. */
 private val HELD_CAPTION_SHADOW = Shadow(
@@ -899,24 +885,24 @@ internal fun AlbumCardCoverPreview(
             Text(
                 text = target.title,
                 color = tone.ink,
-                style = TextStyle(
-                    fontSize = HELD_CAPTION_TITLE_SIZE,
-                    lineHeight = HELD_CAPTION_TITLE_LINE,
-                    fontWeight = FontWeight.SemiBold,
-                    shadow = captionShadow,
-                ),
-                maxLines = 1,
+                // O mesmo estilo do título do card na fileira (SectionCard:
+                // titleMedium com SemiBold por cima, entrelinha da fonte, uma
+                // ou duas linhas). Com o card na escala do levantamento, este
+                // texto chega na página no tamanho do texto do card.
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                shadow = captionShadow,
+                minLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (target.subtitle.isNotBlank()) {
                 Text(
                     text = target.subtitle,
                     color = tone.ink.copy(alpha = tone.subtitleAlpha),
-                    style = TextStyle(
-                        fontSize = HELD_CAPTION_SUBTITLE_SIZE,
-                        lineHeight = HELD_CAPTION_SUBTITLE_LINE,
-                        shadow = captionShadow,
-                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    shadow = captionShadow,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
