@@ -222,6 +222,19 @@ fun BrowseActionsMenu(
                     }
                     val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
 
+                    // A fração do álbum inteiro, como a do cabeçalho: salvas
+                    // contam 1, rodando contam a fração dela, o resto 0.
+                    val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
+                    val albumFraction = if (requestedIds.isEmpty()) {
+                        null
+                    } else {
+                        (requestedIds.sumOf { id ->
+                            when {
+                                id in saved -> 1.0
+                                else -> (active[id] as? DownloadState.Running)?.fraction?.toDouble() ?: 0.0
+                            }
+                        } / requestedIds.size).toFloat()
+                    }
                     val downloadAction = rememberDownloadAction(
                         // No "loading" state here: off a card the tracks are
                         // not in hand yet, and tapping is what fetches them.
@@ -247,6 +260,7 @@ fun BrowseActionsMenu(
                             tint = color,
                             activeTint = color,
                             size = 23.dp,
+                            progressFraction = albumFraction,
                             // A destructive question keeps the red it had as a
                             // row before it became a glyph.
                             armedTint = MaterialTheme.colorScheme.error,
