@@ -40,9 +40,9 @@ import kotlin.math.roundToInt
 
 /**
  * O fundo dos menus que sobem por toque longo dentro da página de álbum: a
- * janela capturada uma vez, encolhida e esticada de volta (o desfoque) e um
- * véu escuro por cima. Sem shader, sem RenderEffect: PixelCopy (API 24) e
- * reamostragem bilinear, nada de blur do sistema.
+ * janela capturada uma vez, encolhida à metade, desfocada com o gaussiano do
+ * próprio Android (RenderScriptBlur) e um véu escuro por cima. Sem shader:
+ * PixelCopy (API 24) mais ScriptIntrinsicBlur, com dois planos atrás.
  *
  * Um só por página, não um por menu. A foto é da página; um menu abrindo
  * sobre outro herda a mesma foto, porque naquele instante a tela já tem o
@@ -202,12 +202,27 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
     }
     if (result != PixelCopy.SUCCESS) return null
     return withContext(Dispatchers.Default) {
-        val small = shrink(full, divisor)
-        val blurred = boxBlur(small, BLUR_RADIUS, BLUR_PASSES)
-        // O bitmap grande da captura é reaproveitado na próxima abertura; só o
-        // intermediário do encolhimento é descartado.
-        if (small !== full && small !== blurred) small.recycle()
-        blurred
+        val shrunk = try {
+            shrink(full, divisor)
+        } catch (_: Throwable) {
+            null
+        }
+        val small = shrunk ?: return@withContext null
+
+        // Plano A: o gaussiano do Android. Plano B: reescala em dois passos.
+        // Plano C: null — nenhuma imagem, só o véu, que é exatamente o que o
+        // AlbumMenuBackdropSurface desenha quando a imagem não chegou.
+        val blurred = RenderScriptBlur.blur(view.context, small, BLUR_RADIUS) ?: rescaleBlur(small)
+
+        // O bitmap grande da captura é reaproveitado na próxima abertura; o de
+        // meia tela e o que o plano B devolver são descartados aqui.
+        if (blurred == null || blurred === small) {
+            small.recycle()
+            null
+        } else {
+            small.recycle()
+            blurred
+        }
     }
 }
 
@@ -238,75 +253,30 @@ private fun shrink(source: Bitmap, divisor: Int): Bitmap {
 }
 
 /**
- * A média que faz o desfoque: uma caixa deslizante por eixo, N passes.
- * O custo está no número de pixels, não no raio: a soma entra e sai da
- * janela em vez de somar tudo de novo, então raio 4 e raio 10 custam o
- * mesmo. Quem pesa é BLUR_PASSES.
+ * Plano B, quando o aparelho não tem RenderScript: desce para um quarto com
+ * filtro e volta ao tamanho com filtro, duas vezes. Cada ida e volta é uma
+ * média de verdade — 4 pixels viram 1 na descida, e o bilinear da subida
+ * interpola —, então o resultado fica embaçado, não serrilhado. Não aloca
+ * bitmap do tamanho da tela e não mexe no bitmap recebido: quem chamou é dono.
  */
-private fun boxBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
-    if (radius <= 0 || passes <= 0) return source
-    val width = source.width
-    val height = source.height
-    val pixels = IntArray(width * height)
-    source.getPixels(pixels, 0, width, 0, 0, width, height)
-    val scratch = IntArray(width * height)
-    repeat(passes) {
-        blurPass(pixels, scratch, width, height, radius, horizontal = true)
-        blurPass(scratch, pixels, width, height, radius, horizontal = false)
-    }
-    source.setPixels(pixels, 0, width, 0, 0, width, height)
-    return source
-}
-
-/**
- * Um eixo da caixa. A janela tem sempre o mesmo tamanho, com a borda
- * repetida nas pontas, então a primeira e a última coluna borram para o
- * que está dentro e não escurecem.
- */
-private fun blurPass(
-    src: IntArray,
-    dst: IntArray,
-    width: Int,
-    height: Int,
-    radius: Int,
-    horizontal: Boolean,
-) {
-    val length = if (horizontal) width else height
-    val lines = if (horizontal) height else width
-    val lineStep = if (horizontal) width else 1
-    val pixelStep = if (horizontal) 1 else width
-    val window = radius * 2 + 1
-    val scale = 1f / window
-    for (line in 0 until lines) {
-        val start = line * lineStep
-        var a = 0
-        var r = 0
-        var g = 0
-        var b = 0
-        for (i in -radius..radius) {
-            val p = src[start + i.coerceIn(0, length - 1) * pixelStep]
-            a += p ushr 24 and 0xFF
-            r += p ushr 16 and 0xFF
-            g += p ushr 8 and 0xFF
-            b += p and 0xFF
+private fun rescaleBlur(source: Bitmap): Bitmap? {
+    val quarterWidth = source.width / 4
+    val quarterHeight = source.height / 4
+    if (quarterWidth < 2 || quarterHeight < 2) return null
+    return try {
+        var current = source
+        var owned = false
+        repeat(2) {
+            val down = Bitmap.createScaledBitmap(current, quarterWidth, quarterHeight, true)
+            val up = Bitmap.createScaledBitmap(down, source.width, source.height, true)
+            down.recycle()
+            if (owned) current.recycle()
+            current = up
+            owned = true
         }
-        for (i in 0 until length) {
-            val at = start + i * pixelStep
-            dst[at] = ((a * scale).toInt() shl 24) or
-                ((r * scale).toInt() shl 16) or
-                ((g * scale).toInt() shl 8) or
-                (b * scale).toInt()
-            val add = src[start + (i + radius + 1).coerceAtMost(length - 1) * pixelStep]
-            a += add ushr 24 and 0xFF
-            r += add ushr 16 and 0xFF
-            g += add ushr 8 and 0xFF
-            b += add and 0xFF
-            val remove = src[start + (i - radius).coerceAtLeast(0) * pixelStep]
-            a -= remove ushr 24 and 0xFF
-            r -= remove ushr 16 and 0xFF
-            g -= remove and 0xFF
-            b -= remove and 0xFF
-        }
+        current
+    } catch (_: Throwable) {
+        null
     }
 }
 
@@ -322,17 +292,20 @@ private fun Context.findActivity(): Activity? {
 // ---- Os números. Só aqui. ----
 
 /**
- * Quanto a captura encolhe antes de desfocar. 2 = meia tela.
- * Era 5: esticar 5x deixava o texto em blocos. Quem apaga o detalhe agora
- * é a média (BLUR_RADIUS/BLUR_PASSES), não a falta de pixels.
+ * Quanto a captura encolhe antes de desfocar. 2 = meia tela (540 x 1170 numa
+ * tela de 1080 x 2340). O desfoque é aplicado aqui, em meia tela, e a imagem é
+ * esticada de volta na hora de desenhar: um gaussiano de meia tela esticado 2x
+ * é indistinguível de um de tela cheia, e custa um quarto.
  */
 private const val REDUCTION = 2
 
-/** Raio da média, em pixels do bitmap de meia tela. 6 dá cerca de 12 px na tela cheia. */
-private const val BLUR_RADIUS = 6
+/**
+ * Raio do gaussiano, em pixels do bitmap de MEIA tela: 10 vira cerca de 20 px
+ * na tela cheia. O ScriptIntrinsicBlur aceita no máximo 25 (50 px na tela,
+ * leitoso demais). Para desfocar mais, não suba o raio: baixe o REDUCTION.
+ */
+private const val BLUR_RADIUS = 10f
 
-/** Um passe deixa a borda em degrau; dois arredondam. Cada passe a mais custa +50% de tempo. */
-private const val BLUR_PASSES = 2
 /** Preto do véu. */
 private val VEIL = Color.Black
 /** Força do véu: 0.50f = 50% de preto. */
