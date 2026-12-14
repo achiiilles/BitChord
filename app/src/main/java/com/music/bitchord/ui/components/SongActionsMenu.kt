@@ -7,7 +7,6 @@ import com.music.bitchord.R
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -45,10 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -737,90 +732,63 @@ private fun RowScope.SongDownloadTile(
     }
 
     val error = MaterialTheme.colorScheme.error
-    when (val state = active[song.videoId]) {
-        is DownloadState.Queued -> IosMenuQuickAction(
-            label = stringResource(R.string.queued),
-            tint = palette.accent,
-            onClick = { Downloads.cancel(song.videoId) },
-        ) { color -> DownloadRingGlyph(0f, color) }
+    val running = active[song.videoId]
+    // Um controle só para os três estados, como o do cabeçalho: é ele que
+    // escolhe o glifo, o rótulo e o que o toque faz, em vez de cada ramo
+    // dizer o seu.
+    val download = rememberDownloadAction(
+        state = when {
+            running is DownloadState.Queued || running is DownloadState.Running ->
+                DOWNLOAD_STATE_PROGRESS
+            file != null -> DOWNLOAD_STATE_DOWNLOADED
+            else -> DOWNLOAD_STATE_DOWNLOAD
+        },
+        title = song.title,
+        downloadLabel = stringResource(R.string.download),
+        resetKey = song.videoId,
+        onDownload = onDownload,
+        // Cancelar e apagar leem o mesmo Downloads que o cabeçalho lê: isto
+        // não precisa chegar pelo menu.
+        onCancel = { Downloads.cancel(song.videoId) },
+        onRemove = { scope.launch { Downloads.delete(context, song.videoId) } },
+    )
+    // Só os dois estados em andamento têm fração: nos outros o glifo é
+    // estático e nenhum anel é desenhado.
+    val fraction = when (running) {
+        is DownloadState.Running -> running.fraction
+        is DownloadState.Queued -> 0f
+        else -> null
+    }
 
-        is DownloadState.Running -> IosMenuQuickAction(
-            label = stringResource(R.string.downloading),
-            tint = palette.accent,
-            onClick = { Downloads.cancel(song.videoId) },
-        ) { color -> DownloadRingGlyph(state.fraction, color) }
-
-        is DownloadState.Failed -> IosMenuQuickAction(
+    if (running is DownloadState.Failed) {
+        IosMenuQuickAction(
             icon = SfIcons.ErrorOutline,
             label = stringResource(R.string.retry),
             tint = error,
             onClick = onDownload,
         )
-
-        null -> if (file != null) {
-            val remove = rememberDownloadAction(
-                // The tile already knows the file is there: this is the
-                // downloaded state, not a guess.
-                state = DOWNLOAD_STATE_DOWNLOADED,
-                title = song.title,
-                downloadLabel = stringResource(R.string.download),
-                resetKey = song.videoId,
-                onDownload = onDownload,
-                onCancel = null,
-                onRemove = { scope.launch { Downloads.delete(context, song.videoId) } },
-            )
-            IosMenuQuickAction(
-                label = remove.label,
-                enabled = remove.enabled,
-                onClick = remove.onClick,
-            ) { color ->
-                DownloadGlyph(
-                    action = remove,
-                    tint = color,
-                    activeTint = palette.accent,
-                    size = 23.dp,
-                    armedTint = MaterialTheme.colorScheme.error,
-                )
-            }
-        } else {
-            IosMenuQuickAction(
-                icon = SfIcons.Download,
-                label = stringResource(R.string.download),
-                tint = palette.accent,
-                onClick = onDownload,
-            )
-        }
+        return
     }
-}
 
-/** The download's progress as a ring, drawn inside a menu tile. */
-@Composable
-private fun DownloadRingGlyph(fraction: Float, color: Color) {
-    Canvas(Modifier.size(23.dp)) {
-        val stroke = 2.dp.toPx()
-        val inset = stroke / 2
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        drawArc(
-            color = color.copy(alpha = 0.25f),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = stroke),
+    IosMenuQuickAction(
+        // A fila mantém a palavra dela: "Baixando" só é verdade depois que o
+        // primeiro byte chegou.
+        label = if (running is DownloadState.Queued) {
+            stringResource(R.string.queued)
+        } else {
+            download.label
+        },
+        enabled = download.enabled,
+        onClick = download.onClick,
+    ) { _ ->
+        DownloadGlyph(
+            action = download,
+            tint = palette.accent,
+            activeTint = palette.accent,
+            size = 23.dp,
+            armedTint = error,
+            progressFraction = fraction,
         )
-        val sweep = 360f * fraction.coerceIn(0f, 1f)
-        if (sweep > 0f) {
-            drawArc(
-                color = color,
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
     }
 }
 
