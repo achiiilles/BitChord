@@ -435,6 +435,72 @@ fun SongRow(
 }
 
 /**
+ * A mesma linha, desenhada para dentro do card de um toque longo: sem gutter,
+ * sem toque e sem o ⋮. Vive aqui, ao lado de [SongRowContent], para nao virar
+ * uma segunda copia do desenho da linha que envelhece sozinha.
+ */
+@Composable
+fun SongRowPreview(
+    song: Song,
+    modifier: Modifier = Modifier,
+    trackNumber: Int? = null,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    downloadedTint: Color? = null,
+    showDownloadedMarkAfterTitle: Boolean = false,
+    downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
+    downloadedMarkSize: Dp? = null,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false,
+    activeTint: Color = MaterialTheme.colorScheme.primary,
+    searchPlayingStyle: Boolean = false,
+    showSourceQuality: Boolean = false,
+    alignAlbumTrackTrailing: Boolean = false,
+    compactAlbumTracklist: Boolean = false,
+    artistMetadataChrome: Boolean = false,
+    trackTitleFontWeight: FontWeight? = null,
+    trackSubtitleFontWeight: FontWeight? = null,
+    trackNumberFontWeight: FontWeight? = null,
+    reserveAlbumTrackStarSpace: Boolean = false,
+    trackLiked: Boolean = false,
+    trackTitleColor: Color? = null,
+) {
+    SongRowContent(
+        song = song,
+        // Sem gesto nenhum no card: o toque tem de chegar na placa, que abre o
+        // album, e nao na linha. Ver P4.
+        onClick = {},
+        onLongPress = null,
+        onMore = null,
+        // Ocupa a caixa inteira da placa, para a linha assentar no mesmo centro
+        // em que ela estava na lista.
+        modifier = modifier.fillMaxSize(),
+        trackNumber = trackNumber,
+        subtitleColor = subtitleColor,
+        downloadedTint = downloadedTint,
+        showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
+        downloadedMarkIcon = downloadedMarkIcon,
+        downloadedMarkSize = downloadedMarkSize,
+        isCurrent = isCurrent,
+        isPlaying = isPlaying,
+        activeTint = activeTint,
+        searchPlayingStyle = searchPlayingStyle,
+        selected = false,
+        showSourceQuality = showSourceQuality,
+        alignAlbumTrackTrailing = alignAlbumTrackTrailing,
+        compactAlbumTracklist = compactAlbumTracklist,
+        artistMetadataChrome = artistMetadataChrome,
+        trackTitleFontWeight = trackTitleFontWeight,
+        trackSubtitleFontWeight = trackSubtitleFontWeight,
+        trackNumberFontWeight = trackNumberFontWeight,
+        reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
+        trackLiked = trackLiked,
+        trackTitleColor = trackTitleColor,
+        trailing = null,
+        preview = true,
+    )
+}
+
+/**
  * Wraps content with a swipe gesture revealing [QueueSwipeBackground] that
  * triggers [onSwipeToQueue] when swiped past 45% of width and snaps back.
  * If [onSwipeToQueue] is null, renders [content] directly.
@@ -574,6 +640,12 @@ private fun SongRowContent(
     trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /**
+     * Desenha a linha como a placa de um card levantado: sem o gutter da
+     * pagina, sem os toques e sem o ⋮. E o que o card do toque longo usa no
+     * lugar da foto capturada, para o equalizador continuar andando.
+     */
+    preview: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent && !searchPlayingStyle) activeTint
@@ -630,14 +702,23 @@ private fun SongRowContent(
             )
             .fillMaxWidth()
             .alpha(if (unavailable) 0.45f else 1f)
-            .background(activeBackground)
-            .longPressMenuClickable(
-                onClick = onClick,
-                onLongClick = onLongPress,
-                liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
+            // No card levantado o realce e a propria placa, e a linha nao leva
+            // gesto nenhum: o card e amostra, nao alvo.
+            .background(if (preview) Color.Transparent else activeBackground)
+            .then(
+                if (preview) {
+                    Modifier
+                } else {
+                    Modifier
+                        .longPressMenuClickable(
+                            onClick = onClick,
+                            onLongClick = onLongPress,
+                            liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                        )
+                        .contextClick(onMore ?: onLongPress)
+                },
             )
-            .contextClick(onMore ?: onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 3.dp),
+            .padding(horizontal = if (preview) 0.dp else PAGE_GUTTER, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
@@ -901,7 +982,12 @@ private fun SongRowContent(
             trailing()
         }
         // Same sheet the long-press opens, for anyone who doesn't think to hold.
-        if (onMore != null && !matching && !unavailable) {
+        if (preview) {
+            // A foto dá largura zero ao ⋮ mas guarda o respiro que ele tinha à
+            // direita; a linha viva guarda o mesmo, para a minutagem cair no
+            // mesmo pixel.
+            if (alignAlbumTrackTrailing) Spacer(Modifier.width(12.dp))
+        } else if (onMore != null && !matching && !unavailable) {
             RowMoreButton(
                 onClick = onMore,
                 modifier = if (alignAlbumTrackTrailing) {

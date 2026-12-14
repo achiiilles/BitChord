@@ -70,6 +70,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.utils.containSheetGestures
@@ -125,6 +126,13 @@ fun <T : Any> HeldContextMenu(
     bottomClearance: Dp = 0.dp,
     /** Optional controls-free rendering; all other origins keep their captured picture. */
     preview: (@Composable (T) -> Unit)? = null,
+    /**
+     * Uma linha viva no lugar da foto, quando o item segurado precisa continuar
+     * andando na tela: o equalizador da faixa que esta tocando. Devolve true
+     * quando desenhou o item; false deixa a foto capturada no lugar, do jeito
+     * que e hoje.
+     */
+    livePreview: (@Composable (T) -> Boolean)? = null,
     /** O card de lançamento da página de álbum: capa sozinha, legenda solta embaixo. */
     coverOnly: Boolean = false,
     actions: @Composable (T) -> Unit,
@@ -132,10 +140,12 @@ fun <T : Any> HeldContextMenu(
     val requested = if (item != null && held != null) item to held else null
     var last by remember { mutableStateOf<Pair<T, HeldItem>?>(null) }
     var lastPreview by remember { mutableStateOf<(@Composable (T) -> Unit)?>(null) }
+    var lastLivePreview by remember { mutableStateOf<(@Composable (T) -> Boolean)?>(null) }
     if (requested != null && requested != last) {
         SideEffect {
             last = requested
             lastPreview = preview
+            lastLivePreview = livePreview
         }
     }
     val shown = requested ?: last ?: return
@@ -352,15 +362,28 @@ fun <T : Any> HeldContextMenu(
                 val renderPreview = if (requested != null) preview else lastPreview
                 if (renderPreview != null) {
                     renderPreview(menuItem)
-                } else heldItem.image?.let { image ->
-                    Image(
-                        bitmap = image,
-                        contentDescription = null,
-                        // Fit, never FillBounds: stretching the snapshot to a
-                        // taller plate pulled every glyph out of shape.
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().clip(pictureShape),
-                    )
+                } else {
+                    // A linha viva, quando quem abriu o card diz que este item
+                    // precisa continuar andando. Fora da faixa atual ela nao
+                    // desenha nada e a foto volta a ser o card.
+                    val live = if (requested != null) livePreview else lastLivePreview
+                    val drawnLive = if (live != null) {
+                        live(menuItem)
+                    } else {
+                        false
+                    }
+                    if (!drawnLive) {
+                        heldItem.image?.let { image ->
+                            Image(
+                                bitmap = image,
+                                contentDescription = null,
+                                // Fit, never FillBounds: stretching the snapshot to a
+                                // taller plate pulled every glyph out of shape.
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().clip(pictureShape),
+                            )
+                        }
+                    }
                 }
             }
             Column(
@@ -682,6 +705,57 @@ internal fun AlbumCardCoverPreview(
             )
         }
     }
+}
+
+/**
+ * O card vivo da tracklist: a faixa que esta tocando, redesenhada como linha
+ * de verdade dentro da placa, para o equalizador continuar andando. Fora da
+ * faixa atual nada disto e chamado, e o card continua sendo a foto capturada.
+ *
+ * [releaseCredit] e o credito do lancamento: a linha de album esconde o artista
+ * quando ele e o mesmo, e o card tem de esconder igual, senao aparece embaixo
+ * do titulo um nome que a linha nao mostra.
+ */
+@Composable
+internal fun AlbumTrackCardPreview(
+    song: Song,
+    isPlaying: Boolean,
+    onBackground: Color,
+    onBackgroundVariant: Color,
+    accent: Color,
+    releaseCredit: String,
+    trackNumber: Int? = null,
+) {
+    val rowSong = remember(song, releaseCredit) {
+        val trackArtist = song.artist.trim()
+        val releaseArtist = releaseCredit.trim()
+        val hiddenArtist = trackArtist.isBlank() ||
+            trackArtist.equals("Unknown artist", ignoreCase = true) ||
+            (releaseArtist.isNotBlank() && trackArtist.equals(releaseArtist, ignoreCase = true))
+        if (hiddenArtist) song.copy(artist = "") else song
+    }
+    SongRowPreview(
+        song = rowSong,
+        modifier = Modifier.fillMaxSize(),
+        trackNumber = trackNumber,
+        // A placa e o realce: a linha entra como a atual, sem pintar fundo.
+        isCurrent = true,
+        isPlaying = isPlaying,
+        searchPlayingStyle = true,
+        activeTint = accent,
+        subtitleColor = onBackgroundVariant,
+        downloadedTint = onBackground,
+        showDownloadedMarkAfterTitle = true,
+        downloadedMarkIcon = SfIcons.DownloadFill,
+        alignAlbumTrackTrailing = true,
+        compactAlbumTracklist = true,
+        artistMetadataChrome = onBackground == Color.White,
+        trackTitleFontWeight = FontWeight.SemiBold,
+        trackSubtitleFontWeight = FontWeight.Medium,
+        trackNumberFontWeight = FontWeight.Medium,
+        reserveAlbumTrackStarSpace = true,
+        trackTitleColor = onBackground,
+    )
 }
 
 private suspend fun PointerInputScope.swallowAll() {

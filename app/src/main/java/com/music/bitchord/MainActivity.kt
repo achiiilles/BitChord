@@ -156,6 +156,8 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.EntityType
@@ -266,6 +268,7 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
+import com.music.bitchord.ui.components.AlbumTrackCardPreview
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.iconCircle
@@ -5557,6 +5560,39 @@ private fun BitChordApp(
                 onDismiss = { songActions = null },
                 preview = if (menuFromQueue) {
                     { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
+                } else null,
+                livePreview = if (albumLongPressBackground != null && !menuFromQueue) {
+                    { song ->
+                        val page = detail
+                        val rows = (page?.songs as? UiState.Success)?.data.orEmpty()
+                        val position = rows.indexOfFirst { it.videoId == song.videoId }
+                        val credit = page
+                            ?.let { it.headerLines(rows.size).first.ifBlank { rows.firstOrNull()?.artist.orEmpty() } }
+                            .orEmpty()
+                        // Decidido uma vez, quando o card abre: a faixa mudar ou
+                        // a musica pausar com o card na tela nao troca a amostra
+                        // no meio do voo. O card e uma amostra, nao um espelho.
+                        val live = remember(song) {
+                            position >= 0 && playingRowMatcher(rows, playerSong)(song)
+                        }
+                        val playing = remember(song) { player.isPlaying }
+                        if (live) {
+                            AlbumTrackCardPreview(
+                                song = song,
+                                isPlaying = playing,
+                                onBackground = detailPalette.onBackground,
+                                onBackgroundVariant = detailPalette.onBackgroundVariant,
+                                accent = detailPalette.accent,
+                                releaseCredit = credit,
+                                trackNumber = remember(song) {
+                                    (if (rows.useTrackTags()) song.trackNumber else null) ?: (position + 1)
+                                },
+                            )
+                            true
+                        } else {
+                            false
+                        }
+                    }
                 } else null,
                 // Tapping the lifted track opens its album, as Apple Music's does.
                 onPreviewClick = { song ->
