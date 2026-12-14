@@ -526,11 +526,11 @@ fun <T : Any> HeldContextMenu(
         // larga, como a faixa da tracklist, mantém a regra antiga.
         val isCard = itemBounds.height > itemBounds.width
         val alignEnd = !isCard && visualCenterX > width / 2f
-        // O menu alinha com a imagem, não com a placa: a placa cresce o item
-        // em um pad de cada lado, e o texto do card começa na imagem. O pad
-        // entra já multiplicado pela escala do levantamento, porque é assim
-        // que ele aparece na tela.
-        val contentInset = (pad * liftScale).roundToInt()
+        // O menu alinha com a imagem, não com a placa. O card da capa
+        // (coverOnly) é o único sem placa: sem pad de cada lado, não há nada
+        // a compensar, e o menu cai no mesmo x da imagem. Nos outros, o pad
+        // entra já multiplicado pela escala do levantamento, como na tela.
+        val contentInset = if (coverOnly) 0 else (pad * liftScale).roundToInt()
         val menuX = (
             if (alignEnd) visualLeft + visualW - contentInset - menuWidth
             else visualLeft + contentInset
