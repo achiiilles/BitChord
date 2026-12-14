@@ -266,7 +266,14 @@ private const val SLEEVE_FRACTION = 0.76f
 private const val SLEEVE_MAX_HEIGHT = 0.5f
 
 private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
-private val SLEEVE_SHADOW = 18.dp
+/**
+ * Sombra da capa: curta e densa junto da borda. Os dezoito dp de antes abriam
+ * um halo largo que some no fundo escuro e embaça o claro; dez com alfa
+ * explícito cola a sombra na capa, que é o que dá o degrau de profundidade.
+ */
+private val SLEEVE_SHADOW = 10.dp
+private val SLEEVE_SHADOW_AMBIENT = Color.Black.copy(alpha = 0.16f)
+private val SLEEVE_SHADOW_SPOT = Color.Black.copy(alpha = 0.30f)
 
 private const val ALBUM_BACKDROP_FADE_FRACTION = 0.22f
 
@@ -1590,7 +1597,13 @@ private fun ReleaseHeader(
         } else Box(
             Modifier
                 .size(sleeveSize)
-                .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                .shadow(
+                    elevation = SLEEVE_SHADOW,
+                    shape = SLEEVE_SHAPE,
+                    clip = false,
+                    ambientColor = SLEEVE_SHADOW_AMBIENT,
+                    spotColor = SLEEVE_SHADOW_SPOT,
+                )
                 .background(palette.elevated)
                 .thumbnailBorder(SLEEVE_SHAPE),
         ) {
