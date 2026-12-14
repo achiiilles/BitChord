@@ -4907,7 +4907,7 @@ private fun BitChordApp(
                 (songActions != null && songMenuOrigin == null && !(menuFromPlayer && playerRaised)) ||
                     (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet)
             LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
-                if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
+                if (pageMenuUp && !reduceDynamicBlur && isGlassSupported() && albumPageMenuBackdrop == null) {
                     pageBackdrop.capture()
                 } else {
                     delay(SNAPSHOT_RELEASE_DELAY_MS)
@@ -5628,6 +5628,7 @@ private fun BitChordApp(
                 backdrop = pageBackdrop,
                 hazeState = hazeState,
                 legacyAlbumBackground = albumLongPressBackground,
+                albumBackdrop = albumPageMenuBackdrop,
             ) { song ->
                 songMenuBody(song)
             }
@@ -6181,9 +6182,8 @@ private fun BitChordApp(
                 onDismiss = { browseActions = null },
                 backdrop = pageBackdrop,
                 hazeState = hazeState,
-                legacyAlbumBackground = detailPalette.background.takeIf {
-                    browseMenuFromAlbumHeader && Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-                },
+                legacyAlbumBackground = albumLongPressBackground,
+                albumBackdrop = albumPageMenuBackdrop,
             ) { target ->
                 browseMenuBody(target)
             }

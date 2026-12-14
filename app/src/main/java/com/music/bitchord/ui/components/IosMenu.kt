@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +72,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -515,6 +517,11 @@ fun <T : Any> IosMenuPopover(
     backdrop: Backdrop? = null,
     hazeState: HazeState? = null,
     legacyAlbumBackground: Color? = null,
+    /**
+     * O fundo capturado da página de álbum, quando este ⋮ abre dentro dela.
+     * Null em todo o resto: aí o menu fica com o véu e o vidro de sempre.
+     */
+    albumBackdrop: AlbumMenuBackdrop? = null,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
@@ -535,6 +542,25 @@ fun <T : Any> IosMenuPopover(
     }
     val reduceMotion = appReduceAnimation || systemAnimationsOff
 
+    // O mesmo interruptor que os menus de toque longo respeitam: com o desfoque
+    // reduzido nas opções, nada de captura, e o véu do popover fica como está.
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+
+    val captureState = albumBackdrop
+    // Só o menu que começou a captura pode soltá-la, e só depois que ele saiu.
+    var capturing by remember { mutableStateOf(false) }
+    DisposableEffect(captureState) {
+        onDispose {
+            if (capturing) {
+                captureState?.end()
+                capturing = false
+            }
+        }
+    }
+    val view = LocalView.current
+    // O fundo capturado só entra no lugar do véu quando ele realmente vai rodar.
+    val captureUp = captureState != null && !reduceDynamicBlur
+
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
         if (open) {
@@ -549,10 +575,21 @@ fun <T : Any> IosMenuPopover(
             if (progress.value == 0f) {
                 withFrameNanos { }
                 withFrameNanos { }
-                (backdrop as? SnapshotBackdrop)?.takeIf {
-                    isGlassSupported() && !AppSettings.reduceDynamicBlur.value
-                }?.let { still ->
-                    withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
+                val capture = captureState?.takeIf { !reduceDynamicBlur }
+                if (capture != null) {
+                    // Página de álbum: a mesma captura dos menus de toque
+                    // longo, com a mesma espera de 90 ms.
+                    capture.begin(view)
+                    capturing = true
+                    withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
+                        snapshotFlow { capture.settled }.first { it }
+                    }
+                } else {
+                    (backdrop as? SnapshotBackdrop)?.takeIf {
+                        isGlassSupported() && !reduceDynamicBlur
+                    }?.let { still ->
+                        withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
+                    }
                 }
             }
             progress.animateTo(
@@ -567,6 +604,12 @@ fun <T : Any> IosMenuPopover(
         } else {
             progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
             last = null
+            // Só aqui a foto é solta: até o painel sumir de vez, um outro menu
+            // da página ainda reaproveita esta.
+            if (capturing) {
+                captureState?.end()
+                capturing = false
+            }
         }
     }
 
@@ -594,14 +637,22 @@ fun <T : Any> IosMenuPopover(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                    .background(scrim)
+                    // Com a captura de pé, o véu do popover sai: quem põe o
+                    // escuro é o AlbumMenuBackdropSurface, com os mesmos 50%
+                    // dos menus de toque longo. Os dois juntos escureceriam
+                    // duas vezes.
+                    .then(if (captureUp) Modifier else Modifier.background(scrim))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         enabled = open,
                         onClick = onDismiss,
                     ),
-            )
+            ) {
+                if (captureUp) {
+                    AlbumMenuBackdropSurface(state = captureState!!)
+                }
+            }
             // The panel's shadow, cast by a plate of its own behind it: the
             // panel is drawn into a layer of its own size (see the placement
             // below), which would cut a shadow of its own off at its edges.
@@ -616,7 +667,7 @@ fun <T : Any> IosMenuPopover(
                     // Taps between rows land on the panel, not the scrim under it.
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
-                        translucent = legacyAlbumBackground == null,
+                        translucent = legacyAlbumBackground == null && !captureUp,
                         backdrop = backdrop,
                         hazeState = hazeState,
                         fillOverride = legacyAlbumBackground,

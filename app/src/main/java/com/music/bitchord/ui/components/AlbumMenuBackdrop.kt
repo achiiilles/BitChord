@@ -289,11 +289,18 @@ private fun Context.findActivity(): Activity? {
 private const val REDUCTION = 2
 
 /**
- * Raio do gaussiano, em pixels do bitmap de MEIA tela: 10 vira cerca de 20 px
- * na tela cheia. O ScriptIntrinsicBlur aceita no máximo 25 (50 px na tela,
- * leitoso demais). Para desfocar mais, não suba o raio: baixe o REDUCTION.
+ * Raio do gaussiano, em pixels do bitmap de MEIA tela. É a única constante
+ * a mexer para calibrar, e ela vale para os três menus (toque longo, ⋮ da
+ * faixa, ⋮ do cabeçalho):
+ *   10 = o texto ainda se lê (o de hoje)
+ *   12 a 18 = a faixa boa: formas de pé, texto ilegível
+ *   20 para cima = a linha do texto some e começa a mancha
+ * O ScriptIntrinsicBlur aceita no máximo 25.
+ *
+ * Nunca abaixo de 6: com menos que isso o gaussiano fica mais fino que a
+ * grade do bitmap pequeno, e aí o esticamento de 2× mostra quadradinho.
  */
-private const val BLUR_RADIUS = 10f
+private const val BLUR_RADIUS = 14f
 
 /** Preto do véu. */
 private val VEIL = Color.Black
