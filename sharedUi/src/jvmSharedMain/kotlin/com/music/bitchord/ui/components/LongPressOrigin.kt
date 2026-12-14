@@ -13,11 +13,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -69,6 +71,25 @@ object LongPressOrigin {
      * the ⋮ inside it can step out of the shot — see [leftOutOfHeldPicture].
      */
     internal var capturing: Rect? by mutableStateOf(null)
+
+    /**
+     * O item de onde um card está levantado, enquanto o card o cobre, e quanto
+     * do item o card cobre (0 parado, 1 levantado). Quem tem card levantado sai
+     * do desenho: o que fica na tela é o item, não ele e uma cópia em cima.
+     * O espaço continua no layout, então nada abaixo se mexe.
+     */
+    internal var covering: Rect? by mutableStateOf(null)
+    internal var coverage: (() -> Float)? by mutableStateOf(null)
+
+    internal fun cover(bounds: Rect, amount: () -> Float) {
+        covering = bounds
+        coverage = amount
+    }
+
+    internal fun uncover() {
+        covering = null
+        coverage = null
+    }
 
     internal fun record(item: HeldItem) {
         held = item
@@ -138,7 +159,10 @@ fun Modifier.longPressMenuClickable(
         }
     }
     return this
-        .onPlaced { capture.coordinates = it }
+        .onPlaced {
+            capture.coordinates = it
+            capture.bounds = it.boundsInWindow()
+        }
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = longClick)
         .drawWithContent {
             drawContent()
@@ -172,11 +196,25 @@ fun Modifier.longPressMenuClickable(
                 }
             }
         }
+        .graphicsLayer {
+            // Um item de onde um card foi levantado sai do desenho enquanto o card
+            // o cobre. O alpha volta junto com o pouso do card, na saída.
+            val covering = LongPressOrigin.covering
+            val mine = capture.bounds
+            val amount = if (covering != null && mine != null && covering.contains(mine.center)) {
+                LongPressOrigin.coverage?.invoke() ?: 0f
+            } else {
+                0f
+            }
+            alpha = 1f - amount.coerceIn(0f, 1f)
+        }
 }
 
 private class HoldCapture {
     var coordinates: LayoutCoordinates? = null
     var pending: HeldItem? = null
+    /** Onde este item está na janela, do último posicionamento. */
+    var bounds: Rect? = null
     /** [longPressMenuClickable]'s liftPadding in pixels, left and right, as of the hold. */
     var trimLeft = 0f
     var trimRight = 0f

@@ -201,7 +201,14 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
         }
     }
     if (result != PixelCopy.SUCCESS) return null
-    return withContext(Dispatchers.Default) { shrink(full, divisor) }
+    return withContext(Dispatchers.Default) {
+        val small = shrink(full, divisor)
+        val blurred = boxBlur(small, BLUR_RADIUS, BLUR_PASSES)
+        // O bitmap grande da captura é reaproveitado na próxima abertura; só o
+        // intermediário do encolhimento é descartado.
+        if (small !== full && small !== blurred) small.recycle()
+        blurred
+    }
 }
 
 /**
@@ -230,6 +237,79 @@ private fun shrink(source: Bitmap, divisor: Int): Bitmap {
     return last
 }
 
+/**
+ * A média que faz o desfoque: uma caixa deslizante por eixo, N passes.
+ * O custo está no número de pixels, não no raio: a soma entra e sai da
+ * janela em vez de somar tudo de novo, então raio 4 e raio 10 custam o
+ * mesmo. Quem pesa é BLUR_PASSES.
+ */
+private fun boxBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
+    if (radius <= 0 || passes <= 0) return source
+    val width = source.width
+    val height = source.height
+    val pixels = IntArray(width * height)
+    source.getPixels(pixels, 0, width, 0, 0, width, height)
+    val scratch = IntArray(width * height)
+    repeat(passes) {
+        blurPass(pixels, scratch, width, height, radius, horizontal = true)
+        blurPass(scratch, pixels, width, height, radius, horizontal = false)
+    }
+    source.setPixels(pixels, 0, width, 0, 0, width, height)
+    return source
+}
+
+/**
+ * Um eixo da caixa. A janela tem sempre o mesmo tamanho, com a borda
+ * repetida nas pontas, então a primeira e a última coluna borram para o
+ * que está dentro e não escurecem.
+ */
+private fun blurPass(
+    src: IntArray,
+    dst: IntArray,
+    width: Int,
+    height: Int,
+    radius: Int,
+    horizontal: Boolean,
+) {
+    val length = if (horizontal) width else height
+    val lines = if (horizontal) height else width
+    val lineStep = if (horizontal) width else 1
+    val pixelStep = if (horizontal) 1 else width
+    val window = radius * 2 + 1
+    val scale = 1f / window
+    for (line in 0 until lines) {
+        val start = line * lineStep
+        var a = 0
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val p = src[start + i.coerceIn(0, length - 1) * pixelStep]
+            a += p ushr 24 and 0xFF
+            r += p ushr 16 and 0xFF
+            g += p ushr 8 and 0xFF
+            b += p and 0xFF
+        }
+        for (i in 0 until length) {
+            val at = start + i * pixelStep
+            dst[at] = ((a * scale).toInt() shl 24) or
+                ((r * scale).toInt() shl 16) or
+                ((g * scale).toInt() shl 8) or
+                (b * scale).toInt()
+            val add = src[start + (i + radius + 1).coerceAtMost(length - 1) * pixelStep]
+            a += add ushr 24 and 0xFF
+            r += add ushr 16 and 0xFF
+            g += add ushr 8 and 0xFF
+            b += add and 0xFF
+            val remove = src[start + (i - radius).coerceAtLeast(0) * pixelStep]
+            a -= remove ushr 24 and 0xFF
+            r -= remove ushr 16 and 0xFF
+            g -= remove and 0xFF
+            b -= remove and 0xFF
+        }
+    }
+}
+
 private fun Context.findActivity(): Activity? {
     var context = this
     while (context is ContextWrapper) {
@@ -241,8 +321,18 @@ private fun Context.findActivity(): Activity? {
 
 // ---- Os números. Só aqui. ----
 
-/** Quantas vezes a captura encolhe. 4 = desfoque leve, 6 = mais suave. */
-private const val REDUCTION = 5
+/**
+ * Quanto a captura encolhe antes de desfocar. 2 = meia tela.
+ * Era 5: esticar 5x deixava o texto em blocos. Quem apaga o detalhe agora
+ * é a média (BLUR_RADIUS/BLUR_PASSES), não a falta de pixels.
+ */
+private const val REDUCTION = 2
+
+/** Raio da média, em pixels do bitmap de meia tela. 6 dá cerca de 12 px na tela cheia. */
+private const val BLUR_RADIUS = 6
+
+/** Um passe deixa a borda em degrau; dois arredondam. Cada passe a mais custa +50% de tempo. */
+private const val BLUR_PASSES = 2
 /** Preto do véu. */
 private val VEIL = Color.Black
 /** Força do véu: 0.50f = 50% de preto. */

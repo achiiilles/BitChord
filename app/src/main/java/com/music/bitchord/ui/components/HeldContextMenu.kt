@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -155,6 +156,18 @@ fun <T : Any> HeldContextMenu(
     val localView = LocalView.current
 
     val progress = remember { Animatable(0f) }
+
+    // Esconde o item de origem enquanto o card o cobre. Só depois de a foto
+    // dele estar pronta: antes disso o card não tem o que mostrar, e o item
+    // sumiria por dois frames sem nada no lugar.
+    val covered = heldItem.image != null
+    LaunchedEffect(covered, heldItem) {
+        if (covered) LongPressOrigin.cover(heldItem.bounds) { heldCoverage(progress.value) }
+    }
+    DisposableEffect(heldItem) {
+        onDispose { LongPressOrigin.uncover() }
+    }
+
     LaunchedEffect(open) {
         if (open) {
             if (captured != null) {
@@ -184,6 +197,8 @@ fun <T : Any> HeldContextMenu(
                 0f,
                 tween(durationMillis = if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing),
             )
+            // O card já pousou de volta no lugar: a origem volta a aparecer.
+            LongPressOrigin.uncover()
             last = null
             // Só aqui a foto é solta: até o menu sumir de vez, um outro que
             // abra em cima ainda reaproveita esta.
@@ -549,6 +564,15 @@ fun <T : Any> HeldContextMenu(
         }
     }
 }
+
+/**
+ * Quanto do item o card cobre: cheio a partir de um terço do caminho, e
+ * desbotando só depois do pouso, na saída, no mesmo ponto em que a cópia
+ * começa a desbotar (ver o placement do card). Assim o item de origem
+ * volta exatamente quando o card pousa em cima dele.
+ */
+internal fun heldCoverage(progress: Float): Float =
+    ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
 
 private val CARD_RADIUS = 20.dp
 
