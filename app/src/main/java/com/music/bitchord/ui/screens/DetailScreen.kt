@@ -1195,8 +1195,10 @@ fun DetailScreen(
                         ) {
                             items(displayItems) { item ->
                                 // Página de álbum: o card mostra só o artista.
-                                // O item em si não muda — o toque e o toque
-                                // longo seguem recebendo o original.
+                                // O item em si não muda — o toque segue
+                                // recebendo o original; o toque longo leva a
+                                // cópia, para a legenda do card levantado
+                                // mostrar o mesmo texto da fileira.
                                 val cardItem = if (isAlbumPage) {
                                     item.copy(subtitle = albumCardSubtitle(item.subtitle, shelf.title))
                                 } else {
@@ -1206,7 +1208,7 @@ fun DetailScreen(
                                     item = cardItem,
                                     palette = palette,
                                     onClick = { onSectionItemClick(item) },
-                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                    onLongPress = onSectionItemLongPress?.let { { it(cardItem) } },
                                     modifier = Modifier.width(
                                         if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH
                                     ),
