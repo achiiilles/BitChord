@@ -275,7 +275,7 @@ fun IosMenuSeparator(colors: IosMenuColors = iosMenuColors()) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(17.dp)
+            .height(11.dp)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
