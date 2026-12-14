@@ -1210,6 +1210,7 @@ fun DetailScreen(
                                     ),
                                     titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
                                     subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
+                                    reserveSecondTitleLine = !isAlbumPage,
                                 )
                             }
                         }
@@ -3800,6 +3801,7 @@ private fun SectionCard(
     onLongPress: (() -> Unit)? = null,
     titleFontWeight: FontWeight? = null,
     subtitleFontWeight: FontWeight? = null,
+    reserveSecondTitleLine: Boolean = true,
 ) {
     // An artist's Videos shelf: widescreen, as on the web player.
     if (item.isVideo) {
@@ -3834,10 +3836,9 @@ private fun SectionCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = titleFontWeight,
             color = palette.onBackground,
-            // Duas linhas sempre reservadas, como na referência: o nome longo
-            // quebra em vez de sumir no meio, e o subtítulo fica na mesma
-            // altura em todos os cards da fileira.
-            minLines = 2,
+            // Duas linhas reservadas só onde a fileira precisa; fora disso o
+            // card encolhe até o texto.
+            minLines = if (reserveSecondTitleLine) 2 else 1,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
