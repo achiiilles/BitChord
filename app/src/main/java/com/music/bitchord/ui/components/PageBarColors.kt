@@ -1,20 +1,18 @@
 /*
  * A cor da página de álbum na barra de baixo e no mini player.
  *
- * Na página de álbum, a pílula da barra de baixo e o mini player ficam no
- * preto do vidro com um tom da cor da página por cima, e ganham um fio claro
- * de 1dp em volta. Os cinco ícones e os cinco rótulos continuam brancos; a aba
- * selecionada fica no azul fixo.
+ * Na página de álbum, a pílula da barra de baixo e o mini player partem de uma
+ * base por tema (o preto do vidro no escuro, o branco do fundo no claro),
+ * recebem uma fração do tom da página por cima e ganham um fio de 1dp em volta.
+ * Os cinco ícones e os cinco rótulos seguem o texto da página: brancos no
+ * escuro, pretos no claro. A aba selecionada fica no azul fixo.
  *
  * Fora da página de álbum nada muda: as duas peças ficam com o vidro (ou o
- * frost, ou a cor cheia) e as cores do tema, como hoje. Na página, a superfície
- * escurece e ganha um tom da cor de fundo dela, com um fio claro de 1dp em
- * volta; os ícones e rótulos continuam brancos e a aba selecionada fica no
- * azul fixo.
+ * frost, ou a cor cheia) e as cores do tema, como hoje.
  *
  * A cor entra por cima do material em vez de o substituir: no fim da transição
- * a pílula é um quase-preto com o tom da página e o vidro não aparece; no meio,
- * é o vidro tingido. O mesmo desenho serve ao vidro, ao frost e à cor cheia, e a
+ * a pílula é a base com o tom da página e o vidro não aparece; no meio, é o
+ * vidro tingido. O mesmo desenho serve ao vidro, ao frost e à cor cheia, e a
  * volta ao normal acontece sozinha quando a página fecha.
  */
 package com.music.bitchord.ui.components
@@ -44,11 +42,15 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.ArtworkPalette
 
 /**
- * O preto de onde a pílula parte — o mesmo tom do vidro do app, em
- * [Modifier.liquidGlass]. A cor da página entra por cima dele, então ele nunca
- * aparece sozinho na página de álbum.
+ * De onde a pílula parte, por tema.
+ *
+ * No escuro é o preto do vidro do app, em [Modifier.liquidGlass]; no claro é o
+ * branco do próprio fundo do tema (Theme.kt, LightColors.background), que é o
+ * piso do claro como o 121212 é o do escuro. A cor da página entra por cima,
+ * então a base nunca aparece sozinha na página de álbum.
  */
-private val PAGE_BAR_BASE = Color(0xFF121212)
+private val PAGE_BAR_BASE_DARK = Color(0xFF121212)
+private val PAGE_BAR_BASE_LIGHT = Color(0xFFFFFFFF)
 
 /**
  * O azul da aba selecionada na barra: o mesmo em qualquer página e com
@@ -57,22 +59,41 @@ private val PAGE_BAR_BASE = Color(0xFF121212)
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
- * Quanto do tom da página entra no preto da pílula.
+ * Quanto do tom da página entra na base da pílula.
  *
- * A fonte é [ArtworkPalette.elevated], o degrau acima do fundo da página: no
- * escuro ele já é um quase-preto com matiz, e pouco mais da metade dele deixa a
- * pílula num tom logo acima da página. No claro a mesma cor é pálida, então
- * entra bem menos, e a pílula continua escura, que é como ela fica na
- * referência nos dois temas.
+ * A receita é a mesma nos dois temas - base + uma fração do tom - e a fração
+ * também: 0,55 nos dois. Ficam dois números separados só para você poder mexer
+ * num tema sem arrastar o outro.
  *
- * O fundo da página (background) não serve de fonte no escuro: ele é quase
- * preto, e uma parcela dele quase não muda a pílula.
+ * A fonte do tom é que muda, e pelo mesmo motivo já anotado para o escuro: lá o
+ * fundo da página é quase preto e uma parcela dele quase não muda a pílula, então
+ * entra o [ArtworkPalette.elevated], o degrau acima do fundo; no claro a base é
+ * branca e quem carrega a matiz é o próprio [ArtworkPalette.background].
+ *
+ * Com 0,55 o resultado fica, em cores da paleta:
+ *   escuro, capa roxa    página #19072E -> pílula #272132 (branco 15,6:1)
+ *   claro,  capa roxa    página #9D82CC -> pílula #C9BAE3 (preto 11,6:1)
+ *   claro,  capa neutra  página #F0F0F0 -> pílula #F7F7F7 (preto 19,6:1)
+ * Na régua de 0 a 100 a pílula fica sempre um degrau acima da página: 18,6 ->
+ * 26,2 no escuro, 66 -> 81,5 no claro.
+ *
+ * Degraus para ajustar no olho: 0,40 deixa a pílula mais clara e com menos tom;
+ * 0,70 deixa mais escura e com mais tom. Abaixo de 0,30 a matiz quase some e a
+ * barra vira cinza no claro; acima de 0,80 ela encosta no fundo e some contra
+ * ele.
  */
 private const val PAGE_BAR_SHARE_DARK = 0.55f
-private const val PAGE_BAR_SHARE_LIGHT = 0.22f
+private const val PAGE_BAR_SHARE_LIGHT = 0.55f
 
-/** O fio em volta da pílula na página: claro e de 1dp, contra os 0,5dp do resto. */
-private const val PAGE_BAR_EDGE_ALPHA = 0.14f
+/**
+ * O fio em volta da pílula: branco a 14% no escuro, a cor do texto da página a
+ * 10% no claro - numa pílula clara o fio branco sumiria e ela perderia a borda.
+ * A largura é 1dp nos dois, contra os 0,5dp do resto.
+ *
+ * Se preferir a barra sem fio nenhum no claro, é só pôr 0f no alfa claro.
+ */
+private const val PAGE_BAR_EDGE_ALPHA_DARK = 0.14f
+private const val PAGE_BAR_EDGE_ALPHA_LIGHT = 0.10f
 private val PAGE_BAR_EDGE_WIDTH = 1.dp
 
 /** Quanto tempo a pílula leva para ir de um álbum a outro, e para voltar. */
@@ -127,33 +148,67 @@ fun rememberPageBarColors(
         animationSpec = floatSpec,
         label = "pageBarPresence",
     )
-    // O tom que a pílula recebe: o "elevated" da paleta, que é a cor de um
-    // degrau acima do fundo da página e carrega a matiz da capa. A página já
-    // anima a própria paleta quando a capa é nova e corta quando já a leu; esta
-    // é a transição que falta no segundo caso.
+    // O tema em que a página está aberta. Vem do esquema do Material, que o app
+    // troca inteiro em BitChordTheme - é o mesmo sinal que
+    // rememberArtworkPalette usa para escolher a paleta da página
+    // (ArtworkPalette.kt, parâmetro `dark`). Ver a parte C.
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val white = Color.White
+
+    // O tom que a pílula recebe, por tema: no escuro o "elevated" da paleta, o
+    // degrau acima do fundo da página; no claro o fundo da página, que sobre
+    // uma base branca é quem carrega a matiz. A página já anima a própria
+    // paleta quando a capa é nova e corta quando já a leu; esta é a transição
+    // que falta no segundo caso.
     val tone by animateColorAsState(
-        targetValue = palette.elevated,
+        targetValue = if (dark) palette.elevated else palette.background,
         animationSpec = colorSpec,
         label = "pageBarTone",
     )
 
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < 0.5f
-    val share = if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT
-    val white = Color.White
-
     return PageBarColors(
-        container = lerp(PAGE_BAR_BASE, tone, share),
-        title = lerp(scheme.onBackground, white, presence),
-        secondary = lerp(scheme.onSurfaceVariant, white.copy(alpha = 0.70f), presence),
+        container = lerp(
+            if (dark) PAGE_BAR_BASE_DARK else PAGE_BAR_BASE_LIGHT,
+            tone,
+            if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT,
+        ),
+        // Texto: no escuro branco, como hoje; no claro a cor do texto da
+        // página, que é a que a tracklist já usa.
+        title = if (dark) {
+            lerp(scheme.onBackground, white, presence)
+        } else {
+            lerp(scheme.onBackground, palette.onBackground, presence)
+        },
+        // Secundário (artista, selo): no escuro branco a 70%; no claro o
+        // onBackgroundVariant, o mesmo par da tracklist.
+        secondary = if (dark) {
+            lerp(scheme.onSurfaceVariant, white.copy(alpha = 0.70f), presence)
+        } else {
+            lerp(scheme.onSurfaceVariant, palette.onBackgroundVariant, presence)
+        },
         selectedTab = SELECTED_TAB_BLUE,
-        tab = lerp(scheme.onSurfaceVariant, white, presence),
+        // Aba não selecionada: no escuro branca; no claro a cor do texto da
+        // página - é o par do title, como hoje o branco é.
+        tab = if (dark) {
+            lerp(scheme.onSurfaceVariant, white, presence)
+        } else {
+            lerp(scheme.onSurfaceVariant, palette.onBackground, presence)
+        },
         indicator = lerp(
             scheme.primary.copy(alpha = 0.14f),
             white.copy(alpha = 0.14f),
             presence,
         ),
-        edge = lerp(GLASS_EDGE_COLOR, white.copy(alpha = PAGE_BAR_EDGE_ALPHA), presence),
+        edge = if (dark) {
+            lerp(GLASS_EDGE_COLOR, white.copy(alpha = PAGE_BAR_EDGE_ALPHA_DARK), presence)
+        } else {
+            lerp(
+                GLASS_EDGE_COLOR,
+                palette.onBackground.copy(alpha = PAGE_BAR_EDGE_ALPHA_LIGHT),
+                presence,
+            )
+        },
         edgeWidth = lerpDp(GLASS_EDGE_WIDTH, PAGE_BAR_EDGE_WIDTH, presence),
         presence = presence,
     )

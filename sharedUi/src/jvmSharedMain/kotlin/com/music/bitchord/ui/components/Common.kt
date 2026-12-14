@@ -739,9 +739,13 @@ private fun SongRowContent(
                         ),
                 ) {
                     if (searchPlayingStyle && isCurrent && isPlaying) {
+                        // A cor do título da linha: na página de álbum é
+                        // palette.onBackground - preto no tema claro, branco
+                        // no escuro.
                         SearchPlayingBars(
                             Modifier.align(Alignment.Center),
                             showBackground = false,
+                            barColor = titleColor,
                         )
                     } else if (isCurrent) {
                         Icon(
@@ -1096,6 +1100,13 @@ private fun playingBarHeight(index: Int, minimum: Float, ms: Long): Float {
 fun SearchPlayingBars(
     modifier: Modifier = Modifier,
     showBackground: Boolean = true,
+    /**
+     * A cor das três barrinhas. Branca por padrão porque a placa preta atrás
+     * delas existe para isso: busca, listas e cards desenham as ondas sobre
+     * uma capa. A tracklist do álbum esconde a placa e passa a cor do título
+     * da linha, então no tema claro as ondas ficam pretas.
+     */
+    barColor: Color = Color.White,
 ) {
     // Time in motion rather than an animation per bar: read only in the draw
     // below, so a frame of it redraws this canvas and never recomposes or
@@ -1136,7 +1147,7 @@ fun SearchPlayingBars(
             PLAYING_BAR_MINIMUMS.forEachIndexed { index, minimum ->
                 val height = size.height * playingBarHeight(index, minimum, ms)
                 drawRoundRect(
-                    color = Color.White,
+                    color = barColor,
                     topLeft = Offset(index * step, size.height - height),
                     size = Size(barWidth, height),
                     cornerRadius = corner,
