@@ -228,21 +228,6 @@ fun BrowseActionsMenu(
                     }
             val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
 
-            // A fração do release inteiro, para o anel do card: salvas contam
-            // 1, rodando contam a fração dela, o resto 0. O cabeçalho do
-            // álbum calcula a mesma coisa para o tile dele.
-            val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
-            val albumFraction = if (requestedIds.isEmpty()) {
-                null
-            } else {
-                (requestedIds.sumOf { id ->
-                    when {
-                        id in saved -> 1.0
-                        else -> (active[id] as? DownloadState.Running)?.fraction?.toDouble() ?: 0.0
-                    }
-                } / requestedIds.size).toFloat()
-            }
-
                     // A fração do álbum inteiro, como a do cabeçalho: salvas
                     // contam 1, rodando contam a fração dela, o resto 0.
                     val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
