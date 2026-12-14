@@ -179,6 +179,7 @@ import coil3.transform.Transformation
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -1175,6 +1176,10 @@ fun DetailScreen(
                     )
                     key(isAlbumPage) {
                         val carouselState = rememberLazyListState()
+                        UniformShelfRow(
+                            uniform = isAlbumPage,
+                            probe = { AlbumShelfCardProbe() },
+                        ) {
                         LazyRow(
                             state = carouselState,
                             contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
@@ -1210,6 +1215,7 @@ fun DetailScreen(
                                     reserveSecondTitleLine = !isAlbumPage,
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -3786,6 +3792,76 @@ internal fun albumCardSubtitle(subtitle: String, shelfTitle: String): String {
     }
     // "2026" sozinho: só a fileira pode dizer quem é o artista.
     return moreByArtist(shelfTitle) ?: subtitle
+}
+
+/**
+ * A fileira da página de álbum com altura fixa.
+ *
+ * O card da página de álbum encolhe até o texto (o artista fica colado no
+ * título), então um título de duas linhas deixa o card uma linha mais alto que
+ * o vizinho de uma. A LazyRow mede só os cards que estão à vista e fica com a
+ * altura do mais alto deles: arrastando a fileira, um card alto entra, a
+ * fileira cresce, e a seção de baixo sobe e desce junto.
+ *
+ * Aqui a fileira tem sempre a altura do card mais alto que ela pode ter, medida
+ * num card de mentira que nunca é desenhado. O card continua com o artista
+ * colado no título, e as seções de baixo ficam paradas.
+ *
+ * Fora da página de álbum não faz nada: o conteúdo é composto como é hoje.
+ */
+@Composable
+private fun UniformShelfRow(
+    uniform: Boolean,
+    probe: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!uniform) {
+        content()
+        return
+    }
+    SubcomposeLayout { constraints ->
+        // A fileira de verdade, medida como sempre: largura da tela, altura
+        // livre.
+        val row = subcompose("row", content).first().measure(constraints)
+        // O card mais alto possível, medido com a largura do card.
+        val tallest = subcompose("probe", probe).first()
+            .measure(Constraints())
+            .height
+        layout(row.width, maxOf(row.height, tallest)) { row.place(0, 0) }
+    }
+}
+
+/**
+ * O card mais alto que uma fileira da página de álbum pode ter: capa quadrada,
+ * o respiro de 8dp, o título em duas linhas e o subtítulo em uma.
+ *
+ * Nunca é desenhado, só medido pela UniformShelfRow. Espelha as partes do
+ * SectionCard (mesma largura, mesmo respiro, mesmos estilos); se o card mudar
+ * de medida, este muda junto.
+ */
+@Composable
+private fun AlbumShelfCardProbe() {
+    Column(Modifier.width(SHELF_CARD_WIDTH)) {
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Aa",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            minLines = 2,
+            maxLines = 2,
+        )
+        Text(
+            text = "Aa",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
