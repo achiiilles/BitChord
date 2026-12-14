@@ -268,6 +268,8 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
+import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
+import com.music.bitchord.ui.components.captionTone
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
 import com.music.bitchord.ui.screens.headerLines
 import com.music.bitchord.ui.components.HeldContextMenu
@@ -6178,16 +6180,30 @@ private fun BitChordApp(
                 coverOnly = albumLongPressBackground != null,
                 preview = if (albumLongPressBackground != null) {
                     { target ->
-                        // No claro a página de capa com cor é de meia-luz e o
-                        // texto escuro perde chão; no escuro a legenda branca
-                        // já passa de 8:1 e nada disto entra.
-                        val lightPage = detailPalette.onBackground == Color.Black
-                        AlbumCardCoverPreview(
-                            target = target,
-                            contentColor = detailPalette.onBackground,
-                            pageSecondary = if (lightPage) detailPalette.onBackgroundVariant else null,
-                            pageElevated = if (lightPage) detailPalette.elevated else null,
-                        )
+                        // A tinta e o véu da legenda saem do chão que a foto
+                        // capturada põe atrás dela, medido na abertura (ver
+                        // captionTone em AlbumMenuBackdrop.kt). No escuro dá
+                        // branco sem véu, que é o de hoje; no claro quase
+                        // sempre dá branco também, porque o fundo desfocado
+                        // escurece a página pela metade.
+                        val bounds = browseMenuOrigin?.bounds
+                        val band = with(LocalDensity.current) { CAPTION_SAMPLE_BAND.toPx() }
+                        val tone = remember(target, bounds, albumPageMenuBackdrop?.image) {
+                            captionTone(
+                                ground = bounds?.let {
+                                    albumPageMenuBackdrop?.groundColor(
+                                        left = it.left,
+                                        top = it.bottom,
+                                        right = it.right,
+                                        bottom = it.bottom + band,
+                                    )
+                                },
+                                pageBackground = detailPalette.background,
+                                elevated = detailPalette.elevated,
+                                paletteInk = detailPalette.onBackground,
+                            )
+                        }
+                        AlbumCardCoverPreview(target = target, tone = tone)
                     }
                 } else {
                     null

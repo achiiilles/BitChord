@@ -44,8 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shadow
@@ -834,17 +834,11 @@ private val HELD_CAPTION_SHADOW = Shadow(
 )
 
 /**
- * Véu claro atrás da legenda, no tema claro. Vem do `elevated` da paleta (a
- * mesma cor dos chips da página) e existe porque a página clara de uma capa
- * com cor é de meia-luz: preto direto sobre ela dá 5,5:1 no título e 3,6:1 no
- * subtítulo. Com o véu o título vai a 8,1:1 e o subtítulo a 5,5:1, e numa capa
- * neutra ele é quase invisível. Ajuste só aqui.
+ * Altura do degrau do véu: ele nasce transparente 6dp acima da primeira
+ * linha e morre transparente 6dp abaixo da última, então não tem borda nem
+ * canto. A força do véu não mora aqui: vem medida do chão da foto.
  */
-private const val HELD_CAPTION_VEIL_ALPHA = 0.62f
-/** Sangria do véu acima e abaixo das duas linhas. */
-private val HELD_CAPTION_VEIL_BLEED = 3.dp
-/** Canto do véu: o mesmo da capa. */
-private val HELD_CAPTION_VEIL_RADIUS = 8.dp
+private val HELD_CAPTION_VEIL_FADE = 6.dp
 /** Piso de largura do menu — ver o item 5. */
 private val HELD_MENU_MIN_WIDTH = 200.dp
 
@@ -860,16 +854,8 @@ private val HELD_MENU_MIN_WIDTH = 200.dp
 @Composable
 internal fun AlbumCardCoverPreview(
     target: BrowseTarget,
-    contentColor: Color = Color.White,
-    /** Cor secundária do subtítulo. Null mantém o branco/preto a 65%. */
-    pageSecondary: Color? = null,
-    /** Cor do véu atrás do texto. Null não desenha véu (tema escuro). */
-    pageElevated: Color? = null,
+    tone: CaptionTone,
 ) {
-    val secondaryColor = pageSecondary ?: contentColor.copy(alpha = HELD_CAPTION_SUBTITLE_ALPHA)
-    val veil = pageElevated?.copy(alpha = HELD_CAPTION_VEIL_ALPHA)
-    // Sobre um chão claro a sombra preta só engrossa a letra: ela fica no escuro.
-    val captionShadow = if (veil == null) HELD_CAPTION_SHADOW else null
     Column(horizontalAlignment = Alignment.Start) {
         AsyncImage(
             model = target.thumbnailUrl.artworkAt(CARD_ART_PX),
@@ -883,26 +869,36 @@ internal fun AlbumCardCoverPreview(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.height(HELD_CAPTION_GAP))
-        // A legenda ganha uma coluna própria só para o véu poder ser desenhado
-        // atrás dela sem mexer na medida nem no alinhamento do texto.
+        // O véu, quando existe, é um degradê vertical: cheio atrás das duas
+        // linhas e transparente nas pontas. A sangria horizontal continua a
+        // largura do card, que é a mesma borda da capa logo acima, então
+        // não há canto nenhum para o olho encontrar.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .drawBehind {
-                    val color = veil ?: return@drawBehind
-                    val bleed = HELD_CAPTION_VEIL_BLEED.toPx()
-                    val radius = HELD_CAPTION_VEIL_RADIUS.toPx()
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(0f, -bleed),
-                        size = Size(size.width, size.height + bleed * 2f),
-                        cornerRadius = CornerRadius(radius, radius),
+                    if (tone.veilAlpha <= 0f) return@drawBehind
+                    val fade = HELD_CAPTION_VEIL_FADE.toPx()
+                    val total = size.height + fade * 2f
+                    val veil = tone.veilColor.copy(alpha = tone.veilAlpha)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            fade / total to veil,
+                            (fade + size.height) / total to veil,
+                            1f to Color.Transparent,
+                            startY = -fade,
+                            endY = size.height + fade,
+                        ),
+                        topLeft = Offset(0f, -fade),
+                        size = Size(size.width, total),
                     )
                 },
         ) {
+            val captionShadow = if (tone.ink.luminance() > 0.5f) HELD_CAPTION_SHADOW else null
             Text(
                 text = target.title,
-                color = contentColor,
+                color = tone.ink,
                 style = TextStyle(
                     fontSize = HELD_CAPTION_TITLE_SIZE,
                     lineHeight = HELD_CAPTION_TITLE_LINE,
@@ -915,7 +911,7 @@ internal fun AlbumCardCoverPreview(
             if (target.subtitle.isNotBlank()) {
                 Text(
                     text = target.subtitle,
-                    color = secondaryColor,
+                    color = tone.ink.copy(alpha = tone.subtitleAlpha),
                     style = TextStyle(
                         fontSize = HELD_CAPTION_SUBTITLE_SIZE,
                         lineHeight = HELD_CAPTION_SUBTITLE_LINE,

@@ -24,9 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,6 +125,46 @@ class AlbumMenuBackdrop internal constructor(
         }
         current?.recycle()
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { scratch = it }
+    }
+
+    /** Buffer reaproveitado pela amostra da legenda: uma leitura por abertura. */
+    private var probe = IntArray(0)
+
+    /**
+     * Cor média da foto capturada num retângulo da tela, já com o véu de 50%
+     * que a superfície põe por cima — o chão que o olho vê atrás da legenda.
+     * Em px da tela; null quando não há foto ou a leitura falha.
+     */
+    fun groundColor(left: Float, top: Float, right: Float, bottom: Float): Color? {
+        val bitmap = image?.asAndroidBitmap() ?: return null
+        val x0 = (left / REDUCTION).toInt().coerceIn(0, bitmap.width - 1)
+        val y0 = (top / REDUCTION).toInt().coerceIn(0, bitmap.height - 1)
+        val x1 = (right / REDUCTION).toInt().coerceIn(x0 + 1, bitmap.width)
+        val y1 = (bottom / REDUCTION).toInt().coerceIn(y0 + 1, bitmap.height)
+        val w = x1 - x0
+        val h = y1 - y0
+        val pixels = if (probe.size < w * h) IntArray(w * h).also { probe = it } else probe
+        return try {
+            bitmap.getPixels(pixels, 0, w, x0, y0, w, h)
+            var r = 0L
+            var g = 0L
+            var b = 0L
+            for (i in 0 until w * h) {
+                val p = pixels[i]
+                r += (p shr 16) and 0xFF
+                g += (p shr 8) and 0xFF
+                b += p and 0xFF
+            }
+            val n = (w * h).toFloat()
+            val keep = 1f - VEIL_ALPHA
+            Color(
+                red = (r / n / 255f) * keep,
+                green = (g / n / 255f) * keep,
+                blue = (b / n / 255f) * keep,
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
 
@@ -308,3 +352,92 @@ private val VEIL = Color.Black
 private const val VEIL_ALPHA = 0.50f
 /** Teto de espera pela captura antes de o menu abrir sem ela. */
 const val ALBUM_MENU_CAPTURE_WAIT_MS = 90L
+
+/** Onde a legenda cai: do pé do card segurado para baixo, na largura dele. */
+internal val CAPTION_SAMPLE_BAND = 44.dp
+
+/** Tinta e véu da legenda do card, medidos contra o chão da foto. */
+internal data class CaptionTone(
+    val ink: Color,
+    val subtitleAlpha: Float,
+    val veilColor: Color,
+    val veilAlpha: Float,
+)
+
+/** Alvo confortável: acima do AA (4,5) e abaixo do AAA (7). */
+private const val CAPTION_COMFORT = 5.5f
+/** Piso de leitura, do subtítulo e do título quando o véu chega no teto. */
+private const val CAPTION_FLOOR = 4.5f
+/** Acima disto o véu já é placa: a tinta é trocada em vez de escurecer. */
+private const val CAPTION_VEIL_CAP = 0.45f
+/** Piso do subtítulo — o 0,65 de hoje, para o tema escuro não mudar. */
+private const val CAPTION_SUBTITLE_MIN = 0.65f
+
+internal fun captionTone(
+    ground: Color?,
+    pageBackground: Color,
+    elevated: Color,
+    paletteInk: Color,
+): CaptionTone {
+    // Sem foto (desfoque reduzido): o chão é a página com o mesmo véu de 50%.
+    val base = ground ?: Color(
+        red = pageBackground.red * (1f - VEIL_ALPHA),
+        green = pageBackground.green * (1f - VEIL_ALPHA),
+        blue = pageBackground.blue * (1f - VEIL_ALPHA),
+    )
+    val other = if (paletteInk.luminance() < 0.5f) Color.White else Color.Black
+    if (contrast(paletteInk, base) >= CAPTION_COMFORT) {
+        return toneOf(paletteInk, base, elevated, 0f)
+    }
+    if (contrast(other, base) >= CAPTION_COMFORT) {
+        return toneOf(other, base, elevated, 0f)
+    }
+    val options = listOf(paletteInk, other).mapNotNull { ink ->
+        minVeil(ink, base, elevated, CAPTION_COMFORT)?.let { ink to it }
+    }
+    val picked = options.minByOrNull { it.second } ?: (paletteInk to CAPTION_VEIL_CAP)
+    return toneOf(picked.first, base, elevated, picked.second)
+}
+
+private fun toneOf(
+    ink: Color,
+    ground: Color,
+    veil: Color,
+    veilAlpha: Float,
+): CaptionTone {
+    val lit = if (veilAlpha <= 0f) ground else lerp(ground, veil, veilAlpha)
+    return CaptionTone(ink, subtitleAlpha(ink, lit), veil, veilAlpha)
+}
+
+/** Menor alfa do véu que leva a tinta ao alvo; null se nem no teto chega. */
+private fun minVeil(ink: Color, ground: Color, veil: Color, target: Float): Float? {
+    if (contrast(ink, ground) >= target) return 0f
+    if (contrast(ink, lerp(ground, veil, CAPTION_VEIL_CAP)) < target) return null
+    var lo = 0f
+    var hi = CAPTION_VEIL_CAP
+    repeat(12) {
+        val mid = (lo + hi) / 2f
+        if (contrast(ink, lerp(ground, veil, mid)) >= target) hi = mid else lo = mid
+    }
+    return hi
+}
+
+/** Menor alfa do subtítulo, nunca abaixo do de hoje. */
+private fun subtitleAlpha(ink: Color, ground: Color): Float {
+    if (contrast(lerp(ground, ink, CAPTION_SUBTITLE_MIN), ground) >= CAPTION_FLOOR) {
+        return CAPTION_SUBTITLE_MIN
+    }
+    var lo = CAPTION_SUBTITLE_MIN
+    var hi = 1f
+    repeat(12) {
+        val mid = (lo + hi) / 2f
+        if (contrast(lerp(ground, ink, mid), ground) >= CAPTION_FLOOR) hi = mid else lo = mid
+    }
+    return hi
+}
+
+private fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
