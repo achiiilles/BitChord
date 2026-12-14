@@ -232,4 +232,3 @@ class DetailScreenQueueTest {
         assertEquals("Björk", albumCardSubtitle("2026", "Más de Björk"))
     }
 }
-}
