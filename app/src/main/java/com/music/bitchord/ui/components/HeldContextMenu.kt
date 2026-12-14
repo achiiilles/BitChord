@@ -245,6 +245,9 @@ fun <T : Any> HeldContextMenu(
         heldItem.bounds.width > heldItem.bounds.height * 2f
     val cardShape = if (isPillRow) RoundedCornerShape(50) else RoundedCornerShape(CARD_RADIUS)
     val platePadding = 6.dp
+
+    /** Respiro da placa quando o item é uma linha: metade do de um card. */
+    val pillPlatePadding = 3.dp
     // The picture's corners run parallel to the plate's. It is taken inside
     // whatever clip the item had, so a card rounded by a parent comes up
     // square — and a square on a rounded plate reads as cut out of it.
@@ -338,7 +341,13 @@ fun <T : Any> HeldContextMenu(
                             Modifier
                         },
                     )
-                    .then(if (coverOnly) Modifier else Modifier.padding(platePadding)),
+                    .then(
+                        if (coverOnly) {
+                            Modifier
+                        } else {
+                            Modifier.padding(if (isPillRow) pillPlatePadding else platePadding)
+                        },
+                    ),
             ) {
                 val renderPreview = if (requested != null) preview else lastPreview
                 if (renderPreview != null) {
@@ -388,7 +397,10 @@ fun <T : Any> HeldContextMenu(
         val height = constraints.maxHeight
         val margin = 12.dp.roundToPx()
         val gap = 10.dp.roundToPx()
-        val pad = platePadding.roundToPx()
+        // Linha larga e baixa sobe com placa justa: 6dp em cima e embaixo de
+        // uma linha de 44dp fazem a placa parecer um cartão, e numa faixa com
+        // artista o efeito dobra.
+        val pad = (if (isPillRow) pillPlatePadding else platePadding).roundToPx()
         // The bottom edge gets extra room — on tall items only: a video
         // card's caption lines can run a few pixels past the bounds its
         // thumbnail reported, and a plate ending exactly there slices
