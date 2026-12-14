@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -592,6 +594,13 @@ private val HELD_CAPTION_TITLE_LINE = 17.sp
 private val HELD_CAPTION_SUBTITLE_SIZE = 12.sp
 private val HELD_CAPTION_SUBTITLE_LINE = 16.sp
 private const val HELD_CAPTION_SUBTITLE_ALPHA = 0.65f
+
+/** Sombra leve atrás da legenda: só o suficiente pra letra descolar do fundo. */
+private val HELD_CAPTION_SHADOW = Shadow(
+    color = Color.Black.copy(alpha = 0.45f),
+    offset = Offset(0f, 1f),
+    blurRadius = 4f,
+)
 /** Piso de largura do menu — ver o item 5. */
 private val HELD_MENU_MIN_WIDTH = 200.dp
 
@@ -625,9 +634,12 @@ internal fun AlbumCardCoverPreview(
         Text(
             text = target.title,
             color = contentColor,
-            fontSize = HELD_CAPTION_TITLE_SIZE,
-            lineHeight = HELD_CAPTION_TITLE_LINE,
-            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(
+                fontSize = HELD_CAPTION_TITLE_SIZE,
+                lineHeight = HELD_CAPTION_TITLE_LINE,
+                fontWeight = FontWeight.SemiBold,
+                shadow = HELD_CAPTION_SHADOW,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -635,8 +647,11 @@ internal fun AlbumCardCoverPreview(
             Text(
                 text = target.subtitle,
                 color = contentColor.copy(alpha = HELD_CAPTION_SUBTITLE_ALPHA),
-                fontSize = HELD_CAPTION_SUBTITLE_SIZE,
-                lineHeight = HELD_CAPTION_SUBTITLE_LINE,
+                style = TextStyle(
+                    fontSize = HELD_CAPTION_SUBTITLE_SIZE,
+                    lineHeight = HELD_CAPTION_SUBTITLE_LINE,
+                    shadow = HELD_CAPTION_SHADOW,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
