@@ -81,12 +81,12 @@ object LongPressOrigin {
     internal var covering: Rect? by mutableStateOf(null)
     internal var coverage: (() -> Float)? by mutableStateOf(null)
 
-    internal fun cover(bounds: Rect, amount: () -> Float) {
+    fun cover(bounds: Rect, amount: () -> Float) {
         covering = bounds
         coverage = amount
     }
 
-    internal fun uncover() {
+    fun uncover() {
         covering = null
         coverage = null
     }

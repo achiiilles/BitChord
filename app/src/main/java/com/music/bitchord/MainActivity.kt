@@ -269,6 +269,7 @@ import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
+import com.music.bitchord.ui.screens.headerLines
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.iconCircle
