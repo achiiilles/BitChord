@@ -485,8 +485,21 @@ fun <T : Any> HeldContextMenu(
         // The menu hangs off the item's nearer edge: its start for an item on
         // the left of the screen, its end for one on the right — a grid's
         // right-hand column keeps its menu under itself.
-        val alignEnd = visualCenterX > width / 2f
-        val menuX = (if (alignEnd) visualLeft + visualW - menuWidth else visualLeft).roundToInt()
+        // Card (mais alto que largo) alinha sempre pela esquerda, como na
+        // fileira da esquerda da tela: o menu é mais largo que a capa, e
+        // encostá-lo pela direita faz ele sobrar pra fora do card. Linha
+        // larga, como a faixa da tracklist, mantém a regra antiga.
+        val isCard = itemBounds.height > itemBounds.width
+        val alignEnd = !isCard && visualCenterX > width / 2f
+        // O menu alinha com a imagem, não com a placa: a placa cresce o item
+        // em um pad de cada lado, e o texto do card começa na imagem. O pad
+        // entra já multiplicado pela escala do levantamento, porque é assim
+        // que ele aparece na tela.
+        val contentInset = (pad * liftScale).roundToInt()
+        val menuX = (
+            if (alignEnd) visualLeft + visualW - contentInset - menuWidth
+            else visualLeft + contentInset
+            ).roundToInt()
             .coerceIn(margin, (width - margin - menuWidth).coerceAtLeast(margin))
         val menuY = if (menuBelow) {
             (visualTop + visualH + gap).roundToInt()
