@@ -3744,7 +3744,11 @@ private fun SectionCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = titleFontWeight,
             color = palette.onBackground,
-            maxLines = 1,
+            // Duas linhas sempre reservadas, como na referência: o nome longo
+            // quebra em vez de sumir no meio, e o subtítulo fica na mesma
+            // altura em todos os cards da fileira.
+            minLines = 2,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (item.subtitle.isNotBlank()) {
