@@ -42,6 +42,22 @@ private const val normalBounceStiffness = 247f
 private const val fastBounceStiffness = 130f
 
 /**
+ * O puxão vertical que a mola está aplicando agora, em px.
+ *
+ * O efeito só desloca o conteúdo do container rolável. Uma camada desenhada
+ * fora dele - a capa, que fica atrás da lista na página de álbum - não recebe
+ * esse movimento. Lendo daqui, ela desce pelos mesmos pixels, no mesmo quadro,
+ * e volta na mesma mola.
+ */
+interface IosOverscrollOffset {
+    val appliedOffsetY: Float
+}
+
+/** Zero em qualquer outra mola (a do Android, a do desktop). */
+fun OverscrollEffect?.appliedOffsetYOrZero(): Float =
+    (this as? IosOverscrollOffset)?.appliedOffsetY ?: 0f
+
+/**
  * Converts raw pull distance to UIKit's self-limiting rubber-band curve.
  */
 private fun rubberBand(rawDistance: Float, containerPx: Float): Float {
@@ -58,7 +74,7 @@ private fun rubberBand(rawDistance: Float, containerPx: Float): Float {
  * It replaces Android's stretch/glow with a UIScrollView-like rubber band during a
  * drag, then critically damps the content back to its resting position on release.
  */
-private class IosOverscrollEffect : OverscrollEffect {
+private class IosOverscrollEffect : OverscrollEffect, IosOverscrollOffset {
     private val rawPullX = mutableFloatStateOf(0f)
     private val rawPullY = mutableFloatStateOf(0f)
     private var containerWidthPx = 0f
@@ -70,6 +86,9 @@ private class IosOverscrollEffect : OverscrollEffect {
 
     override val isInProgress: Boolean
         get() = rawPullX.floatValue != 0f || rawPullY.floatValue != 0f
+
+    override val appliedOffsetY: Float
+        get() = rubberBand(rawPullY.floatValue, containerHeightPx)
 
     override fun applyToScroll(
         delta: Offset,

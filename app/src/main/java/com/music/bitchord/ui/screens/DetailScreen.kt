@@ -3,6 +3,7 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.ui.components.trackArtSize
+import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
@@ -767,6 +768,9 @@ fun DetailScreen(
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtist) palette.wash else palette.background
+            // A mola desta lista, guardada para a capa ler o mesmo número que o
+            // conteúdo dela. Ver AlbumArtworkBackground.
+            val pageOverscroll = rememberOverscrollEffect()
             PullToRefresh(
                 refreshing = refreshing,
                 onRefresh = onRefresh,
@@ -820,6 +824,7 @@ fun DetailScreen(
                         onCanvasPlaybackFailed = { failedPortraitCanvasUrl = it },
                         artHeight = maxWidth * (4f / 3f),
                         listState = listState,
+                        pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -842,7 +847,7 @@ fun DetailScreen(
                     // A mola do app, a mesma de todas as paginas (IosOverscroll,
                     // instalada na raiz em MainActivity). Era esta a linha que a
                     // pagina de album desligava.
-                    overscrollEffect = rememberOverscrollEffect(),
+                    overscrollEffect = pageOverscroll,
                     // The artist photo runs edge-to-edge up under the glass bar;
                     // a release header clears the bar itself, see [ReleaseHeader].
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
@@ -2515,6 +2520,8 @@ private fun AlbumArtworkBackground(
     onCanvasPlaybackFailed: (String) -> Unit,
     artHeight: Dp,
     listState: LazyListState,
+    /** O puxão da mola, em px, para a capa descer junto com o texto. */
+    pullOffset: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2536,7 +2543,7 @@ private fun AlbumArtworkBackground(
                 .offset {
                     IntOffset(
                         0,
-                        listState.headerTop(artHeight.toPx()).roundToInt(),
+                        (listState.headerTop(artHeight.toPx()) + pullOffset()).roundToInt(),
                     )
                 },
         ) {
