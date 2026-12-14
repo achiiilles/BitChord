@@ -109,6 +109,10 @@ fun BrowseActionsMenu(
     onAddToQueue: () -> Unit,
     modifier: Modifier = Modifier,
     onPlay: (() -> Unit)? = null,
+    /** True quando este alvo já está tocando: o tile de Tocar vira pause. */
+    playingThisTarget: Boolean = false,
+    /** Pausa a reprodução, para o tile em estado de pausa. */
+    onPause: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
     onAddToPlaylists: (() -> Unit)? = null,
     onCreateMix: (() -> Unit)? = null,
@@ -336,11 +340,16 @@ fun BrowseActionsMenu(
                 if (onPlay != null || onDownloadAll != null || onAddToPlaylists != null) {
                     if (startsGroup()) IosMenuSeparator()
                     IosMenuQuickActions {
-                        onPlay?.let {
+                        if (playingThisTarget || onPlay != null) {
+                            val showPause = playingThisTarget && onPause != null
                             IosMenuQuickAction(
-                                icon = SfIcons.PlayFill,
-                                label = stringResource(R.string.play),
-                                onClick = it,
+                                icon = if (showPause) SfIcons.PauseFill else SfIcons.PlayFill,
+                                label = stringResource(if (showPause) R.string.pause else R.string.play),
+                                onClick = if (showPause) {
+                                    { onPause.invoke() }
+                                } else {
+                                    { onPlay?.invoke() }
+                                },
                             )
                         }
                         onDownloadAll?.let { download ->

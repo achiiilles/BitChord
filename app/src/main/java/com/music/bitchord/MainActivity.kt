@@ -5832,6 +5832,17 @@ private fun BitChordApp(
                     QueueShuffle.disableForNextQueue()
                     play(songs, 0)
                 }.takeIf { target.fromCard },
+                // Este card já está tocando: o tile mostra pause.fill e o
+                // toque pausa, em vez de tocar o álbum de novo do início.
+                playingThisTarget = player.song?.let { song ->
+                    player.isPlaying &&
+                        (target.songs.any { it.videoId == song.videoId } ||
+                            (target.browseId != null && song.albumId == target.browseId))
+                } ?: false,
+                onPause = {
+                    browseActions = null
+                    controller?.pause()
+                },
                 onShuffle = act { songs ->
                     // As on a release page: shuffle goes on before the queue
                     // is built, so it is built shuffled rather than played
