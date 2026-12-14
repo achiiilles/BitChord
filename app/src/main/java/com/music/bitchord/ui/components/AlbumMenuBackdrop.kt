@@ -8,15 +8,12 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,22 +144,14 @@ fun AlbumMenuBackdropSurface(
     modifier: Modifier = Modifier,
     fade: () -> Float = { 1f },
 ) {
-    val reveal = remember { Animatable(0f) }
     val image = state.image
-    LaunchedEffect(image) {
-        if (image == null) reveal.snapTo(0f) else reveal.animateTo(1f, tween(ENTRY_MS))
-    }
     Box(
         modifier
             .fillMaxSize()
             .graphicsLayer { alpha = fade().coerceIn(0f, 1f) },
     ) {
         image?.let { bitmap ->
-            Canvas(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = reveal.value },
-            ) {
+            Canvas(Modifier.fillMaxSize()) {
                 drawImage(
                     image = bitmap,
                     srcSize = IntSize(bitmap.width, bitmap.height),
@@ -310,7 +299,5 @@ private const val BLUR_RADIUS = 10f
 private val VEIL = Color.Black
 /** Força do véu: 0.50f = 50% de preto. */
 private const val VEIL_ALPHA = 0.50f
-/** Quanto a imagem leva para aparecer depois de chegar. */
-private const val ENTRY_MS = 140
 /** Teto de espera pela captura antes de o menu abrir sem ela. */
 const val ALBUM_MENU_CAPTURE_WAIT_MS = 90L

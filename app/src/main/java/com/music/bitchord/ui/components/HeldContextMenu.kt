@@ -170,6 +170,10 @@ fun <T : Any> HeldContextMenu(
 
     val progress = remember { Animatable(0f) }
 
+    // O fundo tem animação própria: o card continua na mola de sempre (logo
+    // abaixo), e este aqui é o único que ela não governa.
+    val backdrop = remember { Animatable(0f) }
+
     // Esconde o item de origem enquanto o card o cobre. Só depois de a foto
     // dele estar pronta: antes disso o card não tem o que mostrar, e o item
     // sumiria por dois frames sem nada no lugar.
@@ -241,6 +245,43 @@ fun <T : Any> HeldContextMenu(
         }
     }
 
+    // O fundo entra na curva dele, e não na do card. Duas regras:
+    // 1) ele só arranca depois que a foto está pronta, no mesmo instante em que
+    //    o card começa a subir (o card espera o mesmo evento, ver acima), para a
+    //    foto nunca pegar o véu dentro dela;
+    // 2) nada aqui segura o card: são duas corrotinas independentes, e a do card
+    //    é a de cima, intocada.
+    LaunchedEffect(open, hidesForCapture) {
+        val state = captured
+        if (state == null || !hidesForCapture) {
+            // Fora da página de álbum, ou com o desfoque reduzido: nada roda, e
+            // o fundo segue preso ao progresso do card, exatamente como hoje.
+            backdrop.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (!open) {
+            backdrop.animateTo(
+                0f,
+                tween(
+                    durationMillis = if (reduceMotion) 110 else BACKDROP_EXIT_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            return@LaunchedEffect
+        }
+        withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
+            snapshotFlow { state.settled }.first { it }
+        }
+        backdrop.animateTo(
+            1f,
+            if (reduceMotion) {
+                tween(durationMillis = 140, easing = LinearEasing)
+            } else {
+                tween(durationMillis = BACKDROP_ENTER_MS, easing = FastOutSlowInEasing)
+            },
+        )
+    }
+
     if (inPlayerSheet) {
         PlayerBackHandler(enabled = open, onBack = onDismiss)
     } else {
@@ -304,7 +345,16 @@ fun <T : Any> HeldContextMenu(
         content = {
             // The page, pushed back. One alpha fades the whole of it rather
             // than a blur radius being animated per frame.
-            val backdropAlpha = { progress.value.coerceIn(0f, 1f) }
+            // O fundo capturado segue a curva própria; o Haze de fora da página
+            // de álbum (linhas 334 e 338, quando não há captura) e o caso do
+            // desfoque reduzido continuam presos ao progresso do card, como hoje.
+            val backdropAlpha = {
+                if (hidesForCapture) {
+                    backdrop.value.coerceIn(0f, 1f)
+                } else {
+                    progress.value.coerceIn(0f, 1f)
+                }
+            }
             if (captured != null) {
                 // A página, capturada uma vez e empurrada para trás.
                 AlbumMenuBackdropSurface(
@@ -648,6 +698,12 @@ internal fun heldCoverage(progress: Float): Float =
     ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
 
 private val CARD_RADIUS = 20.dp
+
+/** Abertura do fundo: 260 ms numa curva monótona, sem overshoot. Ajuste só aqui. */
+private const val BACKDROP_ENTER_MS = 260
+/** Saída do fundo: a mesma curva do card (230 ms), 10 ms mais curta para
+ *  o véu nunca ser cortado pela desmontagem do overlay. Ver a seção D. */
+private const val BACKDROP_EXIT_MS = 220
 
 // Card levantado da página de álbum. Ajuste só aqui.
 /** Quanto a capa cresce sobre a largura do card na seção: 150dp → ~177dp. */
