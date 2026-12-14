@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -127,10 +128,19 @@ internal val TAB_ICON_LABEL_GAP = 1.dp
  */
 internal val TAB_ICON_SIZE = 28.dp
 
+/**
+ * Só a barra de baixo. TAB_VERTICAL_PADDING, TAB_ICON_LABEL_GAP e o corpo de
+ * [tabLabelStyle] são compartilhados com [GlassNavBar] — mexer neles mudaria a
+ * barra de vidro também. Estes valores são só desta e deixam a de vidro igual.
+ */
+private val BAR_TAB_VERTICAL_PADDING = 5.75.dp
+private val BAR_ICON_LABEL_GAP = 2.5.dp
+private val BAR_TAB_LABEL_SIZE = 12.5.sp
+
 /** A tab's label: Apple's 10pt, letter-spaced as SF Pro Text sets it. */
 @Composable
-internal fun tabLabelStyle(): TextStyle =
-    MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.5.sp)
+internal fun tabLabelStyle(fontSize: TextUnit = 10.sp): TextStyle =
+    MaterialTheme.typography.labelSmall.copy(fontSize = fontSize, letterSpacing = 0.5.sp)
 
 /**
  * The spring the selection indicator and the tab glyphs both travel on.
@@ -409,7 +419,7 @@ private fun BottomBarItem(
                 }
                 onClick()
             }
-            .padding(vertical = TAB_VERTICAL_PADDING),
+            .padding(vertical = BAR_TAB_VERTICAL_PADDING),
     ) {
         Icon(
             imageVector = tab.icon,
@@ -422,10 +432,10 @@ private fun BottomBarItem(
                     scaleY = scale
                 },
         )
-        Spacer(Modifier.height(TAB_ICON_LABEL_GAP))
+        Spacer(Modifier.height(BAR_ICON_LABEL_GAP))
         Text(
             text = tab.label,
-            style = tabLabelStyle(),
+            style = tabLabelStyle(BAR_TAB_LABEL_SIZE),
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
