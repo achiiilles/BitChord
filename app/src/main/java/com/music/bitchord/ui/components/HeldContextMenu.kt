@@ -185,11 +185,16 @@ fun <T : Any> HeldContextMenu(
     // tem de estar FORA dela. Ali quem segura a origem fora do desenho é o menu
     // estar aberto, porque o progresso ainda está em 0 (ver heldCoverage).
     val hidesForCapture = captured != null && !reduceDynamicBlur
+    // A saída da FAIXA da tracklist da página de álbum: a única em que a cópia
+    // já pousa do tamanho da linha (escala 1) e em que o cruzamento com ela
+    // precisa de tempo. Fora da página de álbum, e no card da capa, nada muda.
+    val albumRowExit = albumPageBackground != null && !coverOnly
     val isOpen = rememberUpdatedState(open)
     LaunchedEffect(covered, heldItem, hidesForCapture) {
         if (!hidesForCapture && covered) {
             LongPressOrigin.cover(heldItem.bounds) {
                 if (coverOnly && !isOpen.value) cardExitCoverage(progress.value)
+                else if (albumRowExit && !isOpen.value) rowExitCoverage(progress.value)
                 else heldCoverage(progress.value)
             }
         }
@@ -216,6 +221,7 @@ fun <T : Any> HeldContextMenu(
                         LongPressOrigin.cover(heldItem.bounds) {
                             if (isOpen.value) 1f
                             else if (coverOnly) cardExitCoverage(progress.value)
+                            else if (albumRowExit) rowExitCoverage(progress.value)
                             else heldCoverage(progress.value)
                         }
                     }
@@ -468,7 +474,19 @@ fun <T : Any> HeldContextMenu(
                                 contentDescription = null,
                                 // Fit, never FillBounds: stretching the snapshot to a
                                 // taller plate pulled every glyph out of shape.
-                                contentScale = ContentScale.Fit,
+                                // Na faixa da tracklist, Crop: a foto sai 4 px mais
+                                // larga que a placa (o bleed de 2 px de cada lado do
+                                // registro) e o Fit encolhia esses 4 px para dentro,
+                                // deixando o desenho 2 px menor de cada lado. Crop
+                                // desenha 1:1 e corta só o bleed. Nos cards fora da
+                                // página de álbum continua Fit, porque ali a placa às
+                                // vezes é mais alta que a foto e Crop cortaria a
+                                // legenda.
+                                contentScale = if (albumRowExit && isPillRow) {
+                                    ContentScale.Crop
+                                } else {
+                                    ContentScale.Fit
+                                },
                                 modifier = Modifier.fillMaxSize().clip(pictureShape),
                             )
                         }
@@ -686,6 +704,23 @@ fun <T : Any> HeldContextMenu(
                     translationX = lerp(fromDx, 0f, land)
                     translationY = lerp(fromDy, 0f, land)
                     alpha = cardExitCoverage(land)
+                } else if (albumRowExit) {
+                    // Saída da faixa da tracklist da página de álbum: uma
+                    // curva só. A cópia volta para a linha com freada de
+                    // verdade - land x land percorre a distância e chega com
+                    // velocidade zero, sem a emenda em p = 0.3 -, e no último
+                    // trecho ela desbota enquanto a origem volta na mesma curva
+                    // (rowExitCoverage). O cruzamento passa de 36 ms para os
+                    // 127 ms que faltam, e em p = 0 só a linha está na tela.
+                    val land = ((p - ROW_EXIT_CROSS_AT) / (1f - ROW_EXIT_CROSS_AT))
+                        .coerceIn(0f, 1f)
+                    val travel = land * land
+                    val scale = lerp(1f, liftScale, travel)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = lerp(fromDx, 0f, travel)
+                    translationY = lerp(fromDy, 0f, travel)
+                    alpha = rowExitCoverage(p)
                 } else {
                     // On the way out the copy lands first and only then
                     // fades, in place over the item it copies: travel runs
@@ -751,8 +786,21 @@ internal fun heldCoverage(progress: Float): Float =
 internal fun cardExitCoverage(progress: Float): Float =
     (progress / CARD_EXIT_FADE_FROM).coerceIn(0f, 1f)
 
+/**
+ * Alfa da cópia e cobertura da origem na saída da FAIXA da tracklist da página
+ * de álbum: cheio enquanto ela viaja, zero quando encosta na linha. As duas
+ * pontas usam esta mesma função, então a cópia e a linha trocam no mesmo
+ * quadro, e a soma das duas é 1 em todo quadro: não há escurecida no meio nem
+ * duas na tela no fim.
+ */
+internal fun rowExitCoverage(progress: Float): Float =
+    (progress / ROW_EXIT_CROSS_AT).coerceIn(0f, 1f)
+
 /** Ajuste só aqui: fração final do progresso em que a cópia do card desbota. */
 private const val CARD_EXIT_FADE_FROM = 0.14f
+/** Ajuste só aqui: onde a cópia da faixa encosta na linha e começa o
+ *  cruzamento. 0.30 = os mesmos 103 ms da viagem de hoje. */
+private const val ROW_EXIT_CROSS_AT = 0.30f
 private val CARD_RADIUS = 20.dp
 
 /** Abertura do fundo: 260 ms numa curva monótona, sem overshoot. Ajuste só aqui. */
