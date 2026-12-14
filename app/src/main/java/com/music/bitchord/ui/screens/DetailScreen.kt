@@ -307,6 +307,9 @@ private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 /** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
 private val GAP_CAPA_TITULO = 12.dp
 
+/** Entrelinha da descrição editorial, a mesma aberta e fechada. */
+private val DESCRIPTION_LINE_HEIGHT = 25.sp
+
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
 
@@ -3011,7 +3014,7 @@ private fun AlbumEditorialDescription(
                     // A Wikipedia lead paragraph runs long; the looser
                     // leading and the wider paragraph gap are what keep it
                     // from reading as one unbroken wall.
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = DESCRIPTION_LINE_HEIGHT),
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                     color = palette.onBackgroundVariant,
                     textAlign = TextAlign.Start,
@@ -3038,7 +3041,7 @@ private fun AlbumEditorialDescription(
             ) {
                 Text(
                     text = collapsedText,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = DESCRIPTION_LINE_HEIGHT),
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                     color = palette.onBackgroundVariant,
                     textAlign = TextAlign.Start,
