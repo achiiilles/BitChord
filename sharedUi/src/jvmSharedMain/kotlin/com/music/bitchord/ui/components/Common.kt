@@ -574,6 +574,8 @@ private fun SongRowContent(
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
     showDownloadedMarkAfterTitle: Boolean = false,
+    downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
+    downloadedMarkSize: Dp? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     activeTint: Color = MaterialTheme.colorScheme.primary,
