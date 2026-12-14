@@ -190,6 +190,7 @@ import com.music.bitchord.data.matchesSearch
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.ui.components.CoverPlaceholder
+import com.music.bitchord.ui.components.SELECTED_TAB_BLUE
 import com.music.bitchord.data.canvas.AppleArtistArt
 import androidx.compose.ui.platform.LocalConfiguration
 import com.music.bitchord.data.canvas.AlbumDescription
@@ -3204,9 +3205,9 @@ private fun AlbumEditorialDescription(
                     ) {
                         Text(
                             text = stringResource(R.string.more).uppercase(),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
                             fontWeight = moreFontWeight ?: FontWeight.Bold,
-                            color = palette.onBackgroundVariant,
+                            color = SELECTED_TAB_BLUE,
                             modifier = Modifier
                                 .drawWithContent {
                                     // O rótulo continua na segunda linha; pinta a
@@ -3251,9 +3252,9 @@ private fun AlbumEditorialDescription(
                     )
                     Text(
                         text = stringResource(R.string.less),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
+                        color = SELECTED_TAB_BLUE,
                         modifier = Modifier
                             .clickable { expanded = false }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -3273,9 +3274,9 @@ private fun AlbumEditorialDescription(
                         } else {
                             stringResource(R.string.more).uppercase()
                         },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
+                        color = SELECTED_TAB_BLUE,
                         modifier = Modifier
                             .clickable { expanded = !expanded }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
