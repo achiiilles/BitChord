@@ -87,11 +87,9 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1762,7 +1760,6 @@ private fun ReleaseHeader(
     if (page.type == BrowseType.ALBUM) {
         val libraryHaptics = rememberHaptics()
         val savedToLibrary = library?.saved == true
-        var confirmingLibraryRemoval by remember(page.browseId) { mutableStateOf(false) }
         // Library and download are two buttons, each with its own glyph,
         // never one slot cycling meanings: the star is always the library
         // toggle (outline → filled), and the download button is born beside
@@ -1787,12 +1784,8 @@ private fun ReleaseHeader(
                     },
                     indication = null,
                 ) {
-                    if (savedToLibrary) {
-                        confirmingLibraryRemoval = true
-                    } else {
-                        libraryHaptics.play(Haptic.ToggleOn)
-                        onToggleLibrary?.invoke()
-                    }
+                    libraryHaptics.play(if (savedToLibrary) Haptic.ToggleOff else Haptic.ToggleOn)
+                    onToggleLibrary?.invoke()
                 }
                 .semantics { contentDescription = libraryActionLabel },
             contentAlignment = Alignment.Center,
@@ -1874,34 +1867,6 @@ private fun ReleaseHeader(
                     progressFraction = albumDownloadProgress,
                 )
             }
-        }
-
-        if (confirmingLibraryRemoval) {
-            AlertDialog(
-                onDismissRequest = { confirmingLibraryRemoval = false },
-                title = { Text(stringResource(R.string.remove_from_library)) },
-                text = {
-                    Text(stringResource(R.string.remove_album_from_library_confirmation))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            confirmingLibraryRemoval = false
-                            if (savedToLibrary) {
-                                libraryHaptics.play(Haptic.ToggleOff)
-                                onToggleLibrary?.invoke()
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.remove))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmingLibraryRemoval = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
-            )
         }
 
         val haptics = rememberHaptics()
