@@ -15,8 +15,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -517,7 +515,9 @@ fun SongActionsMenu(
 }
 
 /** A troca de página do menu da faixa, em milissegundos. Ajuste só aqui. */
-private const val PAGE_MS = 220
+private const val PAGE_MS = 140
+/** Quanto do total é a página antiga desbotando; o resto é a nova entrando. */
+private const val PAGE_OUT_MS = 50
 private const val PAGE_REDUCED_MS = 90
 
 /**
@@ -568,36 +568,41 @@ private fun AlbumTrackMenuRows(
     val secondPage = choosingArtist && artistPages.size > 1
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    // A troca entre a lista e a segunda página: a que sai desliza e desbota, a
-    // que entra vem do outro lado e aparece, e a altura do painel vai de uma
-    // para a outra no mesmo tempo. Sem isto, o conteúdo troca num quadro e o
-    // painel muda de altura no mesmo quadro: é o corte seco de hoje.
+    // A troca entre a lista e a segunda página. As duas NUNCA são desenhadas
+    // ao mesmo tempo: a que sai desbota e some, e a que entra só começa depois
+    // que a outra não está mais lá. Um cruzamento, mesmo curto, desenha os
+    // dois textos no mesmo lugar, e a 50% cada um fica tudo legível junto, que
+    // é o defeito do vídeo. A altura do painel vai junto com a entrada, sem
+    // mola: uma altura que passa do ponto e volta corta o texto no caminho.
     AnimatedContent(
         targetState = secondPage,
         modifier = Modifier.fillMaxWidth(),
         transitionSpec = {
-            // A volta pela seta é a mesma transição com os lados trocados: a
-            // página do artista sai para a direita e a lista entra da esquerda.
-            val forward = targetState
             if (reduceMotion) {
                 (fadeIn(tween(PAGE_REDUCED_MS)) togetherWith fadeOut(tween(PAGE_REDUCED_MS)))
                     .using(SizeTransform(clip = true) { _, _ -> tween(PAGE_REDUCED_MS) })
             } else {
                 (
-                    fadeIn(tween(PAGE_MS, easing = LinearOutSlowInEasing)) +
-                        slideInHorizontally(tween(PAGE_MS, easing = LinearOutSlowInEasing)) {
-                            if (forward) it / 16 else -it / 16
-                        }
+                    fadeIn(
+                        animationSpec = tween(
+                            durationMillis = PAGE_MS - PAGE_OUT_MS,
+                            delayMillis = PAGE_OUT_MS,
+                            easing = LinearOutSlowInEasing,
+                        ),
+                    )
                     ) togetherWith (
-                    fadeOut(tween(PAGE_MS, easing = FastOutLinearInEasing)) +
-                        slideOutHorizontally(tween(PAGE_MS, easing = FastOutLinearInEasing)) {
-                            if (forward) -it / 16 else it / 16
-                        }
+                    fadeOut(
+                        animationSpec = tween(
+                            durationMillis = PAGE_OUT_MS,
+                            easing = FastOutLinearInEasing,
+                        ),
+                    )
                     ) using SizeTransform(clip = true) { _, _ ->
-                    // Sem mola: uma altura que passa do ponto e volta corta o
-                    // texto no meio do caminho e lê como aperto. A mola é do
-                    // app abrindo menu, não de um conteúdo trocando.
-                    tween(PAGE_MS, easing = FastOutSlowInEasing)
+                    tween(
+                        durationMillis = PAGE_MS - PAGE_OUT_MS,
+                        delayMillis = PAGE_OUT_MS,
+                        easing = FastOutSlowInEasing,
+                    )
                 }
             }
         },
