@@ -1096,8 +1096,9 @@ fun DetailScreen(
                             },
                             onSwipeToQueue = { onSongSwipe(song) },
                             // Só na tracklist de álbum: o mais cresce com o
-                            // arrasto, como no Apple Music.
+                            // arrasto e veste o azul da aba, como no Apple Music.
                             queueSwipeGrows = numbered,
+                            queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
                             // what the filter — or a sort — left standing.
@@ -3205,9 +3206,9 @@ private fun AlbumEditorialDescription(
                     ) {
                         Text(
                             text = stringResource(R.string.more).uppercase(),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = moreFontWeight ?: FontWeight.Bold,
-                            color = SELECTED_TAB_BLUE,
+                            color = palette.onBackgroundVariant,
                             modifier = Modifier
                                 .drawWithContent {
                                     // O rótulo continua na segunda linha; pinta a
@@ -3252,9 +3253,9 @@ private fun AlbumEditorialDescription(
                     )
                     Text(
                         text = stringResource(R.string.less),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = SELECTED_TAB_BLUE,
+                        color = palette.onBackgroundVariant,
                         modifier = Modifier
                             .clickable { expanded = false }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -3274,9 +3275,9 @@ private fun AlbumEditorialDescription(
                         } else {
                             stringResource(R.string.more).uppercase()
                         },
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = SELECTED_TAB_BLUE,
+                        color = palette.onBackgroundVariant,
                         modifier = Modifier
                             .clickable { expanded = !expanded }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
