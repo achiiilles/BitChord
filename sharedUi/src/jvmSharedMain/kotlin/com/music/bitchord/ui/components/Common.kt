@@ -175,17 +175,6 @@ private val ALBUM_NUMBER_TO_TITLE_GAP = 4.dp
  */
 private val ALBUM_DURATION_MIN_WIDTH = 32.dp
 
-/** O respiro entre a minutagem e o ⋮ da mesma faixa. */
-private val ALBUM_DURATION_TO_MORE_GAP = 6.dp
-
-/**
- * Quanto o ⋮ de uma faixa de álbum pendura para fora da linha: mais que o
- * [ROW_MORE_OUTSET] comum, porque o glifo MoreVert desenha os três pontos num
- * viewport de 24dp e sobra quase um terço de caixa vazia à direita deles. Com
- * 10dp os pontos encostam no fim da divisória.
- */
-private val ALBUM_ROW_MORE_OUTSET = 10.dp
-
 /** Where a divider under a numbered row starts: at its title, past the number. */
 val NUMBERED_ROW_DIVIDER_INSET =
     PAGE_GUTTER + ALBUM_TRACK_NUMBER_WIDTH + ALBUM_NUMBER_TO_TITLE_GAP
@@ -915,16 +904,12 @@ private fun SongRowContent(
         }
         // Same sheet the long-press opens, for anyone who doesn't think to hold.
         if (onMore != null && !matching && !unavailable) {
-            if (alignAlbumTrackTrailing) {
-                // O respiro entre a minutagem e o ⋮.
-                Spacer(Modifier.width(ALBUM_DURATION_TO_MORE_GAP))
-            }
             RowMoreButton(
                 onClick = onMore,
-                outset = if (alignAlbumTrackTrailing) {
-                    ALBUM_ROW_MORE_OUTSET
+                modifier = if (alignAlbumTrackTrailing) {
+                    Modifier.padding(end = 12.dp)
                 } else {
-                    ROW_MORE_OUTSET
+                    Modifier
                 },
                 tint = subtitleColor,
             )
