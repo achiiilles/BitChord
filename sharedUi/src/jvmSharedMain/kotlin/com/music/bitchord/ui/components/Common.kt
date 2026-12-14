@@ -326,6 +326,12 @@ fun SongRow(
     onMore: (() -> Unit)? = null,
     onSwipeToQueue: (() -> Unit)? = null,
     /**
+     * A faixa de fila cresce com o arrasto: o "+" sai pequeno e chega ao
+     * tamanho padrão, em vez de aparecer no tamanho final. Ligado só na
+     * tracklist da página de álbum; nas outras listas fica o desenho de hoje.
+     */
+    queueSwipeGrows: Boolean = false,
+    /**
      * What the row paints over the swipe reveal as it slides back.
      *
      * It has to be the colour of the page the row is *on*, not the theme's
@@ -401,6 +407,7 @@ fun SongRow(
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
         modifier = modifier,
+        growsWithDrag = queueSwipeGrows,
     ) {
         SongRowContent(
             song = song,
@@ -510,6 +517,8 @@ fun SongRowPreview(
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** O "+" cresce com o arrasto. Desligado, tudo igual a hoje. */
+    growsWithDrag: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (onSwipeToQueue == null) {
@@ -572,15 +581,49 @@ fun SwipeToQueueBox(
         // o enfileiramento por escorregão quando a página é passada.
         enableDismissFromStartToEnd = false,
         enableDismissFromEndToStart = true,
-        backgroundContent = { QueueSwipeBackground(swipeState) },
+        backgroundContent = { QueueSwipeBackground(swipeState, growsWithDrag = growsWithDrag) },
     ) {
         content()
     }
 }
 
+/** O "+" da faixa de fila, no tamanho em que repousa hoje. */
+private val QUEUE_PLUS_SIZE = 22.dp
+
+/** De onde ele sai no primeiro pixel do arrasto: pequeno, não invisível. */
+private val QUEUE_PLUS_MIN_SIZE = 6.dp
+
+/** O recuo da ponta em que ele desenha hoje (PAGE_GUTTER + 24dp = 40dp). */
+private val QUEUE_PLUS_INSET = PAGE_GUTTER + 24.dp
+
+/**
+ * O arrasto em que ele chega ao tamanho e ao lugar no mesmo quadro: a faixa
+ * revelada com o dobro do centro do mais (2 x 51dp = 102dp), que é a largura em
+ * que ele, centrado nela, cai exatamente onde sempre caiu.
+ */
+private val QUEUE_PLUS_REACH = (QUEUE_PLUS_INSET + QUEUE_PLUS_SIZE / 2) * 2
+
+/**
+ * A resistência do puxe do app (IosOverscroll.kt, rubberBandConstant = 0,55),
+ * aplicada ao crescimento: a mesma curva, normalizada para chegar a 1 no
+ * alcance. Cresce depressa no começo e achega no fim, em vez de subir reto.
+ */
+private const val QUEUE_PLUS_RESISTANCE = 0.55f
+
+private fun queuePlusGrowth(t: Float): Float {
+    val c = QUEUE_PLUS_RESISTANCE
+    val x = t.coerceIn(0f, 1f)
+    val full = 1f - 1f / (1f + c)
+    return ((1f - 1f / (1f + c * x)) / full).coerceIn(0f, 1f)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
+private fun QueueSwipeBackground(
+    swipeState: SwipeToDismissBoxState,
+    /** O "+" cresce com o arrasto. Desligado, esta função desenha o de hoje. */
+    growsWithDrag: Boolean = false,
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -599,14 +642,47 @@ private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .padding(end = PAGE_GUTTER + 24.dp)
-                .size(22.dp),
-        )
+        if (!growsWithDrag) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(end = QUEUE_PLUS_INSET)
+                    .size(QUEUE_PLUS_SIZE),
+            )
+        } else {
+            val restCenterPx = with(LocalDensity.current) {
+                (QUEUE_PLUS_INSET + QUEUE_PLUS_SIZE / 2).toPx()
+            }
+            val reachPx = with(LocalDensity.current) { QUEUE_PLUS_REACH.toPx() }
+            val minScale = QUEUE_PLUS_MIN_SIZE / QUEUE_PLUS_SIZE
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(end = QUEUE_PLUS_INSET)
+                    .size(QUEUE_PLUS_SIZE)
+                    .graphicsLayer {
+                        // O mesmo deslocamento que a linha já usa para sair de
+                        // baixo do dedo: sem animação nova e sem recompor.
+                        val travel = try {
+                            (-swipeState.requireOffset()).coerceAtLeast(0f)
+                        } catch (e: Exception) {
+                            0f
+                        }
+                        val growth = queuePlusGrowth(travel / reachPx)
+                        val scale = minScale + (1f - minScale) * growth
+                        scaleX = scale
+                        scaleY = scale
+                        // Centrado na faixa revelada: sai da ponta e pousa no
+                        // lugar de hoje quando a faixa tem os 102dp; daí em
+                        // diante acompanha o dedo no tamanho final.
+                        translationX = restCenterPx - travel / 2f
+                    },
+            )
+        }
     }
 }
 

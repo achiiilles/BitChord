@@ -1094,6 +1094,9 @@ fun DetailScreen(
                                 onSongLongPress(song)
                             },
                             onSwipeToQueue = { onSongSwipe(song) },
+                            // Só na tracklist de álbum: o mais cresce com o
+                            // arrasto, como no Apple Music.
+                            queueSwipeGrows = numbered,
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
                             // what the filter — or a sort — left standing.
