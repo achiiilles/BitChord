@@ -598,7 +598,7 @@ fun DetailScreen(
     // rest of the page. Null on any page that is itself a reading of this
     // device — the Downloads folder, one downloaded playlist — where every row
     // qualifies and the badge would be decoration rather than information.
-    val downloadedTint = palette.accent.takeUnless { page.browseId.startsWith("local:") }
+    val downloadedTint = palette.onBackground.takeUnless { page.browseId.startsWith("local:") }
 
     // Animated cover art on the header, the same feature the player has.
     // Albums only: a playlist's artwork is a collage and an artist page's is a
@@ -1807,7 +1807,7 @@ private fun ReleaseHeader(
                 Icon(
                     imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
                     contentDescription = null,
-                    tint = if (saved) palette.accent else palette.onBackground,
+                    tint = palette.onBackground,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -1869,7 +1869,7 @@ private fun ReleaseHeader(
                 DownloadGlyph(
                     action = downloadAction,
                     tint = palette.onBackground,
-                    activeTint = palette.accent,
+                    activeTint = palette.onBackground,
                     size = 24.dp,
                     progressFraction = albumDownloadProgress,
                 )
