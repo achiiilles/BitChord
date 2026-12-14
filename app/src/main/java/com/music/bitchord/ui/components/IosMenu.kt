@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -84,6 +85,16 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+
+/**
+ * O fio do painel na página de álbum: os mesmos números que a pílula da barra e
+ * o mini player desenham lá (PageBarColors.kt: 1dp, branco a 14% no escuro, a
+ * cor do texto da página a 10% no claro). Fora da página o painel continua com
+ * GLASS_EDGE_WIDTH e GLASS_EDGE_COLOR, que é o que ele já usa.
+ */
+private val MENU_PAGE_RIM_WIDTH = 1.dp
+private const val MENU_PAGE_RIM_ALPHA_DARK = 0.14f
+private const val MENU_PAGE_RIM_ALPHA_LIGHT = 0.10f
 
 /**
  * The colours of an iOS-style menu panel: a charcoal or frost slab with its
@@ -101,6 +112,8 @@ data class IosMenuColors(
     val separator: Color,
     /** The rounded fill under the row a finger is on. */
     val pressed: Color,
+    /** A largura do fio: a da barra na página de álbum, a do vidro fora dela. */
+    val rimWidth: Dp = GLASS_EDGE_WIDTH,
 )
 
 private val DarkMenu = IosMenuColors(
@@ -151,11 +164,14 @@ internal fun albumIosMenuColors(background: Color): IosMenuColors {
     return IosMenuColors(
         dark = ink == Color.White,
         fill = background,
-        rim = ink.copy(alpha = 0.20f),
+        rim = ink.copy(
+            alpha = if (ink == Color.White) MENU_PAGE_RIM_ALPHA_DARK else MENU_PAGE_RIM_ALPHA_LIGHT,
+        ),
         label = ink,
         secondaryLabel = ink,
         separator = ink.copy(alpha = 0.16f),
         pressed = ink.copy(alpha = 0.10f),
+        rimWidth = MENU_PAGE_RIM_WIDTH,
     )
 }
 
@@ -193,6 +209,8 @@ fun Modifier.iosMenuPanel(
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
     legacyAlbumBackground: Color? = null,
+    /** Sobrepõe a largura do fio; null mantém a de `colors`. */
+    rimWidthOverride: Dp? = null,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -230,7 +248,7 @@ fun Modifier.iosMenuPanel(
 
     return surface
         .clip(IosMenuShape)
-        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+        .border(rimWidthOverride ?: colors.rimWidth, rimOverride ?: colors.rim, IosMenuShape)
 }
 
 /** The shadow the menu panel casts. */
@@ -603,6 +621,7 @@ fun <T : Any> IosMenuPopover(
                         hazeState = hazeState,
                         fillOverride = legacyAlbumBackground,
                         rimOverride = albumMenuColors?.rim,
+                        rimWidthOverride = albumMenuColors?.rimWidth,
                         castsShadow = false,
                         legacyAlbumBackground = legacyAlbumBackground,
                     ),

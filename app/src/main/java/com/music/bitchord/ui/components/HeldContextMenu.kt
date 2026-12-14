@@ -304,6 +304,7 @@ fun <T : Any> HeldContextMenu(
     // very item being held.
     val cardPlate = albumPageBackground ?: plate
     val cardHairline = albumColors?.rim ?: hairline
+    val cardHairlineWidth = albumColors?.rimWidth ?: GLASS_EDGE_WIDTH
     // The scrim does less work when the blur is there to push the page back,
     // and more when it is the only thing doing it.
     val scrimColor = when {
@@ -414,7 +415,7 @@ fun <T : Any> HeldContextMenu(
                             Modifier
                                 .clip(cardShape)
                                 .background(cardPlate)
-                                .border(0.5.dp, cardHairline, cardShape)
+                                .border(cardHairlineWidth, cardHairline, cardShape)
                         },
                     )
                     .then(
@@ -465,6 +466,7 @@ fun <T : Any> HeldContextMenu(
                     .iosMenuPanel(
                         fillOverride = albumPageBackground ?: plate,
                         rimOverride = albumColors?.rim ?: hairline,
+                        rimWidthOverride = albumColors?.rimWidth ?: GLASS_EDGE_WIDTH,
                     )
                     .padding(vertical = 8.dp),
             ) {
