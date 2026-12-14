@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.PullToRefresh
+import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
@@ -107,6 +108,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,6 +127,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -157,6 +162,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Velocity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -380,6 +386,60 @@ private fun String.albumEditorialParagraphs(): List<String> =
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
+// Quanto o dedo precisa descer, com a lista no topo, para a pagina recarregar.
+private val PULL_REFRESH_THRESHOLD = 80.dp
+
+/**
+ * O recarregar da pagina de album, lido do gesto da propria mola.
+ *
+ * A pagina de album nao monta a caixa do PullToRefresh (ver o `enabled` na
+ * chamada): a caixa e a mola disputam o mesmo arrasto e nao cabem nele.
+ * Aqui a conta e so de leitura - este conector nao consome nada, entao a
+ * curva de borracha (IosOverscroll) continua dona do movimento, e a
+ * atualizacao dispara quando o dedo solta depois de passar do limite. Sem
+ * indicador: o recarregar e silencioso.
+ */
+@Composable
+private fun rememberAlbumPullRefresh(
+    listState: LazyListState,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+): NestedScrollConnection {
+    val threshold = with(LocalDensity.current) { PULL_REFRESH_THRESHOLD.toPx() }
+    // Fora do remember: o puxao em andamento nao pode zerar quando a pagina
+    // recompoe no meio do gesto.
+    val pulled = remember { mutableStateOf(0f) }
+    val latestOnRefresh = rememberUpdatedState(onRefresh)
+    val latestRefreshing = rememberUpdatedState(refreshing)
+    return remember(listState, threshold) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                // So conta no topo: no meio da lista o dedo esta rolando, nao
+                // puxando. Depois do topo, tudo o que a lista nao rola e puxao.
+                val atTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                when {
+                    available.y > 0f && atTop -> pulled.value += available.y
+                    // Voltando o dedo para cima, o limite desce junto.
+                    available.y < 0f -> pulled.value =
+                        (pulled.value + available.y).coerceAtLeast(0f)
+                }
+                // Nada consumido: o gesto segue inteiro para a lista e para a
+                // mola. Este conector observa, nao disputa.
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val reached = pulled.value >= threshold
+                pulled.value = 0f
+                if (reached && !latestRefreshing.value) latestOnRefresh.value()
+                return Velocity.Zero
+            }
+        }
+    }
+}
+
 /**
  * Album / artist / playlist page. Rendered inside the main content area
  * rather than as a sheet, so the tab bar and mini player stay visible.
@@ -496,6 +556,13 @@ fun DetailScreen(
     onRefresh: () -> Unit = {},
 ) {
     val localPull = rememberPullToRefreshState()
+    // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
+    // do PullToRefresh sai do caminho dela (ver o `enabled` abaixo).
+    val albumPullRefresh = rememberAlbumPullRefresh(
+        listState = listState,
+        refreshing = refreshing,
+        onRefresh = onRefresh,
+    )
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
@@ -704,7 +771,11 @@ fun DetailScreen(
                 refreshing = refreshing,
                 onRefresh = onRefresh,
                 state = pullState ?: localPull,
-                slideContent = page.type == BrowseType.ALBUM,
+                // O album nao monta a caixa: quem pega o dedo ali e a mola da
+                // lista, e o recarregar e lido dela (rememberAlbumPullRefresh).
+                // As outras paginas de detalhe seguem com a caixa, o disco e o
+                // comportamento de hoje.
+                enabled = page.type != BrowseType.ALBUM,
             ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 // Measured rather than read off the window. The player runs
@@ -717,7 +788,10 @@ fun DetailScreen(
                 // the narrow one it was written for.
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
-                val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
+                // A playlist não tem cabeçalho próprio: segue sangrada, como o álbum já é por
+                // construção. A preferência continua valendo para as outras páginas.
+                val fullBleedSleeve = (fullBleedArtwork || page.type == BrowseType.PLAYLIST) &&
+                    maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -754,12 +828,21 @@ fun DetailScreen(
                     reorder(palette)
                 } else LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    overscrollEffect = if (page.type == BrowseType.ALBUM) {
-                        null
-                    } else {
-                        rememberOverscrollEffect()
-                    },
+                    // So a pagina de album le o puxao por aqui: e dela o
+                    // recarregar que nao tem caixa nem disco (ver
+                    // rememberAlbumPullRefresh). As outras paginas ficam com o
+                    // modificador vazio, identicas a hoje.
+                    modifier = Modifier.fillMaxSize().then(
+                        if (page.type == BrowseType.ALBUM && LocalPullToRefreshEnabled.current) {
+                            Modifier.nestedScroll(albumPullRefresh)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                    // A mola do app, a mesma de todas as paginas (IosOverscroll,
+                    // instalada na raiz em MainActivity). Era esta a linha que a
+                    // pagina de album desligava.
+                    overscrollEffect = rememberOverscrollEffect(),
                     // The artist photo runs edge-to-edge up under the glass bar;
                     // a release header clears the bar itself, see [ReleaseHeader].
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),

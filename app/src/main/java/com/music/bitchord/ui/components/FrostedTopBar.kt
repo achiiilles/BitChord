@@ -180,6 +180,12 @@ fun FrostedTopBar(
     // the caller would recompose the whole app on each one.
     pullFraction: () -> Float = { 0f },
     /**
+     * Desenha o disco de atualizar sob a borda da barra. Desligado numa página
+     * que atualiza sem indicador (a do álbum). O padrão é ligado: as outras
+     * chamadas não passam nada e continuam idênticas.
+     */
+    showRefreshPuck: Boolean = true,
+    /**
      * A page control filling the bar from the leading gutter to [actions] — the
      * Search tab's field — set on a pill of its own; see [AccessoryPill].
      * Root tabs have no back button there for it to collide with.
@@ -354,7 +360,9 @@ fun FrostedTopBar(
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-        RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
+        if (showRefreshPuck) {
+            RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
+        }
     }
 }
 

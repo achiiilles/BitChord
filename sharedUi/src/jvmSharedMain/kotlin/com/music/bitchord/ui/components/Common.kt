@@ -167,7 +167,7 @@ private val ALBUM_TRACK_NUMBER_WIDTH = 20.dp
 private val ALBUM_TRACK_STAR_COLUMN_WIDTH = 12.dp
 
 /** Space between an album track's number column and its title. */
-private val ALBUM_NUMBER_TO_TITLE_GAP = 4.dp
+private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
 
 /**
  * A coluna da minutagem na tracklist de álbum: largura mínima fixa, medida
@@ -1252,9 +1252,15 @@ fun PullToRefresh(
      * a capa e a lista descem junto, e a atualização acontece sem indicador.
      */
     slideContent: Boolean = false,
+    /**
+     * Desligado, esta função não monta a caixa que consome o gesto: só desenha
+     * o conteúdo, e o puxão fica para quem está dentro (a mola da lista).
+     * O padrão é ligado - nenhuma outra tela muda.
+     */
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!LocalPullToRefreshEnabled.current) {
+    if (!LocalPullToRefreshEnabled.current || !enabled) {
         Box(modifier.fillMaxSize()) { content() }
         return
     }

@@ -4340,6 +4340,8 @@ private fun BitChordApp(
                     refreshing = (currentFeed != null && currentFeed in refreshing) ||
                         (detail != null && detailRefreshing),
                     pullFraction = { currentPull?.distanceFraction ?: detailPull.distanceFraction },
+                    // A página de álbum atualiza sem disco: lá a mola é o gesto.
+                    showRefreshPuck = !albumChrome,
                     // The same step the back gesture takes — see [goBack] —
                     // offered on anything pushed over a tab.
                     onBack = when {
