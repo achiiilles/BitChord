@@ -16,6 +16,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -112,6 +113,8 @@ fun GlassNavBar(
     pull: MiniPlayerPull? = null,
     /** False while the expanded player covers either accessory density. */
     animationsActive: Boolean = true,
+    /** A cor da página de álbum, quando ela está aberta — ver [PageBarColors]. */
+    pageBar: PageBarColors? = null,
     modifier: Modifier = Modifier,
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
@@ -121,9 +124,10 @@ fun GlassNavBar(
     // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
     // lambda, which the tab bar sees as a changed argument and recomposes on.
     val pillShape = remember { RoundedCornerShape(percent = 50) }
-    val contentColor = glassContentColor()
-    val selectedColor = contentColor
-    val unselectedColor = contentColor.copy(alpha = 0.65f)
+    val pageColors = pageBar?.takeIf { it.presence > 0f }
+    val contentColor = pageColors?.tab ?: glassContentColor()
+    val selectedColor = pageColors?.selectedTab ?: contentColor
+    val unselectedColor = pageColors?.tab ?: contentColor.copy(alpha = 0.65f)
     val haptics = rememberHaptics()
 
     // The tab content lambdas below are captured once per contentKey and held
@@ -141,7 +145,17 @@ fun GlassNavBar(
     // A factory, not a value — see the note in FloatingTabBar's header. Each of
     // the three surfaces gets its own glass modifier and so its own shape cache.
     // The theme's own glass tint, as the liquid top bar has it — no white wash.
-    val glassSurface: @Composable () -> Modifier = { Modifier.liquidGlass(shape = pillShape) }
+    val glassSurface: @Composable () -> Modifier = {
+        Modifier.liquidGlass(shape = pillShape).then(
+            if (pageColors == null) {
+                Modifier
+            } else {
+                Modifier
+                    .background(pageColors.container.copy(alpha = pageColors.presence))
+                    .border(pageColors.edgeWidth, pageColors.edge, pillShape)
+            },
+        )
+    }
 
     FloatingTabBar(
         selectedTabKey = selectedIndex,
@@ -201,7 +215,7 @@ fun GlassNavBar(
         colors = FloatingTabBarDefaults.colors(
             backgroundColor = Color.Transparent,
             accessoryBackgroundColor = Color.Transparent,
-            indicatorColor = glassIndicatorColor(),
+            indicatorColor = pageColors?.indicator ?: glassIndicatorColor(),
         ),
         // Flat, because the glass is not. Every surface here already draws its
         // own [Shadow.Default] as part of the backdrop pass, and the library's

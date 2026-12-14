@@ -180,6 +180,8 @@ fun FloatingBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     hazeState: HazeState,
+    /** A cor da página de álbum, quando ela está aberta — ver [PageBarColors]. */
+    pageBar: PageBarColors? = null,
     modifier: Modifier = Modifier,
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
@@ -254,20 +256,18 @@ fun FloatingBottomBar(
             .padding(horizontal = NAV_BAR_GUTTER)
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth()
-            .clip(pillShape)
-            .then(
-                if (reduceDynamicBlur) {
-                    Modifier.background(container)
-                } else if (useGlass) {
-                    Modifier.liquidGlass(shape = pillShape)
-                } else {
-                    Modifier.optimizedHazeEffect(
+            .pageBarSurface(
+                shape = pillShape,
+                colors = pageBar,
+                behind = when {
+                    reduceDynamicBlur -> Modifier.background(container)
+                    useGlass -> Modifier.liquidGlass(shape = pillShape)
+                    else -> Modifier.optimizedHazeEffect(
                         state = hazeState,
                         style = HazeMaterials.regular(container),
                     )
                 },
             )
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, pillShape)
             .padding(horizontal = PILL_INSET, vertical = PILL_INSET),
     ) {
         if (tabWidthPx > 0f) {
@@ -286,7 +286,10 @@ fun FloatingBottomBar(
                         scaleY = 1f - lag * STRETCH * SQUASH
                     }
                     .clip(pillShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .background(
+                        pageBar?.indicator
+                            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    ),
             )
         }
 
@@ -343,15 +346,19 @@ fun FloatingBottomBar(
             // contrast against it. Glass mode reads luminance off the surface
             // color instead and picks pure black or white, same as the tint
             // Echo's floating nav bar uses for its own liquid glass.
+            // A pílula de vidro escolhe preto ou branco pela luminância da
+            // superfície; na página de álbum não há escolha: os ícones e
+            // rótulos são brancos e só a aba selecionada pega o accent.
             val glassTint = glassContentColor()
             val adaptiveTint = if (useGlass) glassTint else null
+            val pageTint = pageBar?.takeIf { it.presence > 0f }
             tabs.forEachIndexed { index, tab ->
                 BottomBarItem(
                     tab = tab,
                     selected = index == selectedIndex,
                     glassSpec = glassSpec,
-                    selectedTint = adaptiveTint,
-                    unselectedTint = adaptiveTint?.copy(alpha = 0.65f),
+                    selectedTint = pageTint?.selectedTab ?: adaptiveTint,
+                    unselectedTint = pageTint?.tab ?: adaptiveTint?.copy(alpha = 0.65f),
                     onClick = { onTabSelected(index) },
                     onActiveTabTap = onActiveTabTap,
                     modifier = Modifier.weight(1f),

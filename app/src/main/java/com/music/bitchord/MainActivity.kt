@@ -283,6 +283,8 @@ import com.music.bitchord.ui.components.BottomTab
 import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.bitchord.ui.components.FloatingBottomBar
 import com.music.bitchord.ui.components.GlassNavBar
+import com.music.bitchord.ui.components.PageBarColors
+import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
@@ -4151,6 +4153,15 @@ private fun BitChordApp(
                 } else {
                     MaterialTheme.colorScheme.background
                 }
+                // A barra de baixo e o mini player na página de álbum: a
+                // pílula escurece e ganha um tom da cor da página, com o fio
+                // claro de 1dp em volta. Os ícones seguem brancos e só a aba
+                // selecionada pega o accent; fora da página, as duas voltam ao
+                // normal na mesma transição — ver [rememberPageBarColors].
+                val pageBarColors = rememberPageBarColors(
+                    palette = detailPalette,
+                    active = isDetailVisible && detail?.type == BrowseType.ALBUM,
+                )
                 // O círculo atrás dos ícones do topo da página de álbum: zero no
                 // topo, inteiro passada a faixa de rolagem. Lê o mesmo
                 // LazyListState que a página usa.
@@ -4773,6 +4784,7 @@ private fun BitChordApp(
                         modifier = Modifier.fillMaxWidth(),
                         onActiveTabTap = onActiveTabTap,
                         autoMixArtwork = miniArtwork,
+                        pageBar = pageBarColors,
                     )
                 } else Column(
                     modifier = Modifier
@@ -4812,6 +4824,7 @@ private fun BitChordApp(
                             pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                             modifier = Modifier.fillMaxWidth(),
                             autoMixArtwork = miniArtwork,
+                            pageBar = pageBarColors,
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -4821,6 +4834,7 @@ private fun BitChordApp(
                         hazeState = hazeState,
                         onTabSelected = onTabSelected,
                         onActiveTabTap = onActiveTabTap,
+                        pageBar = pageBarColors,
                     )
                 }
 
