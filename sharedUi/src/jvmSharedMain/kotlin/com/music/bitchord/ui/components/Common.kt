@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
@@ -481,7 +482,8 @@ fun SwipeToQueueBox(
         var armed = false
         snapshotFlow { try { swipeState.requireOffset() } catch (e: Exception) { 0f } }
             .collect { offset ->
-                val travelled = abs(offset)
+                // Só o sentido que vale (para a esquerda) arma o tique.
+                val travelled = -offset
                 when {
                     !armed && travelled >= armAt -> {
                         armed = true
@@ -498,6 +500,11 @@ fun SwipeToQueueBox(
     SwipeToDismissBox(
         state = swipeState,
         modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
+        // Um lado só, como no Apple Music: a linha corre para a esquerda e o
+        // mais aparece à direita. O outro sentido fica morto, e com ele some
+        // o enfileiramento por escorregão quando a página é passada.
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
         backgroundContent = { QueueSwipeBackground(swipeState) },
     ) {
         content()
@@ -507,8 +514,7 @@ fun SwipeToQueueBox(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
-    val playNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .drawWithContent {
@@ -523,30 +529,16 @@ private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
                     }
                 }
             }
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-            .padding(horizontal = PAGE_GUTTER),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        QueueSwipeLabel(playNext)
-        QueueSwipeLabel(playNext)
-    }
-}
-
-@Composable
-private fun QueueSwipeLabel(playNext: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            if (playNext) Icons.Rounded.PlaylistPlay else Icons.Rounded.PlaylistAdd,
+            imageVector = Icons.Rounded.Add,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(if (playNext) Res.string.play_next else Res.string.queue),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(end = PAGE_GUTTER + 24.dp)
+                .size(22.dp),
         )
     }
 }
