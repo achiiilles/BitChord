@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -27,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberOverscrollEffect
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
@@ -121,6 +123,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -2674,71 +2677,108 @@ private fun PlayCircle(
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // A troca play↔pause no molde do Replace da Apple: o glifo que sai encolhe
+    // para 0,55 e some, o que entra nasce de 0,55 com o spring passando um pouco
+    // do ponto. Os dois desenham na mesma camada, então o recorte vazado segue
+    // recorte nos dois estados assentados.
+    val swap by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "playPauseSwap",
+    )
+    // O aperto do botão: o círculo inteiro encolhe um fio enquanto o dedo está
+    // nele, e volta com o mesmo spring — o feedback que o ripple não dava.
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "playCirclePress",
+    )
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .clickable {
+            .clickable(interactionSource = interaction, indication = null) {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
             }
             // Offscreen para que o desenho abaixo recorte o círculo, não a página atrás dele.
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .drawWithContent {
                 drawCircle(containerColor)
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
+                val centerX = origin.x + 12f * unit
+                val centerY = origin.y + 12f * unit
                 val glyphColor = iconColor ?: Color.Black
                 val glyphBlendMode = if (iconColor == null) BlendMode.Clear else BlendMode.SrcOver
+                // No recorte vazado o alpha não apaga: quem faz a transição é a
+                // escala. Com cor própria, o alpha acompanha a troca.
+                val fadeOut = if (iconColor == null) 1f else (1f - swap).coerceIn(0f, 1f)
+                val fadeIn = if (iconColor == null) 1f else swap.coerceIn(0f, 1f)
 
-                if (isPlaying) {
-                    val pauseCenterX = origin.x + 12f * unit
-                    val pauseCenterY = origin.y + 12f * unit
-                    val pauseStroke = 3.6f * unit * pauseScale
-                    val pauseTop = pauseCenterY - 5.4f * unit * pauseScale
-                    val pauseBottom = pauseCenterY + 5.4f * unit * pauseScale
-                    val pauseLeftX = pauseCenterX - 3.5f * unit * pauseScale
-                    val pauseRightX = pauseCenterX + 3.5f * unit * pauseScale
-                    drawLine(
-                        color = glyphColor,
-                        start = Offset(pauseLeftX, pauseTop),
-                        end = Offset(pauseLeftX, pauseBottom),
-                        strokeWidth = pauseStroke,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        blendMode = glyphBlendMode,
-                    )
-                    drawLine(
-                        color = glyphColor,
-                        start = Offset(pauseRightX, pauseTop),
-                        end = Offset(pauseRightX, pauseBottom),
-                        strokeWidth = pauseStroke,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        blendMode = glyphBlendMode,
-                    )
-                } else {
-                    val playLeftX = 13f + (6.8f - 13f) * playScale
-                    val playTipX = 13f + (19.2f - 13f) * playScale
-                    val playTopY = 12f + (4.8f - 12f) * playScale
-                    val playBottomY = 12f + (19.2f - 12f) * playScale
-                    val triangle = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(origin.x + playLeftX * unit, origin.y + playTopY * unit)
-                        lineTo(origin.x + playTipX * unit, origin.y + 12f * unit)
-                        lineTo(origin.x + playLeftX * unit, origin.y + playBottomY * unit)
-                        close()
+                if (swap < 0.999f) {
+                    val outgoing = 1f - 0.45f * swap
+                    withTransform({ scale(outgoing, outgoing, Offset(centerX, centerY)) }) {
+                        val playLeftX = 13f + (6.8f - 13f) * playScale
+                        val playTipX = 13f + (19.2f - 13f) * playScale
+                        val playTopY = 12f + (4.8f - 12f) * playScale
+                        val playBottomY = 12f + (19.2f - 12f) * playScale
+                        val triangle = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(origin.x + playLeftX * unit, origin.y + playTopY * unit)
+                            lineTo(origin.x + playTipX * unit, origin.y + 12f * unit)
+                            lineTo(origin.x + playLeftX * unit, origin.y + playBottomY * unit)
+                            close()
+                        }
+                        drawPath(triangle, glyphColor, alpha = fadeOut, blendMode = glyphBlendMode)
+                        // Mantém o mesmo traço arredondado do triângulo original.
+                        drawPath(
+                            triangle,
+                            glyphColor,
+                            alpha = fadeOut,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2f * unit * playScale,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                            ),
+                            blendMode = glyphBlendMode,
+                        )
                     }
-                    drawPath(triangle, glyphColor, blendMode = glyphBlendMode)
-                    // Mantém o mesmo traço arredondado do triângulo original.
-                    drawPath(
-                        triangle,
-                        glyphColor,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 2f * unit * playScale,
+                }
+
+                if (swap > 0.001f) {
+                    val incoming = 0.55f + 0.45f * swap
+                    withTransform({ scale(incoming, incoming, Offset(centerX, centerY)) }) {
+                        val pauseStroke = 3.6f * unit * pauseScale
+                        val pauseTop = centerY - 5.4f * unit * pauseScale
+                        val pauseBottom = centerY + 5.4f * unit * pauseScale
+                        val pauseLeftX = centerX - 3.5f * unit * pauseScale
+                        val pauseRightX = centerX + 3.5f * unit * pauseScale
+                        drawLine(
+                            color = glyphColor,
+                            start = Offset(pauseLeftX, pauseTop),
+                            end = Offset(pauseLeftX, pauseBottom),
+                            strokeWidth = pauseStroke,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                        ),
-                        blendMode = glyphBlendMode,
-                    )
+                            alpha = fadeIn,
+                            blendMode = glyphBlendMode,
+                        )
+                        drawLine(
+                            color = glyphColor,
+                            start = Offset(pauseRightX, pauseTop),
+                            end = Offset(pauseRightX, pauseBottom),
+                            strokeWidth = pauseStroke,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            alpha = fadeIn,
+                            blendMode = glyphBlendMode,
+                        )
+                    }
                 }
             }
             .semantics { contentDescription = description },
