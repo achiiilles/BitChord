@@ -32,6 +32,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -4746,6 +4747,30 @@ private fun BitChordApp(
                 }
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
+                // O degradê atrás das barras, na página de álbum: sobe do rodapé
+                // na mesma cor do preenchimento da pílula (pageBarColors.container)
+                // e morre antes de encostar na lista. A parada do meio impede a
+                // faixa visível que duas paradas fariam no meio da tela. Fora da
+                // página, presence é 0 e nada é desenhado.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(BOTTOM_FADE_HEIGHT)
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { alpha = pageBarColors.presence },
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.Transparent,
+                                    BOTTOM_FADE_START to pageBarColors.container.copy(alpha = 0.55f),
+                                    1f to pageBarColors.container.copy(alpha = 0.92f),
+                                ),
+                            ),
+                        )
+                    }
+                }
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -7065,6 +7090,15 @@ private val ALBUM_CIRCLE_FADE_START = 8.dp
 
 /** Rolagem em que ele chega ao alfa cheio e para de crescer. */
 private val ALBUM_CIRCLE_FADE_END = 64.dp
+
+/**
+ * Altura do degradê do rodapé. Era maior no app antigo; 96dp cobre a barra e
+ * o mini player sem apagar meia lista.
+ */
+private val BOTTOM_FADE_HEIGHT = 96.dp
+
+/** Onde o degradê começa a ficar opaco, de baixo para cima: 0 = topo, 1 = base. */
+private const val BOTTOM_FADE_START = 0.55f
 
 /**
  * How fast, a second, a mini-player pull has to be moving when the finger
