@@ -265,7 +265,11 @@ private const val SLEEVE_FRACTION = 0.76f
 /** ...and of its height, so a landscape window still shows the title under it. */
 private const val SLEEVE_MAX_HEIGHT = 0.5f
 
-private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
+/**
+ * O mesmo raio dos cards das fileiras abaixo: a capa grande e a fileira de
+ * "Mais de" e "Lançamentos" passam a ter o mesmo canto.
+ */
+private val SLEEVE_SHAPE = RoundedCornerShape(10.dp)
 /**
  * Sombra da capa: curta e densa junto da borda. Os dezoito dp de antes abriam
  * um halo largo que some no fundo escuro e embaça o claro; dez com alfa
