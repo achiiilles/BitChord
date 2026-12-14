@@ -164,6 +164,22 @@ fun Modifier.longPressMenuClickable(
             capture.bounds = it.boundsInWindow()
         }
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = longClick)
+        .graphicsLayer {
+            // POR FORA da foto: este modificador tem de ficar ANTES do
+            // .drawWithContent logo abaixo. Com ele por dentro, o desenho que a
+            // foto registra já vem com o alpha aplicado, e com a cobertura em 1
+            // (página de álbum) a foto sai transparente e o card sobe vazio.
+            // Um item de onde um card foi levantado sai do desenho enquanto o card
+            // o cobre. O alpha volta junto com o pouso do card, na saída.
+            val covering = LongPressOrigin.covering
+            val mine = capture.bounds
+            val amount = if (covering != null && mine != null && covering.contains(mine.center)) {
+                LongPressOrigin.coverage?.invoke() ?: 0f
+            } else {
+                0f
+            }
+            alpha = 1f - amount.coerceIn(0f, 1f)
+        }
         .drawWithContent {
             drawContent()
             // Reading the counter is what subscribes this draw to a hold;
@@ -195,18 +211,6 @@ fun Modifier.longPressMenuClickable(
                     if (LongPressOrigin.capturing == item.bounds) LongPressOrigin.capturing = null
                 }
             }
-        }
-        .graphicsLayer {
-            // Um item de onde um card foi levantado sai do desenho enquanto o card
-            // o cobre. O alpha volta junto com o pouso do card, na saída.
-            val covering = LongPressOrigin.covering
-            val mine = capture.bounds
-            val amount = if (covering != null && mine != null && covering.contains(mine.center)) {
-                LongPressOrigin.coverage?.invoke() ?: 0f
-            } else {
-                0f
-            }
-            alpha = 1f - amount.coerceIn(0f, 1f)
         }
 }
 

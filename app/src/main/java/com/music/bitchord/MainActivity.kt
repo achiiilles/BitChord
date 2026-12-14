@@ -760,6 +760,13 @@ private fun BitChordApp(
     /** The ⋮ or ⋯ the track menu was opened from, for [IosMenuPopover] to hang off. */
     var songMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     /**
+     * Como a faixa que foi segurada na tracklist toca. A página entrega esta
+     * ação no próprio toque longo (onSongPlayReady) e o card levantado chama a
+     * mesma. Null em toda tela que não é a tracklist de um álbum - e é por isso
+     * que o toque no card continua abrindo o álbum em todo o resto.
+     */
+    var heldTrackPlay by remember { mutableStateOf<(() -> Unit)?>(null) }
+    /**
      * A still of the player for its ⋯ menu to blur — see the player's sheet
      * below. Up here so the tap that opens the menu can ask for it: asked any
      * later, the picture is read back on a frame of the menu's spring.
@@ -3601,6 +3608,7 @@ private fun BitChordApp(
                                 onSongClick = ::playDetailSongs,
                                 onSongLongPress = { openSongMenu(withAlbum(it)) },
                                 onSongSwipe = { onSongSwipe(withAlbum(it)) },
+                                onSongPlayReady = { play -> heldTrackPlay = play },
                                 onPlay = { songs ->
                                     if (songs.isNotEmpty()) {
                                         // Play is the release in order, so a shuffle left on
@@ -5601,12 +5609,24 @@ private fun BitChordApp(
                         }
                     }
                 } else null,
-                // Tapping the lifted track opens its album, as Apple Music's does.
+                // Tocar o card levantado de uma faixa da tracklist toca aquela
+                // faixa (pedido de 14/12 17:22), pelo mesmo caminho do toque na
+                // linha. Fora da tracklist de um álbum, heldTrackPlay é null e o
+                // card segue abrindo o álbum, como antes.
                 onPreviewClick = { song ->
-                    song.albumId?.let { id ->
+                    val play = heldTrackPlay
+                    if (play != null) {
+                        // A faixa que já está tocando não recomeça do zero: o card
+                        // só fecha. Recomeçar seria perder o ponto da música.
+                        val alreadyPlaying = player.song?.videoId == song.videoId
                         songActions = null
-                        dismissPlayer()
-                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                        if (!alreadyPlaying) play()
+                    } else {
+                        song.albumId?.let { id ->
+                            songActions = null
+                            dismissPlayer()
+                            viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                        }
                     }
                 },
             ) { song ->
@@ -5638,6 +5658,7 @@ private fun BitChordApp(
                 if (songActions == null) {
                     songMenuOrigin = null
                     songMenuAnchor = null
+                    heldTrackPlay = null
                     menuFromQueue = false
                     menuFromHistory = false
                 }

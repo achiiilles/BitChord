@@ -461,6 +461,12 @@ fun DetailScreen(
     isPlaying: Boolean,
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
+    /**
+     * A ação que TOCA esta linha, entregue no toque longo para o card levantado
+     * chamar a mesma: a tela é a única que sabe a fila visível (ordenação e
+     * filtro da busca) e a posição da faixa nela. Null em quem não a usa.
+     */
+    onSongPlayReady: ((() -> Unit) -> Unit)? = null,
     onSongSwipe: (Song) -> Unit,
     onShuffle: (List<Song>) -> Unit,
     /** The Play button: the songs from the top, in order. */
@@ -1079,7 +1085,14 @@ fun DetailScreen(
                             onClick = {
                                 onSongClick(queue, position)
                             },
-                            onLongPress = { onSongLongPress(song) },
+                            onLongPress = {
+                                // Só a tracklist de álbum entrega a ação de tocar:
+                                // o card levantado toca a faixa pelo caminho da linha.
+                                if (numbered) {
+                                    onSongPlayReady?.invoke { onSongClick(queue, position) }
+                                }
+                                onSongLongPress(song)
+                            },
                             onSwipeToQueue = { onSongSwipe(song) },
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
