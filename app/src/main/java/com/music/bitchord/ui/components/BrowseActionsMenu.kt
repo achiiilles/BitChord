@@ -269,7 +269,7 @@ fun BrowseActionsMenu(
 
                     IosMenuQuickAction(
                         icon = SfIcons.Radio,
-                        label = stringResource(R.string.create_mix),
+                        label = stringResource(R.string.radio),
                         enabled = onCreateMix != null,
                         onClick = { onCreateMix?.invoke() },
                     )
