@@ -477,8 +477,8 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     // lightness axis (Apple Music's purple page is purple in both modes, just
     // lighter in one). A neutral sleeve has no hue to keep, so it stays pale.
     val background = Oklch(
-        if (tint == 0f) 0.955f else 0.66f,
-        (tint * 0.62f).coerceAtMost(0.13f),
+        if (tint == 0f) 0.955f else 0.62f,
+        (tint * 1.60f).coerceAtMost(0.16f),
         hue,
     ).clampedToGamut()
     val wash = Oklch(
