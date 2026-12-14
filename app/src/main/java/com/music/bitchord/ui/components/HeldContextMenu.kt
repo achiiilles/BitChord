@@ -34,6 +34,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -173,8 +174,15 @@ fun <T : Any> HeldContextMenu(
     // dele estar pronta: antes disso o card não tem o que mostrar, e o item
     // sumiria por dois frames sem nada no lugar.
     val covered = heldItem.image != null
-    LaunchedEffect(covered, heldItem) {
-        if (covered) LongPressOrigin.cover(heldItem.bounds) { heldCoverage(progress.value) }
+    // Na página de álbum é o contrário: a foto do fundo sai agora, e a origem
+    // tem de estar FORA dela. Ali quem segura a origem fora do desenho é o menu
+    // estar aberto, porque o progresso ainda está em 0 (ver heldCoverage).
+    val hidesForCapture = captured != null && !reduceDynamicBlur
+    val isOpen = rememberUpdatedState(open)
+    LaunchedEffect(covered, heldItem, hidesForCapture) {
+        if (!hidesForCapture && covered) {
+            LongPressOrigin.cover(heldItem.bounds) { heldCoverage(progress.value) }
+        }
     }
     DisposableEffect(heldItem) {
         onDispose { LongPressOrigin.uncover() }
@@ -189,7 +197,22 @@ fun <T : Any> HeldContextMenu(
                 // sem o véu dentro dela, que é o que faria o véu entrar
                 // duas vezes. Mesmo compasso que o IosMenuPopover já usa
                 // para esperar o still dele (IosMenu.kt:694–711).
+                //
+                // A origem sai do desenho ANTES da foto, e o que a mantém
+                // fora é a cobertura em 1, não o progresso (que só sai de
+                // zero depois que a foto chega). Na saída ela volta a seguir
+                // o progresso, então o pouso continua como está.
+                if (hidesForCapture) {
+                    LongPressOrigin.cover(heldItem.bounds) {
+                        if (isOpen.value) 1f else heldCoverage(progress.value)
+                    }
+                }
                 withFrameNanos { }
+                withFrameNanos { }
+                // Um quadro a mais: a escrita da cobertura só vale no desenho
+                // do quadro seguinte, e o PixelCopy copia o que a janela tem
+                // desenhado. Dois quadros desenhados com a origem fora é o que
+                // garante a foto limpa.
                 withFrameNanos { }
                 captured.begin(localView, capture = !reduceDynamicBlur)
                 withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
