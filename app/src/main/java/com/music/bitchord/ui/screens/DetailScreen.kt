@@ -1221,36 +1221,33 @@ private fun NovoCabecalhoAlbum(
                     density,
                     titleStyle,
                 ) {
-                    val minimumSp = 28f
+                    val minimumSp = 16f
                     val maximumSp = 36f
 
-                    fun fitsInTwoLines(sizeSp: Float): Boolean {
+                    // "Quebra bem": no máximo duas linhas, e a última ocupando
+                    // ao menos 55% da largura — sem palavra sozinha embaixo nem
+                    // metade da última linha vazia. Uma linha só é sempre boa:
+                    // título curto fica no maior tamanho.
+                    fun breaksWell(sizeSp: Float): Boolean {
                         val result = textMeasurer.measure(
                             text = page.title,
                             style = titleStyle.copy(fontSize = sizeSp.sp),
                             overflow = TextOverflow.Clip,
                             softWrap = true,
-                            maxLines = 2,
                             constraints = Constraints(maxWidth = availableWidthPx),
                         )
-                        return !result.hasVisualOverflow
+                        if (result.lineCount > 2) return false
+                        if (result.lineCount == 1) return true
+                        val used = result.getLineRight(result.lineCount - 1)
+                        return used >= availableWidthPx * 0.55f
                     }
 
-                    if (fitsInTwoLines(maximumSp)) {
-                        maximumSp.sp
-                    } else {
-                        var low = minimumSp
-                        var high = maximumSp
-                        repeat(5) {
-                            val candidate = (low + high) / 2f
-                            if (fitsInTwoLines(candidate)) {
-                                low = candidate
-                            } else {
-                                high = candidate
-                            }
-                        }
-                        low.sp
+                    var size = maximumSp
+                    while (size >= minimumSp) {
+                        if (breaksWell(size)) break
+                        size -= 1f
                     }
+                    size.coerceAtLeast(minimumSp).sp
                 }
 
                 Text(
