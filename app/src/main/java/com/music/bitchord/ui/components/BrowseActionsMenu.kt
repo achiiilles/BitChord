@@ -338,7 +338,7 @@ fun BrowseActionsMenu(
                     IosMenuQuickActions {
                         onPlay?.let {
                             IosMenuQuickAction(
-                                icon = SfIcons.Play,
+                                icon = SfIcons.PlayFill,
                                 label = stringResource(R.string.play),
                                 onClick = it,
                             )

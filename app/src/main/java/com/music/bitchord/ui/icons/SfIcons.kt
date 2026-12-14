@@ -81,6 +81,7 @@ import com.composables.sfsymbols.monochrome.SFPersonCropCircleFill
 import com.composables.sfsymbols.monochrome.SFPin
 import com.composables.sfsymbols.monochrome.SFPlay
 import com.composables.sfsymbols.monochrome.SFPlayCircle
+import com.composables.sfsymbols.monochrome.SFPlayFill
 import com.composables.sfsymbols.monochrome.SFPlus
 import com.composables.sfsymbols.monochrome.SFPuzzlepieceExtension
 import com.composables.sfsymbols.monochrome.SFRecordCircle
@@ -229,6 +230,7 @@ object SfIcons {
     val Pencil: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPencil) }
     val Pin: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPin) }
     val Play: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlay) }
+    val PlayFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlayFill) }
     val PlayLast: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextLineLastAndArrowtriangleForward) }
     val PlayNext: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextLineFirstAndArrowtriangleForward) }
     val Radio: ImageVector by lazy { bold(SfSymbols.Monochrome.SFDotRadiowavesLeftAndRight) }
