@@ -813,12 +813,7 @@ fun VideoShelfCard(
             text = item.title,
             style = MaterialTheme.typography.titleMedium,
             color = titleColor,
-            // Duas linhas sempre reservadas, mesmo quando o nome cabe em
-            // uma: é o que mantém o subtítulo na mesma altura em todos os
-            // cards da fileira, e o que deixa o nome longo respirar em vez
-            // de sumir no meio.
-            minLines = 2,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         val subtitle = localizeCardSubtitle(item.subtitle)
@@ -1030,12 +1025,7 @@ internal fun ShelfCard(
                 text = item.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
-                // Duas linhas sempre reservadas, mesmo quando o nome cabe em
-                // uma: é o que mantém o subtítulo na mesma altura em todos os
-                // cards da fileira, e o que deixa o nome longo respirar em vez
-                // de sumir no meio.
-                minLines = 2,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
