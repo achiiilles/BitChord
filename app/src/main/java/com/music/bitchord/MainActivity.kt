@@ -5202,6 +5202,9 @@ private fun BitChordApp(
                 onOpenArtist = { id ->
                     openPage(id, song.artist, context.getString(R.string.artist), BrowseType.ARTIST)
                 },
+                onOpenArtistNamed = { id, name ->
+                    openPage(id, name, context.getString(R.string.artist), BrowseType.ARTIST)
+                },
                 // The player backfills its own track; any other row is
                 // looked up as the menu opens — see `needsLinks` above.
                 resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,

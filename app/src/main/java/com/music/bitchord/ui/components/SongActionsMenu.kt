@@ -6,6 +6,7 @@ import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
@@ -129,6 +131,14 @@ fun SongActionsMenu(
     onAddToPlaylist: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    /**
+     * O mesmo "Abrir artista" sabendo o nome de quem foi escolhido, para a
+     * página do artista não abrir com a linha inteira do crédito no topo numa
+     * faixa de dois. Null em todo mundo menos na página de álbum, que é a única
+     * que pergunta qual artista abrir: sem ele, o nome do artista escolhido
+     * não chega e a página abre como abria antes.
+     */
+    onOpenArtistNamed: ((String, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**
@@ -238,6 +248,7 @@ fun SongActionsMenu(
                 onAddToQueue = onAddToQueue,
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
+                onOpenArtistNamed = onOpenArtistNamed,
                 onShowSongInfo = { showingSongInfo = true },
                 onShare = onShare,
                 resolvingLinks = resolvingLinks,
@@ -529,12 +540,43 @@ private fun AlbumTrackMenuRows(
     onAddToQueue: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onOpenArtistNamed: ((String, String) -> Unit)? = null,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     resolvingLinks: Boolean,
 ) {
     var drawnAny = false
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+    // Uma colaboração tem duas respostas para "Abrir artista", então a linha
+    // pergunta antes: a segunda página deste mesmo painel, como a do timer.
+    var choosingArtist by remember(song.videoId) { mutableStateOf(false) }
+    // Só os artistas que têm página. Um nome que o YouTube não ligou, e que
+    // nenhuma linha anterior completou, não tem para onde ir.
+    val artistPages = song.artists.filter { !it.browseId.isNullOrBlank() }
+    // Com uma linha só, é o caminho de sempre.
+    val openArtist: (String, String) -> Unit = { id, name ->
+        onOpenArtistNamed?.invoke(id, name) ?: onOpenArtist(id)
+    }
+
+    if (choosingArtist && artistPages.size > 1) {
+        ArtistChoicePage(
+            song = song,
+            artists = artistPages,
+            palette = palette,
+            onBack = { choosingArtist = false },
+            onOpen = { artist ->
+                artist.browseId?.let { id ->
+                    choosingArtist = false
+                    openArtist(id, artist.name)
+                }
+            },
+        )
+        // O voltar do aparelho volta para a lista, não fecha o menu. Fora da
+        // segunda página este handler fica desligado e não muda nada.
+        BackHandler(enabled = choosingArtist) { choosingArtist = false }
+        return
+    }
 
     if (canRate || !isOffline) {
         // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
@@ -597,15 +639,23 @@ private fun AlbumTrackMenuRows(
             description = song.albumName,
         ) { onOpenAlbum(id) }
     }
-    when (val id = song.artistId) {
-        null -> if (resolvingLinks) {
-            LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
-        } else -> ActionRow(
+    when {
+        artistPages.size > 1 -> ActionRow(
             SfIcons.Artist,
             stringResource(R.string.open_artist),
             accent = palette.accent,
             description = song.artist.takeIf { it.isNotBlank() },
-        ) { onOpenArtist(id) }
+        ) { choosingArtist = true }
+        else -> when (val id = song.artistId) {
+            null -> if (resolvingLinks) {
+                LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+            } else -> ActionRow(
+                SfIcons.Artist,
+                stringResource(R.string.open_artist),
+                accent = palette.accent,
+                description = song.artist.takeIf { it.isNotBlank() },
+            ) { onOpenArtist(id) }
+        }
     }
     ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
     onShare?.let {
@@ -623,6 +673,39 @@ private fun AlbumTrackMenuRows(
             accent = palette.accent,
             onClick = onToggleDislike,
         )
+    }
+}
+
+/**
+ * A segunda página do menu da faixa: um artista por linha, quando a faixa é de
+ * mais de um. O cabeçalho é o mesmo das outras páginas de dentro do painel, para
+ * o menu não ganhar um segundo desenho de cabeçalho.
+ *
+ * Só aparece com dois ou mais artistas abríveis: com um, a linha "Abrir artista"
+ * abre a página direto, como sempre abriu.
+ */
+@Composable
+private fun ArtistChoicePage(
+    song: Song,
+    artists: List<ArtistRef>,
+    palette: ArtworkPalette,
+    onBack: () -> Unit,
+    onOpen: (ArtistRef) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        SleepTimerHeader(
+            title = stringResource(R.string.artist),
+            subtitle = song.title,
+            onBack = onBack,
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+        artists.forEach { artist ->
+            ActionRow(
+                icon = SfIcons.Artist,
+                label = artist.name,
+                accent = palette.accent,
+            ) { onOpen(artist) }
+        }
     }
 }
 
@@ -993,7 +1076,7 @@ private fun SleepTimerPicker(palette: ArtworkPalette, onBack: () -> Unit) {
 }
 
 /**
- * Back arrow, title and a line under it — the top of both sleep timer pages.
+ * Back arrow, title and a line under it — the top of the panel's own pages.
  * The title at the size of a menu row's label, as the heading of a menu's own
  * sub-page, not a page's.
  */
