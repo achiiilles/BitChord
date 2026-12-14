@@ -4755,7 +4755,7 @@ private fun BitChordApp(
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
                 // O degradê atrás das barras, na página de álbum: sobe do rodapé
-                // na mesma cor do preenchimento da pílula (pageBarColors.container)
+                // na cor do fundo da página (chromePageColor)
                 // e morre antes de encostar na lista. A parada do meio impede a
                 // faixa visível que duas paradas fariam no meio da tela. Fora da
                 // página, presence é 0 e nada é desenhado.
@@ -4771,8 +4771,8 @@ private fun BitChordApp(
                             brush = Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0f to Color.Transparent,
-                                    BOTTOM_FADE_START to pageBarColors.container.copy(alpha = 0.55f),
-                                    1f to pageBarColors.container.copy(alpha = 0.92f),
+                                    BOTTOM_FADE_START to chromePageColor.copy(alpha = 0.55f),
+                                    1f to chromePageColor.copy(alpha = 0.92f),
                                 ),
                             ),
                         )
