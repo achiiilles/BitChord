@@ -7,6 +7,17 @@ import com.music.bitchord.R
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -505,6 +516,10 @@ fun SongActionsMenu(
     }
 }
 
+/** A troca de página do menu da faixa, em milissegundos. Ajuste só aqui. */
+private const val PAGE_MS = 220
+private const val PAGE_REDUCED_MS = 90
+
 /**
  * The track menu as an album page orders it.
  *
@@ -540,9 +555,6 @@ private fun AlbumTrackMenuRows(
     onShare: (() -> Unit)? = null,
     resolvingLinks: Boolean,
 ) {
-    var drawnAny = false
-    fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
-
     // Uma colaboração tem duas respostas para "Abrir artista", então a linha
     // pergunta antes: a segunda página deste mesmo painel, como a do timer.
     var choosingArtist by remember(song.videoId) { mutableStateOf(false) }
@@ -553,121 +565,219 @@ private fun AlbumTrackMenuRows(
     val openArtist: (String, String) -> Unit = { id, name ->
         onOpenArtistNamed?.invoke(id, name) ?: onOpenArtist(id)
     }
+    val secondPage = choosingArtist && artistPages.size > 1
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    if (choosingArtist && artistPages.size > 1) {
-        ArtistChoicePage(
-            song = song,
-            artists = artistPages,
-            palette = palette,
-            onBack = { choosingArtist = false },
-            onOpen = { artist ->
-                artist.browseId?.let { id ->
-                    choosingArtist = false
-                    openArtist(id, artist.name)
+    // A troca entre a lista e a segunda página: a que sai desliza e desbota, a
+    // que entra vem do outro lado e aparece, e a altura do painel vai de uma
+    // para a outra no mesmo tempo. Sem isto, o conteúdo troca num quadro e o
+    // painel muda de altura no mesmo quadro: é o corte seco de hoje.
+    AnimatedContent(
+        targetState = secondPage,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = {
+            // A volta pela seta é a mesma transição com os lados trocados: a
+            // página do artista sai para a direita e a lista entra da esquerda.
+            val forward = targetState
+            if (reduceMotion) {
+                (fadeIn(tween(PAGE_REDUCED_MS)) togetherWith fadeOut(tween(PAGE_REDUCED_MS)))
+                    .using(SizeTransform(clip = true) { _, _ -> tween(PAGE_REDUCED_MS) })
+            } else {
+                (
+                    fadeIn(tween(PAGE_MS, easing = LinearOutSlowInEasing)) +
+                        slideInHorizontally(tween(PAGE_MS, easing = LinearOutSlowInEasing)) {
+                            if (forward) it / 16 else -it / 16
+                        }
+                    ) togetherWith (
+                    fadeOut(tween(PAGE_MS, easing = FastOutLinearInEasing)) +
+                        slideOutHorizontally(tween(PAGE_MS, easing = FastOutLinearInEasing)) {
+                            if (forward) -it / 16 else it / 16
+                        }
+                    ) using SizeTransform(clip = true) { _, _ ->
+                    // Sem mola: uma altura que passa do ponto e volta corta o
+                    // texto no meio do caminho e lê como aperto. A mola é do
+                    // app abrindo menu, não de um conteúdo trocando.
+                    tween(PAGE_MS, easing = FastOutSlowInEasing)
                 }
-            },
-        )
-        // O voltar do aparelho volta para a lista, não fecha o menu. Fora da
-        // segunda página este handler fica desligado e não muda nada.
-        BackHandler(enabled = choosingArtist) { choosingArtist = false }
-        return
-    }
-
-    if (canRate || !isOffline) {
-        // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
-        // antes do rádio devolve false e o traço acima dele some.
-        if (startsGroup()) IosMenuSeparator()
-        IosMenuQuickActions {
-            if (canRate) {
-                IosMenuQuickAction(
-                    icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                    label = stringResource(R.string.like),
-                    tint = if (liked) palette.accent else null,
-                    onClick = onToggleLike,
-                )
             }
-            if (!isOffline) {
-                SongDownloadTile(song, palette, onDownload)
-            }
-            if (canRate) {
-                IosMenuQuickAction(
-                    icon = SfIcons.AddToPlaylist,
-                    label = stringResource(R.string.playlist_action),
-                    onClick = onAddToPlaylist,
-                )
-            }
+        },
+        label = "artistPageSwap",
+    ) { onSecondPage ->
+        if (onSecondPage) {
+            ArtistChoicePage(
+                song = song,
+                artists = artistPages,
+                palette = palette,
+                onBack = { choosingArtist = false },
+                onOpen = { artist ->
+                    artist.browseId?.let { id ->
+                        choosingArtist = false
+                        openArtist(id, artist.name)
+                    }
+                },
+            )
+        } else {
+            AlbumTrackMenuList(
+                song = song,
+                palette = palette,
+                liked = liked,
+                disliked = disliked,
+                canRate = canRate,
+                showDislike = showDislike,
+                isOffline = isOffline,
+                artistPages = artistPages,
+                onChooseArtist = { choosingArtist = true },
+                onToggleLike = onToggleLike,
+                onToggleDislike = onToggleDislike,
+                onDownload = onDownload,
+                onAddToPlaylist = onAddToPlaylist,
+                onStartRadio = onStartRadio,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onOpenAlbum = onOpenAlbum,
+                onOpenArtist = onOpenArtist,
+                onShowSongInfo = onShowSongInfo,
+                onShare = onShare,
+                resolvingLinks = resolvingLinks,
+            )
         }
     }
 
-    // Alone in its group, where the clip picker used to be: handing the
-    // track over to the radio is a bigger ask than the two rows under it.
-    if (startsGroup()) IosMenuSeparator()
-    ActionRow(
-        icon = SfIcons.Radio,
-        label = stringResource(R.string.start_radio),
-        accent = palette.accent,
-        onClick = onStartRadio,
-    )
+    // O voltar do aparelho volta para a lista, não fecha o menu. Fora da
+    // segunda página este handler fica desligado e não muda nada.
+    BackHandler(enabled = choosingArtist) { choosingArtist = false }
+}
 
-    if (startsGroup()) IosMenuSeparator()
-    ActionRow(
-        icon = SfIcons.PlayNext,
-        label = stringResource(R.string.play_next),
-        accent = palette.accent,
-        onClick = onPlayNext,
-    )
-    ActionRow(
-        icon = SfIcons.PlayLast,
-        label = stringResource(R.string.add_to_queue),
-        onClick = onAddToQueue,
-    )
+/**
+ * A lista do menu da faixa na página de álbum: as linhas de hoje, na ordem de
+ * hoje, sem nenhuma mudança de texto, cor, altura ou alvo de toque. Saiu de
+ * [AlbumTrackMenuRows] só para as duas páginas poderem existir no mesmo quadro
+ * durante a troca.
+ */
+@Composable
+private fun AlbumTrackMenuList(
+    song: Song,
+    palette: ArtworkPalette,
+    liked: Boolean,
+    disliked: Boolean,
+    canRate: Boolean,
+    showDislike: Boolean,
+    isOffline: Boolean,
+    artistPages: List<ArtistRef>,
+    onChooseArtist: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
+    onDownload: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onStartRadio: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onShowSongInfo: () -> Unit,
+    onShare: (() -> Unit)? = null,
+    resolvingLinks: Boolean,
+) {
+    var drawnAny = false
+    fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
 
-    // Names where each one leads under it, as a menu's "Go to" does.
-    if (startsGroup()) IosMenuSeparator()
-    when (val id = song.albumId) {
-        null -> if (resolvingLinks) {
-            LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album), palette)
-        } else -> ActionRow(
-            SfIcons.Album,
-            stringResource(R.string.open_album),
+    Column(Modifier.fillMaxWidth()) {
+        if (canRate || !isOffline) {
+            // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
+            // antes do rádio devolve false e o traço acima dele some.
+            if (startsGroup()) IosMenuSeparator()
+            IosMenuQuickActions {
+                if (canRate) {
+                    IosMenuQuickAction(
+                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                        label = stringResource(R.string.like),
+                        tint = if (liked) palette.accent else null,
+                        onClick = onToggleLike,
+                    )
+                }
+                if (!isOffline) {
+                    SongDownloadTile(song, palette, onDownload)
+                }
+                if (canRate) {
+                    IosMenuQuickAction(
+                        icon = SfIcons.AddToPlaylist,
+                        label = stringResource(R.string.playlist_action),
+                        onClick = onAddToPlaylist,
+                    )
+                }
+            }
+        }
+
+        // Alone in its group, where the clip picker used to be: handing the
+        // track over to the radio is a bigger ask than the two rows under it.
+        if (startsGroup()) IosMenuSeparator()
+        ActionRow(
+            icon = SfIcons.Radio,
+            label = stringResource(R.string.start_radio),
             accent = palette.accent,
-            description = song.albumName,
-        ) { onOpenAlbum(id) }
-    }
-    when {
-        artistPages.size > 1 -> ActionRow(
-            SfIcons.Artist,
-            stringResource(R.string.open_artist),
+            onClick = onStartRadio,
+        )
+
+        if (startsGroup()) IosMenuSeparator()
+        ActionRow(
+            icon = SfIcons.PlayNext,
+            label = stringResource(R.string.play_next),
             accent = palette.accent,
-            description = song.artist.takeIf { it.isNotBlank() },
-        ) { choosingArtist = true }
-        else -> when (val id = song.artistId) {
+            onClick = onPlayNext,
+        )
+        ActionRow(
+            icon = SfIcons.PlayLast,
+            label = stringResource(R.string.add_to_queue),
+            onClick = onAddToQueue,
+        )
+
+        // Names where each one leads under it, as a menu's "Go to" does.
+        if (startsGroup()) IosMenuSeparator()
+        when (val id = song.albumId) {
             null -> if (resolvingLinks) {
-                LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+                LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album), palette)
             } else -> ActionRow(
+                SfIcons.Album,
+                stringResource(R.string.open_album),
+                accent = palette.accent,
+                description = song.albumName,
+            ) { onOpenAlbum(id) }
+        }
+        when {
+            artistPages.size > 1 -> ActionRow(
                 SfIcons.Artist,
                 stringResource(R.string.open_artist),
                 accent = palette.accent,
                 description = song.artist.takeIf { it.isNotBlank() },
-            ) { onOpenArtist(id) }
+            ) { onChooseArtist() }
+            else -> when (val id = song.artistId) {
+                null -> if (resolvingLinks) {
+                    LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+                } else -> ActionRow(
+                    SfIcons.Artist,
+                    stringResource(R.string.open_artist),
+                    accent = palette.accent,
+                    description = song.artist.takeIf { it.isNotBlank() },
+                ) { onOpenArtist(id) }
+            }
         }
-    }
-    ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
-    onShare?.let {
-        ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
-    }
+        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
+        onShare?.let {
+            ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+        }
 
-    // Last, alone, behind its own line: the one row here that rates the
-    // song down rather than queueing it.
-    if (showDislike) {
-        IosMenuSeparator()
-        ActionRow(
-            icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
-            label = stringResource(R.string.dislike),
-            tint = if (disliked) palette.accent else null,
-            accent = palette.accent,
-            onClick = onToggleDislike,
-        )
+        // Last, alone, behind its own line: the one row here that rates the
+        // song down rather than queueing it.
+        if (showDislike) {
+            IosMenuSeparator()
+            ActionRow(
+                icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
+                label = stringResource(R.string.dislike),
+                tint = if (disliked) palette.accent else null,
+                accent = palette.accent,
+                onClick = onToggleDislike,
+            )
+        }
     }
 }
 

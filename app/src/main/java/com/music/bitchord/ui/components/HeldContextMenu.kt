@@ -343,6 +343,13 @@ fun <T : Any> HeldContextMenu(
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
+    // A altura com que o painel abriu, guardada só na página de álbum. A
+    // segunda página do menu da faixa (escolher artista) muda a altura do
+    // conteúdo; a decisão de onde o card pousa e de o menu ficar acima ou
+    // abaixo é tomada uma vez, com esta altura, para o card e a borda do
+    // painel que encosta nele ficarem parados durante a troca.
+    val openedMenuHeight = remember(heldItem) { intArrayOf(0) }
+
     Layout(
         modifier = Modifier
             .fillMaxSize()
@@ -592,13 +599,21 @@ fun <T : Any> HeldContextMenu(
             .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
         var visualTop = (itemBounds.center.y - visualH / 2f)
             .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
+        // A troca de página do menu da faixa muda a altura do painel. A
+        // decisão usa a altura da abertura: o card não pula de canto e a borda
+        // do painel que encosta nele não se mexe enquanto o resto encolhe.
+        // Fora da página de álbum nada é guardado e o caminho é o de hoje.
+        if (albumPageBackground != null && openedMenuHeight[0] == 0) {
+            openedMenuHeight[0] = menu.height
+        }
+        val placementH = if (albumPageBackground != null) openedMenuHeight[0] else menu.height
         val menuBelow: Boolean
         when {
-            visualTop + visualH + gap + menu.height <= bottom -> menuBelow = true
-            visualTop - gap - menu.height >= top -> menuBelow = false
+            visualTop + visualH + gap + placementH <= bottom -> menuBelow = true
+            visualTop - gap - placementH >= top -> menuBelow = false
             else -> {
                 menuBelow = true
-                visualTop = (bottom - menu.height - gap - visualH).coerceAtLeast(top.toFloat())
+                visualTop = (bottom - placementH - gap - visualH).coerceAtLeast(top.toFloat())
             }
         }
         val visualCenterX = visualLeft + visualW / 2f
