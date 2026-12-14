@@ -623,7 +623,7 @@ private fun SongRowContent(
         modifier = modifier
             .then(
                 if (compactAlbumTracklist) {
-                    Modifier.heightIn(min = if (hasSubtitle) 64.dp else 48.dp)
+                    Modifier.heightIn(min = if (hasSubtitle) 56.dp else 44.dp)
                 } else {
                     Modifier
                 },
@@ -637,7 +637,7 @@ private fun SongRowContent(
                 liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
             )
             .contextClick(onMore ?: onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+            .padding(horizontal = PAGE_GUTTER, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
