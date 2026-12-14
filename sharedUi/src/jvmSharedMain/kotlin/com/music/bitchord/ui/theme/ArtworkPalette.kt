@@ -450,9 +450,9 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     val accentChroma = if (tint == 0f) seed.chroma else maxOf(seed.chroma, 0.09f)
 
     if (dark) {
-        val background = Oklch(0.185f, (tint * 0.50f).coerceAtMost(0.055f), hue).clampedToGamut()
-        val wash = Oklch(0.265f, (tint * 0.42f).coerceAtMost(0.045f), hue).clampedToGamut()
-        val elevated = Oklch(0.325f, (tint * 0.36f).coerceAtMost(0.040f), hue).clampedToGamut()
+        val background = Oklch(0.185f, (tint * 0.72f).coerceAtMost(0.075f), hue).clampedToGamut()
+        val wash = Oklch(0.265f, (tint * 0.58f).coerceAtMost(0.062f), hue).clampedToGamut()
+        val elevated = Oklch(0.325f, (tint * 0.50f).coerceAtMost(0.055f), hue).clampedToGamut()
         val accent = Oklch(
             lightness = seed.lightness.coerceIn(0.70f, 0.84f),
             chroma = accentChroma,
@@ -478,17 +478,17 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     // lighter in one). A neutral sleeve has no hue to keep, so it stays pale.
     val background = Oklch(
         if (tint == 0f) 0.955f else 0.66f,
-        (tint * 0.45f).coerceAtMost(0.10f),
+        (tint * 0.62f).coerceAtMost(0.13f),
         hue,
     ).clampedToGamut()
     val wash = Oklch(
         if (tint == 0f) 0.900f else 0.595f,
-        (tint * 0.50f).coerceAtMost(0.115f),
+        (tint * 0.66f).coerceAtMost(0.145f),
         hue,
     ).clampedToGamut()
     val elevated = Oklch(
         if (tint == 0f) 0.885f else 0.755f,
-        (tint * 0.38f).coerceAtMost(0.085f),
+        (tint * 0.52f).coerceAtMost(0.11f),
         hue,
     ).clampedToGamut()
     val accent = Oklch(
