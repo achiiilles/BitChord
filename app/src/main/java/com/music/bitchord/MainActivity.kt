@@ -3603,13 +3603,17 @@ private fun BitChordApp(
                                 },
                                 onShuffle = { songs ->
                                     if (songs.isNotEmpty()) {
-                                        val shuffleAtivoNesteAlbum =
+                                        // O álbum desta página é a fila que está tocando:
+                                        // o toque vira o mesmo toggle do player, que só
+                                        // reordena o que vem depois da faixa atual e não
+                                        // interrompe a reprodução. Fora daí, a fila é
+                                        // montada já embaralhada, como antes.
+                                        val estaPaginaTocando =
                                             page.type == BrowseType.ALBUM &&
-                                                shuffleEnabled &&
                                                 player.song?.playbackSourceId == page.browseId
 
-                                        if (shuffleAtivoNesteAlbum) {
-                                            controller?.setShuffleModeEnabled(false)
+                                        if (estaPaginaTocando) {
+                                            controller?.toggleShuffle()
                                         } else {
                                             QueueShuffle.enableForNextQueue()
                                             playDetailSongs(songs, songs.indices.random())
