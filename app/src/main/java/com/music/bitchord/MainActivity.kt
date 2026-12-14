@@ -1421,7 +1421,7 @@ private fun BitChordApp(
     val openedFileLabel = stringResource(R.string.opened_file)
     val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, tabSearchLabel) {
         listOf(
-            BottomTab(homeLabel, BitChordIcons.Home),
+            BottomTab(homeLabel, BitChordIcons.Home, iconSize = 31.dp),
             BottomTab(exploreLabel, BitChordIcons.TabExplore),
             BottomTab(radioLabel, BitChordIcons.TabRadio),
             BottomTab(libraryLabel, BitChordIcons.TabLibrary),

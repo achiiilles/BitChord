@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,8 @@ import kotlin.math.roundToInt
 data class BottomTab(
     val label: String,
     val icon: ImageVector,
+    /** Só a barra de baixo usa isto; a de vidro desenha com TAB_ICON_SIZE. */
+    val iconSize: Dp = BAR_ICON_SIZE,
 )
 
 /**
@@ -133,9 +136,11 @@ internal val TAB_ICON_SIZE = 28.dp
  * [tabLabelStyle] são compartilhados com [GlassNavBar] — mexer neles mudaria a
  * barra de vidro também. Estes valores são só desta e deixam a de vidro igual.
  */
-private val BAR_TAB_VERTICAL_PADDING = 5.75.dp
+private val BAR_TAB_VERTICAL_PADDING = 5.25.dp
 private val BAR_ICON_LABEL_GAP = 2.5.dp
 private val BAR_TAB_LABEL_SIZE = 12.5.sp
+private val BAR_ICON_SIZE = 29.dp
+private val BAR_ROW_GAP = 0.dp
 
 /** A tab's label: Apple's 10pt, letter-spaced as SF Pro Text sets it. */
 @Composable
@@ -212,7 +217,7 @@ fun FloatingBottomBar(
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
-    val gapPx = with(density) { 6.dp.toPx() }
+    val gapPx = with(density) { BAR_ROW_GAP.toPx() }
     val n = tabs.size
 
     // With weight(1f) + spacedBy(gap):
@@ -344,7 +349,7 @@ fun FloatingBottomBar(
                         },
                     )
                 },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(BAR_ROW_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A real glass pill samples whatever artwork is behind it, not the
@@ -421,17 +426,22 @@ private fun BottomBarItem(
             }
             .padding(vertical = BAR_TAB_VERTICAL_PADDING),
     ) {
-        Icon(
-            imageVector = tab.icon,
-            contentDescription = tab.label,
-            tint = tint,
-            modifier = Modifier
-                .size(TAB_ICON_SIZE)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-        )
+        Box(
+            modifier = Modifier.size(BAR_ICON_SIZE),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = tab.label,
+                tint = tint,
+                modifier = Modifier
+                    .size(tab.iconSize)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            )
+        }
         Spacer(Modifier.height(BAR_ICON_LABEL_GAP))
         Text(
             text = tab.label,
