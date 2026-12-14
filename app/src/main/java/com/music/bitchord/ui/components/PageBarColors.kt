@@ -3,14 +3,14 @@
  *
  * Na página de álbum, a pílula da barra de baixo e o mini player ficam no
  * preto do vidro com um tom da cor da página por cima, e ganham um fio claro
- * de 1dp em volta. Os cinco ícones e os cinco rótulos continuam brancos; só a
- * aba selecionada pega o accent da paleta.
+ * de 1dp em volta. Os cinco ícones e os cinco rótulos continuam brancos; a aba
+ * selecionada fica no azul fixo.
  *
  * Fora da página de álbum nada muda: as duas peças ficam com o vidro (ou o
  * frost, ou a cor cheia) e as cores do tema, como hoje. Na página, a superfície
  * escurece e ganha um tom da cor de fundo dela, com um fio claro de 1dp em
- * volta; os ícones e rótulos continuam brancos e só a aba selecionada pega o
- * accent da paleta.
+ * volta; os ícones e rótulos continuam brancos e a aba selecionada fica no
+ * azul fixo.
  *
  * A cor entra por cima do material em vez de o substituir: no fim da transição
  * a pílula é um quase-preto com o tom da página e o vidro não aparece; no meio,
@@ -51,6 +51,12 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 private val PAGE_BAR_BASE = Color(0xFF121212)
 
 /**
+ * O azul da aba selecionada na barra: o mesmo em qualquer página e com
+ * qualquer cor de capa.
+ */
+internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
+
+/**
  * Quanto do tom da página entra no preto da pílula.
  *
  * A fonte é [ArtworkPalette.elevated], o degrau acima do fundo da página: no
@@ -86,7 +92,7 @@ data class PageBarColors(
     val title: Color,
     /** Artista, selo e o resto do texto secundário: branco a 70% na página. */
     val secondary: Color,
-    /** A aba selecionada: primary do tema, accent da paleta na página. */
+    /** A aba selecionada: o azul fixo da barra, em qualquer página. */
     val selectedTab: Color,
     /** As outras abas: onSurfaceVariant do tema, branco na página. */
     val tab: Color,
@@ -140,7 +146,7 @@ fun rememberPageBarColors(
         container = lerp(PAGE_BAR_BASE, tone, share),
         title = lerp(scheme.onBackground, white, presence),
         secondary = lerp(scheme.onSurfaceVariant, white.copy(alpha = 0.70f), presence),
-        selectedTab = lerp(scheme.primary, palette.accent, presence),
+        selectedTab = SELECTED_TAB_BLUE,
         tab = lerp(scheme.onSurfaceVariant, white, presence),
         indicator = lerp(
             scheme.primary.copy(alpha = 0.14f),

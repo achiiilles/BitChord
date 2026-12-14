@@ -286,10 +286,6 @@ fun FloatingBottomBar(
                         scaleY = 1f - lag * STRETCH * SQUASH
                     }
                     .clip(pillShape)
-                    .background(
-                        pageBar?.indicator
-                            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    ),
             )
         }
 
@@ -357,7 +353,7 @@ fun FloatingBottomBar(
                     tab = tab,
                     selected = index == selectedIndex,
                     glassSpec = glassSpec,
-                    selectedTint = pageTint?.selectedTab ?: adaptiveTint,
+                    selectedTint = SELECTED_TAB_BLUE,
                     unselectedTint = pageTint?.tab ?: adaptiveTint?.copy(alpha = 0.65f),
                     onClick = { onTabSelected(index) },
                     onActiveTabTap = onActiveTabTap,
