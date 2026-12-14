@@ -108,6 +108,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1155,6 +1156,11 @@ fun PullToRefresh(
     onRefresh: () -> Unit,
     state: PullToRefreshState,
     modifier: Modifier = Modifier,
+    /**
+     * Se a página inteira acompanha o dedo. Ligado, o gesto se explica por si:
+     * a capa e a lista descem junto, e a atualização acontece sem indicador.
+     */
+    slideContent: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalPullToRefreshEnabled.current) {
@@ -1168,9 +1174,23 @@ fun PullToRefresh(
         modifier = modifier.fillMaxSize(),
         indicator = {},
     ) {
-        content()
+        val slide = if (slideContent) with(LocalDensity.current) {
+            (PULL_SLIDE_MAX * state.distanceFraction).toPx()
+        } else {
+            0f
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationY = slide },
+        ) {
+            content()
+        }
     }
 }
+
+/** Quanto a página desce quando o gesto chega ao ponto de atualizar. */
+private val PULL_SLIDE_MAX = 96.dp
 
 /**
  * The prompt atop Home while signed out: a card in the welcome pages' living

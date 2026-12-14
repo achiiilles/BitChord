@@ -699,6 +699,7 @@ fun DetailScreen(
                 refreshing = refreshing,
                 onRefresh = onRefresh,
                 state = pullState ?: localPull,
+                slideContent = page.type == BrowseType.ALBUM,
             ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 // Measured rather than read off the window. The player runs
