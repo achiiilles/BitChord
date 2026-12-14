@@ -4,6 +4,7 @@ import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -120,6 +121,11 @@ fun BrowseActionsMenu(
     onRemoveFromLibrary: (() -> Unit)? = null,
     /** True only for the album page's own top-bar menu. */
     albumHeaderLayout: Boolean = false,
+    /**
+     * True só para o card de uma das seções da página de álbum. Fora dela o
+     * card mantém o tile de antes, então Início, busca e biblioteca não mudam.
+     */
+    albumPageCard: Boolean = false,
     /** Null while the page has not resolved whether this album is saved. */
     librarySaved: Boolean? = null,
     onToggleLibrary: (() -> Unit)? = null,
@@ -220,7 +226,22 @@ fun BrowseActionsMenu(
                     val ids = remember(target.songs) {
                         target.songs.mapTo(HashSet()) { it.videoId }
                     }
-                    val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+            val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+
+            // A fração do release inteiro, para o anel do card: salvas contam
+            // 1, rodando contam a fração dela, o resto 0. O cabeçalho do
+            // álbum calcula a mesma coisa para o tile dele.
+            val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
+            val albumFraction = if (requestedIds.isEmpty()) {
+                null
+            } else {
+                (requestedIds.sumOf { id ->
+                    when {
+                        id in saved -> 1.0
+                        else -> (active[id] as? DownloadState.Running)?.fraction?.toDouble() ?: 0.0
+                    }
+                } / requestedIds.size).toFloat()
+            }
 
                     // A fração do álbum inteiro, como a do cabeçalho: salvas
                     // contam 1, rodando contam a fração dela, o resto 0.
@@ -367,22 +388,34 @@ fun BrowseActionsMenu(
                             )
                         }
                         onDownloadAll?.let { download ->
-                            IosMenuQuickAction(
-                                icon = when {
-                                    waiting -> SfIcons.Clock
-                                    downloaded -> SfIcons.Downloaded
-                                    else -> SfIcons.Download
-                                },
-                                label = stringResource(
-                                    when {
-                                        waiting -> R.string.downloading
-                                        downloaded -> R.string.downloaded
-                                        else -> R.string.download
+                            if (albumPageCard) {
+                                CardDownloadTile(
+                                    target = target,
+                                    waiting = waiting,
+                                    downloaded = downloaded || target.downloadId != null,
+                                    fraction = albumFraction,
+                                    onDownload = download,
+                                    onCancel = onCancelDownload,
+                                    onRemove = onDeleteDownload,
+                                )
+                            } else {
+                                IosMenuQuickAction(
+                                    icon = when {
+                                        waiting -> SfIcons.Clock
+                                        downloaded -> SfIcons.Downloaded
+                                        else -> SfIcons.Download
                                     },
-                                ),
-                                enabled = !downloaded && !waiting,
-                                onClick = download,
-                            )
+                                    label = stringResource(
+                                        when {
+                                            waiting -> R.string.downloading
+                                            downloaded -> R.string.downloaded
+                                            else -> R.string.download
+                                        },
+                                    ),
+                                    enabled = !downloaded && !waiting,
+                                    onClick = download,
+                                )
+                            }
                         }
                         // "Playlist", não "Adicionar à playlist": é o rótulo
                         // que cabe numa das três colunas — o mesmo do cabeçalho.
@@ -492,7 +525,7 @@ fun BrowseActionsMenu(
                     ActionRow(SfIcons.Trash, stringResource(R.string.delete_playlist)) { confirmingDelete = true }
                 }
             }
-            if (onDeleteDownload != null && !useAlbumHeaderLayout) {
+            if (onDeleteDownload != null && !useAlbumHeaderLayout && !albumPageCard) {
                 if (confirmingDeleteDownload) {
                     ActionRow(
                         icon = SfIcons.Trash,
@@ -516,4 +549,51 @@ private fun BrowseType.localizedOpenLabel(): String = when (this) {
     BrowseType.ARTIST -> stringResource(R.string.open_artist)
     BrowseType.PLAYLIST -> stringResource(R.string.open_playlist)
     BrowseType.OTHER -> stringResource(R.string.open)
+}
+
+/**
+ * O tile de download de um card da página de álbum: o mesmo controle do
+ * cabeçalho do álbum e do menu da faixa, para o mesmo download não se desenhar
+ * de três jeitos. O rótulo continua o do tile - "Baixar", "Baixando",
+ * "Baixado" e "Excluir?" armado - e o que o toque faz vem do
+ * rememberDownloadAction: baixa, cancela, e no segundo toque apaga.
+ */
+@Composable
+private fun RowScope.CardDownloadTile(
+    target: BrowseTarget,
+    waiting: Boolean,
+    downloaded: Boolean,
+    fraction: Float?,
+    onDownload: () -> Unit,
+    onCancel: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+) {
+    val action = rememberDownloadAction(
+        state = when {
+            waiting -> DOWNLOAD_STATE_PROGRESS
+            downloaded -> DOWNLOAD_STATE_DOWNLOADED
+            else -> DOWNLOAD_STATE_DOWNLOAD
+        },
+        title = target.title,
+        downloadLabel = stringResource(R.string.download),
+        resetKey = target.browseId,
+        onDownload = onDownload,
+        onCancel = onCancel,
+        onRemove = onRemove,
+    )
+    IosMenuQuickAction(
+        label = action.label,
+        enabled = action.enabled,
+        onClick = action.onClick,
+    ) { color ->
+        DownloadGlyph(
+            action = action,
+            tint = color,
+            activeTint = color,
+            size = 23.dp,
+            progressFraction = fraction,
+            // A pergunta destrutiva mantém o vermelho que ela tinha como linha.
+            armedTint = MaterialTheme.colorScheme.error,
+        )
+    }
 }

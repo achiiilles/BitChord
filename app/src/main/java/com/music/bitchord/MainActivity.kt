@@ -5884,6 +5884,9 @@ private fun BitChordApp(
                 albumHeaderLayout = browseMenuFromAlbumHeader &&
                     !target.fromCard &&
                     target.type == BrowseType.ALBUM,
+                // Card de uma das seções da página de álbum: o tile do
+                // download usa o mesmo glifo e o mesmo ciclo do cabeçalho.
+                albumPageCard = albumLongPressBackground != null,
                 librarySaved = detail
                     ?.takeIf {
                         browseMenuFromAlbumHeader &&
