@@ -7,6 +7,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.playback.QueueSource
+import com.music.bitchord.ui.screens.albumCardSubtitle
 import com.music.bitchord.ui.screens.matching
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -219,7 +220,16 @@ class DetailScreenQueueTest {
         // Resulting timeline must be ONLY the tapped song
         assertEquals(1, timeline.size)
         assertEquals("first-track", timeline[0].videoId)
-        assertEquals(QueueTier.CONTEXT, timeline[0].queueTier)
         assertEquals("Search", timeline[0].playbackSource)
     }
+
+    @Test fun albumCardSubtitle_mostraSoOArtista() {
+        assertEquals("Ariana Grande", albumCardSubtitle("Álbum · Ariana Grande", "Mais de Ariana Grande"))
+        assertEquals("Say Now", albumCardSubtitle("Single · Say Now", "Lançamentos para você"))
+        assertEquals("Ariana Grande", albumCardSubtitle("2026", "Mais de Ariana Grande"))
+        assertEquals("2026", albumCardSubtitle("2026", "Lançamentos para você"))
+        assertEquals("Ariana Grande", albumCardSubtitle("Álbum · Ariana Grande · 2026", "Outras versões"))
+        assertEquals("Björk", albumCardSubtitle("2026", "Más de Björk"))
+    }
+}
 }

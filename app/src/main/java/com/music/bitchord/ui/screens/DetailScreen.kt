@@ -249,6 +249,7 @@ import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
+import java.text.Normalizer
 import java.util.Locale
 
 
@@ -1103,8 +1104,16 @@ fun DetailScreen(
                             ),
                         ) {
                             items(displayItems) { item ->
+                                // Página de álbum: o card mostra só o artista.
+                                // O item em si não muda — o toque e o toque
+                                // longo seguem recebendo o original.
+                                val cardItem = if (isAlbumPage) {
+                                    item.copy(subtitle = albumCardSubtitle(item.subtitle, shelf.title))
+                                } else {
+                                    item
+                                }
                                 SectionCard(
-                                    item = item,
+                                    item = cardItem,
                                     palette = palette,
                                     onClick = { onSectionItemClick(item) },
                                     onLongPress = onSectionItemLongPress?.let { { it(item) } },
@@ -3613,6 +3622,83 @@ private const val DISABLED_ACTION_ALPHA = 0.38f
 /** Brighter than the default 0.15 hairlines, as on Apple Music's own card. */
 private const val TOP_RELEASE_EDGE_ALPHA = 0.10f
 private const val TOP_RELEASE_COVER_EDGE_ALPHA = 0.215f
+
+// ---------------------------------------------------------------------------
+// Subtítulo dos cards de uma fileira da página de álbum: só o artista.
+// ---------------------------------------------------------------------------
+
+/** O separador do subtítulo do card: "Álbum · Ariana Grande". */
+private val CARD_SUBTITLE_DIVIDER = Regex("""\s*[·•|]\s*""")
+
+/** Um ano sozinho no subtítulo — o que uma fileira "Mais de X" manda no card. */
+private val CARD_SUBTITLE_YEAR = Regex("""(19|20)\d{2}""")
+
+/**
+ * Os prefixos que abrem uma fileira "Mais de <artista>", já sem acento e em
+ * minúsculas. Fora desta lista a fileira não é reconhecida e o card fica
+ * exatamente como veio — nenhuma exceção, nenhum texto inventado.
+ */
+private val MORE_BY_PREFIXES = listOf(
+    "more by",   // inglês
+    "mais de",   // português
+    "mas de",    // espanhol ("Más de")
+    "plus de",   // francês
+    "mehr von",  // alemão
+    "altro di",  // italiano
+    "altro da",  // italiano, variante
+)
+
+/** Minúsculas e sem acento, para comparar prefixo de título traduzido. */
+private fun String.foldedTitle(): String = Normalizer
+    .normalize(trim(), Normalizer.Form.NFD)
+    .replace(Regex("""\p{Mn}+"""), "")
+    .lowercase(Locale.ROOT)
+
+/**
+ * O artista de uma fileira cujo título é "Mais de <artista>", ou null quando o
+ * título não é dessa forma — "Outras versões", "Lançamentos para você", ou
+ * qualquer idioma fora de [MORE_BY_PREFIXES].
+ */
+private fun moreByArtist(shelfTitle: String): String? {
+    val title = shelfTitle.trim()
+    if (title.isEmpty()) return null
+    val prefix = MORE_BY_PREFIXES.firstOrNull { title.foldedTitle().startsWith(it) } ?: return null
+    // Tirar acento não muda a contagem de caracteres, então o prefixo
+    // normalizado mede o mesmo tanto no título original.
+    return title.substring(prefix.length).trim().takeIf { it.isNotEmpty() }
+}
+
+/**
+ * O subtítulo que um card de fileira mostra na página de álbum: só o artista.
+ *
+ *   "Álbum · Ariana Grande"   → "Ariana Grande"
+ *   "Single · Say Now"        → "Say Now"
+ *   "2026"                    → o artista da fileira ("Mais de Ariana Grande"
+ *                               → "Ariana Grande"); sem essa fonte, fica "2026"
+ *   "Álbum · Ariana Grande · 2026" → "Ariana Grande"
+ *   "Ariana Grande"           → "Ariana Grande"
+ *
+ * Devolve [subtitle] sem mexer sempre que não há de onde tirar o artista.
+ */
+internal fun albumCardSubtitle(subtitle: String, shelfTitle: String): String {
+    val trimmed = subtitle.trim()
+    if (trimmed.isEmpty()) return subtitle
+    val segments = trimmed.split(CARD_SUBTITLE_DIVIDER)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val last = segments.lastOrNull() ?: return subtitle
+    // "Álbum · Ariana Grande": o último segmento é o artista.
+    if (!CARD_SUBTITLE_YEAR.matches(last)) {
+        return if (segments.size > 1) last else subtitle
+    }
+    // "Álbum · Ariana Grande · 2026": o ano fecha a linha, o artista é o de antes.
+    if (segments.size > 2) {
+        segments[segments.lastIndex - 1].takeIf { !CARD_SUBTITLE_YEAR.matches(it) }
+            ?.let { return it }
+    }
+    // "2026" sozinho: só a fileira pode dizer quem é o artista.
+    return moreByArtist(shelfTitle) ?: subtitle
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
