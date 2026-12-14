@@ -889,9 +889,9 @@ internal fun AlbumCardCoverPreview(
                 // titleMedium com SemiBold por cima, entrelinha da fonte, uma
                 // ou duas linhas). Com o card na escala do levantamento, este
                 // texto chega na página no tamanho do texto do card.
-                style = MaterialTheme.typography.titleMedium,
+                // A sombra vai dentro do estilo: Text não tem parâmetro shadow.
+                style = MaterialTheme.typography.titleMedium.copy(shadow = captionShadow),
                 fontWeight = FontWeight.SemiBold,
-                shadow = captionShadow,
                 minLines = 1,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -900,9 +900,8 @@ internal fun AlbumCardCoverPreview(
                 Text(
                     text = target.subtitle,
                     color = tone.ink.copy(alpha = tone.subtitleAlpha),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(shadow = captionShadow),
                     fontWeight = FontWeight.Medium,
-                    shadow = captionShadow,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
