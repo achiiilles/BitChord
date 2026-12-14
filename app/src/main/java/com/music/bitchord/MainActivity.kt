@@ -6156,7 +6156,18 @@ private fun BitChordApp(
                 // subindo a captura do card na placa.
                 coverOnly = albumLongPressBackground != null,
                 preview = if (albumLongPressBackground != null) {
-                    { target -> AlbumCardCoverPreview(target, detailPalette.onBackground) }
+                    { target ->
+                        // No claro a página de capa com cor é de meia-luz e o
+                        // texto escuro perde chão; no escuro a legenda branca
+                        // já passa de 8:1 e nada disto entra.
+                        val lightPage = detailPalette.onBackground == Color.Black
+                        AlbumCardCoverPreview(
+                            target = target,
+                            contentColor = detailPalette.onBackground,
+                            pageSecondary = if (lightPage) detailPalette.onBackgroundVariant else null,
+                            pageElevated = if (lightPage) detailPalette.elevated else null,
+                        )
+                    }
                 } else {
                     null
                 },

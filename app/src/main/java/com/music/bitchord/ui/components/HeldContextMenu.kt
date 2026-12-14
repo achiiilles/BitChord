@@ -41,8 +41,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shadow
@@ -716,20 +719,33 @@ private val HELD_COVER_RADIUS = 8.dp
 private val HELD_COVER_ELEVATION = 20.dp
 /** Respiro entre a capa e a legenda. */
 private val HELD_CAPTION_GAP = 8.dp
-/** Título: 13sp semibold, branco cheio. */
+/** Título: 13sp semibold. */
 private val HELD_CAPTION_TITLE_SIZE = 13.sp
 private val HELD_CAPTION_TITLE_LINE = 17.sp
-/** Subtítulo: 12sp, a 65% do branco — legível sem competir com o título. */
+/** Subtítulo: 12sp. No escuro, 65% do branco; no claro, a cor secundária da paleta. */
 private val HELD_CAPTION_SUBTITLE_SIZE = 12.sp
 private val HELD_CAPTION_SUBTITLE_LINE = 16.sp
 private const val HELD_CAPTION_SUBTITLE_ALPHA = 0.65f
 
-/** Sombra leve atrás da legenda: só o suficiente pra letra descolar do fundo. */
+/** Sombra atrás da legenda branca do tema escuro; no claro ela não entra. */
 private val HELD_CAPTION_SHADOW = Shadow(
     color = Color.Black.copy(alpha = 0.45f),
     offset = Offset(0f, 1f),
     blurRadius = 4f,
 )
+
+/**
+ * Véu claro atrás da legenda, no tema claro. Vem do `elevated` da paleta (a
+ * mesma cor dos chips da página) e existe porque a página clara de uma capa
+ * com cor é de meia-luz: preto direto sobre ela dá 5,5:1 no título e 3,6:1 no
+ * subtítulo. Com o véu o título vai a 8,1:1 e o subtítulo a 5,5:1, e numa capa
+ * neutra ele é quase invisível. Ajuste só aqui.
+ */
+private const val HELD_CAPTION_VEIL_ALPHA = 0.62f
+/** Sangria do véu acima e abaixo das duas linhas. */
+private val HELD_CAPTION_VEIL_BLEED = 3.dp
+/** Canto do véu: o mesmo da capa. */
+private val HELD_CAPTION_VEIL_RADIUS = 8.dp
 /** Piso de largura do menu — ver o item 5. */
 private val HELD_MENU_MIN_WIDTH = 200.dp
 
@@ -746,7 +762,15 @@ private val HELD_MENU_MIN_WIDTH = 200.dp
 internal fun AlbumCardCoverPreview(
     target: BrowseTarget,
     contentColor: Color = Color.White,
+    /** Cor secundária do subtítulo. Null mantém o branco/preto a 65%. */
+    pageSecondary: Color? = null,
+    /** Cor do véu atrás do texto. Null não desenha véu (tema escuro). */
+    pageElevated: Color? = null,
 ) {
+    val secondaryColor = pageSecondary ?: contentColor.copy(alpha = HELD_CAPTION_SUBTITLE_ALPHA)
+    val veil = pageElevated?.copy(alpha = HELD_CAPTION_VEIL_ALPHA)
+    // Sobre um chão claro a sombra preta só engrossa a letra: ela fica no escuro.
+    val captionShadow = if (veil == null) HELD_CAPTION_SHADOW else null
     Column(horizontalAlignment = Alignment.Start) {
         AsyncImage(
             model = target.thumbnailUrl.artworkAt(CARD_ART_PX),
@@ -760,30 +784,48 @@ internal fun AlbumCardCoverPreview(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.height(HELD_CAPTION_GAP))
-        Text(
-            text = target.title,
-            color = contentColor,
-            style = TextStyle(
-                fontSize = HELD_CAPTION_TITLE_SIZE,
-                lineHeight = HELD_CAPTION_TITLE_LINE,
-                fontWeight = FontWeight.SemiBold,
-                shadow = HELD_CAPTION_SHADOW,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (target.subtitle.isNotBlank()) {
+        // A legenda ganha uma coluna própria só para o véu poder ser desenhado
+        // atrás dela sem mexer na medida nem no alinhamento do texto.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val color = veil ?: return@drawBehind
+                    val bleed = HELD_CAPTION_VEIL_BLEED.toPx()
+                    val radius = HELD_CAPTION_VEIL_RADIUS.toPx()
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(0f, -bleed),
+                        size = Size(size.width, size.height + bleed * 2f),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                },
+        ) {
             Text(
-                text = target.subtitle,
-                color = contentColor.copy(alpha = HELD_CAPTION_SUBTITLE_ALPHA),
+                text = target.title,
+                color = contentColor,
                 style = TextStyle(
-                    fontSize = HELD_CAPTION_SUBTITLE_SIZE,
-                    lineHeight = HELD_CAPTION_SUBTITLE_LINE,
-                    shadow = HELD_CAPTION_SHADOW,
+                    fontSize = HELD_CAPTION_TITLE_SIZE,
+                    lineHeight = HELD_CAPTION_TITLE_LINE,
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = captionShadow,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (target.subtitle.isNotBlank()) {
+                Text(
+                    text = target.subtitle,
+                    color = secondaryColor,
+                    style = TextStyle(
+                        fontSize = HELD_CAPTION_SUBTITLE_SIZE,
+                        lineHeight = HELD_CAPTION_SUBTITLE_LINE,
+                        shadow = captionShadow,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
