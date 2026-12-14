@@ -764,18 +764,17 @@ private fun SongRowContent(
                                     .size(12.dp),
                             )
                         }
-                        // Alinhado pela direita da coluna: o algarismo das
-                        // unidades fica sempre na mesma vertical, com um ou
-                        // dois dígitos — centrado, o 10 crescia para os dois
-                        // lados a partir do meio. A coluna segue fixa, então o
-                        // título não se move.
+                        // Centrado na coluna, como na referência: um e dois
+                        // dígitos dividem o mesmo centro, então a coluna de
+                        // números lê como uma coluna só. A largura da coluna
+                        // não muda, e o título não se move daqui.
                         Text(
                             text = "$trackNumber",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = trackNumberFontWeight,
                             color = subtitleColor,
                             maxLines = 1,
-                            modifier = Modifier.align(Alignment.CenterEnd),
+                            modifier = Modifier.align(Alignment.Center),
                         )
                     }
                 }
