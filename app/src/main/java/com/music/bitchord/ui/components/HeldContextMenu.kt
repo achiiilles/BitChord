@@ -188,7 +188,10 @@ fun <T : Any> HeldContextMenu(
     val isOpen = rememberUpdatedState(open)
     LaunchedEffect(covered, heldItem, hidesForCapture) {
         if (!hidesForCapture && covered) {
-            LongPressOrigin.cover(heldItem.bounds) { heldCoverage(progress.value) }
+            LongPressOrigin.cover(heldItem.bounds) {
+                if (coverOnly && !isOpen.value) cardExitCoverage(progress.value)
+                else heldCoverage(progress.value)
+            }
         }
     }
     DisposableEffect(heldItem) {
@@ -209,11 +212,13 @@ fun <T : Any> HeldContextMenu(
                 // fora é a cobertura em 1, não o progresso (que só sai de
                 // zero depois que a foto chega). Na saída ela volta a seguir
                 // o progresso, então o pouso continua como está.
-                if (hidesForCapture) {
-                    LongPressOrigin.cover(heldItem.bounds) {
-                        if (isOpen.value) 1f else heldCoverage(progress.value)
+                    if (hidesForCapture) {
+                        LongPressOrigin.cover(heldItem.bounds) {
+                            if (isOpen.value) 1f
+                            else if (coverOnly) cardExitCoverage(progress.value)
+                            else heldCoverage(progress.value)
+                        }
                     }
-                }
                 withFrameNanos { }
                 withFrameNanos { }
                 // Um quadro a mais: a escrita da cobertura só vale no desenho
@@ -556,6 +561,10 @@ fun <T : Any> HeldContextMenu(
         }
         val plateH = card.height
         val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
+        // Onde a cópia pousa: na largura do card da fileira, não na da placa. No
+        // card da página de álbum a placa é a capa crescida (HELD_COVER_GROWTH),
+        // então para voltar ao lugar exato esses 18% têm de descer na saída.
+        val landScale = (itemBounds.width / plateW).coerceIn(0f, 1f)
         val visualW = plateW * liftScale
         val visualH = plateH * liftScale
 
@@ -646,6 +655,22 @@ fun <T : Any> HeldContextMenu(
                     // Quick, because it starts over the very item it copies:
                     // only the plate and shadow arriving are new.
                     alpha = (p * 3f).coerceIn(0f, 1f)
+                } else if (coverOnly) {
+                    // Saída do card da página de álbum: uma peça só, do
+                    // começo ao fim dos 230 ms. O card desce inteiro (acelera
+                    // e freia, sem a emenda em p = 0.3), a escala chega na
+                    // largura do card na fileira - os 18% da capa levantada
+                    // descem com a origem ainda escondida - e só no último
+                    // trecho a cópia desbota, cruzando com a origem que volta
+                    // na mesma curva (cardExitCoverage). A entrada continua
+                    // idêntica, no ramo de cima.
+                    val land = p.coerceIn(0f, 1f)
+                    val scale = lerp(landScale, liftScale, land)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = lerp(fromDx, 0f, land)
+                    translationY = lerp(fromDy, 0f, land)
+                    alpha = cardExitCoverage(land)
                 } else {
                     // On the way out the copy lands first and only then
                     // fades, in place over the item it copies: travel runs
@@ -702,6 +727,17 @@ fun <T : Any> HeldContextMenu(
 internal fun heldCoverage(progress: Float): Float =
     ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
 
+/**
+ * Alfa da cópia e cobertura da origem na saída do card da página de álbum:
+ * cheio até o último [CARD_EXIT_FADE_FROM] do progresso, zero quando ele
+ * pousa. As duas pontas usam esta mesma função, então a cópia e a origem
+ * trocam no mesmo quadro - é o cruzamento que faltava.
+ */
+internal fun cardExitCoverage(progress: Float): Float =
+    (progress / CARD_EXIT_FADE_FROM).coerceIn(0f, 1f)
+
+/** Ajuste só aqui: fração final do progresso em que a cópia do card desbota. */
+private const val CARD_EXIT_FADE_FROM = 0.14f
 private val CARD_RADIUS = 20.dp
 
 /** Abertura do fundo: 260 ms numa curva monótona, sem overshoot. Ajuste só aqui. */
