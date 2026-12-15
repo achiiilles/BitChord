@@ -68,17 +68,39 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseItem
 import kotlinx.coroutines.delay
 import java.util.UUID
+import android.graphics.BitmapFactory
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextAlign
+import com.music.bitchord.data.lyrics.LyricsRepository
+import com.music.bitchord.data.lyrics.toLrc
+import com.music.bitchord.data.metadata.MetadataExtras
+import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.ReleaseTypes
+import com.music.bitchord.data.settings.AppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// A TELA ---------------------------------------------------------------------
 
 /**
- * Editar os metadados de um álbum: título, artista e capa.
+ * Editar os metadados de um álbum: capa, título, artista, ano e o resto.
  *
- * Levantado pelo host numa folha própria, como o rename de playlist: um campo
- * de texto e o teclado não têm lugar num menu flutuante.
+ * Levantada pelo host numa folha própria, como o rename de playlist. A folha abre
+ * cheia (skipPartiallyExpanded no host) e o miolo rola: com o teclado aberto, o topo
+ * com o Salvar não pode sair da tela.
  *
- * [initial] é a sobrescrita que já existe, se existe; os valores nela são os
- * que abrem nos campos, e os originais aparecem em cinza por baixo ("Hoje: …").
- * Um edit vazio (AlbumEdit() sem nenhum campo) é o "Restaurar": o host apaga a
- * sobrescrita e fecha.
+ * [currentSubtitle] é o "Album • Artista • 2024" que a página trouxe: dele saem o ano
+ * e o tipo de lançamento que abrem nos campos, e é ele que a edição do artista
+ * substitui (ver remapDetail), por isso o ano é gravado junto.
  */
 @Composable
 fun AlbumMetadataEditor(
@@ -87,120 +109,171 @@ fun AlbumMetadataEditor(
     currentTitle: String,
     currentArtist: String,
     currentCover: String?,
+    currentSubtitle: String = "",
     onDismiss: () -> Unit,
     onSave: (AlbumEdit) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // O que a tela mostra hoje: a edição, se existe; senão o original.
     val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
     val originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() }
     val originalCover = initial?.originalCover ?: currentCover
+    val originalYear = remember(currentSubtitle) { subtitleYear(currentSubtitle) }
+    val originalType = remember(currentSubtitle) { subtitleReleaseType(currentSubtitle) }
     var title by remember { mutableStateOf(initial?.title ?: originalTitle.orEmpty()) }
     var artist by remember { mutableStateOf(initial?.artist ?: originalArtist.orEmpty()) }
-    var picked by remember { mutableStateOf<Uri?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    // A capa deste álbum também nas músicas dele.
-    var coverAll by remember { mutableStateOf(initial?.coverAllSongs ?: false) }
-    val cover = picked?.toString() ?: initial?.cover ?: originalCover
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) picked = uri
+    var year by remember {
+        mutableStateOf((initial?.year ?: originalYear)?.toString().orEmpty())
     }
+    var type by remember { mutableStateOf(initial?.releaseType ?: originalType) }
+    var extras by remember { mutableStateOf(initial?.extras ?: MetadataExtras()) }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var coverAll by remember { mutableStateOf(initial?.coverAllSongs ?: false) }
+    var saving by remember { mutableStateOf(false) }
+    val cover = picked?.toString() ?: initial?.cover ?: originalCover
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (it != null) picked = it
+    }
+    val maxSide = extras.coverMaxSide ?: 1000
 
-    MetadataEditorFrame(
-        title = stringResource(R.string.edit_metadata),
+    MetadataEditorScreen(
         onDismiss = onDismiss,
-        onRestore = { onSave(AlbumEdit()) },
         onSave = {
-            val uri = picked
+            val newTitle = title.trim().takeIf { it.isNotEmpty() && it != originalTitle }
+            val newArtist = artist.trim().takeIf { it.isNotEmpty() && it != originalArtist }
+            val yearInt = year.trim().toIntOrNull()
+            val extrasValue = extras.normalized().takeIf { !it.isEmpty }
+            // O ano e o tipo só entram quando há edição: sozinhos, eles criariam uma
+            // edição para um álbum intocado. Com qualquer outro campo editado, eles
+            // vão junto, porque o subtítulo que os trazia foi substituído.
+            val anything = newTitle != null || newArtist != null || picked != null ||
+                initial?.cover != null || coverAll || extrasValue != null ||
+                yearInt != originalYear || type != originalType
             val edit = AlbumEdit(
-                title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
-                artist = artist.trim().takeIf { it.isNotEmpty() && it != originalArtist },
+                title = newTitle,
+                artist = newArtist,
                 cover = initial?.cover,
                 coverAllSongs = coverAll,
                 originalTitle = originalTitle,
                 originalArtist = originalArtist,
                 originalCover = originalCover,
+                year = if (anything) yearInt else null,
+                releaseType = if (anything) type else null,
+                extras = extrasValue,
             )
+            val uri = picked
             if (uri == null) {
                 onSave(edit)
             } else {
                 saving = true
                 scope.launch {
-                    val file = CoverStore.import(context, browseId, uri)
+                    val file = CoverStore.import(context, browseId, uri, maxSide)
                     saving = false
                     onSave(if (file != null) edit.copy(cover = file) else edit)
                 }
             }
         },
-        saveEnabled = !saving,
+        saving = saving,
+        onRestore = { onSave(AlbumEdit()) },
         showRestore = initial != null,
     ) {
-        MetadataField(stringResource(R.string.metadata_title), title, { title = it })
-        initial?.originalTitle?.let { MetadataOriginal(it) }
-        MetadataField(stringResource(R.string.metadata_artist), artist, { artist = it })
-        initial?.originalArtist?.let { MetadataOriginal(it) }
-        Text(
-            text = stringResource(R.string.metadata_cover),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
+        CoverSection(
+            cover = cover,
+            onPick = {
+                picker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            maxSide = maxSide,
+            onMaxSide = { extras = extras.copy(coverMaxSide = it) },
+            coverAll = coverAll,
+            onCoverAll = { coverAll = it },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                if (cover != null) {
-                    AsyncImage(
-                        model = cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(56.dp),
-                    )
-                }
-            }
-            TextButton(
-                onClick = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-            ) {
-                Text(stringResource(R.string.metadata_choose_cover))
-            }
-            // A caixinha ao lado da capa.
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = coverAll,
-                        onCheckedChange = { coverAll = it },
-                        enabled = !saving,
-                    )
-                    Text(
-                        text = stringResource(R.string.metadata_cover_all),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-            }
+        FillOriginalRow(
+            onFill = {
+                title = originalTitle.orEmpty()
+                artist = originalArtist.orEmpty()
+                year = originalYear?.toString().orEmpty()
+                type = originalType
+                picked = null
+            },
+        )
+        EditorSection(header = stringResource(R.string.metadata_section)) {
+            EditorField(
+                label = stringResource(R.string.metadata_title),
+                value = title,
+                onValueChange = { title = it },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_artist),
+                value = artist,
+                onValueChange = { artist = it },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_date),
+                value = year,
+                onValueChange = { year = it.filter(Char::isDigit).take(4) },
+                keyboardType = KeyboardType.Number,
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_genre),
+                value = extras.genre.orEmpty(),
+                onValueChange = { extras = extras.copy(genre = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_isrc),
+                value = extras.isrc.orEmpty(),
+                onValueChange = { extras = extras.copy(isrc = it) },
+                last = true,
+            )
         }
-        Text(
-            text = stringResource(R.string.metadata_cover_all_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
+        AdvancedSection {
+            EditorField(
+                label = stringResource(R.string.metadata_label),
+                value = extras.label.orEmpty(),
+                onValueChange = { extras = extras.copy(label = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_copyright),
+                value = extras.copyright.orEmpty(),
+                onValueChange = { extras = extras.copy(copyright = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_composer),
+                value = extras.composer.orEmpty(),
+                onValueChange = { extras = extras.copy(composer = it) },
+            )
+            PickerRow(
+                label = stringResource(R.string.metadata_release_type),
+                current = releaseTypeText(type),
+                value = type,
+                options = ReleaseTypes.all,
+                optionLabel = { releaseTypeText(it) },
+                onPick = { type = it },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_upc),
+                value = extras.upc.orEmpty(),
+                onValueChange = { extras = extras.copy(upc = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_comment),
+                value = extras.comment.orEmpty(),
+                onValueChange = { extras = extras.copy(comment = it) },
+                last = true,
+            )
+        }
     }
 }
 
 /**
- * Editar os metadados de uma faixa: título, artistas e número.
+ * Editar os metadados de uma faixa: capa, título, artistas, número, letras e o resto.
  *
- * O número é o que o app entende como posição ([com.music.bitchord.data.model.Song.trackNumber]):
- * vazio não é zero, é "não editei", e a posição na tracklist volta a valer.
+ * O número é o que o app entende como posição ([Song.trackNumber]): vazio não é zero,
+ * é "não editei", e a posição na tracklist volta a valer.
+ *
+ * [currentAlbum] e [durationMs] existem para a busca de letras: é a mesma chamada que
+ * o player faz, e sem a duração ela casa a gravação errada.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -212,6 +285,10 @@ fun TrackMetadataEditor(
     currentArtists: List<ArtistRef>,
     currentNumber: Int?,
     currentCover: String?,
+    currentAlbum: String? = null,
+    currentAlbumId: String? = null,
+    currentExplicit: Boolean? = null,
+    durationMs: Long = 0L,
     onDismiss: () -> Unit,
     onSave: (TrackEdit) -> Unit,
 ) {
@@ -220,9 +297,6 @@ fun TrackMetadataEditor(
     val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
     val originalNumber = initial?.originalNumber ?: currentNumber
     val originalCover = initial?.originalCover ?: currentCover
-    // O crédito que a tela mostra hoje, com as páginas que a linha trouxe: os
-    // ids vêm de song.artists; um card sem crédito por artista cai no texto,
-    // separado por vírgula, que é o que o campo antigo lia.
     val originalArtists = remember(videoId, currentArtists, currentArtist) {
         initial?.originalArtists
             ?: currentArtists
@@ -234,6 +308,9 @@ fun TrackMetadataEditor(
                 .filter { it.name.isNotEmpty() }
     }
     val originalNames = originalArtists.map { it.name }
+    // O que o catálogo diz hoje: é o valor de que o campo parte, e é com ele que o
+    // Salvar compara para gravar (ou não) a escolha.
+    val originalExplicit = currentExplicit
     var title by remember(videoId) {
         mutableStateOf(initial?.title ?: originalTitle.orEmpty())
     }
@@ -241,32 +318,650 @@ fun TrackMetadataEditor(
     var number by remember(videoId) {
         mutableStateOf(initial?.number?.toString() ?: originalNumber?.toString().orEmpty())
     }
+    var explicit by remember(videoId) {
+        mutableStateOf(initial?.explicit ?: currentExplicit ?: false)
+    }
+    var lyrics by remember(videoId) { mutableStateOf(initial?.lyrics.orEmpty()) }
+    var extras by remember(videoId) { mutableStateOf(initial?.extras ?: MetadataExtras()) }
     var picked by remember(videoId) { mutableStateOf<Uri?>(null) }
     var saving by remember(videoId) { mutableStateOf(false) }
+    var finding by remember(videoId) { mutableStateOf(false) }
+    var findMissed by remember(videoId) { mutableStateOf(false) }
     val cover = picked?.toString() ?: initial?.cover ?: originalCover
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) picked = uri
+    val maxSide = extras.coverMaxSide ?: 1000
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (it != null) picked = it
     }
-    var query by remember(videoId) { mutableStateOf("") }
-    var results by remember(videoId) { mutableStateOf<List<BrowseItem>>(emptyList()) }
-    var searching by remember(videoId) { mutableStateOf(false) }
-    var answered by remember(videoId) { mutableStateOf(false) }
-    // A foto de quem está na lista: a do resultado escolhido veio junto; a de
-    // uma edição antiga (só com o nome) é buscada uma vez, só para desenhar.
-    var photos by remember(videoId) {
-        mutableStateOf(
-            (initial?.artists.orEmpty() + originalArtists)
-                .mapNotNull { a -> a.photo?.let { a.name to it } }
-                .toMap(),
+    // O álbum desta faixa, para as linhas de leitura: o crédito e o ano vêm da
+    // edição do álbum, quando existem. O nome do álbum vem na própria linha.
+    val albumEdit = remember(currentAlbumId) {
+        MetadataOverrides.albumEdit(currentAlbumId)
+    }
+
+    MetadataEditorScreen(
+        onDismiss = onDismiss,
+        onSave = {
+            val newTitle = title.trim().takeIf { it.isNotEmpty() && it != originalTitle }
+            val newArtists = artists.takeIf {
+                it.isNotEmpty() && it.map { a -> a.name } != originalNames
+            }
+            val extrasValue = extras.normalized().takeIf { !it.isEmpty }
+            val newLyrics = lyrics.trim().takeIf { it.isNotEmpty() }
+            val edit = TrackEdit(
+                title = newTitle,
+                artists = newArtists,
+                number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
+                cover = initial?.cover,
+                originalTitle = originalTitle,
+                originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() },
+                originalArtists = originalArtists,
+                originalNumber = originalNumber,
+                originalCover = if (picked != null || initial?.cover != null) {
+                    editCoverOriginal(initial, currentCover)
+                } else {
+                    null
+                },
+                explicit = explicit.takeIf { it != originalExplicit },
+                lyrics = newLyrics,
+                extras = extrasValue,
+            )
+            val uri = picked
+            if (uri == null) {
+                onSave(edit)
+            } else {
+                saving = true
+                scope.launch {
+                    val file = CoverStore.importTrack(context, videoId, uri, maxSide)
+                    saving = false
+                    onSave(if (file != null) edit.copy(cover = file) else edit)
+                }
+            }
+        },
+        saving = saving,
+        onRestore = { onSave(TrackEdit()) },
+        showRestore = initial != null,
+    ) {
+        CoverSection(
+            cover = cover,
+            onPick = {
+                picker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            maxSide = maxSide,
+            onMaxSide = { extras = extras.copy(coverMaxSide = it) },
+        )
+        FillOriginalRow(
+            onFill = {
+                title = originalTitle.orEmpty()
+                artists = originalArtists
+                picked = null
+            },
+        )
+        EditorSection(header = stringResource(R.string.metadata_section)) {
+            EditorField(
+                label = stringResource(R.string.metadata_title),
+                value = title,
+                onValueChange = { title = it },
+            )
+            ArtistsField(artists = artists, onChange = { artists = it })
+            if (!currentAlbum.isNullOrBlank()) {
+                ReadOnlyRow(stringResource(R.string.metadata_album_name), currentAlbum)
+            }
+            albumEdit?.artist?.let {
+                ReadOnlyRow(stringResource(R.string.metadata_album_artist), it)
+            }
+            albumEdit?.year?.let {
+                ReadOnlyRow(stringResource(R.string.metadata_date), it.toString())
+            }
+            EditorField(
+                label = stringResource(R.string.metadata_number),
+                value = number,
+                onValueChange = { number = it.filter(Char::isDigit).take(3) },
+                hint = stringResource(R.string.metadata_number_hint),
+                keyboardType = KeyboardType.Number,
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_genre),
+                value = extras.genre.orEmpty(),
+                onValueChange = { extras = extras.copy(genre = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_isrc),
+                value = extras.isrc.orEmpty(),
+                onValueChange = { extras = extras.copy(isrc = it) },
+                last = true,
+            )
+        }
+        EditorSection(header = stringResource(R.string.metadata_lyrics_section)) {
+            EditorField(
+                label = stringResource(R.string.metadata_lyrics),
+                value = lyrics,
+                onValueChange = { lyrics = it },
+                hint = stringResource(R.string.metadata_lyrics_hint),
+                singleLine = false,
+                minHeight = 150.dp,
+                last = true,
+            )
+            TextButton(
+                onClick = {
+                    finding = true
+                    findMissed = false
+                    scope.launch {
+                        val found = runCatching {
+                            LyricsRepository.lyrics(
+                                videoId = videoId,
+                                title = originalTitle.orEmpty(),
+                                artist = originalNames.joinToString(", "),
+                                durationMs = durationMs,
+                                album = currentAlbum,
+                                sources = AppSettings.lyricsSources.value,
+                                order = AppSettings.lyricsSourceOrder.value,
+                                prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
+                                isrc = extras.isrc?.trim()?.takeIf { it.isNotEmpty() },
+                            )
+                        }.getOrNull()
+                        finding = false
+                        if (found != null) {
+                            lyrics = found.lines.toLrc()
+                        } else {
+                            findMissed = true
+                        }
+                    }
+                },
+                enabled = !finding,
+            ) {
+                Text(
+                    stringResource(
+                        if (finding) R.string.metadata_lyrics_finding
+                        else R.string.metadata_lyrics_find,
+                    ),
+                )
+            }
+            EditorNote(
+                when {
+                    findMissed -> stringResource(R.string.metadata_lyrics_none)
+                    else -> stringResource(R.string.metadata_lyrics_kept)
+                },
+            )
+        }
+        AdvancedSection {
+            EditorField(
+                label = stringResource(R.string.metadata_label),
+                value = extras.label.orEmpty(),
+                onValueChange = { extras = extras.copy(label = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_copyright),
+                value = extras.copyright.orEmpty(),
+                onValueChange = { extras = extras.copy(copyright = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_composer),
+                value = extras.composer.orEmpty(),
+                onValueChange = { extras = extras.copy(composer = it) },
+            )
+            ToggleRow(
+                label = stringResource(R.string.metadata_explicit),
+                subtitle = stringResource(R.string.metadata_explicit_hint),
+                checked = explicit,
+                onCheckedChange = { explicit = it },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_upc),
+                value = extras.upc.orEmpty(),
+                onValueChange = { extras = extras.copy(upc = it) },
+            )
+            EditorField(
+                label = stringResource(R.string.metadata_comment),
+                value = extras.comment.orEmpty(),
+                onValueChange = { extras = extras.copy(comment = it) },
+                last = true,
+            )
+        }
+    }
+}
+
+/**
+ * A casca das duas telas: topo com voltar, título e Salvar, o miolo que rola e o
+ * Restaurar no fim, quando há uma edição para apagar.
+ */
+@Composable
+private fun MetadataEditorScreen(
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onRestore: () -> Unit,
+    saving: Boolean,
+    showRestore: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .imePadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    SfIcons.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Text(
+                text = stringResource(R.string.edit_metadata),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    focus.clearFocus()
+                    onSave()
+                },
+                enabled = !saving,
+            ) {
+                Text(
+                    text = stringResource(R.string.metadata_save),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
+        ) {
+            content()
+            if (showRestore) {
+                Spacer(Modifier.height(30.dp))
+                TextButton(
+                    onClick = {
+                        focus.clearFocus()
+                        onRestore()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.metadata_restore),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A capa grande, o botão, a medida do que está salvo e a resolução.
+ *
+ * A medida só existe para uma capa que é arquivo do app (file://): de uma capa do
+ * YouTube não se sabe o tamanho sem baixar, e inventar "1000 px" ali seria mentira.
+ */
+@Composable
+private fun CoverSection(
+    cover: String?,
+    onPick: () -> Unit,
+    maxSide: Int,
+    onMaxSide: (Int) -> Unit,
+    coverAll: Boolean? = null,
+    onCoverAll: ((Boolean) -> Unit)? = null,
+) {
+    val measure = rememberCoverMeasure(cover)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(160.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onPick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cover != null) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+        TextButton(onClick = onPick) {
+            Text(stringResource(R.string.metadata_pick_cover))
+        }
+        val line = when {
+            measure != null -> stringResource(R.string.metadata_cover_current) + " · " + measure
+            cover?.startsWith("http") == true -> stringResource(R.string.metadata_cover_from_youtube)
+            else -> null
+        }
+        if (line != null) {
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    PickerRow(
+        label = stringResource(R.string.metadata_cover_resolution),
+        current = stringResource(R.string.metadata_cover_resolution_value, maxSide),
+        value = maxSide.toString(),
+        options = listOf("1000", "600", "300"),
+        optionLabel = {
+            stringResource(R.string.metadata_cover_resolution_value, it.toIntOrNull() ?: 1000)
+        },
+        onPick = { onMaxSide(it.toIntOrNull() ?: 1000) },
+        last = true,
+    )
+    EditorNote(stringResource(R.string.metadata_cover_resolution_hint))
+    if (coverAll != null && onCoverAll != null) {
+        ToggleRow(
+            label = stringResource(R.string.metadata_cover_all),
+            subtitle = stringResource(R.string.metadata_cover_all_hint),
+            checked = coverAll,
+            onCheckedChange = onCoverAll,
+            last = true,
         )
     }
-    LaunchedEffect(videoId) {
-        (initial?.artists.orEmpty() + originalArtists).forEach { a ->
-            if (photos[a.name] != null) return@forEach
-            val url = YtMusicRepository.searchArtists(a.name).getOrNull().orEmpty()
-                .firstOrNull { it.title.equals(a.name, ignoreCase = true) }
+}
+
+/** A linha recolhível do "Preencher com o original". Não salva nada. */
+@Composable
+private fun FillOriginalRow(onFill: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_fill_original),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            DisclosureChevron(open)
+        }
+        if (open) {
+            Text(
+                text = stringResource(R.string.metadata_fill_original_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = {
+                    onFill()
+                    open = false
+                },
+            ) {
+                Text(stringResource(R.string.metadata_fill_original_do))
+            }
+        }
+        EditorDivider()
+    }
+}
+
+/** O "Avançado": recolhido por padrão, e o pé diz o que ele é. */
+@Composable
+private fun AdvancedSection(content: @Composable ColumnScope.() -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(top = 26.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_advanced).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            DisclosureChevron(open)
+        }
+        if (open) {
+            Column(Modifier.fillMaxWidth(), content = content)
+            EditorNote(stringResource(R.string.metadata_advanced_hint))
+        }
+        EditorDivider()
+    }
+}
+
+/** O cabeçalho de uma seção, em maiúsculas pequenas, como nos Ajustes do app. */
+@Composable
+private fun EditorSection(
+    header: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Text(
+        text = header.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 26.dp, bottom = 4.dp),
+    )
+    Column(Modifier.fillMaxWidth(), content = content)
+}
+
+/** Um campo: rótulo pequeno em cima, valor grande embaixo, fio embaixo. */
+@Composable
+private fun EditorField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    last: Boolean = false,
+    hint: String? = null,
+    singleLine: Boolean = true,
+    minHeight: Dp = 0.dp,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .heightIn(min = minHeight),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onBackground,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = if (singleLine) ImeAction.Next else ImeAction.Default,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 3.dp, bottom = 12.dp),
+        )
+        if (hint != null) {
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+    }
+    if (!last) EditorDivider()
+}
+
+/** Um valor que a faixa só mostra: vem do álbum e não se edita aqui. */
+@Composable
+private fun ReadOnlyRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 3.dp, bottom = 12.dp),
+        )
+    }
+    EditorDivider()
+}
+
+/**
+ * Uma escolha entre poucas: a linha mostra o valor e abre a lista ali mesmo, com o
+ * check no que está valendo. Lista em linha, e não outra folha, porque a tela já é
+ * uma folha.
+ */
+@Composable
+private fun PickerRow(
+    label: String,
+    current: String,
+    value: String,
+    options: List<String>,
+    optionLabel: @Composable (String) -> String,
+    onPick: (String) -> Unit,
+    last: Boolean = false,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = current,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            DisclosureChevron(open)
+        }
+        if (open) {
+            options.forEach { option ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onPick(option)
+                            open = false
+                        }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = optionLabel(option),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (option == value) {
+                        Icon(
+                            SfIcons.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (!last) EditorDivider()
+}
+
+/** Um interruptor com o rótulo à esquerda e a explicação em cinza embaixo. */
+@Composable
+private fun ToggleRow(
+    label: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    last: Boolean = false,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+    if (!last) EditorDivider()
+}
+
+/** Os artistas da faixa: as cápsulas e a busca, no molde do editor de antes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ArtistsField(
+    artists: List<EditArtist>,
+    onChange: (List<EditArtist>) -> Unit,
+    last: Boolean = false,
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var answered by remember { mutableStateOf(false) }
+    var photos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // A foto de quem está na lista: a do resultado escolhido veio junto; a de uma
+    // edição antiga (só com o nome) é buscada uma vez, só para desenhar.
+    LaunchedEffect(artists.map { it.name }) {
+        artists.forEach { artist ->
+            if (artist.photo != null || photos[artist.name] != null) return@forEach
+            val url = YtMusicRepository.searchArtists(artist.name).getOrNull().orEmpty()
+                .firstOrNull { it.title.equals(artist.name, ignoreCase = true) }
                 ?.thumbnailUrl
-            if (url != null) photos = photos + (a.name to url)
+            if (url != null) photos = photos + (artist.name to url)
         }
     }
     LaunchedEffect(query) {
@@ -283,53 +978,15 @@ fun TrackMetadataEditor(
         searching = false
         answered = true
     }
-
-    MetadataEditorFrame(
-        title = stringResource(R.string.edit_metadata),
-        onDismiss = onDismiss,
-        onRestore = { onSave(TrackEdit()) },
-        onSave = {
-            val edit = TrackEdit(
-                title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
-                artists = artists.takeIf {
-                    it.isNotEmpty() && it.map { a -> a.name } != originalNames
-                },
-                number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
-                cover = initial?.cover,
-                originalTitle = originalTitle,
-                originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() },
-                originalArtists = originalArtists,
-                originalNumber = originalNumber,
-            )
-            val uri = picked
-            if (uri == null) {
-                onSave(edit)
-            } else {
-                saving = true
-                scope.launch {
-                    val file = CoverStore.importTrack(context, videoId, uri)
-                    saving = false
-                    onSave(if (file != null) edit.copy(cover = file) else edit)
-                }
-            }
-        },
-        saveEnabled = !saving,
-        showRestore = initial != null,
-    ) {
-        MetadataField(stringResource(R.string.metadata_title), title, { title = it })
-        initial?.originalTitle?.let { MetadataOriginal(it) }
-
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Text(
             text = stringResource(R.string.metadata_artists),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
         )
         if (artists.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -337,15 +994,33 @@ fun TrackMetadataEditor(
                     ArtistChip(
                         artist = artist,
                         photo = artist.photo ?: photos[artist.name],
-                        onRemove = { artists = artists.filterIndexed { i, _ -> i != index } },
+                        onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
                     )
                 }
             }
         }
-        MetadataField(
-            label = stringResource(R.string.metadata_artist_search),
+        BasicTextField(
             value = query,
             onValueChange = { query = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onBackground,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 6.dp),
+            decorationBox = { inner ->
+                if (query.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.metadata_artist_search),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                inner()
+            },
         )
         val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
         if (searching) {
@@ -355,7 +1030,7 @@ fun TrackMetadataEditor(
         }
         options.take(MAX_ARTIST_RESULTS).forEach { item ->
             ArtistResultRow(item = item) {
-                artists = artists + EditArtist(item.title, item.browseId, item.thumbnailUrl)
+                onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
                 query = ""
                 results = emptyList()
                 answered = false
@@ -364,7 +1039,7 @@ fun TrackMetadataEditor(
         if (query.isNotBlank()) {
             TextButton(
                 onClick = {
-                    artists = artists + EditArtist(query.trim())
+                    onChange(artists + EditArtist(query.trim()))
                     query = ""
                     results = emptyList()
                     answered = false
@@ -374,51 +1049,101 @@ fun TrackMetadataEditor(
             }
             ArtistSearchNote(stringResource(R.string.metadata_artist_plain_hint))
         }
-        initial?.originalArtist?.let { MetadataOriginal(it) }
+    }
+    if (!last) EditorDivider()
+}
 
-        MetadataField(
-            label = stringResource(R.string.metadata_number),
-            value = number,
-            onValueChange = { number = it.filter(Char::isDigit).take(3) },
-            hint = stringResource(R.string.metadata_number_hint),
-            keyboardType = KeyboardType.Number,
-        )
-        initial?.originalNumber?.let { MetadataOriginal(it.toString()) }
+@Composable
+private fun EditorNote(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+}
 
-        Text(
-            text = stringResource(R.string.metadata_cover),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                if (cover != null) {
-                    AsyncImage(
-                        model = cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(56.dp),
-                    )
-                }
-            }
-            TextButton(
-                onClick = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-            ) {
-                Text(stringResource(R.string.metadata_choose_cover))
-            }
+@Composable
+private fun EditorDivider() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
+/** O "›" de uma linha que abre, virado para baixo quando está aberta. */
+@Composable
+private fun DisclosureChevron(open: Boolean) {
+    Icon(
+        SfIcons.ChevronRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .size(16.dp)
+            .rotate(if (open) 90f else 0f),
+    )
+}
+
+/** "1000 × 1000 px · 214 KB" de uma capa que é arquivo do app; null para o resto. */
+@Composable
+private fun rememberCoverMeasure(cover: String?): String? {
+    var measure by remember(cover) { mutableStateOf<String?>(null) }
+    LaunchedEffect(cover) {
+        measure = if (cover != null && cover.startsWith("file://")) {
+            withContext(Dispatchers.IO) { coverMeasure(cover) }
+        } else {
+            null
         }
     }
+    return measure
 }
+
+private fun coverMeasure(url: String): String? = runCatching {
+    val file = File(Uri.parse(url).path ?: return null)
+    if (!file.exists()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0) return null
+    val kb = (file.length() / 1024).coerceAtLeast(1)
+    "${bounds.outWidth} × ${bounds.outHeight} px · $kb KB"
+}.getOrNull()
+
+/** O ano que fecha o subtítulo da página, quando ele está lá ("… · 2024"). */
+private fun subtitleYear(subtitle: String): Int? =
+    subtitle.split("•", "·")
+        .map { it.trim() }
+        .lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+        ?.toIntOrNull()
+
+/** O tipo que o subtítulo diz ("Single", "EP"), ou "album" quando ele não diz. */
+private fun subtitleReleaseType(subtitle: String): String {
+    val parts = subtitle.split("•", "·").map { it.trim().lowercase() }
+    return when {
+        parts.any { it == "single" } -> ReleaseTypes.SINGLE
+        parts.any { it == "ep" } -> ReleaseTypes.EP
+        parts.any { it == "compilation" || it == "compilação" } -> ReleaseTypes.COMPILATION
+        else -> ReleaseTypes.ALBUM
+    }
+}
+
+/** O nome do tipo de lançamento no idioma do app. */
+@Composable
+private fun releaseTypeText(key: String): String = stringResource(
+    when (key) {
+        ReleaseTypes.SINGLE -> R.string.release_type_single
+        ReleaseTypes.EP -> R.string.release_type_ep
+        ReleaseTypes.COMPILATION -> R.string.release_type_compilation
+        else -> R.string.release_type_album
+    },
+)
+
+/**
+ * A capa original de uma faixa que teve a capa trocada: a de hoje, que é o que a
+ * faixa mostrava antes desta edição. Guardada só quando há capa escolhida, para um
+ * Salvar de título não prender a faixa à capa do álbum de hoje.
+ */
+private fun editCoverOriginal(initial: TrackEdit?, currentCover: String?): String? =
+    initial?.originalCover ?: currentCover
 
 /**
  * O corpo comum das duas telas: cabeçalho com voltar e título, a divisória, os
@@ -543,17 +1268,6 @@ private fun MetadataField(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-/** "Hoje: …" — o valor original por baixo do campo, em cinza. */
-@Composable
-private fun MetadataOriginal(value: String) {
-    Text(
-        text = stringResource(R.string.metadata_today, value),
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.Normal,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 /** O tempo entre a última tecla e a busca no catálogo. */

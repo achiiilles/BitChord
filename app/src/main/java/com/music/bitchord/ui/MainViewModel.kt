@@ -38,6 +38,7 @@ import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyTrack
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LrcLib
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
@@ -401,6 +402,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppSettings.lyricsSources.value
         } else {
             emptySet()
+        }
+        // A letra que ele editou vence todas as fontes, e sem rede: não é uma fonte,
+        // é a letra dele. Fica fora do portão das fontes ligadas, porque desligar as
+        // fontes não apaga o que ele escreveu.
+        val editedLyrics = MetadataOverrides.trackEdit(videoId)?.lyrics
+            ?.takeIf { it.isNotBlank() }
+        if (editedLyrics != null) {
+            val editedKey = lyricsLookupKey(
+                videoId, sources, AppSettings.lyricsSourceOrder.value,
+                AppSettings.prioritizeSyllableSync.value,
+            )
+            if (lyricsFor != editedKey) {
+                lyricsFor = editedKey
+                lyricsGeneration += 1
+                currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album)
+                selectedLyricsSource = null
+                manualLyricsJobs.values.forEach(Job::cancel)
+                manualLyricsJobs.clear()
+                lyricsProviderResults.clear()
+                _lyricsProviderStates.value =
+                    LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED }
+                _lyrics.value = LrcLib.parseLrc(editedLyrics)
+                // Sem fonte para creditar: a letra é dele, não veio de serviço
+                // nenhum.
+                _lyricsSource.value = null
+                _lyricsChecked.value = true
+            }
+            return
         }
         val key = lyricsLookupKey(
             videoId, sources, AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,

@@ -7,6 +7,7 @@ import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.model.LikeStatus
@@ -4037,9 +4038,13 @@ private fun ArtistShelfGridPage(
  */
 @Composable
 internal fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
+    val edit = MetadataOverrides.albumEdit(browseId)
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
-    val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-    val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
+    // O ano da edição vence o do subtítulo: salvar o artista troca o subtítulo
+    // inteiro pelo crédito (MainViewModel.remapDetail) e levaria o ano junto.
+    val year = edit?.year?.toString() ?: parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+    val kind = edit?.releaseType?.let { releaseTypeLabel(it) }
+        ?: parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
@@ -4060,6 +4065,16 @@ internal fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): 
         playtime,
     ).joinToString(" · ")
     return credit to meta
+}
+
+/** O tipo de lançamento escolhido na tela de metadados, no idioma do app. */
+@Composable
+private fun releaseTypeLabel(key: String): String? = when (key) {
+    ReleaseTypes.ALBUM -> stringResource(R.string.release_type_album)
+    ReleaseTypes.SINGLE -> stringResource(R.string.release_type_single)
+    ReleaseTypes.EP -> stringResource(R.string.release_type_ep)
+    ReleaseTypes.COMPILATION -> stringResource(R.string.release_type_compilation)
+    else -> null
 }
 
 /** The glyph on a release page's placeholder sleeve: what kind of thing has no cover. */

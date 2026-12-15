@@ -6446,6 +6446,9 @@ private fun BitChordApp(
             metadataTarget?.let { target ->
                 ModalBottomSheet(
                     onDismissRequest = { metadataTarget = null },
+                    // A tela de metadados tem 30 campos e um teclado: meia folha
+                    // mostraria a capa e o Salvar fora da vista.
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
                     AlbumMetadataEditor(
@@ -6458,12 +6461,14 @@ private fun BitChordApp(
                             ?.joinToString(", ") { it.name }
                             .orEmpty(),
                         currentCover = target.thumbnailUrl,
+                        currentSubtitle = target.subtitle,
                         onDismiss = { metadataTarget = null },
                         onSave = { edit ->
                             val id = target.browseId
                             if (id != null) {
                                 val empty = edit.title == null && edit.artist == null && edit.cover == null &&
-                                    !edit.coverAllSongs
+                                    !edit.coverAllSongs && edit.year == null && edit.releaseType == null &&
+                                    edit.extras == null
                                 if (empty) {
                                     MetadataEditStore.saveAlbum(id, null)
                                     CoverStore.delete(context, id)
@@ -6488,6 +6493,9 @@ private fun BitChordApp(
             trackMetadataEdit?.let { song ->
                 ModalBottomSheet(
                     onDismissRequest = { trackMetadataEdit = null },
+                    // A tela de metadados tem 30 campos e um teclado: meia folha
+                    // mostraria a capa e o Salvar fora da vista.
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
                     TrackMetadataEditor(
@@ -6498,10 +6506,15 @@ private fun BitChordApp(
                         currentArtists = song.artists,
                         currentNumber = song.trackNumber,
                         currentCover = song.thumbnailUrl,
+                        currentAlbum = song.albumName,
+                        currentAlbumId = song.albumId,
+                        currentExplicit = song.isExplicit,
+                        durationMs = song.durationMillis(),
                         onDismiss = { trackMetadataEdit = null },
                         onSave = { edit ->
                             val empty = edit.title == null && edit.artists == null &&
-                                edit.number == null && edit.cover == null
+                                edit.number == null && edit.cover == null && edit.explicit == null &&
+                                edit.lyrics == null && edit.extras == null
                             if (empty) {
                                 MetadataEditStore.saveTrack(song.videoId, null)
                                 CoverStore.deleteTrack(context, song.videoId)

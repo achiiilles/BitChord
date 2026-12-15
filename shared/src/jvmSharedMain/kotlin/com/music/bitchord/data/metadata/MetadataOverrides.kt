@@ -18,6 +18,12 @@ data class TrackEdit(
     val originalArtists: List<EditArtist>? = null,
     val originalNumber: Int? = null,
     val originalCover: String? = null,
+    /** Conteúdo explícito; null deixa valer o que o catálogo diz. */
+    val explicit: Boolean? = null,
+    /** As letras editadas, em LRC. Vencem as fontes do player. */
+    val lyrics: String? = null,
+    /** O que só fica guardado. Ver [MetadataExtras]. */
+    val extras: MetadataExtras? = null,
 )
 
 /**
@@ -48,6 +54,12 @@ data class AlbumEdit(
     val originalCover: String? = null,
     /** A capa editada deste álbum vale também nas faixas dele sem capa própria. */
     val coverAllSongs: Boolean = false,
+    /** O ano que a linha de informações mostra. */
+    val year: Int? = null,
+    /** "album", "single", "ep" ou "compilation"; null deixa o que o subtítulo diz. */
+    val releaseType: String? = null,
+    /** O que só fica guardado. Ver [MetadataExtras]. */
+    val extras: MetadataExtras? = null,
 )
 
 class MetadataSnapshot(
@@ -55,6 +67,51 @@ class MetadataSnapshot(
     val tracks: Map<String, TrackEdit> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = albums.isEmpty() && tracks.isEmpty()
+}
+
+/**
+ * Os campos que o BitChord guarda mas ainda não mostra em lugar nenhum.
+ *
+ * Ficam juntos, e não espalhados pelo TrackEdit/AlbumEdit, para a tela poder dizer
+ * uma vez só, no pé do "Avançado", que nada ali é lido ainda. [coverMaxSide] é a
+ * exceção: a tela da capa escolhe entre 1000, 600 e 300 e o CoverStore usa na hora de
+ * gravar a próxima capa, por isso ele guarda também 1000 (o padrão), e não só o que
+ * você mudou.
+ */
+data class MetadataExtras(
+    val genre: String? = null,
+    val isrc: String? = null,
+    val label: String? = null,
+    val copyright: String? = null,
+    val composer: String? = null,
+    val comment: String? = null,
+    val upc: String? = null,
+    val coverMaxSide: Int? = null,
+) {
+    val isEmpty: Boolean
+        get() = genre == null && isrc == null && label == null && copyright == null &&
+            composer == null && comment == null && upc == null && coverMaxSide == null
+
+    /** Sem espaço nas pontas, e vazio vira nulo: é o que o editor grava. */
+    fun normalized(): MetadataExtras = MetadataExtras(
+        genre = genre?.trim()?.takeIf { it.isNotEmpty() },
+        isrc = isrc?.trim()?.takeIf { it.isNotEmpty() },
+        label = label?.trim()?.takeIf { it.isNotEmpty() },
+        copyright = copyright?.trim()?.takeIf { it.isNotEmpty() },
+        composer = composer?.trim()?.takeIf { it.isNotEmpty() },
+        comment = comment?.trim()?.takeIf { it.isNotEmpty() },
+        upc = upc?.trim()?.takeIf { it.isNotEmpty() },
+        coverMaxSide = coverMaxSide,
+    )
+}
+
+/** Os quatro tipos que a linha de informações sabe nomear. */
+object ReleaseTypes {
+    const val ALBUM = "album"
+    const val SINGLE = "single"
+    const val EP = "ep"
+    const val COMPILATION = "compilation"
+    val all = listOf(ALBUM, SINGLE, EP, COMPILATION)
 }
 
 /**
@@ -108,6 +165,10 @@ object MetadataOverrides {
             artists = edited?.map { ArtistRef(it.name, it.browseId) } ?: s.artists,
             artistId = if (edited != null) edited.firstOrNull()?.browseId else s.artistId,
             trackNumber = e?.number ?: e?.originalNumber ?: s.trackNumber,
+            // O explícito editado vale nas telas; o E do cabeçalho do álbum é
+            // "alguma faixa explícita" (DetailScreen.kt:1698), então marcar uma
+            // faixa acende o E do álbum dela.
+            isExplicit = e?.explicit ?: s.isExplicit,
             albumName = album?.let { it.title ?: it.originalTitle } ?: s.albumName,
             // A capa da faixa, quando existe, ganha do que veio na linha. A do
             // álbum não passa por aqui: ela vive no DetailPage e no AlbumEdit.

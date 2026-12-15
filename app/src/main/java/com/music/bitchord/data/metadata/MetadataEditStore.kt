@@ -113,6 +113,9 @@ object MetadataEditStore {
                     e.artist?.let { put("artist", it) }
                     e.cover?.let { put("cover", it) }
                     if (e.coverAllSongs) put("coverAll", true)
+                    e.year?.let { put("year", it) }
+                    e.releaseType?.let { put("type", it) }
+                    putExtras(this, e.extras)
                     val o = JSONObject()
                     e.originalTitle?.let { o.put("title", it) }
                     e.originalArtist?.let { o.put("artist", it) }
@@ -130,6 +133,9 @@ object MetadataEditStore {
                     e.artists?.let { putArtists(this, "artists", it) }
                     e.number?.let { put("number", it) }
                     e.cover?.let { put("cover", it) }
+                    e.explicit?.let { put("explicit", it) }
+                    e.lyrics?.let { put("lyrics", it) }
+                    putExtras(this, e.extras)
                     val o = JSONObject()
                     e.originalTitle?.let { o.put("title", it) }
                     e.originalArtist?.let { o.put("artist", it) }
@@ -163,6 +169,9 @@ object MetadataEditStore {
                                 artist = e.optStringOrNull("artist"),
                                 cover = e.optStringOrNull("cover"),
                                 coverAllSongs = e.optBoolean("coverAll", false),
+                                year = e.optIntOrNull("year"),
+                                releaseType = e.optStringOrNull("type"),
+                                extras = e.optExtras(),
                                 originalTitle = o?.optStringOrNull("title"),
                                 originalArtist = o?.optStringOrNull("artist"),
                                 originalCover = o?.optStringOrNull("cover"),
@@ -183,6 +192,9 @@ object MetadataEditStore {
                                 artists = e.optArtists("artists"),
                                 number = e.optIntOrNull("number"),
                                 cover = e.optStringOrNull("cover"),
+                                explicit = if (e.has("explicit")) e.optBoolean("explicit") else null,
+                                lyrics = e.optStringOrNull("lyrics"),
+                                extras = e.optExtras(),
                                 originalTitle = o?.optStringOrNull("title"),
                                 originalArtist = o?.optStringOrNull("artist"),
                                 originalArtists = o?.optArtists("artists"),
@@ -247,5 +259,43 @@ object MetadataEditStore {
             if (name.isNotEmpty()) out += EditArtist(name)
         }
         return out
+    }
+
+    /**
+     * Os campos guardados, num objeto "x". Sem nenhum deles, nada é escrito: um
+     * álbum editado só no título continua com o mesmo JSON de antes.
+     */
+    private fun putExtras(target: JSONObject, extras: MetadataExtras?) {
+        val x = extras?.normalized() ?: return
+        if (x.isEmpty) return
+        target.put(
+            "x",
+            JSONObject().apply {
+                x.genre?.let { put("genre", it) }
+                x.isrc?.let { put("isrc", it) }
+                x.label?.let { put("label", it) }
+                x.copyright?.let { put("copyright", it) }
+                x.composer?.let { put("composer", it) }
+                x.comment?.let { put("comment", it) }
+                x.upc?.let { put("upc", it) }
+                x.coverMaxSide?.let { put("coverMaxSide", it) }
+            },
+        )
+    }
+
+    /** null quando o objeto "x" não existe ou está vazio. */
+    private fun JSONObject.optExtras(): MetadataExtras? {
+        val x = optJSONObject("x") ?: return null
+        val extras = MetadataExtras(
+            genre = x.optStringOrNull("genre"),
+            isrc = x.optStringOrNull("isrc"),
+            label = x.optStringOrNull("label"),
+            copyright = x.optStringOrNull("copyright"),
+            composer = x.optStringOrNull("composer"),
+            comment = x.optStringOrNull("comment"),
+            upc = x.optStringOrNull("upc"),
+            coverMaxSide = x.optIntOrNull("coverMaxSide"),
+        )
+        return extras.takeUnless { it.isEmpty }
     }
 }

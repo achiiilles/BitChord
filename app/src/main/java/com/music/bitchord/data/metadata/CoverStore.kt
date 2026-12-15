@@ -42,13 +42,21 @@ object CoverStore {
     /**
      * Copia [uri] para o arquivo do álbum, reduzida e recomprimida.
      * Devolve o `file://` dela, ou null se a imagem não puder ser lida.
+     *
+     * [maxSide] é o maior lado que a capa salva pode ter. 1000 é o padrão de sempre;
+     * a linha "Resolução da capa" da tela de metadados escolhe entre 1000, 600 e 300.
      */
-    suspend fun import(context: Context, albumId: String, uri: Uri): String? =
+    suspend fun import(
+        context: Context,
+        albumId: String,
+        uri: Uri,
+        maxSide: Int = COVER_MAX_SIDE,
+    ): String? =
         withContext(Dispatchers.IO) {
             val bitmap = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it)
             } ?: return@withContext null
-            val scaled = scaleDown(bitmap)
+            val scaled = scaleDown(bitmap, maxSide)
             val dest = fileFor(context, albumId)
             val part = File(dest.parentFile, dest.name + ".part")
             try {
@@ -69,17 +77,22 @@ object CoverStore {
     }
 
     /** A capa de uma faixa: mesmo molde da do álbum, com a chave do videoId. */
-    suspend fun importTrack(context: Context, videoId: String, uri: Uri): String? =
-        CoverStore.import(context, TRACK_KEY_PREFIX + videoId, uri)
+    suspend fun importTrack(
+        context: Context,
+        videoId: String,
+        uri: Uri,
+        maxSide: Int = COVER_MAX_SIDE,
+    ): String? =
+        CoverStore.import(context, TRACK_KEY_PREFIX + videoId, uri, maxSide)
 
     fun deleteTrack(context: Context, videoId: String) {
         fileFor(context, TRACK_KEY_PREFIX + videoId).delete()
     }
 
-    private fun scaleDown(bitmap: Bitmap): Bitmap {
+    private fun scaleDown(bitmap: Bitmap, maxSide: Int = COVER_MAX_SIDE): Bitmap {
         val longest = maxOf(bitmap.width, bitmap.height)
-        if (longest <= COVER_MAX_SIDE) return bitmap
-        val ratio = COVER_MAX_SIDE.toFloat() / longest
+        if (longest <= maxSide) return bitmap
+        val ratio = maxSide.toFloat() / longest
         return Bitmap.createScaledBitmap(
             bitmap,
             (bitmap.width * ratio).toInt().coerceAtLeast(1),
