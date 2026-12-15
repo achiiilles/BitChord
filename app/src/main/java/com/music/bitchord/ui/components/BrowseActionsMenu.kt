@@ -176,6 +176,12 @@ fun BrowseActionsMenu(
      */
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
+    /**
+     * Abre o editor de metadados; o host levanta a folha. Só aparece no ⋮ do
+     * cabeçalho do álbum e no card de álbum: playlist e artista não têm o que
+     * editar.
+     */
+    onEditMetadata: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -308,6 +314,10 @@ fun BrowseActionsMenu(
                 IosMenuSeparator()
                 onShare?.let {
                     ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
+                }
+                if (onEditMetadata != null) {
+                    IosMenuSeparator()
+                    ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), onClick = onEditMetadata)
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {
@@ -499,6 +509,11 @@ fun BrowseActionsMenu(
                     stringResource(if (isPinned) R.string.unpin else R.string.pin),
                     onClick = it,
                 )
+            }
+            // Só álbum tem metadados para editar: sem este gate a linha
+            // apareceria em playlist e artista.
+            if (onEditMetadata != null && target.type == BrowseType.ALBUM) {
+                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), onClick = onEditMetadata)
             }
             if (onRename != null) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {

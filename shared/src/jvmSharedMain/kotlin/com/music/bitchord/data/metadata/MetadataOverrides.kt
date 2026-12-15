@@ -1,0 +1,167 @@
+package com.music.bitchord.data.metadata
+
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.*
+
+/**
+ * O que foi editado numa faixa. Cada campo guarda também o que havia antes,
+ * para restaurar sem rede e para reaplicar a camada quantas vezes for preciso
+ * sem ela "comer" o valor original.
+ */
+data class TrackEdit(
+    val title: String? = null,
+    val artists: List<String>? = null,
+    val number: Int? = null,
+    val originalTitle: String? = null,
+    val originalArtist: String? = null,
+    val originalNumber: Int? = null,
+)
+
+/** O mesmo para o álbum. A chave é o browseId "MPREb…". */
+data class AlbumEdit(
+    val title: String? = null,
+    val artist: String? = null,
+    val cover: String? = null,
+    val originalTitle: String? = null,
+    val originalArtist: String? = null,
+    val originalCover: String? = null,
+)
+
+class MetadataSnapshot(
+    val albums: Map<String, AlbumEdit> = emptyMap(),
+    val tracks: Map<String, TrackEdit> = emptyMap(),
+) {
+    val isEmpty: Boolean get() = albums.isEmpty() && tracks.isEmpty()
+}
+
+/**
+ * A camada de sobrescritas na leitura: aplicada no ponto único por onde toda
+ * leitura do app passa (ver [com.music.bitchord.data.YtMusicRepository]), ela
+ * vale para qualquer tela, para a fila e para o player sem que nenhum ponto de
+ * chamada saiba que ela existe.
+ *
+ * Com o snapshot vazio, [apply] devolve o próprio valor recebido: o
+ * comportamento é o de hoje, sem cópia e sem custo.
+ */
+object MetadataOverrides {
+
+    @Volatile
+    var snapshot: MetadataSnapshot = MetadataSnapshot()
+        private set
+
+    /** Sobe a cada publicação; a tela usa como chave de remember. */
+    @Volatile
+    var version: Int = 0
+        private set
+
+    fun publish(next: MetadataSnapshot) {
+        snapshot = next
+        version++
+    }
+
+    fun albumEdit(browseId: String?): AlbumEdit? = browseId?.let { snapshot.albums[it] }
+    fun trackEdit(videoId: String?): TrackEdit? = videoId?.let { snapshot.tracks[it] }
+    fun numberFor(videoId: String?): Int? = trackEdit(videoId)?.number
+
+    // ---- os aplicadores ------------------------------------------------
+
+    fun song(s: Song): Song {
+        val e = snapshot.tracks[s.videoId]
+        val album = albumEdit(s.albumId)
+        if (e == null && album == null) return s
+        return s.copy(
+            title = e?.title ?: e?.originalTitle ?: s.title,
+            artist = e?.artists?.joinToString(", ") ?: e?.originalArtist ?: s.artist,
+            // Nome editado não tem canal: o ArtistRef vai sem browseId, que é
+            // o que o próprio modelo já prevê ("nome sem link"), e o artistId
+            // do crédito antigo cai para "Abrir artista" não abrir o errado.
+            artists = if (e?.artists != null) e.artists.map { ArtistRef(it) } else s.artists,
+            artistId = if (e?.artists != null) null else s.artistId,
+            trackNumber = e?.number ?: e?.originalNumber ?: s.trackNumber,
+            albumName = album?.let { it.title ?: it.originalTitle } ?: s.albumName,
+        )
+    }
+
+    fun songs(list: List<Song>): List<Song> =
+        if (snapshot.isEmpty) list else list.map(::song)
+
+    fun shelfItem(item: ShelfItem): ShelfItem {
+        val a = albumEdit(item.browseId) ?: return item
+        return item.copy(
+            title = a.title ?: a.originalTitle ?: item.title,
+            subtitle = creditReplaced(item.subtitle, a),
+            thumbnailUrl = a.cover ?: a.originalCover ?: item.thumbnailUrl,
+        )
+    }
+
+    fun browseItem(item: BrowseItem): BrowseItem {
+        val a = albumEdit(item.browseId) ?: return item
+        return item.copy(
+            title = a.title ?: a.originalTitle ?: item.title,
+            subtitle = creditReplaced(item.subtitle, a),
+            thumbnailUrl = a.cover ?: a.originalCover ?: item.thumbnailUrl,
+        )
+    }
+
+    fun searchResult(row: SearchResult): SearchResult = when (row) {
+        is SearchResult.TopTrack -> SearchResult.TopTrack(song(row.song))
+        is SearchResult.Track -> SearchResult.Track(song(row.song))
+        is SearchResult.Browse -> SearchResult.Browse(browseItem(row.item))
+    }
+
+    /**
+     * O crédito num card vem numa linha composta pelo parser
+     * ("Artista · Álbum · 2024"). Só o primeiro pedaço é trocado, e só quando
+     * ele é mesmo o artista antigo — assim um card de playlist, que não casa
+     * com nada, sai idêntico.
+     */
+    private fun creditReplaced(subtitle: String, a: AlbumEdit): String {
+        val old = a.originalArtist ?: return subtitle
+        val new = a.artist ?: old
+        if (new == old) return subtitle
+        val cut = subtitle.indexOfAny(charArrayOf('\u2022', '\u00B7'))   // • e ·
+        if (cut < 0) return if (subtitle.trim() == old) new else subtitle
+        val head = subtitle.substring(0, cut).trim()
+        if (head != old) return subtitle
+        return new + subtitle.substring(cut)
+    }
+
+    /**
+     * O despacho por tipo. Chamado uma vez por leitura, então tudo o que sai
+     * do repositório sai já editado — inclusive o que entra na fila do
+     * player, que é montado a partir dessas mesmas linhas.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun <T> apply(value: T): T {
+        if (snapshot.isEmpty) return value          // caminho de hoje, sem custo
+        return when (value) {
+            is Song -> song(value)
+            is HomeShelf -> value.copy(items = value.items.map(::shelfItem))
+            is KeyedMix -> value.copy(item = shelfItem(value.item))
+            is YtMusicRepository.SongPage -> value.copy(
+                songs = songs(value.songs),
+                suggested = songs(value.suggested),
+                sections = value.sections.map { it.copy(items = it.items.map(::shelfItem)) },
+            )
+            is YtMusicRepository.SearchPage -> value.copy(rows = value.rows.map(::searchResult))
+            is HomeFeed -> value.copy(
+                shelves = value.shelves.map { s -> s.copy(items = s.items.map(::shelfItem)) },
+            )
+            is LibraryPage -> value.copy(
+                likedSongs = songs(value.likedSongs),
+                librarySongs = songs(value.librarySongs),
+                shelves = value.shelves.map { s -> s.copy(items = s.items.map(::shelfItem)) },
+            )
+            is ArtistPage -> value.copy(
+                songs = songs(value.songs),
+                sections = value.sections.map { s -> s.copy(items = s.items.map(::shelfItem)) },
+            )
+            is List<*> -> when (value.firstOrNull()) {
+                is Song, is ShelfItem, is SearchResult, is KeyedMix, is HomeShelf ->
+                    value.map { apply(it) }
+                else -> value                        // List<String> de sugestões, ids, etc.
+            }
+            else -> value                            // Unit, Map, Boolean, String…
+        } as T
+    }
+}

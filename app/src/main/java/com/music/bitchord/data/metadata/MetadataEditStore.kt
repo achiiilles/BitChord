@@ -1,0 +1,172 @@
+package com.music.bitchord.data.metadata
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * As sobrescritas de metadados em disco: SharedPreferences com um JSON único,
+ * o mesmo molde do [com.music.bitchord.data.OfflinePlaylists].
+ *
+ * Escritas conflacionadas: dez edições seguidas viram uma ou duas escritas, e
+ * a cada uma vale sempre o estado mais novo. Nada aqui espera o disco.
+ *
+ * O bloco "o" de cada entrada guarda o valor original no momento da edição:
+ * é ele que faz o "Restaurar" funcionar sem rede e que permite reaplicar a
+ * camada várias vezes sem ela "comer" o original.
+ */
+object MetadataEditStore {
+    private const val PREF_NAME = "bitchord_metadata_overrides"
+    private const val KEY_JSON = "overrides_json"
+
+    private lateinit var prefs: SharedPreferences
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val state = MutableStateFlow(MetadataSnapshot())
+
+    /** Lê o disco e publica na camada. Uma vez, no início do processo. */
+    fun init(context: Context) {
+        if (this::prefs.isInitialized) return
+        prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val loaded = decode(prefs.getString(KEY_JSON, null))
+        state.value = loaded
+        MetadataOverrides.publish(loaded)
+        io.launch {
+            state.filter { it !== loaded }.conflate().collect { persist(it) }
+        }
+    }
+
+    /** edit null apaga a sobrescrita daquela faixa. */
+    fun saveTrack(videoId: String, edit: TrackEdit?) {
+        mutate { snap ->
+            val tracks = snap.tracks.toMutableMap()
+            if (edit == null) tracks.remove(videoId) else tracks[videoId] = edit
+            MetadataSnapshot(snap.albums, tracks)
+        }
+    }
+
+    /** edit null apaga a sobrescrita daquele álbum. */
+    fun saveAlbum(browseId: String, edit: AlbumEdit?) {
+        mutate { snap ->
+            val albums = snap.albums.toMutableMap()
+            if (edit == null) albums.remove(browseId) else albums[browseId] = edit
+            MetadataSnapshot(albums, snap.tracks)
+        }
+    }
+
+    /** "Restaurar tudo": o snapshot vazio é o comportamento de hoje. */
+    fun clear() {
+        mutate { MetadataSnapshot() }
+    }
+
+    private fun mutate(change: (MetadataSnapshot) -> MetadataSnapshot) {
+        synchronized(this) {
+            val next = change(state.value)
+            state.value = next
+            MetadataOverrides.publish(next)
+        }
+    }
+
+    private fun persist(snap: MetadataSnapshot) {
+        val albums = JSONObject()
+        snap.albums.forEach { (id, e) ->
+            albums.put(
+                id,
+                JSONObject().apply {
+                    e.title?.let { put("title", it) }
+                    e.artist?.let { put("artist", it) }
+                    e.cover?.let { put("cover", it) }
+                    val o = JSONObject()
+                    e.originalTitle?.let { o.put("title", it) }
+                    e.originalArtist?.let { o.put("artist", it) }
+                    e.originalCover?.let { o.put("cover", it) }
+                    if (o.length() > 0) put("o", o)
+                },
+            )
+        }
+        val tracks = JSONObject()
+        snap.tracks.forEach { (id, e) ->
+            tracks.put(
+                id,
+                JSONObject().apply {
+                    e.title?.let { put("title", it) }
+                    e.artists?.let { list -> put("artists", JSONArray(list)) }
+                    e.number?.let { put("number", it) }
+                    val o = JSONObject()
+                    e.originalTitle?.let { o.put("title", it) }
+                    e.originalArtist?.let { o.put("artist", it) }
+                    e.originalNumber?.let { o.put("number", it) }
+                    if (o.length() > 0) put("o", o)
+                },
+            )
+        }
+        val root = JSONObject()
+            .put("version", 1)
+            .put("albums", albums)
+            .put("tracks", tracks)
+        prefs.edit().putString(KEY_JSON, root.toString()).apply()
+    }
+
+    private fun decode(raw: String?): MetadataSnapshot {
+        if (raw.isNullOrBlank()) return MetadataSnapshot()
+        return try {
+            val root = JSONObject(raw)
+            val albums = root.optJSONObject("albums")?.let { obj ->
+                buildMap {
+                    obj.keys().forEach { id ->
+                        val e = obj.getJSONObject(id)
+                        val o = e.optJSONObject("o")
+                        put(
+                            id,
+                            AlbumEdit(
+                                title = e.optStringOrNull("title"),
+                                artist = e.optStringOrNull("artist"),
+                                cover = e.optStringOrNull("cover"),
+                                originalTitle = o?.optStringOrNull("title"),
+                                originalArtist = o?.optStringOrNull("artist"),
+                                originalCover = o?.optStringOrNull("cover"),
+                            ),
+                        )
+                    }
+                }
+            }.orEmpty()
+            val tracks = root.optJSONObject("tracks")?.let { obj ->
+                buildMap {
+                    obj.keys().forEach { id ->
+                        val e = obj.getJSONObject(id)
+                        val o = e.optJSONObject("o")
+                        put(
+                            id,
+                            TrackEdit(
+                                title = e.optStringOrNull("title"),
+                                artists = e.optJSONArray("artists")?.let { arr ->
+                                    List(arr.length()) { arr.getString(it) }
+                                },
+                                number = e.optIntOrNull("number"),
+                                originalTitle = o?.optStringOrNull("title"),
+                                originalArtist = o?.optStringOrNull("artist"),
+                                originalNumber = o?.optIntOrNull("number"),
+                            ),
+                        )
+                    }
+                }
+            }.orEmpty()
+            MetadataSnapshot(albums, tracks)
+        } catch (e: Exception) {
+            MetadataSnapshot()
+        }
+    }
+
+    private fun JSONObject.optStringOrNull(key: String): String? =
+        if (has(key) && !isNull(key)) optString(key) else null
+
+    private fun JSONObject.optIntOrNull(key: String): Int? =
+        if (has(key) && !isNull(key)) optInt(key) else null
+}

@@ -3,6 +3,7 @@ package com.music.bitchord.data
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.isExactArtistMatch
@@ -594,7 +595,7 @@ object YtMusicRepository {
             "version pair: '${song.title}' -> '${pair.song.title}' (${pair.song.videoId}), " +
                 "segments=${pair.timeMap?.segments?.size ?: 0}",
         )
-        return pair.song
+        return MetadataOverrides.song(pair.song)
     }
 
     /** Signed-in profile for the settings header. Null when signed out. */
@@ -817,12 +818,17 @@ object YtMusicRepository {
                     }
                 }
             }
-            return Result.success(cached.page)
+            return Result.success(MetadataOverrides.apply(cached.page))
         }
-        return fetchBrowseSongs(browseId).onSuccess { storeSongPage(browseId, it) }
+        // O cache guarda o cru (fetchBrowseSongs não aplica): a edição vale
+        // para o que é entregue agora, e uma edição desfeita volta na
+        // próxima visita.
+        return fetchBrowseSongs(browseId)
+            .onSuccess { storeSongPage(browseId, it) }
+            .map { MetadataOverrides.apply(it) }
     }
 
-    private suspend fun fetchBrowseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
+    private suspend fun fetchBrowseSongs(browseId: String): Result<SongPage> = call("browse:$browseId", raw = true) {
         val response = Innertube.browse(browseId)
         val page = if (browseId.startsWith("MPREb")) {
             albumPageOf(response, browseId)
@@ -871,7 +877,8 @@ object YtMusicRepository {
      */
     suspend fun albumBackingPage(albumBrowseId: String): SongPage? {
         val late = albumLateParts[albumBrowseId] ?: return null
-        late.backingPage?.let { return it }
+        // O memorizado é o cru: aplicar na saída, sempre.
+        late.backingPage?.let { return MetadataOverrides.apply(it) }
         val playlistId = late.playlistId ?: return null
         val backing = albumPlaylistOf(playlistId, late.metadata.songs.size) ?: return null
         val page = pageOf(backing).copy(
@@ -890,7 +897,7 @@ object YtMusicRepository {
                 ),
             )
         }
-        return page
+        return MetadataOverrides.apply(page)
     }
 
     /**
@@ -914,7 +921,7 @@ object YtMusicRepository {
                 page = cached.page.copy(sections = result),
             )
         }
-        return result
+        return MetadataOverrides.apply(result)
     }
 
 
@@ -1483,7 +1490,7 @@ object YtMusicRepository {
 
     private const val HISTORY_MEMO_MS = 120_000L
 
-    private suspend fun <T> call(label: String, block: suspend () -> T): Result<T> =
+    private suspend fun <T> call(label: String, raw: Boolean = false, block: suspend () -> T): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching { block() }.recoverCatching { failure ->
                 // Context cookies can rotate while a process is alive. Refresh
@@ -1503,5 +1510,9 @@ object YtMusicRepository {
                 .onFailure { if (it is CancellationException) throw it }
                 .onSuccess { Log.d(TAG, "$label ok") }
                 .onFailure { Log.w(TAG, "$label failed: ${it.message}") }
+                // A camada de sobrescritas de metadados, aplicada no ponto por
+                // onde toda leitura passa (ver MetadataOverrides). raw = true
+                // só para o que vai para cache e tem de guardar o cru.
+                .map { if (raw) it else MetadataOverrides.apply(it) }
         }
 }

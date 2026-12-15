@@ -1636,4 +1636,15 @@
     <string name="replay_year_summary_minutes">Minutos ouvidos</string>
     <string name="replay_year_mute">Silenciar a história</string>
     <string name="replay_year_unmute">Ativar o som da história</string>
+    <string name="edit_metadata">Editar informações</string>
+    <string name="metadata_title">Título</string>
+    <string name="metadata_artist">Artista</string>
+    <string name="metadata_artists">Artistas</string>
+    <string name="metadata_cover">Capa</string>
+    <string name="metadata_choose_cover">Escolher imagem</string>
+    <string name="metadata_number">Número da faixa</string>
+    <string name="metadata_number_hint">Vazio usa a posição</string>
+    <string name="metadata_restore">Restaurar</string>
+    <string name="metadata_save">Salvar</string>
+    <string name="metadata_today">Hoje: %1$s</string>
 </resources>

@@ -1473,4 +1473,15 @@
     <string name="create_mix">믹스 만들기</string>
     <string name="album_mix_title">%1$s 믹스</string>
     <string name="album_mix_started">%1$s 믹스를 시작했습니다</string>
+    <string name="edit_metadata">Edit info</string>
+    <string name="metadata_title">Title</string>
+    <string name="metadata_artist">Artist</string>
+    <string name="metadata_artists">Artists</string>
+    <string name="metadata_cover">Cover</string>
+    <string name="metadata_choose_cover">Choose image</string>
+    <string name="metadata_number">Track number</string>
+    <string name="metadata_number_hint">Empty uses the position</string>
+    <string name="metadata_restore">Restore</string>
+    <string name="metadata_save">Save</string>
+    <string name="metadata_today">Now: %1$s</string>
 </resources>

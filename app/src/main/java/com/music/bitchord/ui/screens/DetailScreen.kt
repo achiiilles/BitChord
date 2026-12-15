@@ -6,6 +6,7 @@ import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.LikeStatus
 import android.os.Build
 import com.music.bitchord.R
@@ -581,9 +582,13 @@ fun DetailScreen(
     // wherever a sort put the row. An album grouped off a device's files
     // numbers from its tags where they say, since a release with a track
     // missing must not renumber the rest.
-    val originalTrackNumbers = remember(rawSongs) {
+    val originalTrackNumbers = remember(rawSongs, MetadataOverrides.version) {
         val byTag = rawSongs.useTrackTags()
-        rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
+        rawSongs.withIndex().associate { (i, s) ->
+            s.videoId to (MetadataOverrides.numberFor(s.videoId)
+                ?: (if (byTag) s.trackNumber else null)
+                ?: (i + 1))
+        }
     }
     val isArtist = page.type == BrowseType.ARTIST
     val isCurrentAlbum = page.type == BrowseType.ALBUM &&

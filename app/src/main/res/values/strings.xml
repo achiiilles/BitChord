@@ -1505,4 +1505,15 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+    <string name="edit_metadata">Edit info</string>
+    <string name="metadata_title">Title</string>
+    <string name="metadata_artist">Artist</string>
+    <string name="metadata_artists">Artists</string>
+    <string name="metadata_cover">Cover</string>
+    <string name="metadata_choose_cover">Choose image</string>
+    <string name="metadata_number">Track number</string>
+    <string name="metadata_number_hint">Empty uses the position</string>
+    <string name="metadata_restore">Restore</string>
+    <string name="metadata_save">Save</string>
+    <string name="metadata_today">Now: %1$s</string>
 </resources>

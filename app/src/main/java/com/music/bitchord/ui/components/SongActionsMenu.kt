@@ -188,6 +188,11 @@ fun SongActionsMenu(
     audioVersionMissing: Boolean = false,
     onShare: (() -> Unit)? = null,
     /**
+     * Abre o editor de metadados; o host levanta a folha. Só a página de
+     * álbum passa isto, então fora dela o menu sai idêntico ao de hoje.
+     */
+    onEditMetadata: (() -> Unit)? = null,
+    /**
      * Copies what the app logged while starting this track. Null everywhere
      * except the player, where "this track" means something.
      */
@@ -255,6 +260,7 @@ fun SongActionsMenu(
                 onOpenArtistNamed = onOpenArtistNamed,
                 onShowSongInfo = { showingSongInfo = true },
                 onShare = onShare,
+                onEditMetadata = onEditMetadata,
                 resolvingLinks = resolvingLinks,
             )
             return@rows
@@ -553,6 +559,7 @@ private fun AlbumTrackMenuRows(
     onOpenArtistNamed: ((String, String) -> Unit)? = null,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
+    onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
 ) {
     // Uma colaboração tem duas respostas para "Abrir artista", então a linha
@@ -643,6 +650,7 @@ private fun AlbumTrackMenuRows(
                 onOpenArtist = onOpenArtist,
                 onShowSongInfo = onShowSongInfo,
                 onShare = onShare,
+                onEditMetadata = onEditMetadata,
                 resolvingLinks = resolvingLinks,
             )
         }
@@ -681,6 +689,7 @@ private fun AlbumTrackMenuList(
     onOpenArtist: (String) -> Unit,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
+    onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
 ) {
     var drawnAny = false
@@ -767,6 +776,9 @@ private fun AlbumTrackMenuList(
             }
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
+        onEditMetadata?.let {
+            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), accent = palette.accent, onClick = it)
+        }
         onShare?.let {
             ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
         }

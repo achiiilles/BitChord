@@ -15,6 +15,7 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.model.ArtistRef
@@ -3036,6 +3037,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Update by id — the user may have pushed another page meanwhile.
             // A page showing its downloaded copy takes only a real listing: a
             // failed or empty fetch leaves the downloaded tracks up.
+            // O cabeçalho da página não vem de Song nenhum: a edição de
+            // metadados entra aqui, no ponto em que ele é montado.
+            val albumEdit = MetadataOverrides.albumEdit(browseId)
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId &&
                     (it.songs is UiState.Loading || (onDevice.isNotEmpty() && state is UiState.Success))
@@ -3043,9 +3047,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         songs = state,
                         sections = sections,
-                        thumbnailUrl = artwork ?: it.thumbnailUrl,
-                        title = name ?: it.title,
-                        subtitle = credit ?: it.subtitle,
+                        thumbnailUrl = albumEdit?.cover ?: albumEdit?.originalCover
+                            ?: artwork ?: it.thumbnailUrl,
+                        title = albumEdit?.title ?: albumEdit?.originalTitle ?: (name ?: it.title),
+                        subtitle = albumEdit?.artist ?: (credit ?: it.subtitle),
                         artists = headerArtists ?: it.artists,
                         suggestedSongs = suggested,
                         continuation = more,
@@ -3110,6 +3115,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 more?.let { fillIn(browseId, it, thumbnailUrl ?: artwork) }
             }
         }
+    }
+
+    /**
+     * Reaplica as sobrescritas de metadados na página que já está na pilha,
+     * sem rede: é o que faz uma edição valer na hora, e o desfazer voltar na
+     * hora. O cache da página é invalidado para a próxima visita vir do cru.
+     */
+    fun remapDetail(browseId: String) {
+        val edit = MetadataOverrides.albumEdit(browseId)
+        _detailStack.value = _detailStack.value.map { page ->
+            if (page.browseId != browseId) page else page.copy(
+                title = edit?.title ?: edit?.originalTitle ?: page.title,
+                subtitle = edit?.artist ?: page.subtitle,
+                thumbnailUrl = edit?.cover ?: edit?.originalCover ?: page.thumbnailUrl,
+                songs = (page.songs as? UiState.Success)?.data
+                    ?.let { UiState.Success(MetadataOverrides.songs(it)) } ?: page.songs,
+            )
+        }
+        YtMusicRepository.invalidateBrowsePage(browseId)
     }
 
     /**

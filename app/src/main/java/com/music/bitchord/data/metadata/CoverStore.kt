@@ -1,0 +1,79 @@
+package com.music.bitchord.data.metadata
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+
+/**
+ * A capa editada de um álbum, como arquivo do app: ela tem de sobreviver ao
+ * link do YouTube, então mora em `filesDir/metadata-artwork/`, e o JSON das
+ * sobrescritas guarda só o `file://` dela.
+ *
+ * Mesmos números do [com.music.bitchord.download.MediaTagger]: no máximo
+ * 1000px no lado maior, JPEG 92 — assim a capa editada pesa o mesmo que a
+ * baixada.
+ */
+object CoverStore {
+    private const val COVER_MAX_SIDE = 1000
+    private const val JPEG_QUALITY = 92
+    private const val DIR = "metadata-artwork"
+
+    /** O destino da capa daquele álbum, criando a pasta se preciso. */
+    fun fileFor(context: Context, albumId: String): File {
+        val dir = File(context.filesDir, DIR)
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, sha256(albumId) + ".jpg")
+    }
+
+    /**
+     * Copia [uri] para o arquivo do álbum, reduzida e recomprimida.
+     * Devolve o `file://` dela, ou null se a imagem não puder ser lida.
+     */
+    suspend fun import(context: Context, albumId: String, uri: Uri): String? =
+        withContext(Dispatchers.IO) {
+            val bitmap = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it)
+            } ?: return@withContext null
+            val scaled = scaleDown(bitmap)
+            val dest = fileFor(context, albumId)
+            val part = File(dest.parentFile, dest.name + ".part")
+            try {
+                FileOutputStream(part).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                }
+                if (dest.exists()) dest.delete()
+                if (!part.renameTo(dest)) return@withContext null
+                "file://${dest.absolutePath}"
+            } catch (e: Exception) {
+                part.delete()
+                null
+            }
+        }
+
+    fun delete(context: Context, albumId: String) {
+        fileFor(context, albumId).delete()
+    }
+
+    private fun scaleDown(bitmap: Bitmap): Bitmap {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= COVER_MAX_SIDE) return bitmap
+        val ratio = COVER_MAX_SIDE.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+}

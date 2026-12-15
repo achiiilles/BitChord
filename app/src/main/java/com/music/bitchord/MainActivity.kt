@@ -140,6 +140,9 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.metadata.CoverStore
+import com.music.bitchord.data.metadata.MetadataEditStore
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
@@ -268,6 +271,8 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
+import com.music.bitchord.ui.components.AlbumMetadataEditor
+import com.music.bitchord.ui.components.TrackMetadataEditor
 import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
 import com.music.bitchord.ui.components.captionTone
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
@@ -829,6 +834,10 @@ private fun BitChordApp(
     var browseMenuFromAlbumHeader by remember { mutableStateOf(false) }
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
+    /** O álbum com o editor de metadados aberto, ou null. */
+    var metadataTarget by remember { mutableStateOf<BrowseTarget?>(null) }
+    /** A faixa com o editor de metadados aberto, ou null. */
+    var trackMetadataEdit by remember { mutableStateOf<Song?>(null) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
     var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
@@ -5283,6 +5292,10 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
+                onEditMetadata = {
+                    songActions = null
+                    trackMetadataEdit = song
+                },
                 onCopyLog = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
@@ -5938,6 +5951,10 @@ private fun BitChordApp(
                     browseRenameInSheet = true
                     browseMenuOrigin = null
                 },
+                onEditMetadata = {
+                    browseActions = null
+                    metadataTarget = target
+                },
                 startRenaming = browseRenameInSheet,
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
@@ -6165,6 +6182,70 @@ private fun BitChordApp(
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
                     browseMenuBody(target)
+                }
+            }
+            // O editor de metadados, do ⋮ do álbum, do card ou da faixa: um
+            // formulário e o teclado pedem folha própria, como o rename.
+            metadataTarget?.let { target ->
+                ModalBottomSheet(
+                    onDismissRequest = { metadataTarget = null },
+                    containerColor = MaterialTheme.colorScheme.background,
+                ) {
+                    AlbumMetadataEditor(
+                        browseId = target.browseId.orEmpty(),
+                        initial = MetadataOverrides.albumEdit(target.browseId),
+                        onDismiss = { metadataTarget = null },
+                        onSave = { edit ->
+                            val id = target.browseId
+                            if (id != null) {
+                                val empty = edit.title == null && edit.artist == null && edit.cover == null
+                                if (empty) {
+                                    MetadataEditStore.saveAlbum(id, null)
+                                    CoverStore.delete(context, id)
+                                } else {
+                                    MetadataEditStore.saveAlbum(
+                                        id,
+                                        edit.copy(
+                                            originalTitle = edit.originalTitle ?: target.title,
+                                            originalArtist = edit.originalArtist ?: target.subtitle,
+                                            originalCover = edit.originalCover ?: target.thumbnailUrl,
+                                        ),
+                                    )
+                                }
+                                viewModel.remapDetail(id)
+                            }
+                            metadataTarget = null
+                        },
+                    )
+                }
+            }
+            trackMetadataEdit?.let { song ->
+                ModalBottomSheet(
+                    onDismissRequest = { trackMetadataEdit = null },
+                    containerColor = MaterialTheme.colorScheme.background,
+                ) {
+                    TrackMetadataEditor(
+                        videoId = song.videoId,
+                        initial = MetadataOverrides.trackEdit(song.videoId),
+                        onDismiss = { trackMetadataEdit = null },
+                        onSave = { edit ->
+                            val empty = edit.title == null && edit.artists == null && edit.number == null
+                            if (empty) {
+                                MetadataEditStore.saveTrack(song.videoId, null)
+                            } else {
+                                MetadataEditStore.saveTrack(
+                                    song.videoId,
+                                    edit.copy(
+                                        originalTitle = edit.originalTitle ?: song.title,
+                                        originalArtist = edit.originalArtist ?: song.artist,
+                                        originalNumber = edit.originalNumber ?: song.trackNumber,
+                                    ),
+                                )
+                            }
+                            detail?.browseId?.let { viewModel.remapDetail(it) }
+                            trackMetadataEdit = null
+                        },
+                    )
                 }
             }
             HeldContextMenu(
