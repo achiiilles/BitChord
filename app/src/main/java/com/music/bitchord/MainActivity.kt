@@ -6560,6 +6560,7 @@ private fun BitChordApp(
                 ) {
                     LocalTrackEditor(
                         albumId = albumForLocal.browseId.orEmpty(),
+                        albumTitle = albumForLocal.title,
                         // O fim da lista: 8 faixas do YouTube = 9. Ele pode
                         // digitar qualquer número.
                         position = albumForLocal.songs

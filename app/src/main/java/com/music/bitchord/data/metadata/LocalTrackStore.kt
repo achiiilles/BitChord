@@ -24,6 +24,17 @@ data class LocalTrack(
     val durationText: String? = null,
     val cover: String? = null,
     val addedAt: Long = 0L,
+    /**
+     * O nome do album em que a linha entrou, guardado no dia em que ela
+     * entrou. E o que faz a escuta desta faixa contar para o album (ver
+     * ListeningRecorder.enriched): sem ele a linha local nao tem album
+     * nenhum, porque a faixa em si nao carrega esse dado.
+     *
+     * Fica ao lado do albumId e nao dentro dele: o id diz QUAL album, o
+     * nome diz como ele se chamava. Renomear o album depois nao reescreve
+     * o que ja foi contado, e a tela mostra o nome de agora pela camada.
+     */
+    val albumTitle: String? = null,
 ) {
     /** A linha de crédito que a lista e o player desenham. */
     val artistLine: String get() = artists.joinToString(", ") { it.name }
@@ -107,6 +118,7 @@ object LocalTrackStore {
                 JSONObject().apply {
                     put("id", row.id)
                     put("albumId", row.albumId)
+                    row.albumTitle?.let { put("album", it) }
                     put("uri", row.uri)
                     row.path?.let { put("path", it) }
                     put("title", row.title)
@@ -148,6 +160,7 @@ object LocalTrackStore {
                 LocalTrack(
                     id = o.getString("id"),
                     albumId = o.getString("albumId"),
+                    albumTitle = o.optString("album").takeIf { it.isNotBlank() },
                     uri = o.getString("uri"),
                     path = o.optString("path").takeIf { it.isNotBlank() },
                     title = o.optString("title"),

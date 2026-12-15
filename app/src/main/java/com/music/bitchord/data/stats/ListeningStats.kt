@@ -2,6 +2,8 @@ package com.music.bitchord.data.stats
 
 import android.content.Context
 import android.util.Log
+import com.music.bitchord.data.metadata.AlbumEdit
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +107,8 @@ object ListeningStats {
         val period: ReplayPeriod,
         val version: Long,
         val facts: Int,
+        /** A edicao de metadados que valia quando ele foi montado. */
+        val camada: Int,
         val day: LocalDate,
         val summary: ReplaySummary,
     )
@@ -332,7 +336,8 @@ object ListeningStats {
         // Library tab asks for this, so it is asked often and usually for an
         // answer that has not changed.
         cached?.takeIf {
-            it.period == period && it.version == version && it.facts == facts && it.day == today
+            it.period == period && it.version == version && it.facts == facts &&
+                it.camada == MetadataOverrides.version && it.day == today
         }?.let { return@withContext it.summary }
 
         val merged = MergedBucket()
@@ -359,7 +364,7 @@ object ListeningStats {
             }
         }
         merged.toSummary(period, today).also {
-            cached = Cached(period, version, facts, today, it)
+            cached = Cached(period, version, facts, MetadataOverrides.version, today, it)
         }
     }
 
@@ -693,38 +698,12 @@ object ListeningStats {
                         .thenByDescending { it.second.second })
                     .map { (entry, msPlays) ->
                         val (ms, plays) = msPlays
-                        RankedSong(
-                            song = Song(
-                                videoId = entry.id,
-                                title = entry.title,
-                                artist = entry.artist,
-                                thumbnailUrl = entry.art,
-                                artistId = entry.artistId,
-                                albumId = entry.albumId,
-                                albumName = entry.album,
-                            ),
-                            ms = ms,
-                            plays = plays,
-                        )
+                        RankedSong(song = editedSong(entry), ms = ms, plays = plays)
                     }
             } else {
                 tracks.values
                     .sortedWith(compareByDescending<TrackEntry> { it.ms }.thenByDescending { it.plays })
-                    .map {
-                        RankedSong(
-                            song = Song(
-                                videoId = it.id,
-                                title = it.title,
-                                artist = it.artist,
-                                thumbnailUrl = it.art,
-                                artistId = it.artistId,
-                                albumId = it.albumId,
-                                albumName = it.album,
-                            ),
-                            ms = it.ms,
-                            plays = it.plays,
-                        )
-                    }
+                    .map { RankedSong(song = editedSong(it), ms = it.ms, plays = it.plays) }
             }
 
             // The artist's own picture and page where one has been found, and
@@ -768,7 +747,7 @@ object ListeningStats {
             }
 
             val releases = foldAlbumsByTitle(albums.values)
-            val rankedAlbums = if (weekRange != null) {
+            val albumRows = if (weekRange != null) {
                 releases
                     .mapNotNull { entry ->
                         val (ms, plays) = entry.weekRange(weekRange)
@@ -785,6 +764,7 @@ object ListeningStats {
                     .sortedWith(compareByDescending<NameEntry> { it.ms }.thenByDescending { it.plays })
                     .map { RankedEntry(it.name, it.sub, it.art, it.id, it.ms, it.plays) }
             }
+            val rankedAlbums = editedAlbumRows(albumRows)
 
             // Genres are derived rather than stored — see [ArtistFacts]. An
             // artist with no tag yet simply doesn't vote, which is why this can
@@ -907,6 +887,84 @@ object ListeningStats {
                 }
             }
         return folded.values.toList()
+    }
+
+    /**
+     * A faixa de uma linha do Replay, com a edicao dela por cima.
+     *
+     * O mes guarda o que o Song dizia no tique em que tocou — titulo,
+     * artista, capa e album daquele dia —, e isso nao pode ser reescrito: e
+     * o que faz a escuta de ontem continuar contando para o album de ontem.
+     * O que a tela mostra e outra pergunta, e a resposta e a camada de
+     * agora, aplicada aqui para a pagina, o story, o cartao da Biblioteca, o
+     * poster e a fila sairem todos do mesmo lugar. Uma edicao desfeita volta
+     * ao original sozinha, porque nada foi gravado.
+     */
+    private fun editedSong(entry: TrackEntry): Song = MetadataOverrides.song(
+        Song(
+            videoId = entry.id,
+            title = entry.title,
+            artist = entry.artist,
+            thumbnailUrl = entry.art,
+            artistId = entry.artistId,
+            albumId = entry.albumId,
+            albumName = entry.album,
+        ),
+        albumId = entry.albumId,
+    )
+
+    /**
+     * As linhas do album com a edicao dele por cima, refundidas pelo nome que
+     * vao mostrar.
+     *
+     * Os meses escritos antes de uma renomeacao guardam o nome antigo e os
+     * posteriores o novo. Aplicar a camada resolve a exibicao; a fusao
+     * resolve o resto — duas linhas com o mesmo titulo sao duas chaves
+     * iguais na lista, e chave repetida derruba a pagina inteira. Um album
+     * sem id (uma pasta do celular) e o caso em que as duas coisas acontecem
+     * juntas.
+     */
+    private fun editedAlbumRows(rows: List<RankedEntry>): List<RankedEntry> {
+        if (MetadataOverrides.snapshot.albums.isEmpty()) return rows
+        val folded = LinkedHashMap<String, RankedEntry>()
+        rows.forEach { row ->
+            val edit = MetadataOverrides.albumEdit(row.browseId)
+            val title = edit?.title ?: edit?.originalTitle ?: row.title
+            val subtitle = edit?.let { albumCredit(row.subtitle, it) } ?: row.subtitle
+            val shown = row.copy(
+                title = title,
+                subtitle = subtitle,
+                artworkUrl = edit?.cover ?: edit?.originalCover ?: row.artworkUrl,
+            )
+            val key = albumKey(title, subtitle.orEmpty())
+            val existing = folded[key]
+            folded[key] = if (existing == null) {
+                shown
+            } else {
+                existing.copy(
+                    ms = existing.ms + shown.ms,
+                    plays = existing.plays + shown.plays,
+                    artworkUrl = existing.artworkUrl ?: shown.artworkUrl,
+                    browseId = existing.browseId ?: shown.browseId,
+                )
+            }
+        }
+        return folded.values
+            .sortedWith(compareByDescending<RankedEntry> { it.ms }.thenByDescending { it.plays })
+    }
+
+    /**
+     * O credito de um album com o artista editado por cima. Numa linha do
+     * album o subtitulo e so o nome do artista, entao e uma comparacao
+     * direta; o credito composto de um card ("Artista · Album · 2024") tem a
+     * sua dentro de MetadataOverrides e nao passa por aqui.
+     */
+    private fun albumCredit(subtitle: String?, edit: AlbumEdit): String? {
+        val old = edit.originalArtist ?: return subtitle
+        val new = edit.artist ?: old
+        if (new == old) return subtitle
+        val text = subtitle ?: return subtitle
+        return if (text.trim() == old) new else text
     }
 
     /** @see albumKey */

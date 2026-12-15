@@ -1389,6 +1389,7 @@ private fun Int.clampPosition(): Int = coerceIn(1, 999)
 @Composable
 fun LocalTrackEditor(
     albumId: String,
+    albumTitle: String? = null,
     position: Int,
     uri: Uri,
     onDismiss: () -> Unit,
@@ -1442,6 +1443,7 @@ fun LocalTrackEditor(
                     LocalTrack(
                         id = id,
                         albumId = albumId,
+                        albumTitle = albumTitle,
                         uri = uri.toString(),
                         path = null,
                         title = title.trim(),

@@ -1,6 +1,7 @@
 package com.music.bitchord.data.stats
 
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import kotlinx.coroutines.CoroutineScope
@@ -143,6 +144,20 @@ object ListeningRecorder {
      * network call would be a few seconds missing from everything.
      */
     private fun enriched(song: Song): Song {
+        // Uma linha de arquivo do celular nao traz album no Song (ver
+        // LocalTrackRows.LocalTrack.toSong). O album dela e o do registro:
+        // o id e o nome de agora, lidos a cada tique, para a faixa contar
+        // sempre no album em que ela esta hoje. Movida de album, o mes novo
+        // conta no novo e os meses antigos continuam com o antigo — cada
+        // tique grava o album daquele dia.
+        if (song.localUri != null) {
+            val row = LocalTrackStore.find(song.videoId) ?: return song
+            if (song.albumName != null && song.albumId != null) return song
+            return song.copy(
+                albumId = song.albumId ?: row.albumId,
+                albumName = song.albumName ?: row.albumTitle,
+            )
+        }
         extras[song.videoId]?.let { extra ->
             return song.copy(
                 artistId = song.artistId ?: extra.artistId,

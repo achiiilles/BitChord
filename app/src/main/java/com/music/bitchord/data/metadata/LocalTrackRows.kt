@@ -33,6 +33,18 @@ object LocalTrackRows {
     fun withRows(albumId: String, songs: List<Song>): List<Song> {
         val rows = LocalTrackStore.forAlbum(albumId)
         if (rows.isEmpty()) return songs
+        // Uma linha registrada antes deste campo existir nao tem nome de
+        // album, e sem nome ela nao conta para album nenhum (ver
+        // ListeningRecorder.enriched). O nome esta nos irmaos do YouTube
+        // desta mesma lista, e este e o unico ponto que tem os dois em maos.
+        // Escreve uma vez por linha e some: com o nome preenchido, o filtro
+        // nao acha mais nada.
+        val albumTitle = songs.firstNotNullOfOrNull { it.albumName }
+        if (albumTitle != null) {
+            rows.filter { it.albumTitle == null }.forEach { row ->
+                LocalTrackStore.save(row.copy(albumTitle = albumTitle))
+            }
+        }
         val out = songs.filterNot { isLocal(it.videoId) }.toMutableList()
         rows.sortedBy { it.number }.forEach { row ->
             out.add((row.number - 1).coerceIn(0, out.size), row.toSong())
