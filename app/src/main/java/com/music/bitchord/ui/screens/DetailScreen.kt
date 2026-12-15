@@ -1088,6 +1088,10 @@ fun DetailScreen(
                             trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
                             reserveAlbumTrackStarSpace = numbered,
                             trackLiked = likeOverrides[song.videoId] == LikeStatus.LIKE,
+                            // Só na tracklist do álbum o nome do artista no
+                            // subtítulo abre o artista; nas outras páginas
+                            // takeIf devolve null e a linha é a de hoje.
+                            onArtistClick = onArtistClick.takeIf { numbered },
                             onClick = {
                                 onSongClick(queue, position)
                             },

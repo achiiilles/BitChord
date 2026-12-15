@@ -9,6 +9,7 @@ import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.isExactArtistMatch
 import com.music.bitchord.data.model.normalizedArtistName
 import com.music.bitchord.data.model.ArtistPage
+import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
@@ -738,6 +739,17 @@ object YtMusicRepository {
             .map { it.item }
             .firstOrNull { it.type == BrowseType.ARTIST && isExactArtistMatch(it.title, name) }
             ?.browseId
+    }
+
+    /** As linhas de artista da busca: nome, foto e o id da página. */
+    suspend fun searchArtists(query: String): Result<List<BrowseItem>> = call("artistSearch:$query") {
+        if (query.isBlank()) return@call emptyList()
+        val rows = InnertubeParser.parseSearchPage(Innertube.search(query, SearchFilter.ARTISTS.params)).rows
+            .filterIsInstance<SearchResult.Browse>()
+            .map { it.item }
+        rows.filter { it.type == BrowseType.ARTIST && it.browseId.isNotBlank() }
+            .distinctBy { it.browseId }
+            .take(8)
     }
 
     /**

@@ -404,6 +404,11 @@ fun SongRow(
     trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
     /**
+     * Toque no nome do artista dentro do subtítulo. Só a tracklist do álbum
+     * passa isto; nas outras listas é null e o subtítulo é o texto de hoje.
+     */
+    onArtistClick: ((browseId: String, name: String) -> Unit)? = null,
+    /**
      * A control of the page's own, drawn just ahead of the ⋮ — the Cached
      * songs folder's per-track download button. Null on every other list.
      */
@@ -508,6 +513,7 @@ fun SongRowPreview(
         reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
         trackLiked = trackLiked,
         trackTitleColor = trackTitleColor,
+        onArtistClick = onArtistClick,
         trailing = null,
         preview = true,
     )
@@ -728,6 +734,8 @@ private fun SongRowContent(
     reserveAlbumTrackStarSpace: Boolean = false,
     trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
+    /** Toque no nome do artista dentro do subtítulo; null nas outras listas. */
+    onArtistClick: ((browseId: String, name: String) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     /**
      * Desenha a linha como a placa de um card levantado: sem o gutter da
@@ -995,15 +1003,81 @@ private fun SongRowContent(
                             append(subtitle)
                         }
                     }
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = trackSubtitleFontWeight,
-                        color = subtitleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (artistLineChrome) artistChromeModifier else Modifier,
-                    )
+                    val clickableArtists = onArtistClick != null &&
+                        song.artists.any { !it.browseId.isNullOrBlank() }
+                    if (clickableArtists) {
+                        // O nome do artista vira alvo de toque, um a um: o
+                        // toque de dentro ganha do de fora, então tocar no
+                        // nome abre o artista em vez de tocar a faixa. Nome
+                        // sem id fica texto puro, como no menu.
+                        val suffix = if (subtitle.startsWith(song.artist)) {
+                            subtitle.removePrefix(song.artist)
+                        } else {
+                            ""
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (artistLineChrome) artistChromeModifier else Modifier,
+                        ) {
+                            if (subtitlePrefix.isNotEmpty()) {
+                                Text(
+                                    text = subtitlePrefix,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = trackSubtitleFontWeight,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            song.artists.forEachIndexed { index, artist ->
+                                if (index > 0) {
+                                    Text(
+                                        text = ", ",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = trackSubtitleFontWeight,
+                                        color = subtitleColor,
+                                        maxLines = 1,
+                                    )
+                                }
+                                val id = artist.browseId
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = trackSubtitleFontWeight,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (id != null) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onArtistClick?.invoke(id, artist.name) }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                            }
+                            if (suffix.isNotEmpty()) {
+                                Text(
+                                    text = suffix,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = trackSubtitleFontWeight,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = trackSubtitleFontWeight,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (artistLineChrome) artistChromeModifier else Modifier,
+                        )
+                    }
                 }
             }
         }
