@@ -919,6 +919,20 @@ private fun BitChordApp(
     val topDetail = detailStack.lastOrNull()
     /** The release page on screen, or null when a route or a tab is. */
     val detail = topDetail?.takeIf { visibleEntry == null }
+    /**
+     * O editor de metadados só destrava com o álbum na biblioteca dele.
+     *
+     * [DetailPage.library] é a resposta do YouTube: null quer dizer que ainda
+     * não chegou, e enquanto não chega nada destrava. O toggle da página já
+     * reescreve esse campo sem recarregar ([setSavedOnPage]), então salvar o
+     * álbum acende a linha na hora.
+     *
+     * Um grupo do celular (local:group:album:…) não tem biblioteca a que
+     * pertencer: os arquivos dele já são o que ele adicionou, e por isso
+     * contam como salvos.
+     */
+    val albumInLibrary = detail?.library?.saved == true ||
+        detail?.browseId?.let { LocalGroups.typeOf(it) } == BrowseType.ALBUM
     // The reorder list lives on its playlist's page; leaving that page by any
     // route — Back, a tab, another page over it — puts the list away with it.
     LaunchedEffect(detail?.browseId) {
@@ -5464,9 +5478,15 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
-                onEditMetadata = {
-                    songActions = null
-                    trackMetadataEdit = song
+                // A faixa herda o portão do álbum: nenhuma linha desta página
+                // edita antes de o álbum estar na biblioteca.
+                onEditMetadata = if (albumInLibrary) {
+                    {
+                        songActions = null
+                        trackMetadataEdit = song
+                    }
+                } else {
+                    null
                 },
                 onWriteFileTags = if (
                     !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM &&
@@ -6168,9 +6188,19 @@ private fun BitChordApp(
                     browseRenameInSheet = true
                     browseMenuOrigin = null
                 },
-                onEditMetadata = {
-                    browseActions = null
-                    metadataTarget = target
+                // Sem [albumInLibrary] a linha não existe. O browseId igual ao
+                // da página é o que impede o card de OUTRO álbum, numa seção da
+                // própria página, de oferecer o editor de um álbum cujo estado
+                // ninguém perguntou.
+                onEditMetadata = if (
+                    albumInLibrary && target.browseId == detail?.browseId
+                ) {
+                    {
+                        browseActions = null
+                        metadataTarget = target
+                    }
+                } else {
+                    null
                 },
                 onAddLocalTrack = if (target.browseId != null && target.type == BrowseType.ALBUM) {
                     {
