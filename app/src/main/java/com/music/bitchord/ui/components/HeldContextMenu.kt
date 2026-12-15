@@ -189,6 +189,11 @@ fun <T : Any> HeldContextMenu(
     // A saída da página de álbum: o card da capa e a faixa da tracklist, as
     // duas cópias que pousam no item. Fora da página de álbum nada muda.
     val albumExit = albumPageBackground != null && (coverOnly || isPillRow)
+    // A faixa da tracklist da pagina de album sobe SEM placa em volta: o que
+    // sobe e a linha, no tamanho da linha. So nesse caso (album e linha), e
+    // em nenhum outro: as mesmas linhas na Inicio, na biblioteca, na busca e
+    // na fila continuam com a placa de hoje, e o card da capa tambem.
+    val pillLands = albumExit && isPillRow
     // A vez passando da cópia para a origem: 1 é a cópia na tela com a origem
     // fora dela, 0 é o item já entregue à página. Separado do movimento de
     // propósito: a troca só pode acontecer com as duas no mesmo tamanho e no
@@ -458,7 +463,7 @@ fun <T : Any> HeldContextMenu(
             Box(
                 Modifier
                     .then(
-                        if (coverOnly || reduceMotion) {
+                        if (coverOnly || reduceMotion || pillLands) {
                             Modifier
                         } else {
                             Modifier.shadow(20.dp, cardShape, clip = false)
@@ -472,7 +477,13 @@ fun <T : Any> HeldContextMenu(
                             Modifier
                                 .clip(cardShape)
                                 .background(cardPlate)
-                                .border(cardHairlineWidth, cardHairline, cardShape)
+                                .then(
+                                    if (pillLands) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(cardHairlineWidth, cardHairline, cardShape)
+                                    },
+                                )
                         },
                     )
                     .then(
@@ -486,7 +497,11 @@ fun <T : Any> HeldContextMenu(
                         if (coverOnly) {
                             Modifier
                         } else {
-                            Modifier.padding(if (isPillRow) pillPlatePadding else platePadding)
+                            Modifier.padding(
+                                if (pillLands) 0.dp
+                                else if (isPillRow) pillPlatePadding
+                                else platePadding,
+                            )
                         },
                     ),
             ) {
@@ -573,6 +588,10 @@ fun <T : Any> HeldContextMenu(
         // uma linha de 44dp fazem a placa parecer um cartão, e numa faixa com
         // artista o efeito dobra.
         val pad = (if (isPillRow) pillPlatePadding else platePadding).roundToPx()
+        // `pad` e a folga do CONTEUDO (a mesma da pagina) e e ele que posiciona
+        // o painel; `platePad` e a folga da PLACA, e na faixa que pousa ela e
+        // zero: com 3dp em volta o que desce e uma placa 6dp maior que a linha.
+        val platePad = if (pillLands) 0 else pad
         // The bottom edge gets extra room — on tall items only: a video
         // card's caption lines can run a few pixels past the bounds its
         // thumbnail reported, and a plate ending exactly there slices
@@ -588,7 +607,7 @@ fun <T : Any> HeldContextMenu(
         ) {
             pad + 10.dp.roundToPx()
         } else {
-            pad
+            platePad
         }
         val top = insets.getTop(this) + 8.dp.roundToPx()
         val bottom = (
@@ -611,7 +630,7 @@ fun <T : Any> HeldContextMenu(
         // na placa: quem cresce é ele inteiro, na escala do levantamento
         // (liftScale abaixo). É o que permite ele voltar ao tamanho da origem
         // com o texto no tamanho do texto da página.
-        val plateW = (itemBounds.width.roundToInt() + if (coverOnly) 0 else pad * 2)
+        val plateW = (itemBounds.width.roundToInt() + if (coverOnly) 0 else platePad * 2)
             .coerceAtLeast(1)
         val card = if (coverOnly) {
             measurables[1].measure(
@@ -622,7 +641,7 @@ fun <T : Any> HeldContextMenu(
                 ),
             )
         } else {
-            val plateH = (itemBounds.height.roundToInt() + pad + padBottom).coerceAtLeast(1)
+            val plateH = (itemBounds.height.roundToInt() + platePad + padBottom).coerceAtLeast(1)
             measurables[1].measure(Constraints.fixed(plateW, plateH))
         }
         val plateH = card.height
@@ -701,7 +720,9 @@ fun <T : Any> HeldContextMenu(
         // (coverOnly) é o único sem placa: sem pad de cada lado, não há nada
         // a compensar, e o menu cai no mesmo x da imagem. Nos outros, o pad
         // entra já multiplicado pela escala do levantamento, como na tela.
-        val contentInset = if (coverOnly) 0 else (pad * liftScale).roundToInt()
+        // Com a placa do tamanho da linha, a folga que compensava os 3dp da
+        // placa sai junto: sem isto o painel andaria 3dp para dentro.
+        val contentInset = if (coverOnly || pillLands) 0 else (pad * liftScale).roundToInt()
         val menuX = (
             if (alignEnd) visualLeft + visualW - contentInset - menuWidth
             else visualLeft + contentInset
