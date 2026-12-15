@@ -317,7 +317,7 @@ fun BrowseActionsMenu(
                 }
                 if (onEditMetadata != null) {
                     IosMenuSeparator()
-                    ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), onClick = onEditMetadata)
+                    ActionRow(SfIcons.Pencil, stringResource(R.string.edit_album), onClick = onEditMetadata)
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {
@@ -513,7 +513,7 @@ fun BrowseActionsMenu(
             // Só álbum tem metadados para editar: sem este gate a linha
             // apareceria em playlist e artista.
             if (onEditMetadata != null && target.type == BrowseType.ALBUM) {
-                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), onClick = onEditMetadata)
+                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_album), onClick = onEditMetadata)
             }
             if (onRename != null) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {

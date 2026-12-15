@@ -777,7 +777,7 @@ private fun AlbumTrackMenuList(
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
         onEditMetadata?.let {
-            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_metadata), accent = palette.accent, onClick = it)
+            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
         }
         onShare?.let {
             ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)

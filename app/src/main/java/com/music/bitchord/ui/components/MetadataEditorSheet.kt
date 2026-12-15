@@ -105,6 +105,7 @@ fun AlbumMetadataEditor(
             }
         },
         saveEnabled = !saving,
+        showRestore = initial != null,
     ) {
         MetadataField(stringResource(R.string.metadata_title), title, { title = it })
         initial?.originalTitle?.let { MetadataOriginal(it) }
@@ -185,6 +186,7 @@ fun TrackMetadataEditor(
                 ),
             )
         },
+        showRestore = initial != null,
     ) {
         MetadataField(stringResource(R.string.metadata_title), title, { title = it })
         initial?.originalTitle?.let { MetadataOriginal(it) }
@@ -216,6 +218,8 @@ private fun MetadataEditorFrame(
     onRestore: () -> Unit,
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
+    /** "Restaurar" só existe quando há uma versão sua para apagar. */
+    showRestore: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -259,13 +263,15 @@ private fun MetadataEditorFrame(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = {
-                    focusManager.clearFocus()
-                    onRestore()
-                },
-            ) {
-                Text(stringResource(R.string.metadata_restore))
+            if (showRestore) {
+                TextButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onRestore()
+                    },
+                ) {
+                    Text(stringResource(R.string.metadata_restore))
+                }
             }
             Button(
                 onClick = {

@@ -1647,4 +1647,6 @@
     <string name="metadata_restore">Restaurar</string>
     <string name="metadata_save">Salvar</string>
     <string name="metadata_today">Hoje: %1$s</string>
+    <string name="edit_tags">Editar tags</string>
+    <string name="edit_album">Editar álbum</string>
 </resources>
