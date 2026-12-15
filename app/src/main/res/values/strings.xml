@@ -1335,6 +1335,14 @@
     <string name="song_info_unavailable">Not available</string>
     <string name="song_info_error">Some information could not be loaded.</string>
     <string name="song_info_retry">Retry</string>
+    <string name="song_info_release">Release</string>
+    <string name="song_info_audio">Audio</string>
+    <string name="song_info_file">File</string>
+    <string name="song_info_credits">Credits</string>
+    <string name="song_info_duration">Duration</string>
+    <string name="song_info_format">Format</string>
+    <string name="song_info_size">Size</string>
+    <string name="song_info_file_name">File name</string>
     <!-- Settings: BitChord for Wear OS -->
     <string name="wear_os_section">BitChord for Wear OS</string>
     <string name="wear_os_page_title">Wear OS</string>
@@ -1539,7 +1547,7 @@
     <string name="metadata_section">Metadata</string>
     <string name="metadata_lyrics_section">Lyrics</string>
     <string name="metadata_advanced">Advanced</string>
-    <string name="metadata_advanced_hint">Stored with the item. Nothing in BitChord shows these fields yet.</string>
+    <string name="metadata_advanced_hint">Kept with the item. The song info page shows genre, composer, ISRC, label and copyright; UPC and comment are only stored.</string>
     <string name="metadata_fill_original">Fill from the original</string>
     <string name="metadata_fill_original_hint">Brings back the title, artists, year and cover as YouTube gave them. Saves nothing: check and tap Save.</string>
     <string name="metadata_fill_original_do">Fill</string>

@@ -1282,6 +1282,14 @@
     <string name="song_info_unavailable">정보 없음</string>
     <string name="song_info_error">일부 정보를 불러오지 못했습니다.</string>
     <string name="song_info_retry">재시도</string>
+    <string name="song_info_release">Release</string>
+    <string name="song_info_audio">Audio</string>
+    <string name="song_info_file">File</string>
+    <string name="song_info_credits">Credits</string>
+    <string name="song_info_duration">Duration</string>
+    <string name="song_info_format">Format</string>
+    <string name="song_info_size">Size</string>
+    <string name="song_info_file_name">File name</string>
     <string name="find_your_mood">분위기 찾기</string>
     <string name="no_audio_version">이 동영상의 오디오 버전을 찾을 수 없습니다</string>
     <string name="no_video_version">이 노래의 동영상 버전을 찾을 수 없습니다</string>

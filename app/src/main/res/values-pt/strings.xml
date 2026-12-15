@@ -1424,6 +1424,14 @@
     <string name="song_info_unavailable">Não disponível</string>
     <string name="song_info_error">Não foi possível carregar algumas informações.</string>
     <string name="song_info_retry">Tentar novamente</string>
+    <string name="song_info_release">Lançamento</string>
+    <string name="song_info_audio">Áudio</string>
+    <string name="song_info_file">Arquivo</string>
+    <string name="song_info_credits">Créditos</string>
+    <string name="song_info_duration">Duração</string>
+    <string name="song_info_format">Formato</string>
+    <string name="song_info_size">Tamanho</string>
+    <string name="song_info_file_name">Nome do arquivo</string>
     <string name="no_audio_version">No audio version found for this video</string>
     <string name="no_video_version">No video version found for this song</string>
     <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
@@ -1670,7 +1678,7 @@
     <string name="metadata_section">Metadados</string>
     <string name="metadata_lyrics_section">Letras</string>
     <string name="metadata_advanced">Avançado</string>
-    <string name="metadata_advanced_hint">Guardados junto com o item. Nada no BitChord mostra estes campos ainda.</string>
+    <string name="metadata_advanced_hint">Guardados junto com o item. A página de informações da faixa mostra gênero, compositor, ISRC, gravadora e direitos; UPC e comentário continuam só guardados.</string>
     <string name="metadata_fill_original">Preencher com o original</string>
     <string name="metadata_fill_original_hint">Traz de volta título, artistas, ano e capa como o YouTube entregou. Não salva nada: confira e toque em Salvar.</string>
     <string name="metadata_fill_original_do">Preencher</string>

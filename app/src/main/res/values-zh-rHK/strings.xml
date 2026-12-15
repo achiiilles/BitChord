@@ -1371,6 +1371,14 @@
     <string name="song_info_unavailable">暫無資訊</string>
     <string name="song_info_error">部分資訊無法載入。</string>
     <string name="song_info_retry">重試</string>
+    <string name="song_info_release">Release</string>
+    <string name="song_info_audio">Audio</string>
+    <string name="song_info_file">File</string>
+    <string name="song_info_credits">Credits</string>
+    <string name="song_info_duration">Duration</string>
+    <string name="song_info_format">Format</string>
+    <string name="song_info_size">Size</string>
+    <string name="song_info_file_name">File name</string>
     <string name="wear_os_section">適用於 Wear OS 的 BitChord</string>
     <string name="wear_os_page_title">Wear OS</string>
     <string name="wear_os_your_watches">你的手錶</string>

@@ -282,7 +282,10 @@ import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
-import com.music.bitchord.ui.components.TrackMetadataEditor
+import com.music.bitchord.ui.components.TrackEditDraft
+import com.music.bitchord.ui.components.TrackEditorPage
+import com.music.bitchord.ui.components.trackEditDraftOf
+import com.music.bitchord.ui.screens.TrackInfoScreen
 import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
 import com.music.bitchord.ui.components.captionTone
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
@@ -848,6 +851,9 @@ private fun BitChordApp(
     /** A pergunta "quer descartar?" da página de informações, e se ela já rolou. */
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
+    var trackInfoListScrolled by remember { mutableStateOf(false) }
+    var trackInfoCircleProgress by remember { mutableStateOf(0f) }
+    var trackEditDiscardAsk by remember { mutableStateOf(false) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
     var localTrackFile by remember { mutableStateOf<Uri?>(null) }
@@ -855,8 +861,6 @@ private fun BitChordApp(
     var localTrackReplace by remember { mutableStateOf<LocalTrack?>(null) }
     /** True quando o arquivo vai para a linha já registrada. */
     var replacingLocal by remember { mutableStateOf(false) }
-    /** A faixa com o editor de metadados aberto, ou null. */
-    var trackMetadataEdit by remember { mutableStateOf<Song?>(null) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
     var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
@@ -2821,7 +2825,11 @@ private fun BitChordApp(
     val detailPalette = rememberArtworkPalette(
         imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
         keyColors = detailApple?.keyColors(),
-        albumPage = (route == null || route is AppRoute.AlbumInfo) &&
+        // A página de informações da faixa é a página de álbum continuada: a
+        // mesma cor de fundo, tirada da mesma capa.
+        albumPage = (
+            route == null || route is AppRoute.AlbumInfo || route is AppRoute.TrackInfo
+            ) &&
             detailActiveShelf == null &&
             topDetail?.type == BrowseType.ALBUM,
     )
@@ -2836,6 +2844,33 @@ private fun BitChordApp(
             page = albumInfoPage,
             songs = (albumInfoPage.songs as? UiState.Success)?.data.orEmpty(),
         )
+    } else {
+        null
+    }
+
+    // As duas rotas da faixa: a página de informações e o editor. As duas leem a
+    // faixa e o álbum da página que está embaixo delas, na mesma pilha.
+    val trackRoute = navigator.visibleEntry()?.route
+    val trackVideoId = when (trackRoute) {
+        is AppRoute.TrackInfo -> trackRoute.videoId
+        is AppRoute.TrackEditor -> trackRoute.videoId
+        else -> null
+    }
+    val trackAlbumPage = trackVideoId?.let { id ->
+        detailStack.lastOrNull()?.takeIf { page ->
+            (page.songs as? UiState.Success)?.data?.any { it.videoId == id } == true
+        }
+    }
+    val trackSong = trackVideoId?.let { id ->
+        (trackAlbumPage?.songs as? UiState.Success)?.data?.firstOrNull { it.videoId == id }
+    }
+    // O mesmo portão da página de álbum: sem o álbum na biblioteca, nada de lápis.
+    val trackCanEdit = trackAlbumPage?.let { page ->
+        page.library?.saved == true || LocalGroups.typeOf(page.browseId) == BrowseType.ALBUM
+    } == true
+    val trackInfoOpen = trackRoute is AppRoute.TrackInfo
+    val trackEditDraft = if (trackRoute is AppRoute.TrackEditor && trackSong != null) {
+        trackEditDraftOf(trackSong)
     } else {
         null
     }
@@ -3284,10 +3319,71 @@ private fun BitChordApp(
             }
         }
     }
+    // O check do topo do editor da faixa: grava o rascunho e sai.
+    val saveTrackEdit: (TrackEditDraft) -> Unit = { draft ->
+        if (!draft.saving) {
+            draft.saving = true
+            scope.launch {
+                val imported = draft.picked?.let { uri ->
+                    CoverStore.importTrack(context, draft.videoId, uri, draft.maxSide)
+                }
+                val edit = draft.toEdit(imported)
+                val empty = edit.title == null && edit.artists == null &&
+                    edit.number == null && edit.cover == null && edit.explicit == null &&
+                    edit.lyrics == null && edit.extras == null
+                if (empty) {
+                    MetadataEditStore.saveTrack(draft.videoId, null)
+                    CoverStore.deleteTrack(context, draft.videoId)
+                } else {
+                    MetadataEditStore.saveTrack(
+                        draft.videoId,
+                        edit.copy(
+                            originalTitle = edit.originalTitle ?: draft.originalTitle,
+                            originalArtist = edit.originalArtist ?: draft.originalArtist,
+                            originalArtists = edit.originalArtists
+                                ?: draft.originalArtists.takeIf { it.isNotEmpty() },
+                            originalNumber = edit.originalNumber ?: draft.originalNumber,
+                            // Só quando a capa foi trocada: sem isto, um Salvar de
+                            // título guardaria a capa do álbum como "original" da
+                            // faixa e ela ficaria presa à capa de hoje.
+                            originalCover = if (edit.cover != null) {
+                                edit.originalCover ?: draft.originalCover
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                }
+                trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
+                viewModel.remapShelves()
+                draft.saving = false
+                trackEditDiscardAsk = false
+                navigator.pop()
+            }
+        }
+    }
+    // O "Restaurar" do pé: apaga a edição inteira da faixa e a capa importada.
+    val restoreTrackEdit: (TrackEditDraft) -> Unit = { draft ->
+        if (!draft.saving) {
+            draft.saving = true
+            scope.launch {
+                MetadataEditStore.saveTrack(draft.videoId, null)
+                CoverStore.deleteTrack(context, draft.videoId)
+                trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
+                viewModel.remapShelves()
+                draft.saving = false
+                trackEditDiscardAsk = false
+                navigator.pop()
+            }
+        }
+    }
     val goBack: () -> Unit = {
         if (albumInfoDraft?.dirty == true) {
             // Sair pela seta/gesto com edição feita pergunta antes.
             albumInfoDiscardAsk = true
+        } else if (trackEditDraft?.dirty == true) {
+            // A mesma regra no editor da faixa.
+            trackEditDiscardAsk = true
         } else if (!navigator.pop() && !viewModel.closeMoodGenre()) {
             selectedTab = TAB_HOME
         }
@@ -3635,6 +3731,62 @@ private fun BitChordApp(
                                     listState = infoState,
                                     contentPadding = listPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
+                                )
+                            }
+                        } else if (pageRoute is AppRoute.TrackInfo) {
+                            val song = trackSong
+                            if (song == null) {
+                                // Sem a faixa na página de baixo não há o que
+                                // mostrar: volta para o álbum.
+                                LaunchedEffect(pageRoute) { navigator.pop() }
+                            } else {
+                                val infoState = remember(key) { LazyListState() }
+                                // O círculo atrás da seta: o mesmo número da
+                                // página de álbum, lendo a lista desta página.
+                                val density = LocalDensity.current
+                                val fadeStart = with(density) {
+                                    ALBUM_CIRCLE_FADE_START.toPx()
+                                }
+                                val fadeEnd = with(density) {
+                                    ALBUM_CIRCLE_FADE_END.toPx()
+                                }
+                                trackInfoListScrolled =
+                                    infoState.firstVisibleItemIndex > 0 ||
+                                        infoState.firstVisibleItemScrollOffset > 0
+                                trackInfoCircleProgress =
+                                    if (infoState.firstVisibleItemIndex > 0) {
+                                        1f
+                                    } else {
+                                        ((infoState.firstVisibleItemScrollOffset - fadeStart) /
+                                            (fadeEnd - fadeStart)).coerceIn(0f, 1f)
+                                    }
+                                TrackInfoScreen(
+                                    song = song,
+                                    album = trackAlbumPage,
+                                    palette = detailPalette,
+                                    listState = infoState,
+                                    contentPadding = listPadding,
+                                    onOpenArtist = { id, name ->
+                                        viewModel.openDetail(
+                                            id,
+                                            name,
+                                            "Artist",
+                                            null,
+                                            BrowseType.ARTIST,
+                                        )
+                                    },
+                                    onOpenAlbum = { navigator.pop() },
+                                )
+                            }
+                        } else if (pageRoute is AppRoute.TrackEditor) {
+                            val draft = trackEditDraft
+                            if (draft == null) {
+                                LaunchedEffect(pageRoute) { navigator.pop() }
+                            } else {
+                                TrackEditorPage(
+                                    draft = draft,
+                                    contentPadding = listPadding,
+                                    onRestore = { draft.let(restoreTrackEdit) },
                                 )
                             }
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
@@ -4587,6 +4739,9 @@ private fun BitChordApp(
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
                         AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                         AppRoute.Replay -> stringResource(R.string.replay)
+                        is AppRoute.AlbumInfo -> albumInfoPage?.title.orEmpty()
+                        is AppRoute.TrackInfo -> trackSong?.title.orEmpty()
+                        is AppRoute.TrackEditor -> stringResource(R.string.edit_metadata)
                         null -> when {
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                             detail != null -> detail.title
@@ -4601,9 +4756,17 @@ private fun BitChordApp(
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
-                    backButtonWithoutSurface = albumChrome || albumInfoDraft != null,
-                    iconCircleColor = if (albumChrome || albumInfoDraft != null) detailPalette.background else Color.Unspecified,
-                    iconCircleProgress = { albumCircleProgress },
+                    backButtonWithoutSurface =
+                        albumChrome || albumInfoDraft != null || trackInfoOpen,
+                    iconCircleColor =
+                        if (albumChrome || albumInfoDraft != null || trackInfoOpen) {
+                            detailPalette.background
+                        } else {
+                            Color.Unspecified
+                        },
+                    iconCircleProgress = {
+                        if (trackInfoOpen) trackInfoCircleProgress else albumCircleProgress
+                    },
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     // Search has no large in-list header to hand the title back to —
                     // the field takes that space — so its bar title is always up.
@@ -4613,6 +4776,7 @@ private fun BitChordApp(
                             // stays out of the way until that has been scrolled off.
                             route == AppRoute.Replay -> replayScrolled
                             albumInfoDraft != null -> albumInfoListScrolled
+                            trackInfoOpen -> trackInfoListScrolled
                             route != null -> true
                             detail != null && detailActiveShelf != null -> true
                             detail != null -> detailScrolled
@@ -4674,6 +4838,22 @@ private fun BitChordApp(
                                 Icon(
                                     SfIcons.Check,
                                     contentDescription = stringResource(R.string.metadata_save),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        // O lápis: a única porta do editor da faixa.
+                        if (trackInfoOpen && trackCanEdit) {
+                            IconButton(
+                                onClick = {
+                                    trackVideoId?.let {
+                                        navigator.push(AppRoute.TrackEditor(it))
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    SfIcons.Pencil,
+                                    contentDescription = stringResource(R.string.edit_metadata),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
@@ -5388,13 +5568,17 @@ private fun BitChordApp(
                 value = song.localUri == null &&
                     withContext(Dispatchers.IO) { AudioCache.holds(song.videoId) }
             }
+            // A tracklist do álbum é a única que abre a página de informações;
+            // o player, a fila e as outras listas mantêm o cartão de sempre.
+            val albumTrackMenu =
+                !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM
             SongActionsMenu(
                 song = song,
                 fromQueue = fromQueue,
                 // A row of the album page's own track list gets that page's
                 // order; the player's ⋯, a queue row or any other page's row
                 // keeps the generic menu.
-                albumPage = !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM,
+                albumPage = albumTrackMenu,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
                 onPlayNext = { playNext(song); songActions = null },
@@ -5570,12 +5754,11 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
-                // A faixa herda o portão do álbum: nenhuma linha desta página
-                // edita antes de o álbum estar na biblioteca.
-                onEditMetadata = if (albumInLibrary) {
+                // A mesma linha, agora abrindo a página em vez do cartão.
+                onOpenSongInfo = if (albumTrackMenu) {
                     {
                         songActions = null
-                        trackMetadataEdit = song
+                        navigator.push(AppRoute.TrackInfo(song.videoId))
                     }
                 } else {
                     null
@@ -6530,64 +6713,6 @@ private fun BitChordApp(
                     browseMenuBody(target)
                 }
             }
-            trackMetadataEdit?.let { song ->
-                ModalBottomSheet(
-                    onDismissRequest = { trackMetadataEdit = null },
-                    // A tela de metadados tem 30 campos e um teclado: meia folha
-                    // mostraria a capa e o Salvar fora da vista.
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = MaterialTheme.colorScheme.background,
-                ) {
-                    TrackMetadataEditor(
-                        videoId = song.videoId,
-                        initial = MetadataOverrides.trackEdit(song.videoId),
-                        currentTitle = song.title,
-                        currentArtist = song.artist,
-                        currentArtists = song.artists,
-                        currentNumber = song.trackNumber,
-                        currentCover = song.thumbnailUrl,
-                        currentAlbum = song.albumName,
-                        currentAlbumId = song.albumId,
-                        currentExplicit = song.isExplicit,
-                        durationMs = song.durationMillis(),
-                        onDismiss = { trackMetadataEdit = null },
-                        onSave = { edit ->
-                            val empty = edit.title == null && edit.artists == null &&
-                                edit.number == null && edit.cover == null && edit.explicit == null &&
-                                edit.lyrics == null && edit.extras == null
-                            if (empty) {
-                                MetadataEditStore.saveTrack(song.videoId, null)
-                                CoverStore.deleteTrack(context, song.videoId)
-                            } else {
-                                MetadataEditStore.saveTrack(
-                                    song.videoId,
-                                    edit.copy(
-                                        originalTitle = edit.originalTitle ?: song.title,
-                                        originalArtist = edit.originalArtist ?: song.artist,
-                                        originalArtists = edit.originalArtists
-                                            ?: song.artists
-                                                .map { EditArtist(it.name, it.browseId) }
-                                                .takeIf { it.isNotEmpty() },
-                                        originalNumber = edit.originalNumber ?: song.trackNumber,
-                                        // Só quando a capa foi trocada: sem isso, um
-                                        // Salvar de título guardaria a capa do álbum
-                                        // como "original" da faixa e ela ficaria
-                                        // presa à capa de hoje.
-                                        originalCover = if (edit.cover != null) {
-                                            edit.originalCover ?: song.thumbnailUrl
-                                        } else {
-                                            null
-                                        },
-                                    ),
-                                )
-                            }
-                            detail?.browseId?.let { viewModel.remapDetail(it) }
-                            viewModel.remapShelves()
-                            trackMetadataEdit = null
-                        },
-                    )
-                }
-            }
             val albumForLocal = localTrackAlbum
             val fileForLocal = localTrackFile
             if (albumForLocal != null && fileForLocal != null) {
@@ -6830,6 +6955,18 @@ private fun BitChordApp(
                     navigator.pop()
                 },
                 onKeep = { albumInfoDiscardAsk = false },
+            )
+        }
+
+        // ---- Descartar a edição da faixa ----
+        if (trackEditDiscardAsk) {
+            DiscardEditsAlert(
+                onDiscard = {
+                    trackEditDraft?.picked = null
+                    trackEditDiscardAsk = false
+                    navigator.pop()
+                },
+                onKeep = { trackEditDiscardAsk = false },
             )
         }
 

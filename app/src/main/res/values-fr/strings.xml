@@ -1417,6 +1417,14 @@
     <string name="song_info_unavailable">Non disponible</string>
     <string name="song_info_error">Certaines informations n’ont pas pu être chargées.</string>
     <string name="song_info_retry">Réessayer</string>
+    <string name="song_info_release">Release</string>
+    <string name="song_info_audio">Audio</string>
+    <string name="song_info_file">File</string>
+    <string name="song_info_credits">Credits</string>
+    <string name="song_info_duration">Duration</string>
+    <string name="song_info_format">Format</string>
+    <string name="song_info_size">Size</string>
+    <string name="song_info_file_name">File name</string>
     <string name="no_audio_version">No audio version found for this video</string>
     <string name="no_video_version">No video version found for this song</string>
     <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>

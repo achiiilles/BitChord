@@ -192,6 +192,12 @@ fun SongActionsMenu(
      * álbum passa isto, então fora dela o menu sai idêntico ao de hoje.
      */
     onEditMetadata: (() -> Unit)? = null,
+    /**
+     * Abre a página de informações da faixa no lugar do diálogo. Só a página de
+     * álbum passa isto: o player, a fila e as outras listas continuam com o
+     * cartão de sempre.
+     */
+    onOpenSongInfo: (() -> Unit)? = null,
     /** Grava as tags dentro do arquivo desta linha. So a pagina de album passa. */
     onWriteFileTags: (() -> Unit)? = null,
     /**
@@ -266,7 +272,7 @@ fun SongActionsMenu(
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
                 onOpenArtistNamed = onOpenArtistNamed,
-                onShowSongInfo = { showingSongInfo = true },
+                onShowSongInfo = onOpenSongInfo ?: { showingSongInfo = true },
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
                 onWriteFileTags = onWriteFileTags,

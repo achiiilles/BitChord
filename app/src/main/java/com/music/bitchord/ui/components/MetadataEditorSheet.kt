@@ -7,6 +7,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Stable
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -266,147 +271,187 @@ fun AlbumMetadataEditor(
     }
 }
 
+// A PÁGINA DO EDITOR DA FAIXA ---------------------------------------------------
+
 /**
- * Editar os metadados de uma faixa: capa, título, artistas, número, letras e o resto.
+ * O que ele mudou desde que o editor abriu.
  *
- * O número é o que o app entende como posição ([Song.trackNumber]): vazio não é zero,
- * é "não editei", e a posição na tracklist volta a valer.
- *
- * [currentAlbum] e [durationMs] existem para a busca de letras: é a mesma chamada que
- * o player faz, e sem a duração ela casa a gravação errada.
+ * Vive fora do composable, como o rascunho da página de informações do álbum: o
+ * check mora na barra do topo, que é do host, e os campos moram na página. Com o
+ * rascunho num lugar só, os dois leem a mesma verdade e o "tem alteração" nunca
+ * discorda do que está na tela.
+ */
+@Stable
+class TrackEditDraft(
+    val videoId: String,
+    private val initial: TrackEdit?,
+    val originalTitle: String,
+    val originalArtist: String,
+    val originalArtists: List<EditArtist>,
+    val originalNumber: Int?,
+    val originalCover: String?,
+    val originalExplicit: Boolean?,
+    val currentAlbum: String?,
+    val currentAlbumId: String?,
+    val durationMs: Long,
+) {
+    val originalNames: List<String> = originalArtists.map { it.name }
+
+    var title by mutableStateOf(initial?.title ?: originalTitle)
+    var artists by mutableStateOf(initial?.artists ?: originalArtists)
+    var number by mutableStateOf(
+        initial?.number?.toString() ?: originalNumber?.toString().orEmpty(),
+    )
+    var explicit by mutableStateOf(initial?.explicit ?: originalExplicit ?: false)
+    var lyrics by mutableStateOf(initial?.lyrics.orEmpty())
+    var extras by mutableStateOf(initial?.extras ?: MetadataExtras())
+
+    /** A foto escolhida nesta sessão, ainda não importada. */
+    var picked by mutableStateOf<Uri?>(null)
+    var saving by mutableStateOf(false)
+
+    val maxSide: Int get() = extras.coverMaxSide ?: 1000
+
+    /** Há uma edição salva para o "Restaurar" apagar. */
+    val hasSavedEdit: Boolean = initial != null
+
+    /** A capa que a página desenha agora. */
+    val cover: String? get() = picked?.toString() ?: initial?.cover ?: originalCover
+
+    val dirty: Boolean
+        get() =
+            picked != null ||
+                title.trim() != originalTitle.trim() ||
+                artists.map { it.name } != originalNames ||
+                number.trim() != (originalNumber?.toString() ?: "") ||
+                explicit != (originalExplicit ?: false) ||
+                lyrics.trim() != initial?.lyrics.orEmpty().trim() ||
+                extras.normalized() != (initial?.extras?.normalized() ?: MetadataExtras())
+
+    /**
+     * O que o check grava. É a mesma conta que a folha fazia: o número vazio
+     * não é zero, é "não editei", e a posição na tracklist volta a valer.
+     */
+    fun toEdit(importedCover: String?): TrackEdit {
+        val newTitle = title.trim().takeIf { it.isNotEmpty() && it != originalTitle }
+        val newArtists = artists.takeIf {
+            it.isNotEmpty() && it.map { a -> a.name } != originalNames
+        }
+        val extrasValue = extras.normalized().takeIf { !it.isEmpty }
+        return TrackEdit(
+            title = newTitle,
+            artists = newArtists,
+            number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
+            cover = importedCover ?: initial?.cover,
+            originalTitle = originalTitle,
+            originalArtist = initial?.originalArtist ?: originalArtist,
+            originalArtists = originalArtists,
+            originalNumber = originalNumber,
+            // Só quando a capa foi trocada: sem isto, um Salvar de título
+            // prenderia a faixa à capa do álbum de hoje.
+            originalCover = if (picked != null || initial?.cover != null) {
+                initial?.originalCover ?: originalCover
+            } else {
+                null
+            },
+            explicit = explicit.takeIf { it != originalExplicit },
+            lyrics = lyrics.trim().takeIf { it.isNotEmpty() },
+            extras = extrasValue,
+        )
+    }
+
+    /** O "Preencher com o original": não salva nada. */
+    fun fillOriginal() {
+        title = originalTitle
+        artists = originalArtists
+        picked = null
+    }
+}
+
+/**
+ * O rascunho de uma abertura do editor. Um por entrada na pilha: a chave é o
+ * videoId, então o rascunho é lido uma vez, quando a página abre, e não é
+ * recriado a cada composição.
+ */
+@Composable
+fun trackEditDraftOf(song: Song): TrackEditDraft = remember(song.videoId) {
+    val initial = MetadataOverrides.trackEdit(song.videoId)
+    TrackEditDraft(
+        videoId = song.videoId,
+        initial = initial,
+        originalTitle = initial?.originalTitle ?: song.title,
+        originalArtist = initial?.originalArtist ?: song.artist,
+        originalArtists = initial?.originalArtists
+            ?: song.artists
+                .map { EditArtist(it.name, it.browseId) }
+                .takeIf { it.isNotEmpty() }
+            ?: song.artist
+                .split(",")
+                .map { EditArtist(it.trim()) }
+                .filter { it.name.isNotEmpty() },
+        originalNumber = initial?.originalNumber ?: song.trackNumber,
+        originalCover = initial?.originalCover ?: song.thumbnailUrl,
+        originalExplicit = song.isExplicit,
+        currentAlbum = song.albumName,
+        currentAlbumId = song.albumId,
+        durationMs = song.durationMillis(),
+    )
+}
+
+/**
+ * O editor da faixa como página: os mesmos campos do formulário de antes, sem a
+ * casca de folha. O topo é a barra do app — voltar à esquerda, check à direita —
+ * e o "Restaurar" fica no pé, como na página de informações do álbum.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TrackMetadataEditor(
-    videoId: String,
-    initial: TrackEdit?,
-    currentTitle: String,
-    currentArtist: String,
-    currentArtists: List<ArtistRef>,
-    currentNumber: Int?,
-    currentCover: String?,
-    currentAlbum: String? = null,
-    currentAlbumId: String? = null,
-    currentExplicit: Boolean? = null,
-    durationMs: Long = 0L,
-    onDismiss: () -> Unit,
-    onSave: (TrackEdit) -> Unit,
+fun TrackEditorPage(
+    draft: TrackEditDraft,
+    contentPadding: PaddingValues,
+    onRestore: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
-    val originalNumber = initial?.originalNumber ?: currentNumber
-    val originalCover = initial?.originalCover ?: currentCover
-    val originalArtists = remember(videoId, currentArtists, currentArtist) {
-        initial?.originalArtists
-            ?: currentArtists
-                .map { EditArtist(it.name, it.browseId) }
-                .takeIf { it.isNotEmpty() }
-            ?: (initial?.originalArtist ?: currentArtist)
-                .split(",")
-                .map { EditArtist(it.trim()) }
-                .filter { it.name.isNotEmpty() }
-    }
-    val originalNames = originalArtists.map { it.name }
-    // O que o catálogo diz hoje: é o valor de que o campo parte, e é com ele que o
-    // Salvar compara para gravar (ou não) a escolha.
-    val originalExplicit = currentExplicit
-    var title by remember(videoId) {
-        mutableStateOf(initial?.title ?: originalTitle.orEmpty())
-    }
-    var artists by remember(videoId) { mutableStateOf(initial?.artists ?: originalArtists) }
-    var number by remember(videoId) {
-        mutableStateOf(initial?.number?.toString() ?: originalNumber?.toString().orEmpty())
-    }
-    var explicit by remember(videoId) {
-        mutableStateOf(initial?.explicit ?: currentExplicit ?: false)
-    }
-    var lyrics by remember(videoId) { mutableStateOf(initial?.lyrics.orEmpty()) }
-    var extras by remember(videoId) { mutableStateOf(initial?.extras ?: MetadataExtras()) }
-    var picked by remember(videoId) { mutableStateOf<Uri?>(null) }
-    var saving by remember(videoId) { mutableStateOf(false) }
-    var finding by remember(videoId) { mutableStateOf(false) }
-    var findMissed by remember(videoId) { mutableStateOf(false) }
-    val cover = picked?.toString() ?: initial?.cover ?: originalCover
-    val maxSide = extras.coverMaxSide ?: 1000
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        if (it != null) picked = it
+        if (it != null) draft.picked = it
     }
-    // O álbum desta faixa, para as linhas de leitura: o crédito e o ano vêm da
-    // edição do álbum, quando existem. O nome do álbum vem na própria linha.
-    val albumEdit = remember(currentAlbumId) {
-        MetadataOverrides.albumEdit(currentAlbumId)
+    var finding by remember(draft.videoId) { mutableStateOf(false) }
+    var findMissed by remember(draft.videoId) { mutableStateOf(false) }
+    val albumEdit = remember(draft.currentAlbumId) {
+        MetadataOverrides.albumEdit(draft.currentAlbumId)
     }
 
-    MetadataEditorScreen(
-        onDismiss = onDismiss,
-        onSave = {
-            val newTitle = title.trim().takeIf { it.isNotEmpty() && it != originalTitle }
-            val newArtists = artists.takeIf {
-                it.isNotEmpty() && it.map { a -> a.name } != originalNames
-            }
-            val extrasValue = extras.normalized().takeIf { !it.isEmpty }
-            val newLyrics = lyrics.trim().takeIf { it.isNotEmpty() }
-            val edit = TrackEdit(
-                title = newTitle,
-                artists = newArtists,
-                number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
-                cover = initial?.cover,
-                originalTitle = originalTitle,
-                originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() },
-                originalArtists = originalArtists,
-                originalNumber = originalNumber,
-                originalCover = if (picked != null || initial?.cover != null) {
-                    editCoverOriginal(initial, currentCover)
-                } else {
-                    null
-                },
-                explicit = explicit.takeIf { it != originalExplicit },
-                lyrics = newLyrics,
-                extras = extrasValue,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding(),
             )
-            val uri = picked
-            if (uri == null) {
-                onSave(edit)
-            } else {
-                saving = true
-                scope.launch {
-                    val file = CoverStore.importTrack(context, videoId, uri, maxSide)
-                    saving = false
-                    onSave(if (file != null) edit.copy(cover = file) else edit)
-                }
-            }
-        },
-        saving = saving,
-        onRestore = { onSave(TrackEdit()) },
-        showRestore = initial != null,
+            .padding(start = 22.dp, end = 22.dp),
     ) {
         CoverSection(
-            cover = cover,
+            cover = draft.cover,
             onPick = {
                 picker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
             },
-            maxSide = maxSide,
-            onMaxSide = { extras = extras.copy(coverMaxSide = it) },
+            maxSide = draft.maxSide,
+            onMaxSide = { draft.extras = draft.extras.copy(coverMaxSide = it) },
         )
-        FillOriginalRow(
-            onFill = {
-                title = originalTitle.orEmpty()
-                artists = originalArtists
-                picked = null
-            },
-        )
+        FillOriginalRow(onFill = draft::fillOriginal)
         EditorSection(header = stringResource(R.string.metadata_section)) {
             EditorField(
                 label = stringResource(R.string.metadata_title),
-                value = title,
-                onValueChange = { title = it },
+                value = draft.title,
+                onValueChange = { draft.title = it },
             )
-            ArtistsField(artists = artists, onChange = { artists = it })
-            if (!currentAlbum.isNullOrBlank()) {
-                ReadOnlyRow(stringResource(R.string.metadata_album_name), currentAlbum)
+            ArtistsField(artists = draft.artists, onChange = { draft.artists = it })
+            if (!draft.currentAlbum.isNullOrBlank()) {
+                ReadOnlyRow(stringResource(R.string.metadata_album_name), draft.currentAlbum)
             }
             albumEdit?.artist?.let {
                 ReadOnlyRow(stringResource(R.string.metadata_album_artist), it)
@@ -416,28 +461,28 @@ fun TrackMetadataEditor(
             }
             EditorField(
                 label = stringResource(R.string.metadata_number),
-                value = number,
-                onValueChange = { number = it.filter(Char::isDigit).take(3) },
+                value = draft.number,
+                onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
                 hint = stringResource(R.string.metadata_number_hint),
                 keyboardType = KeyboardType.Number,
             )
             EditorField(
                 label = stringResource(R.string.metadata_genre),
-                value = extras.genre.orEmpty(),
-                onValueChange = { extras = extras.copy(genre = it) },
+                value = draft.extras.genre.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(genre = it) },
             )
             EditorField(
                 label = stringResource(R.string.metadata_isrc),
-                value = extras.isrc.orEmpty(),
-                onValueChange = { extras = extras.copy(isrc = it) },
+                value = draft.extras.isrc.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(isrc = it) },
                 last = true,
             )
         }
         EditorSection(header = stringResource(R.string.metadata_lyrics_section)) {
             EditorField(
                 label = stringResource(R.string.metadata_lyrics),
-                value = lyrics,
-                onValueChange = { lyrics = it },
+                value = draft.lyrics,
+                onValueChange = { draft.lyrics = it },
                 hint = stringResource(R.string.metadata_lyrics_hint),
                 singleLine = false,
                 minHeight = 150.dp,
@@ -450,20 +495,20 @@ fun TrackMetadataEditor(
                     scope.launch {
                         val found = runCatching {
                             LyricsRepository.lyrics(
-                                videoId = videoId,
-                                title = originalTitle.orEmpty(),
-                                artist = originalNames.joinToString(", "),
-                                durationMs = durationMs,
-                                album = currentAlbum,
+                                videoId = draft.videoId,
+                                title = draft.originalTitle,
+                                artist = draft.originalNames.joinToString(", "),
+                                durationMs = draft.durationMs,
+                                album = draft.currentAlbum,
                                 sources = AppSettings.lyricsSources.value,
                                 order = AppSettings.lyricsSourceOrder.value,
                                 prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
-                                isrc = extras.isrc?.trim()?.takeIf { it.isNotEmpty() },
+                                isrc = draft.extras.isrc?.trim()?.takeIf { it.isNotEmpty() },
                             )
                         }.getOrNull()
                         finding = false
                         if (found != null) {
-                            lyrics = found.lines.toLrc()
+                            draft.lyrics = found.lines.toLrc()
                         } else {
                             findMissed = true
                         }
@@ -488,37 +533,48 @@ fun TrackMetadataEditor(
         AdvancedSection {
             EditorField(
                 label = stringResource(R.string.metadata_label),
-                value = extras.label.orEmpty(),
-                onValueChange = { extras = extras.copy(label = it) },
+                value = draft.extras.label.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(label = it) },
             )
             EditorField(
                 label = stringResource(R.string.metadata_copyright),
-                value = extras.copyright.orEmpty(),
-                onValueChange = { extras = extras.copy(copyright = it) },
+                value = draft.extras.copyright.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(copyright = it) },
             )
             EditorField(
                 label = stringResource(R.string.metadata_composer),
-                value = extras.composer.orEmpty(),
-                onValueChange = { extras = extras.copy(composer = it) },
+                value = draft.extras.composer.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(composer = it) },
             )
             ToggleRow(
                 label = stringResource(R.string.metadata_explicit),
                 subtitle = stringResource(R.string.metadata_explicit_hint),
-                checked = explicit,
-                onCheckedChange = { explicit = it },
+                checked = draft.explicit,
+                onCheckedChange = { draft.explicit = it },
             )
             EditorField(
                 label = stringResource(R.string.metadata_upc),
-                value = extras.upc.orEmpty(),
-                onValueChange = { extras = extras.copy(upc = it) },
+                value = draft.extras.upc.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(upc = it) },
             )
             EditorField(
                 label = stringResource(R.string.metadata_comment),
-                value = extras.comment.orEmpty(),
-                onValueChange = { extras = extras.copy(comment = it) },
+                value = draft.extras.comment.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(comment = it) },
                 last = true,
             )
         }
+        if (draft.hasSavedEdit) {
+            Spacer(Modifier.height(30.dp))
+            TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.metadata_restore),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        Spacer(Modifier.height(30.dp))
     }
 }
 
