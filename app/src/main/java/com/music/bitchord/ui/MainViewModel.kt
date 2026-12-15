@@ -3149,6 +3149,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Reaplica a camada nas prateleiras que já estão na tela, sem rede: é o que
+     * faz a edição salva aparecer na home e na biblioteca sem pull-to-refresh.
+     * O apply é idempotente, então reaplicar não come o valor editado.
+     */
+    fun remapShelves() {
+        (_home.value as? UiState.Success)?.let { state ->
+            _home.value = UiState.Success(MetadataOverrides.apply(state.data))
+        }
+        (_library.value as? UiState.Success)?.let { state ->
+            _library.value = UiState.Success(MetadataOverrides.apply(state.data))
+        }
+    }
+
+    /**
      * A Spotify playlist opened as an ordinary playlist page.
      *
      * Spotify's rows go up as soon as they are read, each marked as still

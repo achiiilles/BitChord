@@ -119,6 +119,17 @@ object MetadataOverrides {
         if (snapshot.isEmpty) list else list.map { song(it, albumId) }
 
     fun shelfItem(item: ShelfItem): ShelfItem {
+        // Card de faixa: "Recentes", Quick picks e Listen again chegam aqui com
+        // videoId e sem browseId, um por linha de música. O card de álbum tem
+        // browseId e nenhum videoId, então os dois caminhos não se atropelam.
+        if (item.browseId == null) {
+            val e = trackEdit(item.videoId) ?: return item
+            return item.copy(
+                title = e.title ?: e.originalTitle ?: item.title,
+                subtitle = trackCreditReplaced(item.subtitle, e),
+                thumbnailUrl = e.cover ?: e.originalCover ?: item.thumbnailUrl,
+            )
+        }
         val a = albumEdit(item.browseId) ?: return item
         return item.copy(
             title = a.title ?: a.originalTitle ?: item.title,
@@ -157,6 +168,25 @@ object MetadataOverrides {
         val head = subtitle.substring(0, cut).trim()
         if (head != old) return subtitle
         return new + subtitle.substring(cut)
+    }
+
+    /**
+     * O crédito de um card de faixa. O título editado não encosta nele; o artista
+     * editado troca só o pedaço que é o artista. A linha de Recentes vem só com o
+     * nome ("Nicki Minaj") e a de um card de duas linhas vem composta
+     * ("Música • Nicki Minaj"), e as duas caem na mesma regra.
+     */
+    private fun trackCreditReplaced(subtitle: String, e: TrackEdit): String {
+        val old = e.originalArtist ?: return subtitle
+        val new = e.artists?.joinToString(", ") { it.name } ?: return subtitle
+        if (new == old) return subtitle
+        val cut = subtitle.indexOfAny(charArrayOf('\u2022', '\u00B7'))   // • e ·
+        if (cut < 0) return if (subtitle.trim() == old) new else subtitle
+        val head = subtitle.substring(0, cut).trim()
+        if (head == old) return new + subtitle.substring(cut)
+        val tail = subtitle.substring(cut + 1).trim()
+        if (tail == old) return subtitle.substring(0, cut + 1) + " " + new
+        return subtitle
     }
 
     /**

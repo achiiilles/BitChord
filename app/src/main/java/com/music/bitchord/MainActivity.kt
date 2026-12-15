@@ -3563,7 +3563,10 @@ private fun BitChordApp(
                                     navigator.push(AppRoute.Replay)
                                 },
                                 onDriveBackup = { navigator.push(AppRoute.DriveBackup) },
-                                onEditsRestored = { detail?.browseId?.let { viewModel.remapDetail(it) } },
+                                onEditsRestored = {
+                                    detail?.browseId?.let { viewModel.remapDetail(it) }
+                                    viewModel.remapShelves()
+                                },
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onSources = { navigator.push(AppRoute.Sources) },
@@ -6439,6 +6442,7 @@ private fun BitChordApp(
                                     )
                                 }
                                 viewModel.remapDetail(id)
+                                viewModel.remapShelves()
                             }
                             metadataTarget = null
                         },
@@ -6489,6 +6493,7 @@ private fun BitChordApp(
                                 )
                             }
                             detail?.browseId?.let { viewModel.remapDetail(it) }
+                            viewModel.remapShelves()
                             trackMetadataEdit = null
                         },
                     )
