@@ -21,6 +21,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
+import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
 
@@ -182,6 +183,11 @@ fun BrowseActionsMenu(
      * editar.
      */
     onEditMetadata: (() -> Unit)? = null,
+    /**
+     * Abre o seletor de arquivo do celular para encaixar uma faixa neste
+     * álbum. Só o menu do cabeçalho da página de álbum passa isto.
+     */
+    onAddLocalTrack: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -230,7 +236,8 @@ fun BrowseActionsMenu(
                         }
                     }
                     val ids = remember(target.songs) {
-                        target.songs.mapTo(HashSet()) { it.videoId }
+                        target.songs.filterNot { LocalTrackRows.isLocal(it.videoId) }
+                            .mapTo(HashSet()) { it.videoId }
                     }
             val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
 
@@ -318,6 +325,9 @@ fun BrowseActionsMenu(
                 if (onEditMetadata != null) {
                     IosMenuSeparator()
                     ActionRow(SfIcons.Pencil, stringResource(R.string.edit_album), onClick = onEditMetadata)
+                }
+                onAddLocalTrack?.let {
+                    ActionRow(SfIcons.Phone, stringResource(R.string.add_local_file), onClick = it)
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {

@@ -1,0 +1,112 @@
+package com.music.bitchord.data.metadata
+
+import android.content.Context
+import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.contextEntryKey
+
+/**
+ * As linhas locais como linhas de verdade na tracklist, e o ponto único
+ * que as encaixa na lista do álbum.
+ *
+ * [withRows] é idempotente: tira as locais que já estiverem ali e recoloca
+ * na posição de cada uma. Assim o mesmo chamado serve para a primeira
+ * carga, para a página que cresce com continuação e para o depois de
+ * salvar uma edição, sem duplicar nada.
+ */
+object LocalTrackRows {
+
+    fun isLocal(videoId: String?): Boolean = LocalTrackStore.find(videoId) != null
+
+    fun row(videoId: String?): LocalTrack? = LocalTrackStore.find(videoId)
+
+    fun inAlbum(albumId: String?): List<LocalTrack> =
+        albumId?.let { LocalTrackStore.forAlbum(it) }.orEmpty()
+
+    /**
+     * A lista do álbum com as linhas locais nas posições delas.
+     *
+     * O número de cada uma é a posição; inserir no meio empurra as do
+     * YouTube abaixo, e o mapa de números da página (que conta posição)
+     * segue sozinho.
+     */
+    fun withRows(albumId: String, songs: List<Song>): List<Song> {
+        val rows = LocalTrackStore.forAlbum(albumId)
+        if (rows.isEmpty()) return songs
+        val out = songs.filterNot { isLocal(it.videoId) }.toMutableList()
+        rows.sortedBy { it.number }.forEach { row ->
+            out.add((row.number - 1).coerceIn(0, out.size), row.toSong())
+        }
+        return out
+    }
+
+    /** A linha no formato que a tracklist, o player e a fila já entendem. */
+    fun LocalTrack.toSong(): Song = Song(
+        videoId = id,
+        title = title,
+        artist = artistLine,
+        artists = artists,
+        artistId = artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId,
+        thumbnailUrl = cover,
+        durationText = durationText,
+        albumId = albumId,
+        // Sem albumName e sem trackNumber de propósito: o álbum desta
+        // página não tem tag em faixa nenhuma, e o número aqui é a
+        // posição (ver D).
+        albumName = null,
+        trackNumber = null,
+        localUri = uri,
+        localPath = path,
+        playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.BROWSE,
+        playbackSourceId = albumId,
+    )
+
+    /**
+     * Os ids das linhas locais que o arquivo não está mais onde a linha
+     * diz. Usa a checagem que a Música local já faz: MediaStore para o que
+     * ele indexa, o disco para file://, e a linha é mantida quando não dá
+     * para verificar.
+     */
+    suspend fun missing(context: Context, albumId: String): Set<String> {
+        val rows = LocalTrackStore.forAlbum(albumId)
+        if (rows.isEmpty()) return emptySet()
+        val alive = LocalMediaRepository.present(context, rows.map { it.toSong() })
+            .mapNotNullTo(HashSet()) { it.localUri }
+        return rows.filter { it.uri !in alive }.mapTo(HashSet()) { it.id }
+    }
+
+    /**
+     * O que o player recebe ao tocar esta lista: as linhas ausentes saem,
+     * e o índice passa a apontar para a faixa tocada, ou para a próxima
+     * que existe, quando a tocada é justamente a que sumiu. Null quando
+     * não sobrou nada para tocar.
+     */
+    fun playable(
+        songs: List<Song>,
+        index: Int,
+        missing: Set<String>,
+    ): Pair<List<Song>, Int>? {
+        if (missing.isEmpty()) return songs to index
+        val tapped = songs.getOrNull(index)
+        val kept = songs.filterNot { it.videoId in missing }
+        if (kept.isEmpty()) return null
+        if (tapped == null) return kept to 0
+        val same = kept.indexOfFirst { it.contextEntryKey() == tapped.contextEntryKey() }
+        if (same >= 0) return kept to same
+        // A tocada sumiu: começa na próxima que existe depois dela.
+        val after = kept.indexOfFirst { candidate ->
+            songs.indexOfFirst { it.contextEntryKey() == candidate.contextEntryKey() } >= index
+        }
+        return kept to (if (after >= 0) after else 0)
+    }
+
+    /** O último resultado da checagem da página, por álbum. */
+    private val missingByAlbum = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    fun publishMissing(albumId: String, missing: Set<String>) {
+        if (missing.isEmpty()) missingByAlbum.remove(albumId)
+        else missingByAlbum[albumId] = missing
+    }
+
+    fun missingSync(context: Context, albumId: String): Set<String> = missingByAlbum[albumId].orEmpty()
+}

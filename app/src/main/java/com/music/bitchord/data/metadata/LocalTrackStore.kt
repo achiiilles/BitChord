@@ -1,0 +1,146 @@
+package com.music.bitchord.data.metadata
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.music.bitchord.data.model.ArtistRef
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Uma faixa que está no celular e foi encaixada num álbum do YouTube.
+ *
+ * O [id] é a chave do registro e o videoId da linha, e não muda nunca: o
+ * [uri] muda quando o arquivo é reapontado (ver "Escolher arquivo de novo"),
+ * e se a chave fosse o caminho a posição e as tags iriam junto.
+ */
+data class LocalTrack(
+    val id: String,
+    val albumId: String,
+    val uri: String,
+    val path: String? = null,
+    val title: String,
+    val artists: List<ArtistRef> = emptyList(),
+    val number: Int = 1,
+    val durationText: String? = null,
+    val cover: String? = null,
+    val addedAt: Long = 0L,
+) {
+    /** A linha de crédito que a lista e o player desenham. */
+    val artistLine: String get() = artists.joinToString(", ") { it.name }
+}
+
+/**
+ * O registro das linhas locais, no MESMO arquivo de preferências do
+ * MetadataEditStore (e por isso no backup junto com as edições), numa chave
+ * própria ao lado.
+ */
+object LocalTrackStore {
+    private const val PREF_NAME = "bitchord_metadata_overrides"
+    private const val KEY = "local_tracks_json"
+
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    /** Sobe a cada publicação; a página usa como chave de remember. */
+    @Volatile
+    var version: Int = 0
+        private set
+
+    @Volatile
+    private var rows: List<LocalTrack> = emptyList()
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs = p
+        rows = decode(p.getString(KEY, null))
+    }
+
+    fun all(): List<LocalTrack> = rows
+
+    fun forAlbum(albumId: String): List<LocalTrack> =
+        rows.filter { it.albumId == albumId }.sortedBy { it.number }
+
+    fun find(id: String?): LocalTrack? = id?.let { key -> rows.firstOrNull { it.id == key } }
+
+    /** Grava (ou substitui, pelo id) e devolve o que ficou. */
+    fun save(row: LocalTrack) {
+        val next = rows.filterNot { it.id == row.id } + row
+        publish(next)
+    }
+
+    fun remove(id: String) {
+        if (rows.none { it.id == id }) return
+        publish(rows.filterNot { it.id == id })
+    }
+
+    private fun publish(next: List<LocalTrack>) {
+        rows = next.sortedWith(compareBy({ it.albumId }, { it.number }, { it.addedAt }))
+        version++
+        prefs?.edit()?.putString(KEY, encode(rows))?.apply()
+    }
+
+    private fun encode(list: List<LocalTrack>): String {
+        val arr = JSONArray()
+        list.forEach { row ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", row.id)
+                    put("albumId", row.albumId)
+                    put("uri", row.uri)
+                    row.path?.let { put("path", it) }
+                    put("title", row.title)
+                    put("number", row.number)
+                    row.durationText?.let { put("duration", it) }
+                    row.cover?.let { put("cover", it) }
+                    put("addedAt", row.addedAt)
+                    val artists = JSONArray()
+                    row.artists.forEach { artist ->
+                        artists.put(
+                            JSONObject().apply {
+                                put("name", artist.name)
+                                artist.browseId?.let { put("id", it) }
+                            },
+                        )
+                    }
+                    put("artists", artists)
+                },
+            )
+        }
+        return JSONObject().put("version", 1).put("rows", arr).toString()
+    }
+
+    private fun decode(raw: String?): List<LocalTrack> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONObject(raw).optJSONArray("rows") ?: return emptyList()
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                val artists = o.optJSONArray("artists")?.let { a ->
+                    List(a.length()) { j ->
+                        val e = a.getJSONObject(j)
+                        ArtistRef(
+                            name = e.optString("name"),
+                            browseId = e.optString("id").takeIf { it.isNotBlank() },
+                        )
+                    }
+                }.orEmpty()
+                LocalTrack(
+                    id = o.getString("id"),
+                    albumId = o.getString("albumId"),
+                    uri = o.getString("uri"),
+                    path = o.optString("path").takeIf { it.isNotBlank() },
+                    title = o.optString("title"),
+                    artists = artists,
+                    number = o.optInt("number", 1),
+                    durationText = o.optString("duration").takeIf { it.isNotBlank() },
+                    cover = o.optString("cover").takeIf { it.isNotBlank() },
+                    addedAt = o.optLong("addedAt"),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+}

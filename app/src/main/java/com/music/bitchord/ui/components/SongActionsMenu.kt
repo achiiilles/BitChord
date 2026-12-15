@@ -221,6 +221,12 @@ fun SongActionsMenu(
      * draws the menu below exactly as it did before.
      */
     albumPage: Boolean = false,
+    /** Esta linha é um arquivo do celular encaixado no álbum. */
+    localFile: Boolean = false,
+    /** Reaponta o arquivo da mesma linha. Null fora da página de álbum. */
+    onReplaceLocalFile: (() -> Unit)? = null,
+    /** Tira a linha do álbum. Null fora da página de álbum. */
+    onRemoveLocalRow: (() -> Unit)? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -262,6 +268,9 @@ fun SongActionsMenu(
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
                 resolvingLinks = resolvingLinks,
+                localFile = localFile,
+                onReplaceLocalFile = onReplaceLocalFile,
+                onRemoveLocalRow = onRemoveLocalRow,
             )
             return@rows
         }
@@ -561,6 +570,9 @@ private fun AlbumTrackMenuRows(
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
+    localFile: Boolean = false,
+    onReplaceLocalFile: (() -> Unit)? = null,
+    onRemoveLocalRow: (() -> Unit)? = null,
 ) {
     // Uma colaboração tem duas respostas para "Abrir artista", então a linha
     // pergunta antes: a segunda página deste mesmo painel, como a do timer.
@@ -652,6 +664,9 @@ private fun AlbumTrackMenuRows(
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
                 resolvingLinks = resolvingLinks,
+                localFile = localFile,
+                onReplaceLocalFile = onReplaceLocalFile,
+                onRemoveLocalRow = onRemoveLocalRow,
             )
         }
     }
@@ -691,9 +706,28 @@ private fun AlbumTrackMenuList(
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
+    localFile: Boolean = false,
+    onReplaceLocalFile: (() -> Unit)? = null,
+    onRemoveLocalRow: (() -> Unit)? = null,
 ) {
     var drawnAny = false
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+    if (localFile) {
+        LocalFileMenuRows(
+            song = song,
+            palette = palette,
+            onEditMetadata = onEditMetadata,
+            onReplaceFile = onReplaceLocalFile,
+            onRemoveRow = onRemoveLocalRow,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onOpenAlbum = onOpenAlbum,
+            onOpenArtist = onOpenArtist,
+            onShowSongInfo = onShowSongInfo,
+        )
+        return
+    }
 
     Column(Modifier.fillMaxWidth()) {
         if (canRate || !isOffline) {
@@ -1510,4 +1544,71 @@ internal fun SheetHeading(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 4.dp),
     )
+}
+
+/**
+ * O menu de uma faixa que está no celular: o que existe para um arquivo,
+ * na ordem do menu do álbum. Rádio, curtir, baixar, compartilhar e a
+ * escolha de versão não existem para um arquivo, e por isso não estão
+ * aqui, nem desligados.
+ */
+@Composable
+private fun LocalFileMenuRows(
+    song: Song,
+    palette: ArtworkPalette,
+    onEditMetadata: (() -> Unit)?,
+    onReplaceFile: (() -> Unit)?,
+    onRemoveRow: (() -> Unit)?,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onShowSongInfo: () -> Unit,
+) {
+    var drawnAny = false
+    fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
+
+    Column(Modifier.fillMaxWidth()) {
+        if (startsGroup()) IosMenuSeparator()
+        onEditMetadata?.let {
+            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
+        }
+        onReplaceFile?.let {
+            ActionRow(SfIcons.Phone, stringResource(R.string.local_file_replace), accent = palette.accent, onClick = it)
+        }
+
+        if (startsGroup()) IosMenuSeparator()
+        ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
+        ActionRow(SfIcons.PlayLast, stringResource(R.string.add_to_queue), onClick = onAddToQueue)
+
+        if (startsGroup()) IosMenuSeparator()
+        song.albumId?.let { id ->
+            ActionRow(
+                SfIcons.Album,
+                stringResource(R.string.open_album),
+                accent = palette.accent,
+                description = song.albumName,
+            ) { onOpenAlbum(id) }
+        }
+        song.artistId?.let { id ->
+            ActionRow(
+                SfIcons.Artist,
+                stringResource(R.string.open_artist),
+                accent = palette.accent,
+                description = song.artist.takeIf { it.isNotBlank() },
+            ) { onOpenArtist(id) }
+        }
+        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
+
+        onRemoveRow?.let {
+            IosMenuSeparator()
+            ActionRow(
+                SfIcons.Trash,
+                stringResource(R.string.local_file_remove),
+                tint = MaterialTheme.colorScheme.error,
+                accent = MaterialTheme.colorScheme.error,
+                onClick = it,
+            )
+        }
+    }
 }

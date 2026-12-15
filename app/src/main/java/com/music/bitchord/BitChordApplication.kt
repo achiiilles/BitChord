@@ -18,6 +18,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog
+import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.MetadataEditStore
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
@@ -198,6 +199,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // As sobrescritas de metadados: um JSON pequeno, lido antes de a UI
         // existir, publicado na camada de leitura (MetadataOverrides).
         MetadataEditStore.init(this)
+        // As linhas locais: o mesmo arquivo de preferências, lidas antes da
+        // UI, para a tracklist já nascer com elas.
+        LocalTrackStore.init(this)
         // After AppSettings, whose switch decides whether half of it runs.
         ArtistFacts.init(this)
         // One cache directory can only be opened once per process, and

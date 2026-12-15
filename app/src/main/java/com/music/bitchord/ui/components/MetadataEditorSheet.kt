@@ -61,10 +61,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.EditArtist
+import com.music.bitchord.data.metadata.LocalTrack
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseItem
 import kotlinx.coroutines.delay
+import java.util.UUID
 
 /**
  * Editar os metadados de um álbum: título, artista e capa.
@@ -656,4 +659,133 @@ private fun ArtistSearchNote(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),
     )
+}
+
+/** Posição em que a linha entra; é o número que ele digita. */
+private fun Int.clampPosition(): Int = coerceIn(1, 999)
+
+/**
+ * Encaixar um arquivo do celular num álbum do YouTube.
+ *
+ * As tags vêm do próprio arquivo na abertura, o mesmo leitor que a Música
+ * local usa -, então o que ele vê no formulário é o que o arquivo diz de
+ * si, e não um palpite. O álbum de destino não está aqui: é o álbum de
+ * onde a folha foi aberta.
+ */
+@Composable
+fun LocalTrackEditor(
+    albumId: String,
+    position: Int,
+    uri: Uri,
+    onDismiss: () -> Unit,
+    onSave: (LocalTrack) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // A chave nasce aqui e não muda mais, nem quando ele troca o arquivo:
+    // é o id do registro e o videoId da linha.
+    val id = remember(uri) { "lt_" + UUID.randomUUID() }
+    var title by remember(uri) { mutableStateOf("") }
+    var artists by remember(uri) { mutableStateOf("") }
+    var number by remember(uri) { mutableStateOf(position.toString()) }
+    var duration by remember(uri) { mutableStateOf<String?>(null) }
+    var cover by remember(uri) { mutableStateOf<String?>(null) }
+    var pickedCover by remember(uri) { mutableStateOf<Uri?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uri) {
+        val song = LocalMediaRepository.songFromUri(context, uri)
+        title = song.title
+        artists = song.artist
+            .takeUnless { it.isBlank() || it.equals("Unknown Artist", true) }
+            .orEmpty()
+        duration = song.durationText
+        cover = song.thumbnailUrl
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (it != null) pickedCover = it
+    }
+
+    MetadataEditorFrame(
+        title = stringResource(R.string.add_local_file),
+        onDismiss = onDismiss,
+        // Não há versão sua para restaurar: é a primeira vez desta linha.
+        onRestore = {},
+        showRestore = false,
+        saveEnabled = !saving,
+        onSave = {
+            val names = artists.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            if (title.isBlank()) return@MetadataEditorFrame
+            saving = true
+            scope.launch {
+                // A capa escolhida (ou a embutida) vira arquivo do app,
+                // no mesmo canto e no mesmo tamanho da capa de álbum.
+                val source = pickedCover ?: cover?.let(Uri::parse)
+                val saved = source?.let { CoverStore.import(context, "local:$id", it) }
+                saving = false
+                onSave(
+                    LocalTrack(
+                        id = id,
+                        albumId = albumId,
+                        uri = uri.toString(),
+                        path = null,
+                        title = title.trim(),
+                        artists = names.map { ArtistRef(it) },
+                        number = number.toIntOrNull()?.clampPosition() ?: position,
+                        durationText = duration,
+                        cover = saved ?: cover,
+                        addedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        },
+    ) {
+        MetadataField(stringResource(R.string.metadata_title), title, { title = it })
+        MetadataField(
+            label = stringResource(R.string.metadata_artists),
+            value = artists,
+            onValueChange = { artists = it },
+        )
+        MetadataField(
+            label = stringResource(R.string.local_track_position),
+            value = number,
+            onValueChange = { number = it.filter(Char::isDigit).take(3) },
+            hint = stringResource(R.string.metadata_number_hint),
+            keyboardType = KeyboardType.Number,
+        )
+        Text(
+            text = stringResource(R.string.metadata_cover),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                val shown = pickedCover?.toString() ?: cover
+                if (shown != null) {
+                    AsyncImage(
+                        model = shown,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp),
+                    )
+                }
+            }
+            TextButton(
+                onClick = {
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.metadata_choose_cover))
+            }
+        }
+    }
 }

@@ -141,6 +141,9 @@ import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.CoverStore
+import com.music.bitchord.data.metadata.LocalTrack
+import com.music.bitchord.data.metadata.LocalTrackRows
+import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.MetadataEditStore
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.listentogether.JamInviteLink
@@ -837,6 +840,13 @@ private fun BitChordApp(
     var browseRenameInSheet by remember { mutableStateOf(false) }
     /** O álbum com o editor de metadados aberto, ou null. */
     var metadataTarget by remember { mutableStateOf<BrowseTarget?>(null) }
+    /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
+    var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
+    var localTrackFile by remember { mutableStateOf<Uri?>(null) }
+    /** A linha que está sendo reapontada, quando não é uma faixa nova. */
+    var localTrackReplace by remember { mutableStateOf<LocalTrack?>(null) }
+    /** True quando o arquivo vai para a linha já registrada. */
+    var replacingLocal by remember { mutableStateOf(false) }
     /** A faixa com o editor de metadados aberto, ou null. */
     var trackMetadataEdit by remember { mutableStateOf<Song?>(null) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
@@ -1449,6 +1459,47 @@ private fun BitChordApp(
     }
 
     val scope = rememberCoroutineScope()
+
+    // OpenDocument e não GetContent: é o único que deixa pedir o direito
+    // permanente de leitura do arquivo, e sem ele o caminho morre no próximo
+    // reinício.
+    val pickLocalAudio = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        // Cancelado: o estado da escolha é limpo do mesmo jeito, senão o
+        // próximo arquivo escolhido iria para a linha de antes.
+        if (uri == null) {
+            replacingLocal = false
+            localTrackReplace = null
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        if (replacingLocal) {
+            localTrackReplace?.let { row ->
+                // A mesma linha, no mesmo número: só o arquivo muda.
+                scope.launch {
+                    val song = LocalMediaRepository.songFromUri(context, uri)
+                    LocalTrackStore.save(
+                        row.copy(
+                            uri = uri.toString(),
+                            path = song.localPath,
+                            durationText = song.durationText,
+                        ),
+                    )
+                    viewModel.remapDetail(row.albumId)
+                }
+            }
+            replacingLocal = false
+            localTrackReplace = null
+        } else {
+            localTrackFile = uri
+        }
+    }
 
 
     // Copies tracks to the WebDAV server, leaving the local files alone.
@@ -2456,6 +2507,9 @@ private fun BitChordApp(
         // than replacing it.
         val songs = requested
             .filter { it.videoId !in saved }
+            // A linha do celular já está no aparelho por definição: não há o
+            // que baixar, e o id dela não existe no catálogo.
+            .filterNot { it.localUri != null && LocalTrackRows.isLocal(it.videoId) }
             .map { song ->
                 val cover = from?.thumbnailUrl
                 if (song.thumbnailUrl.isNullOrBlank() && !cover.isNullOrBlank()) {
@@ -3508,8 +3562,13 @@ private fun BitChordApp(
                                     song
                                 }
                             }
-                            val albumTrackIds = (page.songs as? UiState.Success)
-                                ?.data.orEmpty()
+                            // A faixa do celular não está no registro de
+                            // downloads, ela foi apontada, não baixada. Contar
+                            // as linhas do YouTube apenas, senão este álbum
+                            // nunca mais aparece como baixado.
+                            val albumSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                            val albumTrackIds = albumSongs
+                                .filterNot { LocalTrackRows.isLocal(it.videoId) }
                                 .map { it.videoId }
                                 .toSet()
                             val recordedAlbumTrackIds =
@@ -3561,12 +3620,21 @@ private fun BitChordApp(
                                     refusedByHost()
                                     return
                                 }
+                                // A linha do celular cujo arquivo sumiu sai da
+                                // fila; o índice passa a apontar para a tocada,
+                                // ou para a próxima que existe.
+                                val (playable, at) = LocalTrackRows.playable(
+                                    songs, index, LocalTrackRows.missingSync(context, page.browseId),
+                                ) ?: return
+                                if (playable !== songs) {
+                                    Toast.makeText(context, R.string.local_file_missing_skip, Toast.LENGTH_SHORT).show()
+                                }
                                 val source = QueueSource(
                                     page.title,
                                     PlaybackSourceType.BROWSE,
                                     page.browseId,
                                 )
-                                val selected = songs.getOrNull(index)
+                                val selected = playable.getOrNull(at)
                                 val pageKeys =
                                     (page.songs as? UiState.Success)?.data.orEmpty().map { it.contextEntryKey() }
                                 val pageSongKeys = pageKeys.toHashSet()
@@ -3574,7 +3642,7 @@ private fun BitChordApp(
                                     (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) &&
                                         selected?.contextEntryKey()?.let(pageSongKeys::contains) == true &&
                                         // A sorted list plays as sorted, not in the page's order.
-                                        inPageOrder(songs.map { it.contextEntryKey() }, pageKeys) &&
+                                        inPageOrder(playable.map { it.contextEntryKey() }, pageKeys) &&
                                         !CastController.state.value.casting
                                 val latestPage = if (useBounded) {
                                     viewModel.takePlaybackContext(page.browseId)
@@ -3585,11 +3653,11 @@ private fun BitChordApp(
                                     ?.let { (it.songs as? UiState.Success)?.data.orEmpty() }
                                     ?.map(withAlbum)
                                     ?.takeIf { it.isNotEmpty() }
-                                val queue = latestSongs ?: songs.map(withAlbum)
+                                val queue = latestSongs ?: playable.map(withAlbum)
                                 if (queue.isEmpty()) return
                                 val queueIndex = selected?.let { tapped ->
                                     queue.indexOfFirst { it.contextEntryKey() == tapped.contextEntryKey() }
-                                }?.takeIf { it >= 0 } ?: index
+                                }?.takeIf { it >= 0 } ?: at
                                 playFrom(
                                     queue,
                                     queueIndex.coerceIn(queue.indices),
@@ -5297,6 +5365,23 @@ private fun BitChordApp(
                     songActions = null
                     trackMetadataEdit = song
                 },
+                localFile = LocalTrackRows.isLocal(song.videoId),
+                onReplaceLocalFile = LocalTrackRows.row(song.videoId)?.let { row ->
+                    {
+                        songActions = null
+                        localTrackReplace = row
+                        replacingLocal = true
+                        pickLocalAudio.launch(arrayOf("audio/*"))
+                    }
+                },
+                onRemoveLocalRow = LocalTrackRows.row(song.videoId)?.let { row ->
+                    {
+                        songActions = null
+                        LocalTrackStore.remove(row.id)
+                        row.cover?.let { CoverStore.delete(context, "local:" + row.id) }
+                        viewModel.remapDetail(row.albumId)
+                    }
+                },
                 onCopyLog = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
@@ -5956,6 +6041,16 @@ private fun BitChordApp(
                     browseActions = null
                     metadataTarget = target
                 },
+                onAddLocalTrack = if (target.browseId != null && target.type == BrowseType.ALBUM) {
+                    {
+                        browseActions = null
+                        localTrackAlbum = target
+                        replacingLocal = false
+                        pickLocalAudio.launch(arrayOf("audio/*"))
+                    }
+                } else {
+                    null
+                },
                 startRenaming = browseRenameInSheet,
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
@@ -6273,6 +6368,36 @@ private fun BitChordApp(
                             }
                             detail?.browseId?.let { viewModel.remapDetail(it) }
                             trackMetadataEdit = null
+                        },
+                    )
+                }
+            }
+            val albumForLocal = localTrackAlbum
+            val fileForLocal = localTrackFile
+            if (albumForLocal != null && fileForLocal != null) {
+                ModalBottomSheet(
+                    onDismissRequest = {
+                        localTrackFile = null
+                        localTrackAlbum = null
+                    },
+                    containerColor = MaterialTheme.colorScheme.background,
+                ) {
+                    LocalTrackEditor(
+                        albumId = albumForLocal.browseId.orEmpty(),
+                        // O fim da lista: 8 faixas do YouTube = 9. Ele pode
+                        // digitar qualquer número.
+                        position = albumForLocal.songs
+                            .count { !LocalTrackRows.isLocal(it.videoId) } + 1,
+                        uri = fileForLocal,
+                        onDismiss = {
+                            localTrackFile = null
+                            localTrackAlbum = null
+                        },
+                        onSave = { row ->
+                            LocalTrackStore.save(row)
+                            viewModel.remapDetail(row.albumId)
+                            localTrackFile = null
+                            localTrackAlbum = null
                         },
                     )
                 }

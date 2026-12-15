@@ -374,6 +374,13 @@ fun SongRow(
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     /** Null deixa cada selo no tamanho que já tinha: 16dp na ponta, 14dp depois do título. */
     downloadedMarkSize: Dp? = null,
+    /** O selo depois do título, quando o de baixada não se aplica (linha do celular). */
+    titleMarkIcon: ImageVector? = null,
+    /**
+     * Ocupa o lugar da minutagem na tracklist de álbum, "Sem arquivo", para a
+     * linha cujo arquivo sumiu. Null mantém a duração de hoje.
+     */
+    trailingNote: String? = null,
     /** Whether this row is the current item in the player's queue. */
     isCurrent: Boolean = false,
     /** Distinguishes active playback from the same current item while paused. */
@@ -432,6 +439,8 @@ fun SongRow(
             showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
             downloadedMarkIcon = downloadedMarkIcon,
             downloadedMarkSize = downloadedMarkSize,
+            titleMarkIcon = titleMarkIcon,
+            trailingNote = trailingNote,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
             activeTint = activeTint,
@@ -468,6 +477,8 @@ fun SongRowPreview(
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     downloadedMarkSize: Dp? = null,
+    titleMarkIcon: ImageVector? = null,
+    trailingNote: String? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     activeTint: Color = MaterialTheme.colorScheme.primary,
@@ -499,6 +510,8 @@ fun SongRowPreview(
         showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
         downloadedMarkIcon = downloadedMarkIcon,
         downloadedMarkSize = downloadedMarkSize,
+        titleMarkIcon = titleMarkIcon,
+        trailingNote = trailingNote,
         isCurrent = isCurrent,
         isPlaying = isPlaying,
         activeTint = activeTint,
@@ -719,6 +732,8 @@ private fun SongRowContent(
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     downloadedMarkSize: Dp? = null,
+    titleMarkIcon: ImageVector? = null,
+    trailingNote: String? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     activeTint: Color = MaterialTheme.colorScheme.primary,
@@ -942,11 +957,12 @@ private fun SongRowContent(
             ),
         )
         Column(Modifier.weight(1f)) {
-            if (
-                showDownloadedMarkAfterTitle &&
+            val downloadedMark = showDownloadedMarkAfterTitle &&
                 downloadedTint != null &&
                 song.videoId in AppUi.host.downloadedIds()
-            ) {
+            val titleMark = if (downloadedMark) downloadedMarkIcon else titleMarkIcon
+
+            if (downloadedMark || titleMark != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -963,7 +979,7 @@ private fun SongRowContent(
                     Spacer(Modifier.width(5.dp))
                     DownloadedTrackMark(
                         color = subtitleColor,
-                        icon = downloadedMarkIcon,
+                        icon = titleMark ?: downloadedMarkIcon,
                         size = downloadedMarkSize ?: 14.dp,
                     )
                 }
@@ -1120,13 +1136,19 @@ private fun SongRowContent(
             // coluna do ⋮ não andar de uma faixa para outra. widthIn e não
             // width: uma faixa de mais de uma hora ("1:02:03") cresce para a
             // esquerda em vez de ser cortada.
-            song.durationText?.let {
+            // A nota ocupa o lugar da minutagem: a mesma coluna, o mesmo estilo.
+            val slot = trailingNote ?: song.durationText
+            if (slot != null) {
                 Box(
-                    modifier = Modifier.widthIn(min = ALBUM_DURATION_MIN_WIDTH),
+                    modifier = if (trailingNote != null) {
+                        Modifier
+                    } else {
+                        Modifier.widthIn(min = ALBUM_DURATION_MIN_WIDTH)
+                    },
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Text(
-                        text = it,
+                        text = slot,
                         style = MaterialTheme.typography.labelMedium,
                         color = subtitleColor,
                         maxLines = 1,

@@ -16,6 +16,7 @@ import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.model.ArtistRef
@@ -2951,7 +2952,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (onDevice.isNotEmpty()) {
                 _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId && it.songs is UiState.Loading) it.copy(songs = UiState.Success(onDevice)) else it
+                    if (it.browseId == browseId && it.songs is UiState.Loading) it.copy(songs = UiState.Success(LocalTrackRows.withRows(browseId, onDevice))) else it
                 }
             }
             if (localPlaylist != null) {
@@ -2988,7 +2989,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (page.songs.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
-                                UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
+                                UiState.Success(
+                                    LocalTrackRows.withRows(browseId, page.songs.withArtwork(thumbnailUrl ?: artwork)),
+                                )
                             }
                         },
                         onFailure = { UiState.Error(it.friendly()) },
@@ -3027,7 +3030,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 more = page.continuation
                                 suggested = page.suggested.withArtwork(thumbnailUrl ?: artwork)
                                 library = page.library
-                                UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
+                                UiState.Success(
+                                    LocalTrackRows.withRows(browseId, page.songs.withArtwork(thumbnailUrl ?: artwork)),
+                                )
                             }
                         },
                         onFailure = { UiState.Error(it.friendly()) },
@@ -3082,7 +3087,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (it.browseId == browseId && it.songs is UiState.Success) {
                                 it.copy(
                                     songs = UiState.Success(
-                                        backing.songs.withArtwork(thumbnailUrl ?: artwork),
+                                        LocalTrackRows.withRows(
+                                            browseId,
+                                            backing.songs.withArtwork(thumbnailUrl ?: artwork),
+                                        ),
                                     ),
                                     continuation = backing.continuation,
                                 )
@@ -3130,7 +3138,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 subtitle = edit?.artist ?: page.subtitle,
                 thumbnailUrl = edit?.cover ?: edit?.originalCover ?: page.thumbnailUrl,
                 songs = (page.songs as? UiState.Success)?.data
-                    ?.let { UiState.Success(MetadataOverrides.songs(it, browseId)) } ?: page.songs,
+                    ?.let {
+                        UiState.Success(
+                            LocalTrackRows.withRows(page.browseId, MetadataOverrides.songs(it, browseId)),
+                        )
+                    } ?: page.songs,
             )
         }
         YtMusicRepository.invalidateBrowsePage(browseId)
@@ -3275,7 +3287,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (current.browseId == browseId) {
                                 current.copy(
                                     songs = UiState.Success(
-                                        fetched.songs.withArtwork(current.thumbnailUrl),
+                                        LocalTrackRows.withRows(
+                                            browseId,
+                                            fetched.songs.withArtwork(current.thumbnailUrl),
+                                        ),
                                     ),
                                     continuation = fetched.continuation,
                                     sections = fetched.sections,
@@ -3299,7 +3314,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     if (current.browseId == browseId) {
                                         current.copy(
                                             songs = UiState.Success(
-                                                backing.songs.withArtwork(page.thumbnailUrl),
+                                                LocalTrackRows.withRows(
+                                                    browseId,
+                                                    backing.songs.withArtwork(page.thumbnailUrl),
+                                                ),
                                             ),
                                             continuation = backing.continuation,
                                         )
@@ -3496,7 +3514,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (added.isEmpty() && addedSuggested.isEmpty()) return@map current
                     progressed = true
                     current.copy(
-                        songs = UiState.Success(existing + added),
+                        songs = UiState.Success(LocalTrackRows.withRows(browseId, existing + added)),
                         suggestedSongs = current.suggestedSongs + addedSuggested,
                         continuation = fetched.continuation,
                     )

@@ -7,6 +7,8 @@ import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.LocalTrackRows
+import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.model.LikeStatus
 import android.os.Build
 import com.music.bitchord.R
@@ -194,6 +196,7 @@ import com.music.bitchord.ui.components.CoverPlaceholder
 import com.music.bitchord.ui.components.SELECTED_TAB_BLUE
 import com.music.bitchord.data.canvas.AppleArtistArt
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import com.music.bitchord.data.canvas.AlbumDescription
 import com.music.bitchord.data.canvas.AlbumDescriptionLookup
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
@@ -589,6 +592,22 @@ fun DetailScreen(
                 ?: (if (byTag) s.trackNumber else null)
                 ?: (i + 1))
         }
+    }
+    // As linhas do celular deste álbum, e quais perderam o arquivo. A
+    // checagem mora aqui porque é aqui que a linha é desenhada; o player lê
+    // o mesmo resultado ao tocar (bloco 10).
+    val localContext = LocalContext.current
+    val localRowsHere = remember(page.browseId, page.songs, LocalTrackStore.version) {
+        LocalTrackRows.inAlbum(page.browseId)
+    }
+    var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(localRowsHere) {
+        missingLocal = if (localRowsHere.isEmpty()) {
+            emptySet()
+        } else {
+            LocalTrackRows.missing(localContext, page.browseId)
+        }
+        LocalTrackRows.publishMissing(page.browseId, missingLocal)
     }
     val isArtist = page.type == BrowseType.ARTIST
     val isCurrentAlbum = page.type == BrowseType.ALBUM &&
@@ -1065,6 +1084,16 @@ fun DetailScreen(
                     ) { position, entry ->
                         val song = entry.value
                         val isCurrent = isCurrentRow(song)
+                        val localRow = LocalTrackRows.row(song.videoId)
+                        val missing = localRow != null && song.videoId in missingLocal
+                        // Numa linha do celular o destaque é só identidade: o
+                        // mesmo nome e o mesmo artista do YouTube acenderiam a
+                        // linha errada.
+                        val current = if (localRow != null) {
+                            currentSong?.videoId == song.videoId
+                        } else {
+                            isCurrent
+                        }
                         val rowSong = if (numbered) {
                             val trackArtist = song.artist.trim()
                             val releaseArtist = credit.trim()
@@ -1116,8 +1145,10 @@ fun DetailScreen(
                             downloadedTint = downloadedTint,
                             showDownloadedMarkAfterTitle = numbered,
                             downloadedMarkIcon = SfIcons.DownloadFill,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlaying,
+                            titleMarkIcon = if (localRow != null) SfIcons.Phone else null,
+                            trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
+                            isCurrent = current,
+                            isPlaying = current && isPlaying,
                             activeTint = palette.accent,
                             trackTitleColor = palette.onBackground.takeIf { numbered },
                             alignAlbumTrackTrailing = numbered,

@@ -1657,4 +1657,10 @@
     <string name="metadata_artist_plain_hint">Nome digitado sem escolher um resultado não tem página do artista.</string>
     <string name="metadata_cover_all">Todas as músicas</string>
     <string name="metadata_cover_all_hint">A capa deste álbum em todas as músicas dele</string>
+    <string name="add_local_file">Adicionar arquivo do celular</string>
+    <string name="local_track_position">Posição</string>
+    <string name="local_file_missing">Sem arquivo</string>
+    <string name="local_file_replace">Escolher arquivo de novo</string>
+    <string name="local_file_remove">Remover do álbum</string>
+    <string name="local_file_missing_skip">Arquivo não encontrado, tocando a próxima</string>
 </resources>
