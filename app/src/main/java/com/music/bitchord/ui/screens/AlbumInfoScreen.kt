@@ -120,7 +120,7 @@ private const val INERT_ALPHA = 0.38f
  */
 private const val FIELD_DIM_ALPHA = 0.55f
 
-private const val INFO_TEXT_FIELD_HEIGHT = 160.dp
+private val INFO_TEXT_FIELD_HEIGHT = 160.dp
 
 // O RASCUNHO --------------------------------------------------------------------
 
