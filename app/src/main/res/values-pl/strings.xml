@@ -1714,4 +1714,16 @@
     <string name="tags_write_no_flac">Ten FLAC nie pochodzi z aplikacji: zapis usunąłby pola, których aplikacja nie zna</string>
     <string name="tags_write_no_format">Zapisywanie tagów w tym formacie nie jest możliwe</string>
     <string name="tags_write_failed">Nie udało się zapisać tagów w tym pliku</string>
+    <string name="edits_export">Zrób kopię zapasową edycji biblioteki</string>
+    <string name="edits_export_subtitle">Okładki, tytuły, wykonawcy i dodane pliki w jednym pliku</string>
+    <string name="edits_export_succeeded">Zapisano: %1$d edycji albumów, %2$d edycji utworów, %3$d dodanych plików</string>
+    <string name="edits_export_failed">Nie udało się zapisać: %1$s</string>
+    <string name="edits_import">Przywróć edycje biblioteki</string>
+    <string name="edits_import_subtitle">Z pliku zapisanego na tym ekranie</string>
+    <string name="edits_import_title">Przywrócić edycje?</string>
+    <string name="edits_import_message">Scalanie zachowuje to, co ma ten telefon, i dodaje to, co jest w pliku. Zamiana usuwa edycje tego telefonu i zostawia tylko te z pliku.</string>
+    <string name="edits_import_merge">Scal</string>
+    <string name="edits_import_replace">Zamień</string>
+    <string name="edits_import_succeeded">Przywrócono: %1$d edycji albumów, %2$d edycji utworów, %3$d dodanych plików</string>
+    <string name="edits_import_failed">Nie udało się przywrócić: %1$s</string>
 </resources>

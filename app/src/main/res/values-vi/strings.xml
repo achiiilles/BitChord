@@ -1573,4 +1573,16 @@
     <string name="tags_write_no_flac">FLAC này không phải của ứng dụng: ghi vào sẽ xóa các trường mà ứng dụng không biết</string>
     <string name="tags_write_no_format">Không hỗ trợ ghi thẻ vào định dạng này</string>
     <string name="tags_write_failed">Không ghi được thẻ vào tệp này</string>
+    <string name="edits_export">Sao lưu chỉnh sửa thư viện</string>
+    <string name="edits_export_subtitle">Ảnh bìa, tiêu đề, nghệ sĩ và tệp đã thêm, trong một tệp</string>
+    <string name="edits_export_succeeded">Đã lưu: %1$d chỉnh sửa album, %2$d chỉnh sửa bài hát, %3$d tệp đã thêm</string>
+    <string name="edits_export_failed">Không lưu được: %1$s</string>
+    <string name="edits_import">Khôi phục chỉnh sửa thư viện</string>
+    <string name="edits_import_subtitle">Từ tệp đã lưu ở màn hình này</string>
+    <string name="edits_import_title">Khôi phục chỉnh sửa?</string>
+    <string name="edits_import_message">Hợp nhất giữ những gì điện thoại này có và thêm những gì trong tệp. Thay thế xóa chỉnh sửa của điện thoại này và chỉ dùng của tệp.</string>
+    <string name="edits_import_merge">Hợp nhất</string>
+    <string name="edits_import_replace">Thay thế</string>
+    <string name="edits_import_succeeded">Đã khôi phục: %1$d chỉnh sửa album, %2$d chỉnh sửa bài hát, %3$d tệp đã thêm</string>
+    <string name="edits_import_failed">Không khôi phục được: %1$s</string>
 </resources>

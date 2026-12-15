@@ -1662,4 +1662,16 @@
     <string name="tags_write_no_flac">यह FLAC ऐप का नहीं है: लिखने से वे फ़ील्ड मिट जाएँगे जो ऐप नहीं जानता</string>
     <string name="tags_write_no_format">इस फ़ॉर्मेट में टैग लिखना संभव नहीं है</string>
     <string name="tags_write_failed">इस फ़ाइल में टैग नहीं लिखे जा सके</string>
+    <string name="edits_export">लाइब्रेरी एडिट्स का बैकअप लें</string>
+    <string name="edits_export_subtitle">कवर, शीर्षक, कलाकार और जोड़ी गई फ़ाइलें, एक ही फ़ाइल में</string>
+    <string name="edits_export_succeeded">सहेजा गया: %1$d एल्बम एडिट्स, %2$d ट्रैक एडिट्स, %3$d जोड़ी गई फ़ाइलें</string>
+    <string name="edits_export_failed">सहेजा नहीं जा सका: %1$s</string>
+    <string name="edits_import">लाइब्रेरी एडिट्स वापस लाएँ</string>
+    <string name="edits_import_subtitle">इस स्क्रीन से सहेजी गई फ़ाइल से</string>
+    <string name="edits_import_title">एडिट्स वापस लाएँ?</string>
+    <string name="edits_import_message">मिलाएँ: इस फ़ोन की एडिट्स रखता है और फ़ाइल की जोड़ता है। बदलें: इस फ़ोन की एडिट्स मिटाकर सिर्फ़ फ़ाइल वाली रखता है।</string>
+    <string name="edits_import_merge">मिलाएँ</string>
+    <string name="edits_import_replace">बदलें</string>
+    <string name="edits_import_succeeded">वापस आया: %1$d एल्बम एडिट्स, %2$d ट्रैक एडिट्स, %3$d जोड़ी गई फ़ाइलें</string>
+    <string name="edits_import_failed">वापस नहीं लाया जा सका: %1$s</string>
 </resources>

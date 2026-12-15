@@ -1672,4 +1672,16 @@
     <string name="tags_write_no_flac">Esse FLAC não é do app: gravar apagaria os campos que o app não conhece</string>
     <string name="tags_write_no_format">Gravar tags nesse formato não é possível</string>
     <string name="tags_write_failed">Não deu para gravar as tags nesse arquivo</string>
+    <string name="edits_export">Salvar edições da biblioteca</string>
+    <string name="edits_export_subtitle">Capas, títulos, artistas e arquivos adicionados, num arquivo só</string>
+    <string name="edits_export_succeeded">Salvo: %1$d edições de álbum, %2$d de faixa, %3$d arquivos adicionados</string>
+    <string name="edits_export_failed">Não consegui salvar: %1$s</string>
+    <string name="edits_import">Restaurar edições da biblioteca</string>
+    <string name="edits_import_subtitle">De um arquivo salvo nesta tela</string>
+    <string name="edits_import_title">Restaurar as edições?</string>
+    <string name="edits_import_message">Mesclar mantém o que este celular tem e soma o que está no arquivo. Substituir apaga as edições deste celular e fica só com as do arquivo.</string>
+    <string name="edits_import_merge">Mesclar</string>
+    <string name="edits_import_replace">Substituir</string>
+    <string name="edits_import_succeeded">Restaurado: %1$d edições de álbum, %2$d de faixa, %3$d arquivos adicionados</string>
+    <string name="edits_import_failed">Não consegui restaurar: %1$s</string>
 </resources>

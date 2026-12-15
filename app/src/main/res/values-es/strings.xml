@@ -1639,4 +1639,16 @@
     <string name="tags_write_no_flac">Este FLAC no es de la app: escribirlo borraría los campos que la app no conoce</string>
     <string name="tags_write_no_format">No se pueden escribir etiquetas en este formato</string>
     <string name="tags_write_failed">No se pudieron escribir las etiquetas en este archivo</string>
+    <string name="edits_export">Guardar ediciones de la biblioteca</string>
+    <string name="edits_export_subtitle">Carátulas, títulos, artistas y archivos añadidos, en un solo archivo</string>
+    <string name="edits_export_succeeded">Guardado: %1$d ediciones de álbum, %2$d de pista, %3$d archivos añadidos</string>
+    <string name="edits_export_failed">No se pudo guardar: %1$s</string>
+    <string name="edits_import">Restaurar ediciones de la biblioteca</string>
+    <string name="edits_import_subtitle">Desde un archivo guardado en esta pantalla</string>
+    <string name="edits_import_title">¿Restaurar las ediciones?</string>
+    <string name="edits_import_message">Fusionar conserva lo que tiene este teléfono y suma lo que trae el archivo. Reemplazar borra las ediciones de este teléfono y deja solo las del archivo.</string>
+    <string name="edits_import_merge">Fusionar</string>
+    <string name="edits_import_replace">Reemplazar</string>
+    <string name="edits_import_succeeded">Restaurado: %1$d ediciones de álbum, %2$d de pista, %3$d archivos añadidos</string>
+    <string name="edits_import_failed">No se pudo restaurar: %1$s</string>
 </resources>

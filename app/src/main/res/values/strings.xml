@@ -1541,4 +1541,16 @@
     <string name="tags_write_no_flac">This FLAC is not from the app: writing would drop the fields the app does not know</string>
     <string name="tags_write_no_format">Writing tags into this format is not supported</string>
     <string name="tags_write_failed">Could not write the tags to this file</string>
+    <string name="edits_export">Back up library edits</string>
+    <string name="edits_export_subtitle">Covers, titles, artists and added files, in one file</string>
+    <string name="edits_export_succeeded">Saved: %1$d album edits, %2$d track edits, %3$d added files</string>
+    <string name="edits_export_failed">Couldn\'t save: %1$s</string>
+    <string name="edits_import">Restore library edits</string>
+    <string name="edits_import_subtitle">From a file this screen saved</string>
+    <string name="edits_import_title">Restore library edits?</string>
+    <string name="edits_import_message">Merge keeps what this phone has and adds what the file has. Replace throws away this phone\'s edits and uses only the file\'s.</string>
+    <string name="edits_import_merge">Merge</string>
+    <string name="edits_import_replace">Replace</string>
+    <string name="edits_import_succeeded">Restored %1$d album edits, %2$d track edits, %3$d added files</string>
+    <string name="edits_import_failed">Couldn\'t restore: %1$s</string>
 </resources>

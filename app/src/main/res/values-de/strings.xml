@@ -1662,4 +1662,16 @@
     <string name="tags_write_no_flac">Diese FLAC ist nicht von der App: Schreiben würde Felder löschen, die die App nicht kennt</string>
     <string name="tags_write_no_format">Tags in diesem Format schreiben ist nicht möglich</string>
     <string name="tags_write_failed">Die Tags konnten nicht in diese Datei geschrieben werden</string>
+    <string name="edits_export">Bibliotheksänderungen sichern</string>
+    <string name="edits_export_subtitle">Cover, Titel, Künstler und hinzugefügte Dateien in einer Datei</string>
+    <string name="edits_export_succeeded">Gespeichert: %1$d Albumänderungen, %2$d Titeländerungen, %3$d hinzugefügte Dateien</string>
+    <string name="edits_export_failed">Speichern fehlgeschlagen: %1$s</string>
+    <string name="edits_import">Bibliotheksänderungen wiederherstellen</string>
+    <string name="edits_import_subtitle">Aus einer auf diesem Bildschirm gesicherten Datei</string>
+    <string name="edits_import_title">Änderungen wiederherstellen?</string>
+    <string name="edits_import_message">Zusammenführen behält, was dieses Telefon hat, und fügt hinzu, was die Datei hat. Ersetzen löscht die Änderungen dieses Telefons und behält nur die der Datei.</string>
+    <string name="edits_import_merge">Zusammenführen</string>
+    <string name="edits_import_replace">Ersetzen</string>
+    <string name="edits_import_succeeded">Wiederhergestellt: %1$d Albumänderungen, %2$d Titeländerungen, %3$d hinzugefügte Dateien</string>
+    <string name="edits_import_failed">Wiederherstellen fehlgeschlagen: %1$s</string>
 </resources>

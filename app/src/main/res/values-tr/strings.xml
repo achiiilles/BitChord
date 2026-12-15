@@ -1619,4 +1619,16 @@
     <string name="tags_write_no_flac">Bu FLAC uygulamadan değil: yazmak, uygulamanın bilmediği alanları siler</string>
     <string name="tags_write_no_format">Bu biçime etiket yazmak desteklenmiyor</string>
     <string name="tags_write_failed">Etiketler bu dosyaya yazılamadı</string>
+    <string name="edits_export">Kitaplık düzenlemelerini yedekle</string>
+    <string name="edits_export_subtitle">Kapaklar, başlıklar, sanatçılar ve eklenen dosyalar tek dosyada</string>
+    <string name="edits_export_succeeded">Kaydedildi: %1$d albüm düzenlemesi, %2$d parça düzenlemesi, %3$d eklenen dosya</string>
+    <string name="edits_export_failed">Kaydedilemedi: %1$s</string>
+    <string name="edits_import">Kitaplık düzenlemelerini geri yükle</string>
+    <string name="edits_import_subtitle">Bu ekranda kaydedilen bir dosyadan</string>
+    <string name="edits_import_title">Düzenlemeler geri yüklensin mi?</string>
+    <string name="edits_import_message">Birleştir bu telefondakileri korur ve dosyadakileri ekler. Değiştir bu telefondaki düzenlemeleri siler ve yalnızca dosyadakileri bırakır.</string>
+    <string name="edits_import_merge">Birleştir</string>
+    <string name="edits_import_replace">Değiştir</string>
+    <string name="edits_import_succeeded">Geri yüklendi: %1$d albüm düzenlemesi, %2$d parça düzenlemesi, %3$d eklenen dosya</string>
+    <string name="edits_import_failed">Geri yüklenemedi: %1$s</string>
 </resources>

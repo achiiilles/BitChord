@@ -1672,4 +1672,16 @@
     <string name="tags_write_no_flac">ה-FLAC הזה לא של האפליקציה: כתיבה תמחק שדות שהאפליקציה לא מכירה</string>
     <string name="tags_write_no_format">כתיבת תגים אל הפורמט הזה לא נתמכת</string>
     <string name="tags_write_failed">לא ניתן היה לכתוב את התגים אל הקובץ הזה</string>
+    <string name="edits_export">גיבוי עריכות הספרייה</string>
+    <string name="edits_export_subtitle">כריכות, כותרות, אמנים וקבצים שנוספו, בקובץ אחד</string>
+    <string name="edits_export_succeeded">נשמר: %1$d עריכות אלבום, %2$d עריכות שיר, %3$d קבצים נוספים</string>
+    <string name="edits_export_failed">לא ניתן היה לשמור: %1$s</string>
+    <string name="edits_import">שחזור עריכות הספרייה</string>
+    <string name="edits_import_subtitle">מקובץ שנשמר במסך הזה</string>
+    <string name="edits_import_title">לשחזר את העריכות?</string>
+    <string name="edits_import_message">מיזוג שומר את מה שיש בטלפון הזה ומוסיף את מה שיש בקובץ. החלפה מוחקת את העריכות של הטלפון ומשאירה רק את של הקובץ.</string>
+    <string name="edits_import_merge">מיזוג</string>
+    <string name="edits_import_replace">החלפה</string>
+    <string name="edits_import_succeeded">שוחזר: %1$d עריכות אלבום, %2$d עריכות שיר, %3$d קבצים נוספים</string>
+    <string name="edits_import_failed">לא ניתן היה לשחזר: %1$s</string>
 </resources>

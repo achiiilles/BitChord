@@ -173,6 +173,7 @@ import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.metadata.EditsBackup
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
@@ -201,6 +202,8 @@ fun SettingsScreen(
     onOpenReplay: () -> Unit,
     /** Opens [DriveBackupScreen], under Backup and Restore. */
     onDriveBackup: () -> Unit,
+    /** Chamado depois de restaurar as edições, para a tela aberta se atualizar. */
+    onEditsRestored: () -> Unit = {},
     onLyricsSources: () -> Unit,
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
@@ -415,6 +418,48 @@ fun SettingsScreen(
             )
         }
     }
+
+    // Backup só das edições da biblioteca: pacote próprio, independente do
+    // export/import de dados acima e do Drive.
+    var editsExportStatus by remember { mutableStateOf<String?>(null) }
+    var editsImportStatus by remember { mutableStateOf<String?>(null) }
+    var confirmEditsImport by remember { mutableStateOf(false) }
+    var editsImportMode by remember { mutableStateOf(EditsBackup.Mode.MERGE) }
+
+    val editsExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { target ->
+        if (target == null) return@rememberLauncherForActivityResult
+        backupScope.launch {
+            editsExportStatus = EditsBackup.exportTo(context, target).fold(
+                onSuccess = {
+                    context.getString(R.string.edits_export_succeeded, it.albums, it.tracks, it.local)
+                },
+                onFailure = {
+                    context.getString(R.string.edits_export_failed, it.message ?: context.getString(R.string.unknown_error))
+                },
+            )
+        }
+    }
+
+    val editsImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { source ->
+        val mode = editsImportMode
+        if (source == null) return@rememberLauncherForActivityResult
+        backupScope.launch {
+            editsImportStatus = EditsBackup.importFrom(context, source, mode).fold(
+                onSuccess = {
+                    onEditsRestored()
+                    context.getString(R.string.edits_import_succeeded, it.albums, it.tracks, it.local)
+                },
+                onFailure = {
+                    context.getString(R.string.edits_import_failed, it.message ?: context.getString(R.string.unknown_error))
+                },
+            )
+        }
+    }
+
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
     var showLastfmLoginDialog by remember { mutableStateOf(false) }
     val scrobbleScope = rememberCoroutineScope()
@@ -1687,6 +1732,24 @@ fun SettingsScreen(
             row(driveBackupTitle, "backup", "restore", "google", "drive", "cloud") {
                 DriveBackupSettingsRow(title = driveBackupTitle, onClick = onDriveBackup)
             }
+            val editsExportTitle = stringResource(R.string.edits_export)
+            row(editsExportTitle, "backup", "edicoes", "edits", "capas", "covers") {
+                SettingsRow(
+                    icon = SfIcons.Folder,
+                    title = editsExportTitle,
+                    subtitle = editsExportStatus ?: stringResource(R.string.edits_export_subtitle),
+                    onClick = { editsExportPicker.launch(EditsBackup.suggestedName()) },
+                )
+            }
+            val editsImportTitle = stringResource(R.string.edits_import)
+            row(editsImportTitle, "backup", "edicoes", "edits", "restaurar") {
+                SettingsRow(
+                    icon = SfIcons.FileDownload,
+                    title = editsImportTitle,
+                    subtitle = editsImportStatus ?: stringResource(R.string.edits_import_subtitle),
+                    onClick = { confirmEditsImport = true },
+                )
+            }
         }
 
         // No footer: it only restated the stop-on-close row's own subtitle,
@@ -2058,6 +2121,41 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmImport = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (confirmEditsImport) {
+        AlertDialog(
+            onDismissRequest = { confirmEditsImport = false },
+            title = { Text(stringResource(R.string.edits_import_title)) },
+            text = { Text(stringResource(R.string.edits_import_message)) },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        confirmEditsImport = false
+                        editsImportMode = EditsBackup.Mode.MERGE
+                        editsImportPicker.launch(
+                            arrayOf("application/zip", "application/octet-stream", "*/*"),
+                        )
+                    }) {
+                        Text(stringResource(R.string.edits_import_merge))
+                    }
+                    TextButton(onClick = {
+                        confirmEditsImport = false
+                        editsImportMode = EditsBackup.Mode.REPLACE
+                        editsImportPicker.launch(
+                            arrayOf("application/zip", "application/octet-stream", "*/*"),
+                        )
+                    }) {
+                        Text(stringResource(R.string.edits_import_replace))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEditsImport = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

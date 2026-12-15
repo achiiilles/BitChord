@@ -1639,4 +1639,16 @@
     <string name="tags_write_no_flac">FLAC นี้ไม่ใช่ของแอป: การเขียนจะลบฟิลด์ที่แอปไม่รู้จัก</string>
     <string name="tags_write_no_format">ไม่รองรับการเขียนแท็กลงรูปแบบนี้</string>
     <string name="tags_write_failed">เขียนแท็กลงไฟล์นี้ไม่สำเร็จ</string>
+    <string name="edits_export">สำรองการแก้ไขไลบรารี</string>
+    <string name="edits_export_subtitle">ปก ชื่อ ศิลปิน และไฟล์ที่เพิ่ม ในไฟล์เดียว</string>
+    <string name="edits_export_succeeded">บันทึกแล้ว: แก้ไขอัลบั้ม %1$d, แก้ไขเพลง %2$d, ไฟล์ที่เพิ่ม %3$d</string>
+    <string name="edits_export_failed">บันทึกไม่สำเร็จ: %1$s</string>
+    <string name="edits_import">กู้คืนการแก้ไขไลบรารี</string>
+    <string name="edits_import_subtitle">จากไฟล์ที่บันทึกในหน้านี้</string>
+    <string name="edits_import_title">กู้คืนการแก้ไขหรือไม่?</string>
+    <string name="edits_import_message">รวมจะเก็บของในโทรศัพท์นี้และเพิ่มของในไฟล์ แทนที่จะลบการแก้ไขของโทรศัพท์นี้และใช้ของในไฟล์เท่านั้น</string>
+    <string name="edits_import_merge">รวม</string>
+    <string name="edits_import_replace">แทนที่</string>
+    <string name="edits_import_succeeded">กู้คืนแล้ว: แก้ไขอัลบั้ม %1$d, แก้ไขเพลง %2$d, ไฟล์ที่เพิ่ม %3$d</string>
+    <string name="edits_import_failed">กู้คืนไม่สำเร็จ: %1$s</string>
 </resources>

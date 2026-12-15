@@ -66,6 +66,35 @@ object MetadataEditStore {
         mutate { MetadataSnapshot() }
     }
 
+    /**
+     * O JSON como está gravado: é ele, e não uma segunda escrita, que vai
+     * dentro do pacote de backup. Mesmo formato version 2 que o app grava,
+     * então quem lê é o [decode] de sempre.
+     */
+    fun rawJson(): String? =
+        if (this::prefs.isInitialized) prefs.getString(KEY_JSON, null) else null
+
+    /** Lê um JSON de edições; vazio quando não há nada legível. */
+    fun load(raw: String?): MetadataSnapshot = decode(raw)
+
+    /**
+     * [incoming] por cima do que já existe, ou no lugar dele. A gravação no
+     * disco segue o caminho de sempre: o coletor do state persiste o estado
+     * novo, e [MetadataOverrides] é publicado aqui dentro do mutate.
+     */
+    fun restore(incoming: MetadataSnapshot, replace: Boolean) {
+        mutate { current ->
+            if (replace) {
+                incoming
+            } else {
+                MetadataSnapshot(
+                    albums = current.albums + incoming.albums,
+                    tracks = current.tracks + incoming.tracks,
+                )
+            }
+        }
+    }
+
     private fun mutate(change: (MetadataSnapshot) -> MetadataSnapshot) {
         synchronized(this) {
             val next = change(state.value)

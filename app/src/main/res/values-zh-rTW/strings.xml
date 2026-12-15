@@ -1633,4 +1633,16 @@
     <string name="tags_write_no_flac">此 FLAC 不是本應用程式的：寫入會遺失應用程式不認識的欄位</string>
     <string name="tags_write_no_format">不支援將標籤寫入此格式</string>
     <string name="tags_write_failed">無法將標籤寫入此檔案</string>
+    <string name="edits_export">備份資料庫編輯</string>
+    <string name="edits_export_subtitle">封面、標題、藝人和加入的檔案，都在一個檔案裡</string>
+    <string name="edits_export_succeeded">已儲存：%1$d 個專輯編輯、%2$d 個曲目編輯、%3$d 個加入的檔案</string>
+    <string name="edits_export_failed">儲存失敗：%1$s</string>
+    <string name="edits_import">還原資料庫編輯</string>
+    <string name="edits_import_subtitle">從此畫面儲存的檔案</string>
+    <string name="edits_import_title">還原編輯？</string>
+    <string name="edits_import_message">合併保留此手機的編輯並加入檔案中的編輯。取代會刪除此手機的編輯，只保留檔案中的。</string>
+    <string name="edits_import_merge">合併</string>
+    <string name="edits_import_replace">取代</string>
+    <string name="edits_import_succeeded">已還原：%1$d 個專輯編輯、%2$d 個曲目編輯、%3$d 個加入的檔案</string>
+    <string name="edits_import_failed">還原失敗：%1$s</string>
 </resources>

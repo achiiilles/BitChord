@@ -1706,4 +1706,16 @@
     <string name="tags_write_no_flac">Этот FLAC не от приложения: запись удалит поля, которые приложение не знает</string>
     <string name="tags_write_no_format">Запись тегов в этот формат невозможна</string>
     <string name="tags_write_failed">Не удалось записать теги в этот файл</string>
+    <string name="edits_export">Сохранить правки библиотеки</string>
+    <string name="edits_export_subtitle">Обложки, названия, исполнители и добавленные файлы в одном файле</string>
+    <string name="edits_export_succeeded">Сохранено: правок альбомов %1$d, правок треков %2$d, добавленных файлов %3$d</string>
+    <string name="edits_export_failed">Не удалось сохранить: %1$s</string>
+    <string name="edits_import">Восстановить правки библиотеки</string>
+    <string name="edits_import_subtitle">Из файла, сохранённого на этом экране</string>
+    <string name="edits_import_title">Восстановить правки?</string>
+    <string name="edits_import_message">Объединение оставляет правки этого телефона и добавляет правки из файла. Замена удаляет правки этого телефона и оставляет только из файла.</string>
+    <string name="edits_import_merge">Объединить</string>
+    <string name="edits_import_replace">Заменить</string>
+    <string name="edits_import_succeeded">Восстановлено: правок альбомов %1$d, правок треков %2$d, добавленных файлов %3$d</string>
+    <string name="edits_import_failed">Не удалось восстановить: %1$s</string>
 </resources>

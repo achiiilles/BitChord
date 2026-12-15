@@ -1633,4 +1633,16 @@
     <string name="tags_write_no_flac">FLAC ini bukan dari aplikasi: menulisnya akan menghapus kolom yang tidak dikenal aplikasi</string>
     <string name="tags_write_no_format">Menulis tag ke format ini tidak didukung</string>
     <string name="tags_write_failed">Tidak bisa menulis tag ke file ini</string>
+    <string name="edits_export">Cadangkan editan pustaka</string>
+    <string name="edits_export_subtitle">Sampul, judul, artis, dan file yang ditambahkan, dalam satu file</string>
+    <string name="edits_export_succeeded">Tersimpan: %1$d editan album, %2$d editan lagu, %3$d file ditambahkan</string>
+    <string name="edits_export_failed">Gagal menyimpan: %1$s</string>
+    <string name="edits_import">Pulihkan editan pustaka</string>
+    <string name="edits_import_subtitle">Dari file yang disimpan di layar ini</string>
+    <string name="edits_import_title">Pulihkan editan?</string>
+    <string name="edits_import_message">Gabungkan mempertahankan yang ada di ponsel ini dan menambahkan yang ada di file. Ganti menghapus editan ponsel ini dan hanya memakai yang dari file.</string>
+    <string name="edits_import_merge">Gabungkan</string>
+    <string name="edits_import_replace">Ganti</string>
+    <string name="edits_import_succeeded">Dipulihkan: %1$d editan album, %2$d editan lagu, %3$d file ditambahkan</string>
+    <string name="edits_import_failed">Gagal memulihkan: %1$s</string>
 </resources>

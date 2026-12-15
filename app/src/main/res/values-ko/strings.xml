@@ -1509,4 +1509,16 @@
     <string name="tags_write_no_flac">이 FLAC은 앱의 것이 아닙니다: 쓰면 앱이 모르는 필드가 지워집니다</string>
     <string name="tags_write_no_format">이 형식에 태그 쓰기는 지원되지 않습니다</string>
     <string name="tags_write_failed">이 파일에 태그를 쓰지 못했습니다</string>
+    <string name="edits_export">라이브러리 편집 백업</string>
+    <string name="edits_export_subtitle">커버, 제목, 아티스트, 추가한 파일을 한 파일에</string>
+    <string name="edits_export_succeeded">저장됨: 앨범 편집 %1$d개, 곡 편집 %2$d개, 추가한 파일 %3$d개</string>
+    <string name="edits_export_failed">저장하지 못했습니다: %1$s</string>
+    <string name="edits_import">라이브러리 편집 복원</string>
+    <string name="edits_import_subtitle">이 화면에서 저장한 파일에서</string>
+    <string name="edits_import_title">편집을 복원할까요?</string>
+    <string name="edits_import_message">병합은 이 휴대폰의 편집을 유지하고 파일의 편집을 더합니다. 교체는 이 휴대폰의 편집을 지우고 파일의 것만 남깁니다.</string>
+    <string name="edits_import_merge">병합</string>
+    <string name="edits_import_replace">교체</string>
+    <string name="edits_import_succeeded">복원됨: 앨범 편집 %1$d개, 곡 편집 %2$d개, 추가한 파일 %3$d개</string>
+    <string name="edits_import_failed">복원하지 못했습니다: %1$s</string>
 </resources>

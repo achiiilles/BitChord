@@ -1595,7 +1595,6 @@ private fun BitChordApp(
         if (player.song?.videoId == videoId && player.isPlaying) controller?.pause()
     }
 
-
     // Copies tracks to the WebDAV server, leaving the local files alone.
     // A clash suspends the batch on WebDavUploads.conflict until the dialog
     // above answers it, so this needs nothing more than the summary.
@@ -3564,6 +3563,7 @@ private fun BitChordApp(
                                     navigator.push(AppRoute.Replay)
                                 },
                                 onDriveBackup = { navigator.push(AppRoute.DriveBackup) },
+                                onEditsRestored = { detail?.browseId?.let { viewModel.remapDetail(it) } },
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onSources = { navigator.push(AppRoute.Sources) },

@@ -1606,4 +1606,16 @@
     <string name="tags_write_no_flac">Questo FLAC non è dell’app: scriverlo eliminerebbe i campi che l’app non conosce</string>
     <string name="tags_write_no_format">Scrivere tag in questo formato non è possibile</string>
     <string name="tags_write_failed">Non è stato possibile scrivere i tag in questo file</string>
+    <string name="edits_export">Salva le modifiche della libreria</string>
+    <string name="edits_export_subtitle">Copertine, titoli, artisti e file aggiunti, in un unico file</string>
+    <string name="edits_export_succeeded">Salvato: %1$d modifiche agli album, %2$d ai brani, %3$d file aggiunti</string>
+    <string name="edits_export_failed">Non è stato possibile salvare: %1$s</string>
+    <string name="edits_import">Ripristina le modifiche della libreria</string>
+    <string name="edits_import_subtitle">Da un file salvato in questa schermata</string>
+    <string name="edits_import_title">Ripristinare le modifiche?</string>
+    <string name="edits_import_message">Unisci mantiene ciò che ha questo telefono e aggiunge ciò che ha il file. Sostituisci cancella le modifiche di questo telefono e usa solo quelle del file.</string>
+    <string name="edits_import_merge">Unisci</string>
+    <string name="edits_import_replace">Sostituisci</string>
+    <string name="edits_import_succeeded">Ripristinato: %1$d modifiche agli album, %2$d ai brani, %3$d file aggiunti</string>
+    <string name="edits_import_failed">Non è stato possibile ripristinare: %1$s</string>
 </resources>

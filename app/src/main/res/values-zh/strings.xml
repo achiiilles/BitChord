@@ -1633,4 +1633,16 @@
     <string name="tags_write_no_flac">此 FLAC 不是本应用的：写入会丢失应用不认识的字段</string>
     <string name="tags_write_no_format">不支持将标签写入此格式</string>
     <string name="tags_write_failed">无法将标签写入此文件</string>
+    <string name="edits_export">备份资料库编辑</string>
+    <string name="edits_export_subtitle">封面、标题、艺术家和添加的文件，都在一个文件里</string>
+    <string name="edits_export_succeeded">已保存：%1$d 个专辑编辑、%2$d 个曲目编辑、%3$d 个添加的文件</string>
+    <string name="edits_export_failed">保存失败：%1$s</string>
+    <string name="edits_import">恢复资料库编辑</string>
+    <string name="edits_import_subtitle">从此屏幕保存的文件</string>
+    <string name="edits_import_title">恢复编辑？</string>
+    <string name="edits_import_message">合并保留此手机的编辑并加入文件中的编辑。替换会删除此手机的编辑，只保留文件中的。</string>
+    <string name="edits_import_merge">合并</string>
+    <string name="edits_import_replace">替换</string>
+    <string name="edits_import_succeeded">已恢复：%1$d 个专辑编辑、%2$d 个曲目编辑、%3$d 个添加的文件</string>
+    <string name="edits_import_failed">恢复失败：%1$s</string>
 </resources>

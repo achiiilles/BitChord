@@ -75,6 +75,25 @@ object LocalTrackStore {
         publish(rows.filterNot { it.id == id })
     }
 
+    fun rawJson(): String? = prefs?.getString(KEY, null)
+
+    fun exportRows(): List<LocalTrack> = rows
+
+    fun load(raw: String?): List<LocalTrack> = decode(raw)
+
+    /** Mescla pelo id da linha; [replace] deixa só o que veio. */
+    fun restore(incoming: List<LocalTrack>, replace: Boolean) {
+        val next = if (replace) {
+            incoming
+        } else {
+            val byId = LinkedHashMap<String, LocalTrack>()
+            rows.forEach { byId[it.id] = it }
+            incoming.forEach { byId[it.id] = it }
+            byId.values.toList()
+        }
+        publish(next)
+    }
+
     private fun publish(next: List<LocalTrack>) {
         rows = next.sortedWith(compareBy({ it.albumId }, { it.number }, { it.addedAt }))
         version++
