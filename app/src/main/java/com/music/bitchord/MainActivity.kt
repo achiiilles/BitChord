@@ -6203,7 +6203,15 @@ private fun BitChordApp(
                                 paletteInk = detailPalette.onBackground,
                             )
                         }
-                        AlbumCardCoverPreview(target = target, tone = tone)
+                        AlbumCardCoverPreview(
+                            target = target,
+                            tone = tone,
+                            // A mesma paleta que o SectionCard recebe na
+                            // fileira (DetailScreen.kt:1227): é para estas
+                            // duas cores que a legenda caminha ao pousar.
+                            pageInk = detailPalette.onBackground,
+                            pageSubtitle = detailPalette.onBackgroundVariant,
+                        )
                     }
                 } else {
                     null

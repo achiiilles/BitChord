@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -195,6 +197,15 @@ fun <T : Any> HeldContextMenu(
     // propósito: a troca só pode acontecer com as duas no mesmo tamanho e no
     // mesmo lugar, e o movimento é quem leva as duas até lá.
     val handed = remember { Animatable(1f) }
+
+    // A cor da legenda do card segue o fundo: o material que está na tela é o
+    // alfa do fundo capturado; sem a foto (desfoque reduzido), é o progresso
+    // do card, que é o mesmo que o fundo usa ali (ver backdropAlpha).
+    val cardHandover: () -> Float = remember(hidesForCapture) {
+        {
+            captionHandover(if (hidesForCapture) backdrop.value else progress.value)
+        }
+    }
     val isOpen = rememberUpdatedState(open)
     LaunchedEffect(covered, heldItem, hidesForCapture) {
         if (!hidesForCapture && covered) {
@@ -475,7 +486,12 @@ fun <T : Any> HeldContextMenu(
             ) {
                 val renderPreview = if (requested != null) preview else lastPreview
                 if (renderPreview != null) {
-                    renderPreview(menuItem)
+                    // O card da página de álbum desenha a legenda dentro deste
+                    // escopo: é por aqui que ele sabe quanto da cor da página
+                    // já voltou (ver LocalHeldCardHandover).
+                    CompositionLocalProvider(LocalHeldCardHandover provides cardHandover) {
+                        renderPreview(menuItem)
+                    }
                 } else {
                     // A linha viva, quando quem abriu o card diz que este item
                     // precisa continuar andando. Fora da faixa atual ela nao
@@ -825,6 +841,35 @@ private val HELD_CAPTION_SHADOW = Shadow(
  * canto. A força do véu não mora aqui: vem medida do chão da foto.
  */
 private val HELD_CAPTION_VEIL_FADE = 6.dp
+
+/**
+ * De quem é a cor da legenda do card, por quadro: 0 é a tinta medida contra o
+ * fundo desfocado, 1 é a cor do texto da página. O card da página de álbum lê
+ * este valor para a legenda trocar de cor junto com o fundo em vez de trocar
+ * de um quadro para o outro — ver AlbumCardCaption.
+ *
+ * Fora do card da página de álbum ninguém fornece nada: o padrão 0 deixa a
+ * legenda exatamente como é hoje.
+ */
+internal val LocalHeldCardHandover = compositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * Em que alfa do fundo a troca de cor começa, e quanto ela leva, também em
+ * alfa do fundo. Começa com o fundo ainda forte (0,95) e termina em 0,25, ou
+ * seja: a legenda já é a da página antes de a cópia pousar, e a troca da
+ * cópia pela origem, no fim, acontece entre dois desenhos idênticos.
+ *
+ * Como o alfa do fundo anda na curva dele (FastOutSlowIn, 260 ms na entrada e
+ * 220 ms na saída), a cor anda nessa mesma curva, sem curva própria.
+ * SPAN menor = troca mais rápida; AT maior = a legenda passa mais tempo com a
+ * cor da página antes de pousar.
+ */
+private const val CAPTION_HANDOVER_AT = 0.95f
+private const val CAPTION_HANDOVER_SPAN = 0.70f
+
+/** Onde a legenda está entre a tinta medida (0) e a cor da página (1). */
+private fun captionHandover(material: Float): Float =
+    ((1f - material - (1f - CAPTION_HANDOVER_AT)) / CAPTION_HANDOVER_SPAN).coerceIn(0f, 1f)
 /** Piso de largura do menu — ver o item 5. */
 private val HELD_MENU_MIN_WIDTH = 200.dp
 
@@ -834,13 +879,17 @@ private val HELD_MENU_MIN_WIDTH = 200.dp
  * solta sobre a cor da página — a caixa em volta recortava o card da seção, e
  * o fundo que ela punha atrás da capa repetia o que a página já era.
  *
- * [contentColor] vem da paleta da página: branco sobre o fundo escuro que ela
- * gera, escuro quando o álbum clareia a página.
+ * [tone] é a tinta medida contra o fundo desfocado na abertura. [pageInk] e
+ * [pageSubtitle] são as cores do texto do card na fileira: a legenda caminha
+ * delas até [tone] conforme o fundo entra (ver AlbumCardCaption), para no
+ * pouso os dois desenhos serem o mesmo.
  */
 @Composable
 internal fun AlbumCardCoverPreview(
     target: BrowseTarget,
     tone: CaptionTone,
+    pageInk: Color = tone.ink,
+    pageSubtitle: Color = tone.ink.copy(alpha = tone.subtitleAlpha),
 ) {
     Column(horizontalAlignment = Alignment.Start) {
         AsyncImage(
@@ -855,57 +904,98 @@ internal fun AlbumCardCoverPreview(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.height(HELD_CAPTION_GAP))
-        // O véu, quando existe, é um degradê vertical: cheio atrás das duas
-        // linhas e transparente nas pontas. A sangria horizontal continua a
-        // largura do card, que é a mesma borda da capa logo acima, então
-        // não há canto nenhum para o olho encontrar.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    if (tone.veilAlpha <= 0f) return@drawBehind
-                    val fade = HELD_CAPTION_VEIL_FADE.toPx()
-                    val total = size.height + fade * 2f
-                    val veil = tone.veilColor.copy(alpha = tone.veilAlpha)
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            fade / total to veil,
-                            (fade + size.height) / total to veil,
-                            1f to Color.Transparent,
-                            startY = -fade,
-                            endY = size.height + fade,
-                        ),
-                        topLeft = Offset(0f, -fade),
-                        size = Size(size.width, total),
-                    )
-                },
-        ) {
-            val captionShadow = if (tone.ink.luminance() > 0.5f) HELD_CAPTION_SHADOW else null
+        AlbumCardCaption(
+            target = target,
+            tone = tone,
+            pageInk = pageInk,
+            pageSubtitle = pageSubtitle,
+        )
+    }
+}
+
+/**
+ * A legenda do card levantado: o título e o lançamento, com o véu atrás quando
+ * a medida pediu um.
+ *
+ * Em composable separado de propósito. A troca de cor é lida uma vez por
+ * quadro enquanto o fundo entra e sai; se ela morasse no corpo de
+ * [AlbumCardCoverPreview], a capa (o AsyncImage) seria recomposta no mesmo
+ * compasso e o pedido de imagem andaria junto, quadro a quadro.
+ *
+ * A troca só existe quando a tinta medida e a cor da página são diferentes: no
+ * tema escuro as duas são brancas e aqui nada roda — a legenda é a de sempre.
+ */
+@Composable
+private fun AlbumCardCaption(
+    target: BrowseTarget,
+    tone: CaptionTone,
+    pageInk: Color,
+    pageSubtitle: Color,
+) {
+    val handover = if (tone.ink != pageInk) LocalHeldCardHandover.current().invoke() else 0f
+    val ink = lerp(tone.ink, pageInk, handover)
+    val subtitleInk = lerp(tone.ink.copy(alpha = tone.subtitleAlpha), pageSubtitle, handover)
+    // O véu e a sombra andam com a tinta: os dois existem porque o texto está
+    // sobre o fundo escuro, e a fileira não tem nenhum dos dois.
+    val veilAlpha = tone.veilAlpha * (1f - handover)
+    val captionShadow = if (tone.ink.luminance() > 0.5f) {
+        HELD_CAPTION_SHADOW.copy(
+            color = HELD_CAPTION_SHADOW.color.copy(
+                alpha = HELD_CAPTION_SHADOW.color.alpha * (1f - handover),
+            ),
+        )
+    } else {
+        null
+    }
+    // O véu, quando existe, é um degradê vertical: cheio atrás das duas
+    // linhas e transparente nas pontas. A sangria horizontal continua a
+    // largura do card, que é a mesma borda da capa logo acima, então
+    // não há canto nenhum para o olho encontrar.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                if (veilAlpha <= 0f) return@drawBehind
+                val fade = HELD_CAPTION_VEIL_FADE.toPx()
+                val total = size.height + fade * 2f
+                val veil = tone.veilColor.copy(alpha = veilAlpha)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        fade / total to veil,
+                        (fade + size.height) / total to veil,
+                        1f to Color.Transparent,
+                        startY = -fade,
+                        endY = size.height + fade,
+                    ),
+                    topLeft = Offset(0f, -fade),
+                    size = Size(size.width, total),
+                )
+            },
+    ) {
+        Text(
+            text = target.title,
+            color = ink,
+            // O mesmo estilo do título do card na fileira (SectionCard:
+            // titleMedium com SemiBold por cima, entrelinha da fonte, uma
+            // ou duas linhas). Com o card na escala do levantamento, este
+            // texto chega na página no tamanho do texto do card.
+            // A sombra vai dentro do estilo: Text não tem parâmetro shadow.
+            style = MaterialTheme.typography.titleMedium.copy(shadow = captionShadow),
+            fontWeight = FontWeight.SemiBold,
+            minLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (target.subtitle.isNotBlank()) {
             Text(
-                text = target.title,
-                color = tone.ink,
-                // O mesmo estilo do título do card na fileira (SectionCard:
-                // titleMedium com SemiBold por cima, entrelinha da fonte, uma
-                // ou duas linhas). Com o card na escala do levantamento, este
-                // texto chega na página no tamanho do texto do card.
-                // A sombra vai dentro do estilo: Text não tem parâmetro shadow.
-                style = MaterialTheme.typography.titleMedium.copy(shadow = captionShadow),
-                fontWeight = FontWeight.SemiBold,
-                minLines = 1,
-                maxLines = 2,
+                text = target.subtitle,
+                color = subtitleInk,
+                style = MaterialTheme.typography.bodyMedium.copy(shadow = captionShadow),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (target.subtitle.isNotBlank()) {
-                Text(
-                    text = target.subtitle,
-                    color = tone.ink.copy(alpha = tone.subtitleAlpha),
-                    style = MaterialTheme.typography.bodyMedium.copy(shadow = captionShadow),
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }

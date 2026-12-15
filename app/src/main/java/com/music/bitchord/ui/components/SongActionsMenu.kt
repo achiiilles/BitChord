@@ -804,7 +804,12 @@ private fun ArtistChoicePage(
 ) {
     Column(Modifier.fillMaxWidth()) {
         SleepTimerHeader(
-            title = stringResource(R.string.artist),
+            // A palavra é a mesma dos cabeçalhos de página ("artista"), e nas
+            // páginas ela sai com a primeira letra maiúscula por
+            // capitalizeWords (DetailScreen.kt). Aqui ela é um título sozinho,
+            // então a mesma regra. Uma linha só e vale para todos os idiomas.
+            title = stringResource(R.string.artist)
+                .replaceFirstChar { it.titlecase(Locale.getDefault()) },
             subtitle = song.title,
             onBack = onBack,
         )
