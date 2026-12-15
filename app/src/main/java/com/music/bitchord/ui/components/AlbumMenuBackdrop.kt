@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -50,9 +51,10 @@ import kotlin.math.roundToInt
  * véu e o borrão do primeiro — capturar de novo seria fotografar o próprio
  * efeito e escurecer duas vezes.
  *
- * Vida: a captura só acontece quando nenhum menu desta página está de pé
- * ([begin] com [menus] == 0) e a foto só morre quando o último terminou de
- * sair ([end] com [menus] == 0).
+ * Vida: a foto pertence a uma abertura, não à página. Toda abertura sem outro
+ * menu de pé tira a foto de novo, na posição em que a página está; [begin]
+ * devolve o token que [end] fecha, e a foto só morre quando a última abertura
+ * fecha. Trocar de página (ou de cor de fundo) derruba tudo por [owner].
  */
 @Stable
 class AlbumMenuBackdrop internal constructor(
@@ -63,57 +65,94 @@ class AlbumMenuBackdrop internal constructor(
     var image: ImageBitmap? by mutableStateOf(null)
         internal set
 
-    /** Vira true quando a captura acabou — com imagem ou sem. */
+    /** Vira true quando a captura acabou, com imagem ou sem. */
     var settled: Boolean by mutableStateOf(false)
         internal set
 
-    /** Quantos menus estão de pé, contando o que ainda está saindo. */
-    private var menus by mutableStateOf(0)
+    /**
+     * A página dona da foto: o browseId do álbum mais a cor de fundo da página,
+     * escritos pelo MainActivity. Quando isso muda, tudo o que está aqui é de
+     * outra página e não vale mais.
+     */
+    var owner: Any? = null
+        set(value) {
+            if (value == field) return
+            field = value
+            live.clear()
+            drop()
+        }
+
+    /** As aberturas de pé, por token: um begin, um end. */
+    private val live = HashSet<Int>()
+    private var nextToken = 1
+
+    /** Quando a foto de pé foi tirada, para ela nunca ser herdada velha. */
+    private var imageAt = 0L
 
     /** O bitmap grande da captura, reaproveitado entre aberturas. */
     private var scratch: Bitmap? = null
 
     /**
-     * Chamado quando um menu começa a abrir. Captura só se for o primeiro
-     * da página; senão herda a foto que já está de pé.
+     * Chamado quando um menu começa a abrir. Devolve o token que [end] precisa
+     * para fechar esta abertura.
      *
-     * [capture] false (desfoque reduzido nas opções) deixa a foto de fora
-     * e sobra só o véu.
+     * A foto é tirada de novo a cada abertura, na posição de rolagem em que a
+     * página está naquele instante: é isso que impede a foto de uma abertura
+     * anterior, ou de outro álbum, de aparecer. Herda só quem abre com outro
+     * menu DESTA página ainda na tela e com a foto recente, porque aí capturar
+     * de novo seria fotografar o próprio véu e escurecer duas vezes.
+     *
+     * [capture] false (desfoque reduzido nas opções) deixa a foto de fora e
+     * sobra só o véu.
      */
-    fun begin(view: View, capture: Boolean = true) {
-        menus++
-        if (menus > 1 || image != null) {
-            // Já há foto: nada a esperar, e nada a capturar por cima dela.
+    fun begin(view: View, capture: Boolean = true): Int {
+        val token = nextToken++
+        // Um end que não veio não pode encher o conjunto para sempre.
+        if (live.size > 8) live.clear()
+        live.add(token)
+        val now = SystemClock.uptimeMillis()
+        val inherit = live.size > 1 && image != null && now - imageAt <= REUSE_MS
+        if (inherit) {
             settled = true
-            return
+            return token
         }
+        drop()
         if (!capture) {
             settled = true
-            return
+            return token
         }
         settled = false
         scope.launch {
             val captured = captureWindow(view, REDUCTION, this@AlbumMenuBackdrop)
-            // Se a página já trocou nesse meio-tempo, a foto não vale mais.
-            if (captured != null && menus > 0) image = captured.asImageBitmap()
+            // Esta abertura ainda está de pé? Se já fechou, a foto não tem
+            // para quem aparecer.
+            if (!live.contains(token)) return@launch
+            if (captured != null) {
+                image = captured.asImageBitmap()
+                imageAt = SystemClock.uptimeMillis()
+            }
             settled = true
         }
+        return token
     }
 
-    /** Chamado quando um menu terminou de sair, já fora da tela. */
-    fun end() {
-        menus = (menus - 1).coerceAtLeast(0)
-        if (menus == 0) {
-            image = null
-            settled = false
-        }
+    /** Fecha a abertura [token]. A foto só morre quando a última fecha. */
+    fun end(token: Int) {
+        if (!live.remove(token)) return
+        if (live.isEmpty()) drop()
+    }
+
+    /** A foto de pé some sem mexer em quem está aberto. */
+    private fun drop() {
+        image = null
+        settled = false
+        imageAt = 0L
     }
 
     /** A composição foi embora: solta o bitmap de trabalho. */
     internal fun release() {
-        menus = 0
-        image = null
-        settled = false
+        live.clear()
+        drop()
         scratch?.recycle()
         scratch = null
     }
@@ -242,6 +281,10 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
         }
         val small = shrunk ?: return@withContext null
 
+        // A foto é de uma página de verdade? Roda antes do gaussiano, que é
+        // a parte cara: recusar aqui também poupa o desfoque.
+        if (!looksLikePage(small)) return@withContext null
+
         // Plano A: o gaussiano do Android. Plano B: reescala em dois passos.
         // Plano C: null — nenhuma imagem, só o véu, que é exatamente o que o
         // AlbumMenuBackdropSurface desenha quando a imagem não chegou.
@@ -257,6 +300,54 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
             blurred
         }
     }
+}
+
+/**
+ * A foto pode ser uma página? Amostra 16 x 16 pontos da foto JÁ ENCOLHIDA e
+ * recusa o que não pode ser uma página: pixels que nunca foram escritos, média
+ * quase preta ou quase branca, e campo liso (menos de 3 faixas de cor e menos
+ * de 0,25 de contraste). Roda antes do desfoque, de propósito.
+ */
+private fun looksLikePage(bitmap: Bitmap): Boolean {
+    val stepX = (bitmap.width / 16).coerceAtLeast(1)
+    val stepY = (bitmap.height / 16).coerceAtLeast(1)
+    val bins = IntArray(64)
+    var samples = 0
+    var empty = 0
+    var minLum = 1f
+    var maxLum = 0f
+    var sumLum = 0f
+    var y = 0
+    while (y < bitmap.height) {
+        var x = 0
+        while (x < bitmap.width) {
+            val p = bitmap.getPixel(x, y)
+            samples++
+            val alpha = (p ushr 24) and 0xFF
+            if (alpha < 8 || p == 0) {
+                empty++
+            } else {
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                val lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f
+                if (lum < minLum) minLum = lum
+                if (lum > maxLum) maxLum = lum
+                sumLum += lum
+                bins[((r shr 6) shl 4) or ((g shr 6) shl 2) or (b shr 6)]++
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+    if (samples == 0 || empty * 20 > samples) return false
+    val lit = samples - empty
+    if (lit <= 0) return false
+    val mean = sumLum / lit
+    if (mean < 0.02f || mean > 0.98f) return false
+    var distinct = 0
+    for (count in bins) if (count > 0) distinct++
+    return distinct >= 3 || maxLum - minLum >= 0.25f
 }
 
 /**
@@ -352,6 +443,9 @@ private val VEIL = Color.Black
 private const val VEIL_ALPHA = 0.50f
 /** Teto de espera pela captura antes de o menu abrir sem ela. */
 const val ALBUM_MENU_CAPTURE_WAIT_MS = 90L
+
+/** Até quanto tempo a foto de uma abertura serve para a abertura seguinte. */
+private const val REUSE_MS = 2_000L
 
 /** Onde a legenda cai: do pé do card segurado para baixo, na largura dele. */
 internal val CAPTION_SAMPLE_BAND = 44.dp

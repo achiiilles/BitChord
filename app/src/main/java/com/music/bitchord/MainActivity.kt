@@ -5074,6 +5074,12 @@ private fun BitChordApp(
         // O fundo dos menus de toque longo da página de álbum: um só para a
         // página, então um menu abrindo sobre outro herda a mesma captura.
         val albumMenuBackdrop = rememberAlbumMenuBackdrop()
+        // A foto vale para uma página e para o instante em que foi tirada:
+        // trocar de álbum, ou a cor de fundo da página mudar, derruba a que
+        // está de pé. Roda depois da composição, nunca durante.
+        LaunchedEffect(detail?.browseId, albumLongPressBackground) {
+            albumMenuBackdrop.owner = detail?.browseId to albumLongPressBackground
+        }
         val albumPageMenuBackdrop = albumMenuBackdrop.takeIf { albumLongPressBackground != null }
         val albumLongPressBottomClearance = if (albumLongPressBackground != null) {
             listPadding.calculateBottomPadding()

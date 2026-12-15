@@ -547,14 +547,11 @@ fun <T : Any> IosMenuPopover(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
     val captureState = albumBackdrop
-    // Só o menu que começou a captura pode soltá-la, e só depois que ele saiu.
-    var capturing by remember { mutableStateOf(false) }
+    var captureToken by remember { mutableStateOf<Int?>(null) }
     DisposableEffect(captureState) {
         onDispose {
-            if (capturing) {
-                captureState?.end()
-                capturing = false
-            }
+            captureToken?.let { token -> captureState?.end(token) }
+            captureToken = null
         }
     }
     val view = LocalView.current
@@ -579,8 +576,8 @@ fun <T : Any> IosMenuPopover(
                 if (capture != null) {
                     // Página de álbum: a mesma captura dos menus de toque
                     // longo, com a mesma espera de 90 ms.
-                    capture.begin(view)
-                    capturing = true
+                    captureToken?.let { token -> capture.end(token) }
+                    captureToken = capture.begin(view)
                     withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
                         snapshotFlow { capture.settled }.first { it }
                     }
@@ -606,10 +603,8 @@ fun <T : Any> IosMenuPopover(
             last = null
             // Só aqui a foto é solta: até o painel sumir de vez, um outro menu
             // da página ainda reaproveita esta.
-            if (capturing) {
-                captureState?.end()
-                capturing = false
-            }
+            captureToken?.let { token -> captureState?.end(token) }
+            captureToken = null
         }
     }
 

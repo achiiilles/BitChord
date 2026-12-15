@@ -168,6 +168,17 @@ fun <T : Any> HeldContextMenu(
     val captured = albumBackdrop
     val localView = LocalView.current
 
+    // Um begin, um end. Reabrir no meio da saída cancela a corrotina de baixo
+    // antes do end dela, e era assim que a contagem ficava presa e a foto não
+    // era mais refeita.
+    var captureToken by remember { mutableStateOf<Int?>(null) }
+    DisposableEffect(captured) {
+        onDispose {
+            captureToken?.let { token -> captured?.end(token) }
+            captureToken = null
+        }
+    }
+
     val progress = remember { Animatable(0f) }
 
     // O fundo tem animação própria: o card continua na mola de sempre (logo
@@ -258,7 +269,10 @@ fun <T : Any> HeldContextMenu(
                 // desenhado. Dois quadros desenhados com a origem fora é o que
                 // garante a foto limpa.
                 withFrameNanos { }
-                captured.begin(localView, capture = !reduceDynamicBlur)
+                // Fecha a abertura anterior, se a saída dela foi interrompida,
+                // e abre esta.
+                captureToken?.let { token -> captured.end(token) }
+                captureToken = captured.begin(localView, capture = !reduceDynamicBlur)
                 withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
                     snapshotFlow { captured.settled }.first { it }
                 }
@@ -298,7 +312,8 @@ fun <T : Any> HeldContextMenu(
             last = null
             // Só aqui a foto é solta: até o menu sumir de vez, um outro que
             // abra em cima ainda reaproveita esta.
-            captured?.end()
+            captureToken?.let { token -> captured?.end(token) }
+            captureToken = null
         }
     }
 
