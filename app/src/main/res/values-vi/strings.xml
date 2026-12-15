@@ -1564,4 +1564,13 @@
     <string name="local_file_replace">Chọn lại tệp</string>
     <string name="local_file_remove">Xóa khỏi album</string>
     <string name="local_file_missing_skip">Không tìm thấy tệp, đang phát bài tiếp theo</string>
+    <string name="tags_write">Ghi thẻ vào tệp</string>
+    <string name="tags_written">Đã ghi thẻ vào %1$s: %2$s</string>
+    <string name="tags_write_folder">Chọn thư mục chứa nhạc của bạn</string>
+    <string name="tags_write_copied">Không chọn thư mục: ứng dụng dùng bản sao, tệp gốc của bạn không bị đụng đến</string>
+    <string name="tags_write_no_write">Thư mục này không cho phép ghi</string>
+    <string name="tags_write_no_m4a">Chưa hỗ trợ ghi thẻ vào M4A</string>
+    <string name="tags_write_no_flac">FLAC này không phải của ứng dụng: ghi vào sẽ xóa các trường mà ứng dụng không biết</string>
+    <string name="tags_write_no_format">Không hỗ trợ ghi thẻ vào định dạng này</string>
+    <string name="tags_write_failed">Không ghi được thẻ vào tệp này</string>
 </resources>

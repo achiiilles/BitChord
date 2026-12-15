@@ -1663,4 +1663,13 @@
     <string name="local_file_replace">Escolher arquivo de novo</string>
     <string name="local_file_remove">Remover do álbum</string>
     <string name="local_file_missing_skip">Arquivo não encontrado, tocando a próxima</string>
+    <string name="tags_write">Gravar tags no arquivo</string>
+    <string name="tags_written">Tags gravadas em %1$s: %2$s</string>
+    <string name="tags_write_folder">Escolha a pasta onde estão suas músicas</string>
+    <string name="tags_write_copied">Pasta não dada: o app usa uma cópia, o seu arquivo original não foi tocado</string>
+    <string name="tags_write_no_write">Essa pasta não deixa escrever</string>
+    <string name="tags_write_no_m4a">Gravar tags em M4A ainda não é possível</string>
+    <string name="tags_write_no_flac">Esse FLAC não é do app: gravar apagaria os campos que o app não conhece</string>
+    <string name="tags_write_no_format">Gravar tags nesse formato não é possível</string>
+    <string name="tags_write_failed">Não deu para gravar as tags nesse arquivo</string>
 </resources>

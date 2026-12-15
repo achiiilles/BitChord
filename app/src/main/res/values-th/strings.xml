@@ -1630,4 +1630,13 @@
     <string name="local_file_replace">เลือกไฟล์อีกครั้ง</string>
     <string name="local_file_remove">ลบออกจากอัลบั้ม</string>
     <string name="local_file_missing_skip">ไม่พบไฟล์ กำลังเล่นเพลงถัดไป</string>
+    <string name="tags_write">เขียนแท็กลงไฟล์</string>
+    <string name="tags_written">เขียนแท็กลง %1$s แล้ว: %2$s</string>
+    <string name="tags_write_folder">เลือกโฟลเดอร์ที่เก็บเพลงของคุณ</string>
+    <string name="tags_write_copied">ไม่ได้เลือกโฟลเดอร์: แอปจะใช้สำเนา ไฟล์ต้นฉบับของคุณไม่ถูกแก้ไข</string>
+    <string name="tags_write_no_write">โฟลเดอร์นี้ไม่อนุญาตให้เขียน</string>
+    <string name="tags_write_no_m4a">ยังไม่รองรับการเขียนแท็กลง M4A</string>
+    <string name="tags_write_no_flac">FLAC นี้ไม่ใช่ของแอป: การเขียนจะลบฟิลด์ที่แอปไม่รู้จัก</string>
+    <string name="tags_write_no_format">ไม่รองรับการเขียนแท็กลงรูปแบบนี้</string>
+    <string name="tags_write_failed">เขียนแท็กลงไฟล์นี้ไม่สำเร็จ</string>
 </resources>

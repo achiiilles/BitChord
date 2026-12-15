@@ -1625,4 +1625,13 @@
     <string name="local_file_replace">ファイルを選び直す</string>
     <string name="local_file_remove">アルバムから削除</string>
     <string name="local_file_missing_skip">ファイルが見つからないため、次の曲を再生します</string>
+    <string name="tags_write">ファイルにタグを書き込む</string>
+    <string name="tags_written">%1$s にタグを書き込みました: %2$s</string>
+    <string name="tags_write_folder">音楽が入っているフォルダを選択</string>
+    <string name="tags_write_copied">フォルダなし: アプリはコピーを使います。元のファイルは変更されていません</string>
+    <string name="tags_write_no_write">このフォルダには書き込めません</string>
+    <string name="tags_write_no_m4a">M4A へのタグ書き込みはまだできません</string>
+    <string name="tags_write_no_flac">この FLAC はアプリのものではありません: 書き込むとアプリが知らない項目が消えます</string>
+    <string name="tags_write_no_format">この形式へのタグ書き込みはできません</string>
+    <string name="tags_write_failed">このファイルにタグを書き込めませんでした</string>
 </resources>

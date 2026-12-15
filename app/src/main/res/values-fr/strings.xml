@@ -1659,4 +1659,13 @@
     <string name="local_file_replace">Choisir à nouveau le fichier</string>
     <string name="local_file_remove">Retirer de l’album</string>
     <string name="local_file_missing_skip">Fichier introuvable, lecture du suivant</string>
+    <string name="tags_write">Écrire les tags dans le fichier</string>
+    <string name="tags_written">Tags écrits dans %1$s : %2$s</string>
+    <string name="tags_write_folder">Choisissez le dossier où se trouve votre musique</string>
+    <string name="tags_write_copied">Pas de dossier : l’app utilise une copie, votre fichier d’origine n’a pas été touché</string>
+    <string name="tags_write_no_write">Ce dossier n’autorise pas l’écriture</string>
+    <string name="tags_write_no_m4a">L’écriture de tags dans un M4A n’est pas encore possible</string>
+    <string name="tags_write_no_flac">Ce FLAC ne vient pas de l’app : l’écrire supprimerait les champs que l’app ne connaît pas</string>
+    <string name="tags_write_no_format">L’écriture de tags dans ce format n’est pas possible</string>
+    <string name="tags_write_failed">Impossible d’écrire les tags dans ce fichier</string>
 </resources>

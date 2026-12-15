@@ -192,6 +192,8 @@ fun SongActionsMenu(
      * álbum passa isto, então fora dela o menu sai idêntico ao de hoje.
      */
     onEditMetadata: (() -> Unit)? = null,
+    /** Grava as tags dentro do arquivo desta linha. So a pagina de album passa. */
+    onWriteFileTags: (() -> Unit)? = null,
     /**
      * Copies what the app logged while starting this track. Null everywhere
      * except the player, where "this track" means something.
@@ -267,6 +269,7 @@ fun SongActionsMenu(
                 onShowSongInfo = { showingSongInfo = true },
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
+                onWriteFileTags = onWriteFileTags,
                 resolvingLinks = resolvingLinks,
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
@@ -569,6 +572,7 @@ private fun AlbumTrackMenuRows(
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
+    onWriteFileTags: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -663,6 +667,7 @@ private fun AlbumTrackMenuRows(
                 onShowSongInfo = onShowSongInfo,
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
+                onWriteFileTags = onWriteFileTags,
                 resolvingLinks = resolvingLinks,
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
@@ -705,6 +710,7 @@ private fun AlbumTrackMenuList(
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
+    onWriteFileTags: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -718,6 +724,7 @@ private fun AlbumTrackMenuList(
             song = song,
             palette = palette,
             onEditMetadata = onEditMetadata,
+            onWriteFileTags = onWriteFileTags,
             onReplaceFile = onReplaceLocalFile,
             onRemoveRow = onRemoveLocalRow,
             onPlayNext = onPlayNext,
@@ -812,6 +819,9 @@ private fun AlbumTrackMenuList(
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
         onEditMetadata?.let {
             ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
+        }
+        onWriteFileTags?.let {
+            ActionRow(SfIcons.Storage, stringResource(R.string.tags_write), accent = palette.accent, onClick = it)
         }
         onShare?.let {
             ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
@@ -1557,6 +1567,7 @@ private fun LocalFileMenuRows(
     song: Song,
     palette: ArtworkPalette,
     onEditMetadata: (() -> Unit)?,
+    onWriteFileTags: (() -> Unit)?,
     onReplaceFile: (() -> Unit)?,
     onRemoveRow: (() -> Unit)?,
     onPlayNext: () -> Unit,
@@ -1572,6 +1583,9 @@ private fun LocalFileMenuRows(
         if (startsGroup()) IosMenuSeparator()
         onEditMetadata?.let {
             ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
+        }
+        onWriteFileTags?.let {
+            ActionRow(SfIcons.Storage, stringResource(R.string.tags_write), accent = palette.accent, onClick = it)
         }
         onReplaceFile?.let {
             ActionRow(SfIcons.Phone, stringResource(R.string.local_file_replace), accent = palette.accent, onClick = it)

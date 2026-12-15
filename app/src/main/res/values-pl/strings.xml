@@ -1705,4 +1705,13 @@
     <string name="local_file_replace">Wybierz plik ponownie</string>
     <string name="local_file_remove">Usuń z albumu</string>
     <string name="local_file_missing_skip">Nie znaleziono pliku, odtwarzanie następnego</string>
+    <string name="tags_write">Zapisz tagi w pliku</string>
+    <string name="tags_written">Zapisano tagi w %1$s: %2$s</string>
+    <string name="tags_write_folder">Wybierz folder, w którym są twoje utwory</string>
+    <string name="tags_write_copied">Nie wybrano folderu: aplikacja użyje kopii, oryginalny plik nie został zmieniony</string>
+    <string name="tags_write_no_write">Ten folder nie pozwala zapisywać</string>
+    <string name="tags_write_no_m4a">Zapisywanie tagów w M4A nie jest jeszcze możliwe</string>
+    <string name="tags_write_no_flac">Ten FLAC nie pochodzi z aplikacji: zapis usunąłby pola, których aplikacja nie zna</string>
+    <string name="tags_write_no_format">Zapisywanie tagów w tym formacie nie jest możliwe</string>
+    <string name="tags_write_failed">Nie udało się zapisać tagów w tym pliku</string>
 </resources>

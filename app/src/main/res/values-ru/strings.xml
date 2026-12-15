@@ -1697,4 +1697,13 @@
     <string name="local_file_replace">Выбрать файл снова</string>
     <string name="local_file_remove">Удалить из альбома</string>
     <string name="local_file_missing_skip">Файл не найден, играет следующий</string>
+    <string name="tags_write">Записать теги в файл</string>
+    <string name="tags_written">Теги записаны в %1$s: %2$s</string>
+    <string name="tags_write_folder">Выберите папку с вашей музыкой</string>
+    <string name="tags_write_copied">Папка не выбрана: приложение использует копию, исходный файл не изменён</string>
+    <string name="tags_write_no_write">В эту папку нельзя записывать</string>
+    <string name="tags_write_no_m4a">Запись тегов в M4A пока невозможна</string>
+    <string name="tags_write_no_flac">Этот FLAC не от приложения: запись удалит поля, которые приложение не знает</string>
+    <string name="tags_write_no_format">Запись тегов в этот формат невозможна</string>
+    <string name="tags_write_failed">Не удалось записать теги в этот файл</string>
 </resources>

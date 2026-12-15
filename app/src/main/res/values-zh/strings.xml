@@ -1624,4 +1624,13 @@
     <string name="local_file_replace">重新选择文件</string>
     <string name="local_file_remove">从专辑中移除</string>
     <string name="local_file_missing_skip">未找到文件，正在播放下一首</string>
+    <string name="tags_write">将标签写入文件</string>
+    <string name="tags_written">标签已写入 %1$s：%2$s</string>
+    <string name="tags_write_folder">选择你音乐所在的文件夹</string>
+    <string name="tags_write_copied">未选择文件夹：应用使用副本，你的原始文件未被改动</string>
+    <string name="tags_write_no_write">此文件夹不允许写入</string>
+    <string name="tags_write_no_m4a">尚不支持将标签写入 M4A</string>
+    <string name="tags_write_no_flac">此 FLAC 不是本应用的：写入会丢失应用不认识的字段</string>
+    <string name="tags_write_no_format">不支持将标签写入此格式</string>
+    <string name="tags_write_failed">无法将标签写入此文件</string>
 </resources>

@@ -1624,4 +1624,13 @@
     <string name="local_file_replace">Pilih file lagi</string>
     <string name="local_file_remove">Hapus dari album</string>
     <string name="local_file_missing_skip">File tidak ditemukan, memutar yang berikutnya</string>
+    <string name="tags_write">Tulis tag ke file</string>
+    <string name="tags_written">Tag ditulis ke %1$s: %2$s</string>
+    <string name="tags_write_folder">Pilih folder tempat musik Anda</string>
+    <string name="tags_write_copied">Tanpa folder: aplikasi memakai salinan, file asli Anda tidak disentuh</string>
+    <string name="tags_write_no_write">Folder ini tidak mengizinkan penulisan</string>
+    <string name="tags_write_no_m4a">Menulis tag ke M4A belum didukung</string>
+    <string name="tags_write_no_flac">FLAC ini bukan dari aplikasi: menulisnya akan menghapus kolom yang tidak dikenal aplikasi</string>
+    <string name="tags_write_no_format">Menulis tag ke format ini tidak didukung</string>
+    <string name="tags_write_failed">Tidak bisa menulis tag ke file ini</string>
 </resources>

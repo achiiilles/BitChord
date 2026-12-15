@@ -1653,4 +1653,13 @@
     <string name="local_file_replace">फ़ाइल फिर से चुनें</string>
     <string name="local_file_remove">एल्बम से हटाएँ</string>
     <string name="local_file_missing_skip">फ़ाइल नहीं मिली, अगला चला रहे हैं</string>
+    <string name="tags_write">फ़ाइल में टैग लिखें</string>
+    <string name="tags_written">%1$s में टैग लिखे गए: %2$s</string>
+    <string name="tags_write_folder">वह फ़ोल्डर चुनें जिसमें आपका संगीत है</string>
+    <string name="tags_write_copied">कोई फ़ोल्डर नहीं दिया: ऐप एक कॉपी इस्तेमाल करेगा, आपकी मूल फ़ाइल नहीं छेड़ी गई</string>
+    <string name="tags_write_no_write">यह फ़ोल्डर लिखने की अनुमति नहीं देता</string>
+    <string name="tags_write_no_m4a">M4A में टैग लिखना अभी संभव नहीं है</string>
+    <string name="tags_write_no_flac">यह FLAC ऐप का नहीं है: लिखने से वे फ़ील्ड मिट जाएँगे जो ऐप नहीं जानता</string>
+    <string name="tags_write_no_format">इस फ़ॉर्मेट में टैग लिखना संभव नहीं है</string>
+    <string name="tags_write_failed">इस फ़ाइल में टैग नहीं लिखे जा सके</string>
 </resources>

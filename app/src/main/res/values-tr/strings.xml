@@ -1610,4 +1610,13 @@
     <string name="local_file_replace">Dosyayı yeniden seç</string>
     <string name="local_file_remove">Albümden kaldır</string>
     <string name="local_file_missing_skip">Dosya bulunamadı, sıradaki çalınıyor</string>
+    <string name="tags_write">Etiketleri dosyaya yaz</string>
+    <string name="tags_written">Etiketler %1$s dosyasına yazıldı: %2$s</string>
+    <string name="tags_write_folder">Müziğinizin bulunduğu klasörü seçin</string>
+    <string name="tags_write_copied">Klasör seçilmedi: uygulama bir kopya kullanır, orijinal dosyanıza dokunulmadı</string>
+    <string name="tags_write_no_write">Bu klasör yazmaya izin vermiyor</string>
+    <string name="tags_write_no_m4a">M4A dosyasına etiket yazmak henüz desteklenmiyor</string>
+    <string name="tags_write_no_flac">Bu FLAC uygulamadan değil: yazmak, uygulamanın bilmediği alanları siler</string>
+    <string name="tags_write_no_format">Bu biçime etiket yazmak desteklenmiyor</string>
+    <string name="tags_write_failed">Etiketler bu dosyaya yazılamadı</string>
 </resources>

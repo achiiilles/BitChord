@@ -142,6 +142,8 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.EditArtist
+import com.music.bitchord.data.metadata.FileTags
+import com.music.bitchord.data.metadata.FolderGrants
 import com.music.bitchord.data.metadata.LocalTrack
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
@@ -1500,6 +1502,97 @@ private fun BitChordApp(
         } else {
             localTrackFile = uri
         }
+    }
+
+    // ---- gravar as tags dentro do arquivo (#39) -------------------------
+
+    /** A gravacao que esta esperando a pasta que o usuario vai escolher. */
+    var pendingTagWrite by remember { mutableStateOf<FileTags.Request?>(null) }
+
+    fun refusedTagsLine(context: Context, why: FileTags.Why): String = context.getString(
+        when (why) {
+            FileTags.Why.m4a -> R.string.tags_write_no_m4a
+            FileTags.Why.flacOutside -> R.string.tags_write_no_flac
+            FileTags.Why.wave -> R.string.tags_write_no_format
+            FileTags.Why.notAudio -> R.string.tags_write_no_format
+            FileTags.Why.unreadable -> R.string.tags_write_failed
+            FileTags.Why.unrecognised -> R.string.tags_write_failed
+            FileTags.Why.writeFailed -> R.string.tags_write_failed
+        },
+    )
+
+    // O callback da pasta e a propria gravacao se chamam; a funcao e uma
+    // variavel para as duas existirem na ordem em que sao lidas.
+    lateinit var writeFileTags: (FileTags.Request) -> Unit
+
+    // A pasta e pedida no momento em que ela faz falta, e uma vez: o direito
+    // fica guardado e as proximas gravacoes nao perguntam nada.
+    val pickTagFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { tree ->
+        val request = pendingTagWrite
+        pendingTagWrite = null
+        if (request == null) return@rememberLauncherForActivityResult
+        if (tree != null) {
+            if (!FolderGrants.remember(context, tree)) {
+                Toast.makeText(context, R.string.tags_write_no_write, Toast.LENGTH_LONG).show()
+                return@rememberLauncherForActivityResult
+            }
+            writeFileTags(request)
+        } else {
+            // Sem pasta, o arquivo vem para dentro do app: e o unico caminho em
+            // que o original no celular nao e tocado. So vale para a linha do
+            // celular, que e a unica que pode ser reapontada.
+            val row = request.local ?: return@rememberLauncherForActivityResult
+            scope.launch {
+                val copy = FileTags.copyIn(context, request.uri)
+                if (copy == null) {
+                    Toast.makeText(context, R.string.tags_write_failed, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                // A mesma linha, no mesmo numero: so o arquivo muda — o mesmo
+                // caminho do "Escolher arquivo de novo" do #35.
+                val song = LocalMediaRepository.songFromUri(context, Uri.parse(copy.uri))
+                LocalTrackStore.save(
+                    row.copy(uri = copy.uri, path = copy.path, durationText = song.durationText),
+                )
+                viewModel.remapDetail(row.albumId)
+                Toast.makeText(context, R.string.tags_write_copied, Toast.LENGTH_LONG).show()
+                writeFileTags(FileTags.Request(copy.uri, request.values, row, appOwned = true))
+            }
+        }
+    }
+
+    writeFileTags = { request ->
+        scope.launch {
+            when (val result = FileTags.write(context, request)) {
+                is FileTags.Result.Written -> Toast.makeText(
+                    context,
+                    context.getString(
+                        R.string.tags_written,
+                        result.file,
+                        result.summary.joinToString(", "),
+                    ),
+                    Toast.LENGTH_LONG,
+                ).show()
+                FileTags.Result.NeedsFolder -> {
+                    pendingTagWrite = request
+                    Toast.makeText(context, R.string.tags_write_folder, Toast.LENGTH_LONG).show()
+                    pickTagFolder.launch(null)
+                }
+                is FileTags.Result.Refused -> Toast.makeText(
+                    context,
+                    refusedTagsLine(context, result.why),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    // A faixa que vai ser reescrita e a que esta tocando: pausar antes evita o
+    // leitor sequencial se perder no meio do arquivo.
+    fun pauseIfPlaying(videoId: String) {
+        if (player.song?.videoId == videoId && player.isPlaying) controller?.pause()
     }
 
 
@@ -5365,6 +5458,34 @@ private fun BitChordApp(
                 onEditMetadata = {
                     songActions = null
                     trackMetadataEdit = song
+                },
+                onWriteFileTags = if (
+                    !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM &&
+                    song.localUri != null
+                ) {
+                    {
+                        songActions = null
+                        val row = LocalTrackRows.row(song.videoId)
+                        val position = (detail?.songs as? UiState.Success)?.data
+                            ?.indexOfFirst { it.videoId == song.videoId }
+                            ?.plus(1)
+                            ?.takeIf { it > 0 }
+                        pauseIfPlaying(song.videoId)
+                        writeFileTags(
+                            FileTags.Request(
+                                uri = song.localUri.orEmpty(),
+                                values = if (row != null) {
+                                    FileTags.valuesFor(row, detail?.title)
+                                } else {
+                                    FileTags.valuesFor(song, detail?.title, position)
+                                },
+                                local = row,
+                                appOwned = row == null && Downloads.verifiedSavedUri(song.videoId) != null,
+                            ),
+                        )
+                    }
+                } else {
+                    null
                 },
                 localFile = LocalTrackRows.isLocal(song.videoId),
                 onReplaceLocalFile = LocalTrackRows.row(song.videoId)?.let { row ->

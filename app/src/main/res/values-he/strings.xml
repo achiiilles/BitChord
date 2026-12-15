@@ -1663,4 +1663,13 @@
     <string name="local_file_replace">בחירת קובץ מחדש</string>
     <string name="local_file_remove">הסרה מהאלבום</string>
     <string name="local_file_missing_skip">הקובץ לא נמצא, מנגן את הבא</string>
+    <string name="tags_write">כתיבת תגים לקובץ</string>
+    <string name="tags_written">התגים נכתבו אל %1$s: %2$s</string>
+    <string name="tags_write_folder">בחרו את התיקייה שבה נמצאת המוזיקה שלכם</string>
+    <string name="tags_write_copied">לא נבחרה תיקייה: האפליקציה משתמשת בעותק, הקובץ המקורי לא נגע</string>
+    <string name="tags_write_no_write">התיקייה הזו לא מאפשרת כתיבה</string>
+    <string name="tags_write_no_m4a">כתיבת תגים אל M4A עדיין לא נתמכת</string>
+    <string name="tags_write_no_flac">ה-FLAC הזה לא של האפליקציה: כתיבה תמחק שדות שהאפליקציה לא מכירה</string>
+    <string name="tags_write_no_format">כתיבת תגים אל הפורמט הזה לא נתמכת</string>
+    <string name="tags_write_failed">לא ניתן היה לכתוב את התגים אל הקובץ הזה</string>
 </resources>
