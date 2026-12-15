@@ -447,6 +447,7 @@ fun SongRow(
             reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
             trackLiked = trackLiked,
             trackTitleColor = trackTitleColor,
+            onArtistClick = onArtistClick,
             trailing = trailing,
         )
     }
@@ -513,7 +514,6 @@ fun SongRowPreview(
         reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
         trackLiked = trackLiked,
         trackTitleColor = trackTitleColor,
-        onArtistClick = onArtistClick,
         trailing = null,
         preview = true,
     )
