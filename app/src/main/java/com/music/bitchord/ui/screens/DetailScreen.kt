@@ -17,8 +17,8 @@ import com.music.bitchord.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.luminance
@@ -2891,13 +2891,13 @@ private fun PlayCircle(
     val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    // A troca play↔pause no molde do Replace da Apple: o glifo que sai encolhe
-    // para 0,55 e some, o que entra nasce de 0,55 com o spring passando um pouco
-    // do ponto. Os dois desenham na mesma camada, então o recorte vazado segue
+    // A troca play↔pause no molde do Mornye: o glifo que sai encolhe até sumir e
+    // o que entra nasce do zero numa mola com bounce, então ele estala no
+    // lugar. Os dois desenham na mesma camada, então o recorte vazado segue
     // recorte nos dois estados assentados.
     val swap by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 600f),
         label = "playPauseSwap",
     )
     // A tinta do toque: um número só manda no raio e na opacidade, então o
@@ -2922,14 +2922,18 @@ private fun PlayCircle(
             ink.animateTo(0f, tween(PRESS_INK_DRAIN_MS, easing = PRESS_INK_EASING))
         }
     }
-    // O aperto do botão: o círculo inteiro encolhe um fio enquanto o dedo está
-    // nele, e volta com o mesmo spring. No play do álbum quem responde é a
-    // tinta (pressSqueeze = 1f), para não haver dois efeitos no mesmo toque.
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) pressSqueeze else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "playCirclePress",
-    )
+    // O aperto do botão: o círculo encolhe um fio enquanto o dedo está nele.
+    // Entra rápido numa mola firme e volta na mola mais lenta e macia, como no
+    // Mornye — o toque gruda e relaxa, em vez de ir e voltar iguais.
+    // pressSqueeze = 1f desliga: no play do álbum quem responde é a tinta.
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(pressed, pressSqueeze) {
+        if (pressed) {
+            pressScale.animateTo(pressSqueeze, spring(dampingRatio = 0.6f, stiffness = 900f))
+        } else {
+            pressScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        }
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -2941,8 +2945,8 @@ private fun PlayCircle(
             // Offscreen para que o desenho abaixo recorte o círculo, não a página atrás dele.
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = pressScale.value
+                scaleY = pressScale.value
             }
             .drawWithContent {
                 drawCircle(containerColor)
@@ -2985,7 +2989,7 @@ private fun PlayCircle(
                 val fadeIn = if (iconColor == null) 1f else swap.coerceIn(0f, 1f)
 
                 if (swap < 0.999f) {
-                    val outgoing = 1f - 0.45f * swap
+                    val outgoing = (1f - swap).coerceAtLeast(0f)
                     withTransform({ scale(outgoing, outgoing, Offset(centerX, centerY)) }) {
                         val playLeftX = 13f + (6.8f - 13f) * playScale
                         val playTipX = 13f + (19.2f - 13f) * playScale
@@ -3014,7 +3018,7 @@ private fun PlayCircle(
                 }
 
                 if (swap > 0.001f) {
-                    val incoming = 0.55f + 0.45f * swap
+                    val incoming = swap.coerceAtLeast(0f)
                     withTransform({ scale(incoming, incoming, Offset(centerX, centerY)) }) {
                         val pauseStroke = 3.6f * unit * pauseScale
                         val pauseTop = centerY - 5.4f * unit * pauseScale
