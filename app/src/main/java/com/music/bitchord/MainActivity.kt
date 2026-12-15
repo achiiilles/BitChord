@@ -6206,7 +6206,8 @@ private fun BitChordApp(
                         onSave = { edit ->
                             val id = target.browseId
                             if (id != null) {
-                                val empty = edit.title == null && edit.artist == null && edit.cover == null
+                                val empty = edit.title == null && edit.artist == null && edit.cover == null &&
+                                    !edit.coverAllSongs
                                 if (empty) {
                                     MetadataEditStore.saveAlbum(id, null)
                                     CoverStore.delete(context, id)

@@ -83,6 +83,7 @@ object MetadataEditStore {
                     e.title?.let { put("title", it) }
                     e.artist?.let { put("artist", it) }
                     e.cover?.let { put("cover", it) }
+                    if (e.coverAllSongs) put("coverAll", true)
                     val o = JSONObject()
                     e.originalTitle?.let { o.put("title", it) }
                     e.originalArtist?.let { o.put("artist", it) }
@@ -132,6 +133,7 @@ object MetadataEditStore {
                                 title = e.optStringOrNull("title"),
                                 artist = e.optStringOrNull("artist"),
                                 cover = e.optStringOrNull("cover"),
+                                coverAllSongs = e.optBoolean("coverAll", false),
                                 originalTitle = o?.optStringOrNull("title"),
                                 originalArtist = o?.optStringOrNull("artist"),
                                 originalCover = o?.optStringOrNull("cover"),

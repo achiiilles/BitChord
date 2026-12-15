@@ -830,14 +830,14 @@ object YtMusicRepository {
                     }
                 }
             }
-            return Result.success(MetadataOverrides.apply(cached.page))
+            return Result.success(MetadataOverrides.apply(cached.page, browseId))
         }
         // O cache guarda o cru (fetchBrowseSongs não aplica): a edição vale
         // para o que é entregue agora, e uma edição desfeita volta na
         // próxima visita.
         return fetchBrowseSongs(browseId)
             .onSuccess { storeSongPage(browseId, it) }
-            .map { MetadataOverrides.apply(it) }
+            .map { MetadataOverrides.apply(it, browseId) }
     }
 
     private suspend fun fetchBrowseSongs(browseId: String): Result<SongPage> = call("browse:$browseId", raw = true) {
@@ -890,7 +890,7 @@ object YtMusicRepository {
     suspend fun albumBackingPage(albumBrowseId: String): SongPage? {
         val late = albumLateParts[albumBrowseId] ?: return null
         // O memorizado é o cru: aplicar na saída, sempre.
-        late.backingPage?.let { return MetadataOverrides.apply(it) }
+        late.backingPage?.let { return MetadataOverrides.apply(it, albumBrowseId) }
         val playlistId = late.playlistId ?: return null
         val backing = albumPlaylistOf(playlistId, late.metadata.songs.size) ?: return null
         val page = pageOf(backing).copy(
@@ -909,7 +909,7 @@ object YtMusicRepository {
                 ),
             )
         }
-        return MetadataOverrides.apply(page)
+        return MetadataOverrides.apply(page, albumBrowseId)
     }
 
     /**
@@ -1026,9 +1026,10 @@ object YtMusicRepository {
     }
 
     /** The page [SongPage.continuation] points at. */
-    suspend fun moreSongs(token: String): Result<SongPage> = call("browse:more") {
-        pageOf(Innertube.browseContinuation(token), showByToken[token])
-    }
+    suspend fun moreSongs(token: String, albumId: String? = null): Result<SongPage> =
+        call("browse:more") {
+            pageOf(Innertube.browseContinuation(token), showByToken[token])
+        }.map { page -> page.copy(songs = MetadataOverrides.songs(page.songs, albumId)) }
 
     /**
      * The podcast each continuation token pages through — see
@@ -1094,7 +1095,7 @@ object YtMusicRepository {
      */
     suspend fun allSongs(browseId: String): Result<List<Song>> = call("all:$browseId") {
         songsPaged(browseId).ifEmpty { error("No tracks here") }
-    }
+    }.map { MetadataOverrides.songs(it, browseId) }
 
     /**
      * Every track behind a browse id, following continuations.

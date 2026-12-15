@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +97,8 @@ fun AlbumMetadataEditor(
     var artist by remember { mutableStateOf(initial?.artist ?: originalArtist.orEmpty()) }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // A capa deste álbum também nas músicas dele.
+    var coverAll by remember { mutableStateOf(initial?.coverAllSongs ?: false) }
     val cover = picked?.toString() ?: initial?.cover ?: originalCover
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) picked = uri
@@ -111,6 +114,7 @@ fun AlbumMetadataEditor(
                 title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
                 artist = artist.trim().takeIf { it.isNotEmpty() && it != originalArtist },
                 cover = initial?.cover,
+                coverAllSongs = coverAll,
                 originalTitle = originalTitle,
                 originalArtist = originalArtist,
                 originalCover = originalCover,
@@ -164,7 +168,28 @@ fun AlbumMetadataEditor(
             ) {
                 Text(stringResource(R.string.metadata_choose_cover))
             }
+            // A caixinha ao lado da capa.
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = coverAll,
+                        onCheckedChange = { coverAll = it },
+                        enabled = !saving,
+                    )
+                    Text(
+                        text = stringResource(R.string.metadata_cover_all),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
         }
+        Text(
+            text = stringResource(R.string.metadata_cover_all_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
     }
 }
 

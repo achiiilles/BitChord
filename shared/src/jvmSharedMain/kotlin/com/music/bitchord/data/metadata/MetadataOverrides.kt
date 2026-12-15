@@ -46,6 +46,8 @@ data class AlbumEdit(
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,
+    /** A capa editada deste álbum vale também nas faixas dele sem capa própria. */
+    val coverAllSongs: Boolean = false,
 )
 
 class MetadataSnapshot(
@@ -86,11 +88,18 @@ object MetadataOverrides {
 
     // ---- os aplicadores ------------------------------------------------
 
-    fun song(s: Song): Song {
+    fun song(s: Song, albumId: String? = null): Song {
         val e = snapshot.tracks[s.videoId]
-        val album = albumEdit(s.albumId)
+        // [albumId] é o dono da página de onde a linha veio: a linha de uma
+        // página de álbum não traz sempre o próprio álbum no crédito, e sem ele
+        // a caixa "todas as músicas" não teria a quem perguntar. O id que a
+        // linha já tiver continua vencendo.
+        val album = albumEdit(s.albumId ?: albumId)
         if (e == null && album == null) return s
         val edited = e?.artists
+        // Só a capa, e só com a caixa ligada e capa editada neste álbum: a capa
+        // da faixa, quando existe, vence a do álbum.
+        val albumCover = album?.takeIf { it.coverAllSongs }?.cover
         return s.copy(
             title = e?.title ?: e?.originalTitle ?: s.title,
             artist = edited?.joinToString(", ") { it.name } ?: e?.originalArtist ?: s.artist,
@@ -102,12 +111,12 @@ object MetadataOverrides {
             albumName = album?.let { it.title ?: it.originalTitle } ?: s.albumName,
             // A capa da faixa, quando existe, ganha do que veio na linha. A do
             // álbum não passa por aqui: ela vive no DetailPage e no AlbumEdit.
-            thumbnailUrl = e?.cover ?: s.thumbnailUrl,
+            thumbnailUrl = e?.cover ?: albumCover ?: s.thumbnailUrl,
         )
     }
 
-    fun songs(list: List<Song>): List<Song> =
-        if (snapshot.isEmpty) list else list.map(::song)
+    fun songs(list: List<Song>, albumId: String? = null): List<Song> =
+        if (snapshot.isEmpty) list else list.map { song(it, albumId) }
 
     fun shelfItem(item: ShelfItem): ShelfItem {
         val a = albumEdit(item.browseId) ?: return item
@@ -156,14 +165,14 @@ object MetadataOverrides {
      * player, que é montado a partir dessas mesmas linhas.
      */
     @Suppress("UNCHECKED_CAST")
-    fun <T> apply(value: T): T {
+    fun <T> apply(value: T, albumId: String? = null): T {
         if (snapshot.isEmpty) return value          // caminho de hoje, sem custo
         return when (value) {
-            is Song -> song(value)
+            is Song -> song(value, albumId)
             is HomeShelf -> value.copy(items = value.items.map(::shelfItem))
             is KeyedMix -> value.copy(item = shelfItem(value.item))
             is YtMusicRepository.SongPage -> value.copy(
-                songs = songs(value.songs),
+                songs = songs(value.songs, albumId),
                 suggested = songs(value.suggested),
                 sections = value.sections.map { it.copy(items = it.items.map(::shelfItem)) },
             )

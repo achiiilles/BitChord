@@ -1556,4 +1556,6 @@
     <string name="metadata_artist_free">Use “%1$s” without a page</string>
     <string name="metadata_artist_remove">Remove %1$s</string>
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
+    <string name="metadata_cover_all">All songs</string>
+    <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
 </resources>
