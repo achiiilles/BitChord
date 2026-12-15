@@ -141,6 +141,7 @@ import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.CoverStore
+import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.LocalTrack
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
@@ -152,7 +153,6 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
-import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LikeStatus
@@ -183,6 +183,7 @@ import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
+import com.music.bitchord.ui.components.LocalTrackEditor
 import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
@@ -6351,7 +6352,7 @@ private fun BitChordApp(
                                         originalArtist = edit.originalArtist ?: song.artist,
                                         originalArtists = edit.originalArtists
                                             ?: song.artists
-                                                .map { ArtistRef(it.name, it.browseId) }
+                                                .map { EditArtist(it.name, it.browseId) }
                                                 .takeIf { it.isNotEmpty() },
                                         originalNumber = edit.originalNumber ?: song.trackNumber,
                                         // Só quando a capa foi trocada: sem isso, um
