@@ -1616,6 +1616,15 @@
     <string name="metadata_today">Now: %1$s</string>
     <string name="edit_tags">แก้ไขข้อมูลเมตา</string>
     <string name="edit_album">Edit album</string>
+    <string name="album_info">Album info</string>
+    <string name="album_info_description">Description</string>
+    <string name="album_info_add_description">Add a description</string>
+    <string name="album_info_explicit_hint">Mark this album as explicit</string>
+    <string name="album_info_discard">Discard your changes?</string>
+    <string name="album_info_discard_action">Discard</string>
+    <string name="album_info_done">Done</string>
+    <string name="album_info_year">Year</string>
+    <string name="album_info_type">Media type</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

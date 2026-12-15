@@ -28,6 +28,9 @@ sealed interface AppRoute {
     data object Spotify : AppRoute
     data object Downloads : AppRoute
 
+    /** A página espelhada da página de álbum: os dados editáveis, para editar no lugar. */
+    data class AlbumInfo(val browseId: String) : AppRoute
+
     /** Settings → Backup and Restore → Google Drive backup. */
     data object DriveBackup : AppRoute
 

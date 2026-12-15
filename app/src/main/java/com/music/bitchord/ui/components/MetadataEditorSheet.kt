@@ -1316,7 +1316,7 @@ private fun ArtistChip(artist: EditArtist, photo: String?, onRemove: () -> Unit)
 
 /** Uma linha da busca: a foto do artista e o nome; o toque escolhe. */
 @Composable
-private fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
+internal fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1366,7 +1366,7 @@ private fun ArtistAvatar(name: String, photo: String?, side: Dp) {
 
 /** As linhas cinzas da busca: buscando, nenhum resultado, nome sem página. */
 @Composable
-private fun ArtistSearchNote(text: String) {
+internal fun ArtistSearchNote(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,

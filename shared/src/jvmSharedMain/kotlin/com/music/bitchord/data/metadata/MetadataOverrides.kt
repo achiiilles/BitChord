@@ -60,6 +60,18 @@ data class AlbumEdit(
     val releaseType: String? = null,
     /** O que só fica guardado. Ver [MetadataExtras]. */
     val extras: MetadataExtras? = null,
+    /**
+     * O E do cabeçalho quando ele mexeu; null deixa valer o que as faixas dizem
+     * (alguma faixa explícita acende o E). Ver DetailScreen, ReleaseHeader.
+     */
+    val explicit: Boolean? = null,
+    /**
+     * A descrição editada. Vence a do YouTube e a da Wikipédia na leitura da
+     * página do álbum; null deixa as duas valendo.
+     */
+    val description: String? = null,
+    /** O id do artista escolhido na busca, para o crédito abrir a página certa. */
+    val artistId: String? = null,
 )
 
 class MetadataSnapshot(

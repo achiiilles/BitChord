@@ -1649,6 +1649,15 @@
     <string name="metadata_today">Hoje: %1$s</string>
     <string name="edit_tags">Editar metadados</string>
     <string name="edit_album">Editar álbum</string>
+    <string name="album_info">Informações do álbum</string>
+    <string name="album_info_description">Descrição</string>
+    <string name="album_info_add_description">Adicionar descrição</string>
+    <string name="album_info_explicit_hint">Marca este álbum como explícito</string>
+    <string name="album_info_discard">Tem certeza que quer descartar a edição?</string>
+    <string name="album_info_discard_action">Descartar</string>
+    <string name="album_info_done">Pronto</string>
+    <string name="album_info_year">Ano</string>
+    <string name="album_info_type">Tipo de mídia</string>
     <string name="metadata_artist_search">Buscar artista</string>
     <string name="metadata_artist_searching">Buscando…</string>
     <string name="metadata_artist_none">Nenhum artista com esse nome</string>

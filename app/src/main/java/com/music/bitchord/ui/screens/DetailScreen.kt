@@ -284,7 +284,7 @@ private const val SLEEVE_MAX_HEIGHT = 0.5f
  * O mesmo raio dos cards das fileiras abaixo: a capa grande e a fileira de
  * "Mais de" e "Lançamentos" passam a ter o mesmo canto.
  */
-private val SLEEVE_SHAPE = RoundedCornerShape(10.dp)
+internal val SLEEVE_SHAPE = RoundedCornerShape(10.dp)
 /**
  * Sombra da capa: curta e densa junto da borda. Os dezoito dp de antes abriam
  * um halo largo que some no fundo escuro e embaça o claro; dez com alfa
@@ -329,10 +329,10 @@ private const val SEARCH_ITEM_INDEX = 1
 private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 
 /** Extra breathing room for the editorial copy on album and artist pages. */
-private val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
+internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
-private val GAP_CAPA_TITULO = 12.dp
+internal val GAP_CAPA_TITULO = 12.dp
 
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
@@ -1696,7 +1696,9 @@ private fun ReleaseHeader(
                 artist = artist,
                 onArtistClick = onArtistClick,
                 meta = meta,
-                isExplicit = songs.any { it.isExplicit == true },
+                // O campo do álbum, quando ele mexeu, vence o que as faixas dizem.
+                isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit
+                    ?: songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
             )
@@ -2138,7 +2140,9 @@ private fun ReleaseHeader(
 }
 
         }
-            val visibleDescription = albumDescription?.let { description ->
+            // A descrição editada na página de informações vence as duas fontes.
+            val visibleDescription = MetadataOverrides.albumEdit(page.browseId)?.description
+                ?: albumDescription?.let { description ->
                 val body = description.text.trimEnd()
                 if (description.source == "Wikipedia") {
                     "$body\n\nFonte: Wikipedia"
@@ -4069,7 +4073,7 @@ internal fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): 
 
 /** O tipo de lançamento escolhido na tela de metadados, no idioma do app. */
 @Composable
-private fun releaseTypeLabel(key: String): String? = when (key) {
+internal fun releaseTypeLabel(key: String): String? = when (key) {
     ReleaseTypes.ALBUM -> stringResource(R.string.release_type_album)
     ReleaseTypes.SINGLE -> stringResource(R.string.release_type_single)
     ReleaseTypes.EP -> stringResource(R.string.release_type_ep)
@@ -4113,7 +4117,7 @@ private fun BrowseType.localizedLabel(): String? = when (this) {
  * in counts up with it, so the figure is never ahead of the list it sits over.
  */
 @Composable
-private fun List<Song>.playtime(): String? {
+internal fun List<Song>.playtime(): String? {
     val minutes = sumOf { it.durationMillis() } / 60_000
     return when {
         minutes <= 0 -> null

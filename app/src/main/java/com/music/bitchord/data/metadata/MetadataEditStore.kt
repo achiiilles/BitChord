@@ -115,6 +115,9 @@ object MetadataEditStore {
                     if (e.coverAllSongs) put("coverAll", true)
                     e.year?.let { put("year", it) }
                     e.releaseType?.let { put("type", it) }
+                    e.explicit?.let { put("explicit", it) }
+                    e.description?.let { put("desc", it) }
+                    e.artistId?.let { put("artistId", it) }
                     putExtras(this, e.extras)
                     val o = JSONObject()
                     e.originalTitle?.let { o.put("title", it) }
@@ -172,6 +175,9 @@ object MetadataEditStore {
                                 year = e.optIntOrNull("year"),
                                 releaseType = e.optStringOrNull("type"),
                                 extras = e.optExtras(),
+                                explicit = if (e.has("explicit")) e.optBoolean("explicit") else null,
+                                description = e.optStringOrNull("desc"),
+                                artistId = e.optStringOrNull("artistId"),
                                 originalTitle = o?.optStringOrNull("title"),
                                 originalArtist = o?.optStringOrNull("artist"),
                                 originalCover = o?.optStringOrNull("cover"),

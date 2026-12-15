@@ -3165,6 +3165,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (page.browseId != browseId) page else page.copy(
                 title = edit?.title ?: edit?.originalTitle ?: page.title,
                 subtitle = edit?.artist ?: page.subtitle,
+                // O artista escolhido na página de informações traz o id junto:
+                // sem isto o crédito editado vira texto e não abre a página dele.
+                artists = edit?.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
+                    ?: page.artists,
                 thumbnailUrl = edit?.cover ?: edit?.originalCover ?: page.thumbnailUrl,
                 songs = (page.songs as? UiState.Success)?.data
                     ?.let {
