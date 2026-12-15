@@ -58,6 +58,17 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.sp
+import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.ui.screens.GAP_CAPA_TITULO
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -83,13 +94,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Switch
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.text.style.TextAlign
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.toLrc
 import com.music.bitchord.data.metadata.MetadataExtras
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.AccentRed
+import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -408,6 +420,7 @@ fun trackEditDraftOf(song: Song): TrackEditDraft = remember(song.videoId) {
 fun TrackEditorPage(
     draft: TrackEditDraft,
     contentPadding: PaddingValues,
+    palette: ArtworkPalette,
     onRestore: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -420,161 +433,170 @@ fun TrackEditorPage(
         MetadataOverrides.albumEdit(draft.currentAlbumId)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding(),
-            )
-            .padding(start = 22.dp, end = 22.dp),
+    val esquema = MaterialTheme.colorScheme
+    MaterialTheme(
+        colorScheme = esquema.copy(
+            background = palette.background,
+            onBackground = palette.onBackground,
+            onSurface = palette.onBackground,
+            onSurfaceVariant = palette.onBackgroundVariant,
+            surfaceVariant = palette.elevated,
+            outline = palette.divider,
+            outlineVariant = palette.divider,
+            primary = palette.accent,
+            error = AccentRed,
+        ),
     ) {
-        CoverSection(
-            cover = draft.cover,
-            onPick = {
-                picker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    top = contentPadding.calculateTopPadding(),
+                    bottom = contentPadding.calculateBottomPadding(),
                 )
-            },
+                .padding(start = 22.dp, end = 22.dp),
+        ) {
+            CoverSection(
+                cover = draft.cover,
+                onPick = {
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
             maxSide = draft.maxSide,
             onMaxSide = { draft.extras = draft.extras.copy(coverMaxSide = it) },
         )
+        EditorHeader(
+            title = draft.title.ifBlank { draft.originalTitle },
+            artists = draft.artists,
+            album = draft.currentAlbum,
+            number = draft.number,
+            year = albumEdit?.year,
+            explicit = draft.explicit,
+            onExplicit = { draft.explicit = !draft.explicit },
+        )
         FillOriginalRow(onFill = draft::fillOriginal)
-        EditorSection(header = stringResource(R.string.metadata_section)) {
-            EditorField(
-                label = stringResource(R.string.metadata_title),
-                value = draft.title,
-                onValueChange = { draft.title = it },
-            )
+            EditorSection(header = stringResource(R.string.metadata_section)) {
+                EditorField(
+                    label = stringResource(R.string.metadata_title),
+                    value = draft.title,
+                    onValueChange = { draft.title = it },
+                )
             ArtistsField(artists = draft.artists, onChange = { draft.artists = it })
-            if (!draft.currentAlbum.isNullOrBlank()) {
-                ReadOnlyRow(stringResource(R.string.metadata_album_name), draft.currentAlbum)
-            }
-            albumEdit?.artist?.let {
-                ReadOnlyRow(stringResource(R.string.metadata_album_artist), it)
-            }
-            albumEdit?.year?.let {
-                ReadOnlyRow(stringResource(R.string.metadata_date), it.toString())
-            }
             EditorField(
                 label = stringResource(R.string.metadata_number),
-                value = draft.number,
-                onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
-                hint = stringResource(R.string.metadata_number_hint),
-                keyboardType = KeyboardType.Number,
-            )
-            EditorField(
-                label = stringResource(R.string.metadata_genre),
-                value = draft.extras.genre.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(genre = it) },
-            )
-            EditorField(
-                label = stringResource(R.string.metadata_isrc),
-                value = draft.extras.isrc.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(isrc = it) },
-                last = true,
-            )
-        }
-        EditorSection(header = stringResource(R.string.metadata_lyrics_section)) {
-            EditorField(
-                label = stringResource(R.string.metadata_lyrics),
-                value = draft.lyrics,
-                onValueChange = { draft.lyrics = it },
-                hint = stringResource(R.string.metadata_lyrics_hint),
-                singleLine = false,
-                minHeight = 150.dp,
-                last = true,
-            )
-            TextButton(
-                onClick = {
-                    finding = true
-                    findMissed = false
-                    scope.launch {
-                        val found = runCatching {
-                            LyricsRepository.lyrics(
-                                videoId = draft.videoId,
-                                title = draft.originalTitle,
-                                artist = draft.originalNames.joinToString(", "),
-                                durationMs = draft.durationMs,
-                                album = draft.currentAlbum,
-                                sources = AppSettings.lyricsSources.value,
-                                order = AppSettings.lyricsSourceOrder.value,
-                                prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
-                                isrc = draft.extras.isrc?.trim()?.takeIf { it.isNotEmpty() },
-                            )
-                        }.getOrNull()
-                        finding = false
-                        if (found != null) {
-                            draft.lyrics = found.lines.toLrc()
-                        } else {
-                            findMissed = true
-                        }
-                    }
-                },
-                enabled = !finding,
-            ) {
-                Text(
-                    stringResource(
-                        if (finding) R.string.metadata_lyrics_finding
-                        else R.string.metadata_lyrics_find,
-                    ),
+                    value = draft.number,
+                    onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
+                    hint = stringResource(R.string.metadata_number_hint),
+                    keyboardType = KeyboardType.Number,
+                )
+                EditorField(
+                    label = stringResource(R.string.metadata_genre),
+                    value = draft.extras.genre.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(genre = it) },
+                )
+                EditorField(
+                    label = stringResource(R.string.metadata_isrc),
+                    value = draft.extras.isrc.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(isrc = it) },
+                    last = true,
                 )
             }
-            EditorNote(
-                when {
-                    findMissed -> stringResource(R.string.metadata_lyrics_none)
-                    else -> stringResource(R.string.metadata_lyrics_kept)
-                },
-            )
-        }
-        AdvancedSection {
-            EditorField(
-                label = stringResource(R.string.metadata_label),
-                value = draft.extras.label.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(label = it) },
-            )
-            EditorField(
-                label = stringResource(R.string.metadata_copyright),
-                value = draft.extras.copyright.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(copyright = it) },
-            )
-            EditorField(
-                label = stringResource(R.string.metadata_composer),
-                value = draft.extras.composer.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(composer = it) },
-            )
-            ToggleRow(
-                label = stringResource(R.string.metadata_explicit),
-                subtitle = stringResource(R.string.metadata_explicit_hint),
-                checked = draft.explicit,
-                onCheckedChange = { draft.explicit = it },
-            )
+            EditorSection(header = stringResource(R.string.metadata_lyrics_section)) {
+                EditorField(
+                    label = stringResource(R.string.metadata_lyrics),
+                    value = draft.lyrics,
+                    onValueChange = { draft.lyrics = it },
+                    hint = stringResource(R.string.metadata_lyrics_hint),
+                    singleLine = false,
+                    minHeight = 150.dp,
+                    last = true,
+                )
+                TextButton(
+                    onClick = {
+                        finding = true
+                        findMissed = false
+                        scope.launch {
+                            val found = runCatching {
+                                LyricsRepository.lyrics(
+                                    videoId = draft.videoId,
+                                    title = draft.originalTitle,
+                                    artist = draft.originalNames.joinToString(", "),
+                                    durationMs = draft.durationMs,
+                                    album = draft.currentAlbum,
+                                    sources = AppSettings.lyricsSources.value,
+                                    order = AppSettings.lyricsSourceOrder.value,
+                                    prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
+                                    isrc = draft.extras.isrc?.trim()?.takeIf { it.isNotEmpty() },
+                                )
+                            }.getOrNull()
+                            finding = false
+                            if (found != null) {
+                                draft.lyrics = found.lines.toLrc()
+                            } else {
+                                findMissed = true
+                            }
+                        }
+                    },
+                    enabled = !finding,
+                ) {
+                    Text(
+                        stringResource(
+                            if (finding) R.string.metadata_lyrics_finding
+                            else R.string.metadata_lyrics_find,
+                        ),
+                    )
+                }
+                EditorNote(
+                    when {
+                        findMissed -> stringResource(R.string.metadata_lyrics_none)
+                        else -> stringResource(R.string.metadata_lyrics_kept)
+                    },
+                )
+            }
+            AdvancedSection {
+                EditorField(
+                    label = stringResource(R.string.metadata_label),
+                    value = draft.extras.label.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(label = it) },
+                )
+                EditorField(
+                    label = stringResource(R.string.metadata_copyright),
+                    value = draft.extras.copyright.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(copyright = it) },
+                )
+                EditorField(
+                    label = stringResource(R.string.metadata_composer),
+                    value = draft.extras.composer.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(composer = it) },
+                )
             EditorField(
                 label = stringResource(R.string.metadata_upc),
-                value = draft.extras.upc.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(upc = it) },
-            )
-            EditorField(
-                label = stringResource(R.string.metadata_comment),
-                value = draft.extras.comment.orEmpty(),
-                onValueChange = { draft.extras = draft.extras.copy(comment = it) },
-                last = true,
-            )
-        }
-        if (draft.hasSavedEdit) {
-            Spacer(Modifier.height(30.dp))
-            TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.metadata_restore),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
+                    value = draft.extras.upc.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(upc = it) },
+                )
+                EditorField(
+                    label = stringResource(R.string.metadata_comment),
+                    value = draft.extras.comment.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(comment = it) },
+                    last = true,
                 )
             }
+            if (draft.hasSavedEdit) {
+                Spacer(Modifier.height(30.dp))
+                TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.metadata_restore),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Spacer(Modifier.height(30.dp))
         }
-        Spacer(Modifier.height(30.dp))
     }
 }
 
@@ -677,44 +699,41 @@ private fun CoverSection(
 ) {
     val measure = rememberCoverMeasure(cover)
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
     ) {
         Box(
             Modifier
-                .size(160.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(onClick = onPick),
-            contentAlignment = Alignment.Center,
         ) {
             if (cover != null) {
                 AsyncImage(
-                    model = cover,
+                    model = cover?.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
                 )
             }
         }
-        TextButton(onClick = onPick) {
-            Text(stringResource(R.string.metadata_pick_cover))
-        }
         val line = when {
             measure != null -> stringResource(R.string.metadata_cover_current) + " · " + measure
             cover?.startsWith("http") == true -> stringResource(R.string.metadata_cover_from_youtube)
             else -> null
         }
-        if (line != null) {
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+        val texto = listOfNotNull(
+            stringResource(R.string.metadata_pick_cover),
+            line,
+        ).joinToString("  ·  ")
+        Text(
+            text = texto,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
     Spacer(Modifier.height(14.dp))
     PickerRow(
@@ -817,7 +836,7 @@ private fun EditorSection(
         text = header.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 26.dp, bottom = 4.dp),
+        modifier = Modifier.padding(top = 26.dp, bottom = 8.dp),
     )
     Column(Modifier.fillMaxWidth(), content = content)
 }
@@ -1558,6 +1577,97 @@ fun LocalTrackEditor(
             ) {
                 Text(stringResource(R.string.metadata_choose_cover))
             }
+        }
+    }
+}
+
+@Composable
+private fun EditorHeader(
+    title: String,
+    artists: List<EditArtist>,
+    album: String?,
+    number: String,
+    year: Int?,
+    explicit: Boolean,
+    onExplicit: () -> Unit,
+) {
+    Spacer(Modifier.height(GAP_CAPA_TITULO))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val medidor = rememberTextMeasurer()
+        val densidade = LocalDensity.current
+        val larguraPx = with(densidade) { maxWidth.roundToPx() }
+        val estilo = MaterialTheme.typography.headlineMedium.copy(
+            fontWeight = FontWeight.ExtraBold,
+            lineBreak = LineBreak.Heading,
+        )
+        val tamanho = remember(title, larguraPx, densidade, estilo) {
+            fun cabe(sp: Float): Boolean {
+                val r = medidor.measure(
+                    text = title,
+                    style = estilo.copy(fontSize = sp.sp),
+                    overflow = TextOverflow.Clip,
+                    softWrap = true,
+                    constraints = Constraints(maxWidth = larguraPx),
+                )
+                if (r.lineCount > 2) return false
+                if (r.lineCount == 1) return true
+                return r.getLineRight(r.lineCount - 1) >= larguraPx * 0.55f
+            }
+            var sp = 36f
+            while (sp >= 16f && !cabe(sp)) sp -= 1f
+            sp.coerceAtLeast(16f).sp
+        }
+        Text(
+            text = title,
+            style = estilo.copy(fontSize = tamanho),
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onExplicit,
+                    )
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+            ) {
+                ExplicitBadge(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (explicit) 1f else 0.55f,
+                    ),
+                )
+            }
+            Spacer(Modifier.width(2.dp))
+            Text(
+                text = artists.joinToString(", ") { it.name },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        val info = listOfNotNull(
+            album?.takeIf { it.isNotBlank() },
+            number.takeIf { it.isNotBlank() },
+            year?.toString(),
+        )
+        if (info.isNotEmpty()) {
+            Text(
+                text = info.joinToString("  ·  "),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

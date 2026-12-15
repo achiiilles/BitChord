@@ -2828,7 +2828,8 @@ private fun BitChordApp(
         // A página de informações da faixa é a página de álbum continuada: a
         // mesma cor de fundo, tirada da mesma capa.
         albumPage = (
-            route == null || route is AppRoute.AlbumInfo || route is AppRoute.TrackInfo
+            route == null || route is AppRoute.AlbumInfo || route is AppRoute.TrackInfo ||
+                route is AppRoute.TrackEditor
             ) &&
             detailActiveShelf == null &&
             topDetail?.type == BrowseType.ALBUM,
@@ -2869,6 +2870,7 @@ private fun BitChordApp(
         page.library?.saved == true || LocalGroups.typeOf(page.browseId) == BrowseType.ALBUM
     } == true
     val trackInfoOpen = trackRoute is AppRoute.TrackInfo
+    val trackEditOpen = trackRoute is AppRoute.TrackEditor
     val trackEditDraft = if (trackRoute is AppRoute.TrackEditor && trackSong != null) {
         trackEditDraftOf(trackSong)
     } else {
@@ -3786,6 +3788,7 @@ private fun BitChordApp(
                                 TrackEditorPage(
                                     draft = draft,
                                     contentPadding = listPadding,
+                                    palette = detailPalette,
                                     onRestore = { draft.let(restoreTrackEdit) },
                                 )
                             }
@@ -4757,9 +4760,9 @@ private fun BitChordApp(
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
                     backButtonWithoutSurface =
-                        albumChrome || albumInfoDraft != null || trackInfoOpen,
+                        albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen,
                     iconCircleColor =
-                        if (albumChrome || albumInfoDraft != null || trackInfoOpen) {
+                        if (albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen) {
                             detailPalette.background
                         } else {
                             Color.Unspecified

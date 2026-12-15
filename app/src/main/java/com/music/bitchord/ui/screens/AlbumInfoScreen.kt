@@ -88,6 +88,7 @@ import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.ALERT_CORNER
 import com.music.bitchord.ui.components.ALERT_WIDTH
@@ -98,7 +99,6 @@ import com.music.bitchord.ui.components.ArtistSearchNote
 import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -374,6 +374,7 @@ fun AlbumInfoScreen(
                     sheet = null
                 },
                 onDismiss = { sheet = null },
+                palette = palette,
             ) {
                 InfoTextField(
                     value = text,
@@ -399,6 +400,7 @@ fun AlbumInfoScreen(
                     sheet = null
                 },
                 onDismiss = { sheet = null },
+                palette = palette,
             ) {
                 InfoArtistSearch(
                     name = name,
@@ -422,6 +424,7 @@ fun AlbumInfoScreen(
                     sheet = null
                 },
                 onDismiss = { sheet = null },
+                palette = palette,
             ) {
                 InfoTextField(
                     value = text,
@@ -457,7 +460,6 @@ private fun InfoHeader(
     onExplicit: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(topBarContentPadding()))
         // A capa, nas medidas da página: margem do texto, quadrada, canto de 10dp,
         // fundo da página atrás. Sem sombra, como na página.
         Box(
@@ -475,7 +477,7 @@ private fun InfoHeader(
         ) {
             if (cover != null) {
                 AsyncImage(
-                    model = cover,
+                    model = cover?.artworkAt(HEADER_ART_PX),
                     contentDescription = stringResource(R.string.metadata_cover),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
@@ -496,7 +498,6 @@ private fun InfoHeader(
         ) {
             InfoCredit(
                 artist = draft.artist.ifBlank { draft.originalArtist },
-                photo = page.thumbnailUrl,
                 palette = palette,
                 onClick = onArtist,
             )
@@ -577,7 +578,6 @@ private fun InfoTitle(title: String, palette: ArtworkPalette, onClick: () -> Uni
 @Composable
 private fun InfoCredit(
     artist: String,
-    photo: String?,
     palette: ArtworkPalette,
     onClick: () -> Unit,
 ) {
@@ -586,14 +586,6 @@ private fun InfoCredit(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (photo != null) {
-            AsyncImage(
-                model = photo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(24.dp).clip(CircleShape),
-            )
-        }
         Text(
             text = artist,
             fontSize = 16.sp,
@@ -638,7 +630,12 @@ private fun InfoMetaLine(
         Box(
             modifier = Modifier
                 .alpha(if (draft.explicit) fieldReveal(4) else FIELD_DIM_ALPHA)
-                .infoField(onExplicit),
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onExplicit,
+                )
+                .padding(horizontal = 4.dp, vertical = 5.dp),
         ) {
             ExplicitBadge(
                 color = if (draft.explicit) {
@@ -648,7 +645,7 @@ private fun InfoMetaLine(
                 },
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(2.dp))
 
         Text(
             text = releaseTypeLabel(draft.type) ?: stringResource(R.string.release_type_album),
@@ -755,7 +752,7 @@ private fun InfoDescription(text: String, palette: ArtworkPalette, onEdit: () ->
     Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
+            thickness = 0.5.dp,
             color = palette.divider,
         )
         Box(
@@ -777,7 +774,7 @@ private fun InfoDescription(text: String, palette: ArtworkPalette, onEdit: () ->
         }
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
+            thickness = 0.5.dp,
             color = palette.divider,
         )
     }
@@ -847,12 +844,13 @@ private fun InfoSheet(
     title: String,
     onDone: () -> Unit,
     onDismiss: () -> Unit,
+    palette: ArtworkPalette,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = palette.background,
     ) {
         Column(
             modifier = Modifier
