@@ -1699,4 +1699,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">Dodaj plik z telefonu</string>
+    <string name="local_track_position">Pozycja</string>
+    <string name="local_file_missing">Brak pliku</string>
+    <string name="local_file_replace">Wybierz plik ponownie</string>
+    <string name="local_file_remove">Usuń z albumu</string>
+    <string name="local_file_missing_skip">Nie znaleziono pliku, odtwarzanie następnego</string>
 </resources>

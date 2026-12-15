@@ -1619,4 +1619,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">スマホからファイルを追加</string>
+    <string name="local_track_position">位置</string>
+    <string name="local_file_missing">ファイルが見つかりません</string>
+    <string name="local_file_replace">ファイルを選び直す</string>
+    <string name="local_file_remove">アルバムから削除</string>
+    <string name="local_file_missing_skip">ファイルが見つからないため、次の曲を再生します</string>
 </resources>

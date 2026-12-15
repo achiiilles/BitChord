@@ -1494,4 +1494,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">휴대폰에서 파일 추가</string>
+    <string name="local_track_position">위치</string>
+    <string name="local_file_missing">파일 없음</string>
+    <string name="local_file_replace">파일 다시 선택</string>
+    <string name="local_file_remove">앨범에서 제거</string>
+    <string name="local_file_missing_skip">파일을 찾을 수 없어 다음 곡을 재생합니다</string>
 </resources>

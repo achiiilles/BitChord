@@ -1657,4 +1657,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">הוספת קובץ מהטלפון</string>
+    <string name="local_track_position">מיקום</string>
+    <string name="local_file_missing">הקובץ חסר</string>
+    <string name="local_file_replace">בחירת קובץ מחדש</string>
+    <string name="local_file_remove">הסרה מהאלבום</string>
+    <string name="local_file_missing_skip">הקובץ לא נמצא, מנגן את הבא</string>
 </resources>

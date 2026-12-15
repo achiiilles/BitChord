@@ -1558,4 +1558,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">Thêm tệp từ điện thoại</string>
+    <string name="local_track_position">Vị trí</string>
+    <string name="local_file_missing">Thiếu tệp</string>
+    <string name="local_file_replace">Chọn lại tệp</string>
+    <string name="local_file_remove">Xóa khỏi album</string>
+    <string name="local_file_missing_skip">Không tìm thấy tệp, đang phát bài tiếp theo</string>
 </resources>

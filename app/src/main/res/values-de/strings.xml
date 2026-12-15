@@ -1647,4 +1647,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">Datei vom Handy hinzufügen</string>
+    <string name="local_track_position">Position</string>
+    <string name="local_file_missing">Datei fehlt</string>
+    <string name="local_file_replace">Datei erneut wählen</string>
+    <string name="local_file_remove">Aus dem Album entfernen</string>
+    <string name="local_file_missing_skip">Datei nicht gefunden, das nächste wird abgespielt</string>
 </resources>

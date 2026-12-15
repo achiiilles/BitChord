@@ -1604,4 +1604,10 @@
     <string name="metadata_artist_plain_hint">A name typed without picking a result has no artist page.</string>
     <string name="metadata_cover_all">All songs</string>
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
+    <string name="add_local_file">Telefondan dosya ekle</string>
+    <string name="local_track_position">Konum</string>
+    <string name="local_file_missing">Dosya eksik</string>
+    <string name="local_file_replace">Dosyayı yeniden seç</string>
+    <string name="local_file_remove">Albümden kaldır</string>
+    <string name="local_file_missing_skip">Dosya bulunamadı, sıradaki çalınıyor</string>
 </resources>
