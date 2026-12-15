@@ -356,27 +356,20 @@ const val ALBUM_MENU_CAPTURE_WAIT_MS = 90L
 /** Onde a legenda cai: do pé do card segurado para baixo, na largura dele. */
 internal val CAPTION_SAMPLE_BAND = 44.dp
 
-/** Tinta e véu da legenda do card, medidos contra o chão da foto. */
+/** Tinta da legenda do card, medida contra o chão da foto. */
 internal data class CaptionTone(
     val ink: Color,
     val subtitleAlpha: Float,
-    val veilColor: Color,
-    val veilAlpha: Float,
 )
 
-/** Alvo confortável: acima do AA (4,5) e abaixo do AAA (7). */
-private const val CAPTION_COMFORT = 5.5f
-/** Piso de leitura, do subtítulo e do título quando o véu chega no teto. */
+/** Piso de leitura da legenda e do subtítulo. */
 private const val CAPTION_FLOOR = 4.5f
-/** Acima disto o véu já é placa: a tinta é trocada em vez de escurecer. */
-private const val CAPTION_VEIL_CAP = 0.45f
 /** Piso do subtítulo — o 0,65 de hoje, para o tema escuro não mudar. */
 private const val CAPTION_SUBTITLE_MIN = 0.65f
 
 internal fun captionTone(
     ground: Color?,
     pageBackground: Color,
-    elevated: Color,
     paletteInk: Color,
 ): CaptionTone {
     // Sem foto (desfoque reduzido): o chão é a página com o mesmo véu de 50%.
@@ -385,41 +378,12 @@ internal fun captionTone(
         green = pageBackground.green * (1f - VEIL_ALPHA),
         blue = pageBackground.blue * (1f - VEIL_ALPHA),
     )
+    // A tinta de maior contraste, e nada atrás dela. O piso de 4,5 não depende
+    // do véu: o contraste do preto e o do branco contra o mesmo chão se
+    // multiplicam por 21, então a melhor das duas é sempre >= 4,58.
     val other = if (paletteInk.luminance() < 0.5f) Color.White else Color.Black
-    if (contrast(paletteInk, base) >= CAPTION_COMFORT) {
-        return toneOf(paletteInk, base, elevated, 0f)
-    }
-    if (contrast(other, base) >= CAPTION_COMFORT) {
-        return toneOf(other, base, elevated, 0f)
-    }
-    val options = listOf(paletteInk, other).mapNotNull { ink ->
-        minVeil(ink, base, elevated, CAPTION_COMFORT)?.let { ink to it }
-    }
-    val picked = options.minByOrNull { it.second } ?: (paletteInk to CAPTION_VEIL_CAP)
-    return toneOf(picked.first, base, elevated, picked.second)
-}
-
-private fun toneOf(
-    ink: Color,
-    ground: Color,
-    veil: Color,
-    veilAlpha: Float,
-): CaptionTone {
-    val lit = if (veilAlpha <= 0f) ground else lerp(ground, veil, veilAlpha)
-    return CaptionTone(ink, subtitleAlpha(ink, lit), veil, veilAlpha)
-}
-
-/** Menor alfa do véu que leva a tinta ao alvo; null se nem no teto chega. */
-private fun minVeil(ink: Color, ground: Color, veil: Color, target: Float): Float? {
-    if (contrast(ink, ground) >= target) return 0f
-    if (contrast(ink, lerp(ground, veil, CAPTION_VEIL_CAP)) < target) return null
-    var lo = 0f
-    var hi = CAPTION_VEIL_CAP
-    repeat(12) {
-        val mid = (lo + hi) / 2f
-        if (contrast(ink, lerp(ground, veil, mid)) >= target) hi = mid else lo = mid
-    }
-    return hi
+    val ink = if (contrast(paletteInk, base) >= contrast(other, base)) paletteInk else other
+    return CaptionTone(ink, subtitleAlpha(ink, base))
 }
 
 /** Menor alfa do subtítulo, nunca abaixo do de hoje. */

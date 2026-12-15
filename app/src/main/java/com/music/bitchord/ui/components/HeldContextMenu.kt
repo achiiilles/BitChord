@@ -42,11 +42,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Shadow
@@ -210,7 +207,11 @@ fun <T : Any> HeldContextMenu(
     LaunchedEffect(covered, heldItem, hidesForCapture) {
         if (!hidesForCapture && covered) {
             LongPressOrigin.cover(heldItem.bounds) {
-                if (albumExit && !isOpen.value) handed.value else heldCoverage(progress.value)
+                when {
+                    isOpen.value -> heldCoverage(progress.value)
+                    albumExit -> heldExitCoverage(handed.value)
+                    else -> heldExitCoverage(landingCopyAlpha(progress.value))
+                }
             }
         }
     }
@@ -231,13 +232,18 @@ fun <T : Any> HeldContextMenu(
                 //
                 // A origem sai do desenho ANTES da foto, e o que a mantém
                 // fora é a cobertura em 1, não o progresso (que só sai de
-                // zero depois que a foto chega). Na saída ela volta a seguir
-                // o progresso, então o pouso continua como está.
+                // zero depois que a foto chega). Na saída ela volta INTEIRA,
+                // de uma vez, no quadro em que a cópia pousa
+                // (heldExitCoverage).
                     if (hidesForCapture) {
                         LongPressOrigin.cover(heldItem.bounds) {
-                            if (isOpen.value) 1f
-                            else if (albumExit) handed.value
-                            else heldCoverage(progress.value)
+                            if (isOpen.value) {
+                                1f
+                            } else if (albumExit) {
+                                heldExitCoverage(handed.value)
+                            } else {
+                                heldExitCoverage(landingCopyAlpha(progress.value))
+                            }
                         }
                     }
                 withFrameNanos { }
@@ -757,11 +763,7 @@ fun <T : Any> HeldContextMenu(
                     scaleY = scale
                     translationX = lerp(fromDx, 0f, travel)
                     translationY = lerp(fromDy, 0f, travel)
-                    alpha = if (travel > 0f) {
-                        1f
-                    } else {
-                        ((p - 0.12f) / 0.18f).coerceIn(0f, 1f)
-                    }
+                    alpha = landingCopyAlpha(p)
                 }
             }
             menu.placeWithLayer(menuX, menuY) {
@@ -793,13 +795,36 @@ fun <T : Any> HeldContextMenu(
 }
 
 /**
- * Quanto do item o card cobre: cheio a partir de um terço do caminho, e
- * desbotando só depois do pouso, na saída, no mesmo ponto em que a cópia
- * começa a desbotar (ver o placement do card). Assim o item de origem
- * volta exatamente quando o card pousa em cima dele.
+ * Quanto do item o card cobre na ENTRADA: cheio a partir de um terço do
+ * caminho. Na saída quem responde é heldExitCoverage, logo abaixo.
  */
 internal fun heldCoverage(progress: Float): Float =
     ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
+
+/**
+ * O alfa da cópia na saída de sempre (fora da página de álbum): opaca até o
+ * pouso, em p = 0,30, e desbotando até zero em p = 0,12. Era a conta que
+ * morava solta dentro do placement do card (760-764); agora ela é lida também
+ * pela cobertura, para as duas nunca discordarem.
+ */
+internal fun landingCopyAlpha(progress: Float): Float {
+    val travel = ((progress - 0.3f) / 0.7f).coerceIn(0f, 1f)
+    return if (travel > 0f) 1f else ((progress - 0.12f) / 0.18f).coerceIn(0f, 1f)
+}
+
+/**
+ * Quanto a cópia cobre a origem na SAÍDA: tudo enquanto ela está opaca (no ar
+ * ou já pousada), nada a partir do primeiro quadro em que começa a desbotar.
+ *
+ * É o que tira a piscada. Cópia e origem desbotando juntas deixam um quadro
+ * com as duas em torno de meio transparentes, e o que está atrás (a página)
+ * aparece por dentro do card - no tema escuro, a capa escurecendo ~25% num
+ * quadro só. Com a origem INTEIRA por baixo e a cópia opaca em cima, a troca
+ * não muda nada na tela, e o desbote cai sobre um desenho idêntico, no mesmo
+ * lugar e no mesmo tamanho.
+ */
+internal fun heldExitCoverage(copyAlpha: Float): Float =
+    if (copyAlpha >= 1f) 1f else 0f
 
 /** Movimento da saída na página de álbum: 170 ms, uma curva só, sem mola. */
 private const val ALBUM_EXIT_MOTION_MS = 170
@@ -834,13 +859,6 @@ private val HELD_CAPTION_SHADOW = Shadow(
     offset = Offset(0f, 1f),
     blurRadius = 4f,
 )
-
-/**
- * Altura do degrau do véu: ele nasce transparente 6dp acima da primeira
- * linha e morre transparente 6dp abaixo da última, então não tem borda nem
- * canto. A força do véu não mora aqui: vem medida do chão da foto.
- */
-private val HELD_CAPTION_VEIL_FADE = 6.dp
 
 /**
  * De quem é a cor da legenda do card, por quadro: 0 é a tinta medida contra o
@@ -935,9 +953,8 @@ private fun AlbumCardCaption(
     val handover = if (tone.ink != pageInk) LocalHeldCardHandover.current.invoke() else 0f
     val ink = lerp(tone.ink, pageInk, handover)
     val subtitleInk = lerp(tone.ink.copy(alpha = tone.subtitleAlpha), pageSubtitle, handover)
-    // O véu e a sombra andam com a tinta: os dois existem porque o texto está
-    // sobre o fundo escuro, e a fileira não tem nenhum dos dois.
-    val veilAlpha = tone.veilAlpha * (1f - handover)
+    // A sombra anda com a tinta: existe porque no tema escuro o texto está
+    // sobre o fundo escuro, e a fileira não tem sombra nenhuma.
     val captionShadow = if (tone.ink.luminance() > 0.5f) {
         HELD_CAPTION_SHADOW.copy(
             color = HELD_CAPTION_SHADOW.color.copy(
@@ -947,32 +964,7 @@ private fun AlbumCardCaption(
     } else {
         null
     }
-    // O véu, quando existe, é um degradê vertical: cheio atrás das duas
-    // linhas e transparente nas pontas. A sangria horizontal continua a
-    // largura do card, que é a mesma borda da capa logo acima, então
-    // não há canto nenhum para o olho encontrar.
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                if (veilAlpha <= 0f) return@drawBehind
-                val fade = HELD_CAPTION_VEIL_FADE.toPx()
-                val total = size.height + fade * 2f
-                val veil = tone.veilColor.copy(alpha = veilAlpha)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        fade / total to veil,
-                        (fade + size.height) / total to veil,
-                        1f to Color.Transparent,
-                        startY = -fade,
-                        endY = size.height + fade,
-                    ),
-                    topLeft = Offset(0f, -fade),
-                    size = Size(size.width, total),
-                )
-            },
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = target.title,
             color = ink,

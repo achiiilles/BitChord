@@ -6561,7 +6561,6 @@ private fun BitChordApp(
                                     )
                                 },
                                 pageBackground = detailPalette.background,
-                                elevated = detailPalette.elevated,
                                 paletteInk = detailPalette.onBackground,
                             )
                         }
