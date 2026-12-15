@@ -18,6 +18,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -2084,6 +2088,8 @@ private fun ReleaseHeader(
             pauseScale = 1.20f,
             playScale = 1.10f,
             containerColor = palette.onBackground,
+            pressInk = true,
+            pressSqueeze = 1f,
         )
         return@Row
     }
@@ -2845,6 +2851,18 @@ private fun ActionPill(
     }
 }
 
+// O toque do play do cabeçalho: um disco de tinta que nasce onde o dedo
+// encostou, cresce até cobrir o botão e se desfaz. Uma curva só, a mesma na
+// entrada e na saída; sem mola e sem ornamento. O botão não cresce, não encolhe
+// e não muda de forma em nenhum quadro — só a tinta dentro dele se move.
+private const val PRESS_INK_SPREAD_MS = 200
+private const val PRESS_INK_DRAIN_MS = 180
+private val PRESS_INK_EASING = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
+/** Preto sobre o círculo branco do tema escuro. */
+private const val PRESS_INK_OVER_WHITE_ALPHA = 0.14f
+/** Branco sobre o círculo preto do tema claro. */
+private const val PRESS_INK_OVER_BLACK_ALPHA = 0.22f
+
 /**
  * The artist page's Play: a filled circle with the triangle punched out of it,
  * so the page shows through, as Apple's does.
@@ -2859,6 +2877,14 @@ private fun PlayCircle(
     playScale: Float = 1f,
     isPlaying: Boolean = false,
     iconColor: Color? = null,
+    /**
+     * A tinta do toque: nasce no ponto em que o dedo encostou e cresce até
+     * cobrir o círculo. False mantém o botão exatamente como é hoje — é o que
+     * a página do artista recebe, e lá nada muda.
+     */
+    pressInk: Boolean = false,
+    /** O aperto do botão. 1f desliga: quem responde ao toque é a tinta. */
+    pressSqueeze: Float = 0.92f,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
@@ -2874,10 +2900,33 @@ private fun PlayCircle(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "playPauseSwap",
     )
+    // A tinta do toque: um número só manda no raio e na opacidade, então o
+    // disco nasce no dedo, cobre o botão e se desfaz numa curva só.
+    val ink = remember { Animatable(0f) }
+    var inkTouch by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(interaction, pressInk) {
+        if (!pressInk) return@LaunchedEffect
+        interaction.interactions.collect { event ->
+            // Só um dedo novo com a tinta já fora da tela muda o ponto de
+            // nascimento: trocar o ponto com o disco na tela daria um pulo.
+            if (event is PressInteraction.Press && ink.value == 0f) {
+                inkTouch = event.pressPosition
+            }
+        }
+    }
+    LaunchedEffect(pressed, pressInk) {
+        if (!pressInk) return@LaunchedEffect
+        if (pressed) {
+            ink.animateTo(1f, tween(PRESS_INK_SPREAD_MS, easing = PRESS_INK_EASING))
+        } else if (ink.value > 0f) {
+            ink.animateTo(0f, tween(PRESS_INK_DRAIN_MS, easing = PRESS_INK_EASING))
+        }
+    }
     // O aperto do botão: o círculo inteiro encolhe um fio enquanto o dedo está
-    // nele, e volta com o mesmo spring — o feedback que o ripple não dava.
+    // nele, e volta com o mesmo spring. No play do álbum quem responde é a
+    // tinta (pressSqueeze = 1f), para não haver dois efeitos no mesmo toque.
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
+        targetValue = if (pressed) pressSqueeze else 1f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "playCirclePress",
     )
@@ -2897,6 +2946,32 @@ private fun PlayCircle(
             }
             .drawWithContent {
                 drawCircle(containerColor)
+                // A tinta do toque: nasce onde o dedo encostou e cresce até a
+                // borda mais distante do círculo, então no centro ela chega ao
+                // raio (28dp) e encostada na borda chega ao diâmetro (56dp) —
+                // nos dois casos cobrindo o botão inteiro. Desenhada aqui, antes
+                // do glifo, para o BlendMode.Clear do símbolo furar a tinta
+                // também e o recorte do ícone continuar intacto.
+                if (pressInk) {
+                    val spread = ink.value
+                    if (spread > 0f) {
+                        val circleCenter = Offset(this.size.width / 2f, this.size.height / 2f)
+                        val touch = if (inkTouch == Offset.Unspecified) circleCenter else inkTouch
+                        val reach = this.size.minDimension / 2f + (touch - circleCenter).getDistance()
+                        val overWhite = containerColor.luminance() >= 0.5f
+                        drawCircle(
+                            color = (if (overWhite) Color.Black else Color.White).copy(
+                                alpha = (if (overWhite) {
+                                    PRESS_INK_OVER_WHITE_ALPHA
+                                } else {
+                                    PRESS_INK_OVER_BLACK_ALPHA
+                                }) * spread,
+                            ),
+                            radius = (reach + 1f) * spread,
+                            center = touch,
+                        )
+                    }
+                }
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
