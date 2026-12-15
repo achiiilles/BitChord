@@ -135,6 +135,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -266,6 +267,7 @@ import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.text.Normalizer
 import java.util.Locale
@@ -2934,10 +2936,38 @@ private fun PlayCircle(
             pressScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f))
         }
     }
+    // A gelatina do Mornye: o círculo incha sob o dedo, estica na direção do
+    // arrasto, afina no eixo perpendicular e desliza até 3dp atrás do toque.
+    // Mola bem elástica (damping 0,25): solta com um wobble. A luz que o Mornye
+    // desenha no ponto do dedo fica de fora.
+    val jelly = remember { Animatable(0f) }
+    var jellyOrigin by remember { mutableStateOf(Offset.Zero) }
+    var jellyDrag by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(pressed) {
+        jelly.animateTo(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.25f, stiffness = 500f),
+        )
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
+            // Só olha o dedo para a gelatina: o toque segue inteiro para o clickable.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.pressed && !change.previousPressed) {
+                            jellyOrigin = change.position
+                            jellyDrag = Offset.Zero
+                        } else if (change.pressed) {
+                            jellyDrag = change.position - jellyOrigin
+                        }
+                    }
+                }
+            }
             .clickable(interactionSource = interaction, indication = null) {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
@@ -2945,8 +2975,21 @@ private fun PlayCircle(
             // Offscreen para que o desenho abaixo recorte o círculo, não a página atrás dele.
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                scaleX = pressScale.value
-                scaleY = pressScale.value
+                val squeeze = pressScale.value
+                // A gelatina: inchaço de 10% do menor lado (entre 2dp e 5dp), o
+                // esticão na direção do arrasto e o afinamento no eixo cruzado.
+                // Lido aqui dentro, muda a camada sem recompor o botão.
+                val gel = jelly.value.coerceAtLeast(0f)
+                val swell =
+                    (size.minDimension * 0.10f).coerceIn(2.dp.toPx(), 5.dp.toPx()) * gel
+                val leanX = (jellyDrag.x / 40.dp.toPx()).coerceIn(-1f, 1f)
+                val leanY = (jellyDrag.y / 40.dp.toPx()).coerceIn(-1f, 1f)
+                scaleX = squeeze * (1f + swell / size.width +
+                    (abs(leanX) * 0.05f - abs(leanY) * 0.025f) * gel)
+                scaleY = squeeze * (1f + swell / size.height +
+                    (abs(leanY) * 0.05f - abs(leanX) * 0.025f) * gel)
+                translationX = leanX * 3.dp.toPx() * gel
+                translationY = leanY * 3.dp.toPx() * gel
             }
             .drawWithContent {
                 drawCircle(containerColor)
