@@ -932,7 +932,7 @@ private fun AlbumCardCaption(
     pageInk: Color,
     pageSubtitle: Color,
 ) {
-    val handover = if (tone.ink != pageInk) LocalHeldCardHandover.current().invoke() else 0f
+    val handover = if (tone.ink != pageInk) LocalHeldCardHandover.current.invoke() else 0f
     val ink = lerp(tone.ink, pageInk, handover)
     val subtitleInk = lerp(tone.ink.copy(alpha = tone.subtitleAlpha), pageSubtitle, handover)
     // O véu e a sombra andam com a tinta: os dois existem porque o texto está
