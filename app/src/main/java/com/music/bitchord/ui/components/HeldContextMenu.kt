@@ -387,9 +387,9 @@ fun <T : Any> HeldContextMenu(
 
     // A altura com que o painel abriu, guardada só na página de álbum. A
     // segunda página do menu da faixa (escolher artista) muda a altura do
-    // conteúdo; a decisão de onde o card pousa e de o menu ficar acima ou
-    // abaixo é tomada uma vez, com esta altura, para o card e a borda do
-    // painel que encosta nele ficarem parados durante a troca.
+    // conteúdo; o LADO em que o painel abriu, acima ou abaixo do card, é
+    // decidido uma vez, com esta altura, para ele não pular de um lado para o
+    // outro no meio da troca. O quanto o card sobe usa a altura de agora.
     val openedMenuHeight = remember(heldItem) { intArrayOf(0) }
 
     Layout(
@@ -662,10 +662,14 @@ fun <T : Any> HeldContextMenu(
             .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
         var visualTop = (itemBounds.center.y - visualH / 2f)
             .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
-        // A troca de página do menu da faixa muda a altura do painel. A
-        // decisão usa a altura da abertura: o card não pula de canto e a borda
-        // do painel que encosta nele não se mexe enquanto o resto encolhe.
-        // Fora da página de álbum nada é guardado e o caminho é o de hoje.
+        // O lado em que o painel abriu, acima ou abaixo do card, é decidido uma
+        // vez, com a altura da abertura: no meio da troca ele não pode pular de
+        // um lado para o outro. Já o quanto o card sobe é decidido com a altura
+        // de agora: quando a segunda página do menu da faixa (escolher artista)
+        // abre, o painel encolhe uns 340dp, o card desce de volta até a linha
+        // segurada e o painel encolhe em volta dele: em cima desce, embaixo
+        // sobe, e nada fica preso lá no alto. Fora da página de álbum não há
+        // segunda página: as duas alturas são a mesma e o caminho é o de hoje.
         if (albumPageBackground != null && openedMenuHeight[0] == 0) {
             openedMenuHeight[0] = menu.height
         }
@@ -674,10 +678,12 @@ fun <T : Any> HeldContextMenu(
         when {
             visualTop + visualH + gap + placementH <= bottom -> menuBelow = true
             visualTop - gap - placementH >= top -> menuBelow = false
-            else -> {
-                menuBelow = true
-                visualTop = (bottom - placementH - gap - visualH).coerceAtLeast(top.toFloat())
-            }
+            else -> menuBelow = true
+        }
+        // O card sobe só o que falta para o painel de agora caber abaixo dele, e
+        // desce de volta na mesma medida quando o painel encolhe.
+        if (menuBelow && visualTop + visualH + gap + menu.height > bottom) {
+            visualTop = (bottom - menu.height - gap - visualH).coerceAtLeast(top.toFloat())
         }
         val visualCenterX = visualLeft + visualW / 2f
         val visualCenterY = visualTop + visualH / 2f
