@@ -512,7 +512,7 @@ fun BrowseActionsMenu(
             }
             // Só álbum tem metadados para editar: sem este gate a linha
             // apareceria em playlist e artista.
-            if (onEditMetadata != null && target.type == BrowseType.ALBUM) {
+            if (onEditMetadata != null && target.type == BrowseType.ALBUM && !useAlbumHeaderLayout) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.edit_album), onClick = onEditMetadata)
             }
             if (onRename != null) {

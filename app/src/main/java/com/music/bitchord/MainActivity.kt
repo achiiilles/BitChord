@@ -6194,6 +6194,13 @@ private fun BitChordApp(
                     AlbumMetadataEditor(
                         browseId = target.browseId.orEmpty(),
                         initial = MetadataOverrides.albumEdit(target.browseId),
+                        currentTitle = target.title,
+                        currentArtist = detail
+                            ?.takeIf { it.browseId == target.browseId }
+                            ?.artists
+                            ?.joinToString(", ") { it.name }
+                            .orEmpty(),
+                        currentCover = target.thumbnailUrl,
                         onDismiss = { metadataTarget = null },
                         onSave = { edit ->
                             val id = target.browseId
@@ -6227,6 +6234,9 @@ private fun BitChordApp(
                     TrackMetadataEditor(
                         videoId = song.videoId,
                         initial = MetadataOverrides.trackEdit(song.videoId),
+                        currentTitle = song.title,
+                        currentArtist = song.artist,
+                        currentNumber = song.trackNumber,
                         onDismiss = { trackMetadataEdit = null },
                         onSave = { edit ->
                             val empty = edit.title == null && edit.artists == null && edit.number == null

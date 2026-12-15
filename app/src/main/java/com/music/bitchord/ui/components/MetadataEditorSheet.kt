@@ -65,16 +65,23 @@ import kotlinx.coroutines.launch
 fun AlbumMetadataEditor(
     browseId: String,
     initial: AlbumEdit?,
+    currentTitle: String,
+    currentArtist: String,
+    currentCover: String?,
     onDismiss: () -> Unit,
     onSave: (AlbumEdit) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(initial?.title ?: initial?.originalTitle.orEmpty()) }
-    var artist by remember { mutableStateOf(initial?.artist ?: initial?.originalArtist.orEmpty()) }
+    // O que a tela mostra hoje: a edição, se existe; senão o original.
+    val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
+    val originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() }
+    val originalCover = initial?.originalCover ?: currentCover
+    var title by remember { mutableStateOf(initial?.title ?: originalTitle.orEmpty()) }
+    var artist by remember { mutableStateOf(initial?.artist ?: originalArtist.orEmpty()) }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
-    val cover = picked?.toString() ?: initial?.cover ?: initial?.originalCover
+    val cover = picked?.toString() ?: initial?.cover ?: originalCover
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) picked = uri
     }
@@ -86,12 +93,12 @@ fun AlbumMetadataEditor(
         onSave = {
             val uri = picked
             val edit = AlbumEdit(
-                title = title.trim().takeIf { it.isNotEmpty() },
-                artist = artist.trim().takeIf { it.isNotEmpty() },
+                title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
+                artist = artist.trim().takeIf { it.isNotEmpty() && it != originalArtist },
                 cover = initial?.cover,
-                originalTitle = initial?.originalTitle,
-                originalArtist = initial?.originalArtist,
-                originalCover = initial?.originalCover,
+                originalTitle = originalTitle,
+                originalArtist = originalArtist,
+                originalCover = originalCover,
             )
             if (uri == null) {
                 onSave(edit)
@@ -156,18 +163,26 @@ fun AlbumMetadataEditor(
 fun TrackMetadataEditor(
     videoId: String,
     initial: TrackEdit?,
+    currentTitle: String,
+    currentArtist: String,
+    currentNumber: Int?,
     onDismiss: () -> Unit,
     onSave: (TrackEdit) -> Unit,
 ) {
+    val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
+    val originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() }
+    val originalNumber = initial?.originalNumber ?: currentNumber
     var title by remember(videoId) {
-        mutableStateOf(initial?.title ?: initial?.originalTitle.orEmpty())
+        mutableStateOf(initial?.title ?: originalTitle.orEmpty())
     }
     var artists by remember(videoId) {
         mutableStateOf(
-            initial?.artists?.joinToString(", ") ?: initial?.originalArtist.orEmpty(),
+            initial?.artists?.joinToString(", ") ?: originalArtist.orEmpty(),
         )
     }
-    var number by remember(videoId) { mutableStateOf(initial?.number?.toString().orEmpty()) }
+    var number by remember(videoId) {
+        mutableStateOf(initial?.number?.toString() ?: originalNumber?.toString().orEmpty())
+    }
 
     MetadataEditorFrame(
         title = stringResource(R.string.edit_metadata),
@@ -175,14 +190,16 @@ fun TrackMetadataEditor(
         onRestore = { onSave(TrackEdit()) },
         onSave = {
             val names = artists.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val originalNames = originalArtist.orEmpty()
+                .split(",").map { it.trim() }.filter { it.isNotEmpty() }
             onSave(
                 TrackEdit(
-                    title = title.trim().takeIf { it.isNotEmpty() },
-                    artists = names.takeIf { it.isNotEmpty() },
-                    number = number.toIntOrNull()?.takeIf { it in 1..999 },
-                    originalTitle = initial?.originalTitle,
-                    originalArtist = initial?.originalArtist,
-                    originalNumber = initial?.originalNumber,
+                    title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
+                    artists = names.takeIf { it.isNotEmpty() && it != originalNames },
+                    number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
+                    originalTitle = originalTitle,
+                    originalArtist = originalArtist,
+                    originalNumber = originalNumber,
                 ),
             )
         },
