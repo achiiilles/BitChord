@@ -49,6 +49,21 @@ import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.TrackEdit
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.metadata.EditArtist
+import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.BrowseItem
+import kotlinx.coroutines.delay
 
 /**
  * Editar os metadados de um álbum: título, artista e capa.
@@ -159,29 +174,86 @@ fun AlbumMetadataEditor(
  * O número é o que o app entende como posição ([com.music.bitchord.data.model.Song.trackNumber]):
  * vazio não é zero, é "não editei", e a posição na tracklist volta a valer.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackMetadataEditor(
     videoId: String,
     initial: TrackEdit?,
     currentTitle: String,
     currentArtist: String,
+    currentArtists: List<ArtistRef>,
     currentNumber: Int?,
+    currentCover: String?,
     onDismiss: () -> Unit,
     onSave: (TrackEdit) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val originalTitle = initial?.originalTitle ?: currentTitle.takeIf { it.isNotBlank() }
-    val originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() }
     val originalNumber = initial?.originalNumber ?: currentNumber
+    val originalCover = initial?.originalCover ?: currentCover
+    // O crédito que a tela mostra hoje, com as páginas que a linha trouxe: os
+    // ids vêm de song.artists; um card sem crédito por artista cai no texto,
+    // separado por vírgula, que é o que o campo antigo lia.
+    val originalArtists = remember(videoId, currentArtists, currentArtist) {
+        initial?.originalArtists
+            ?: currentArtists
+                .map { EditArtist(it.name, it.browseId) }
+                .takeIf { it.isNotEmpty() }
+            ?: (initial?.originalArtist ?: currentArtist)
+                .split(",")
+                .map { EditArtist(it.trim()) }
+                .filter { it.name.isNotEmpty() }
+    }
+    val originalNames = originalArtists.map { it.name }
     var title by remember(videoId) {
         mutableStateOf(initial?.title ?: originalTitle.orEmpty())
     }
-    var artists by remember(videoId) {
-        mutableStateOf(
-            initial?.artists?.joinToString(", ") ?: originalArtist.orEmpty(),
-        )
-    }
+    var artists by remember(videoId) { mutableStateOf(initial?.artists ?: originalArtists) }
     var number by remember(videoId) {
         mutableStateOf(initial?.number?.toString() ?: originalNumber?.toString().orEmpty())
+    }
+    var picked by remember(videoId) { mutableStateOf<Uri?>(null) }
+    var saving by remember(videoId) { mutableStateOf(false) }
+    val cover = picked?.toString() ?: initial?.cover ?: originalCover
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) picked = uri
+    }
+    var query by remember(videoId) { mutableStateOf("") }
+    var results by remember(videoId) { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    var searching by remember(videoId) { mutableStateOf(false) }
+    var answered by remember(videoId) { mutableStateOf(false) }
+    // A foto de quem está na lista: a do resultado escolhido veio junto; a de
+    // uma edição antiga (só com o nome) é buscada uma vez, só para desenhar.
+    var photos by remember(videoId) {
+        mutableStateOf(
+            (initial?.artists.orEmpty() + originalArtists)
+                .mapNotNull { a -> a.photo?.let { a.name to it } }
+                .toMap(),
+        )
+    }
+    LaunchedEffect(videoId) {
+        (initial?.artists.orEmpty() + originalArtists).forEach { a ->
+            if (photos[a.name] != null) return@forEach
+            val url = YtMusicRepository.searchArtists(a.name).getOrNull().orEmpty()
+                .firstOrNull { it.title.equals(a.name, ignoreCase = true) }
+                ?.thumbnailUrl
+            if (url != null) photos = photos + (a.name to url)
+        }
+    }
+    LaunchedEffect(query) {
+        val text = query.trim()
+        results = emptyList()
+        answered = false
+        if (text.isEmpty()) {
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(ARTIST_SEARCH_DEBOUNCE_MS)
+        results = YtMusicRepository.searchArtists(text).getOrNull().orEmpty()
+        searching = false
+        answered = true
     }
 
     MetadataEditorFrame(
@@ -189,30 +261,93 @@ fun TrackMetadataEditor(
         onDismiss = onDismiss,
         onRestore = { onSave(TrackEdit()) },
         onSave = {
-            val names = artists.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            val originalNames = originalArtist.orEmpty()
-                .split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            onSave(
-                TrackEdit(
-                    title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
-                    artists = names.takeIf { it.isNotEmpty() && it != originalNames },
-                    number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
-                    originalTitle = originalTitle,
-                    originalArtist = originalArtist,
-                    originalNumber = originalNumber,
-                ),
+            val edit = TrackEdit(
+                title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
+                artists = artists.takeIf {
+                    it.isNotEmpty() && it.map { a -> a.name } != originalNames
+                },
+                number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
+                cover = initial?.cover,
+                originalTitle = originalTitle,
+                originalArtist = initial?.originalArtist ?: currentArtist.takeIf { it.isNotBlank() },
+                originalArtists = originalArtists,
+                originalNumber = originalNumber,
             )
+            val uri = picked
+            if (uri == null) {
+                onSave(edit)
+            } else {
+                saving = true
+                scope.launch {
+                    val file = CoverStore.importTrack(context, videoId, uri)
+                    saving = false
+                    onSave(if (file != null) edit.copy(cover = file) else edit)
+                }
+            }
         },
+        saveEnabled = !saving,
         showRestore = initial != null,
     ) {
         MetadataField(stringResource(R.string.metadata_title), title, { title = it })
         initial?.originalTitle?.let { MetadataOriginal(it) }
-        MetadataField(
-            label = stringResource(R.string.metadata_artists),
-            value = artists,
-            onValueChange = { artists = it },
+
+        Text(
+            text = stringResource(R.string.metadata_artists),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
         )
+        if (artists.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                artists.forEachIndexed { index, artist ->
+                    ArtistChip(
+                        artist = artist,
+                        photo = artist.photo ?: photos[artist.name],
+                        onRemove = { artists = artists.filterIndexed { i, _ -> i != index } },
+                    )
+                }
+            }
+        }
+        MetadataField(
+            label = stringResource(R.string.metadata_artist_search),
+            value = query,
+            onValueChange = { query = it },
+        )
+        val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
+        if (searching) {
+            ArtistSearchNote(stringResource(R.string.metadata_artist_searching))
+        } else if (answered && options.isEmpty()) {
+            ArtistSearchNote(stringResource(R.string.metadata_artist_none))
+        }
+        options.take(MAX_ARTIST_RESULTS).forEach { item ->
+            ArtistResultRow(item = item) {
+                artists = artists + EditArtist(item.title, item.browseId, item.thumbnailUrl)
+                query = ""
+                results = emptyList()
+                answered = false
+            }
+        }
+        if (query.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    artists = artists + EditArtist(query.trim())
+                    query = ""
+                    results = emptyList()
+                    answered = false
+                },
+            ) {
+                Text(stringResource(R.string.metadata_artist_free, query.trim()))
+            }
+            ArtistSearchNote(stringResource(R.string.metadata_artist_plain_hint))
+        }
         initial?.originalArtist?.let { MetadataOriginal(it) }
+
         MetadataField(
             label = stringResource(R.string.metadata_number),
             value = number,
@@ -221,6 +356,39 @@ fun TrackMetadataEditor(
             keyboardType = KeyboardType.Number,
         )
         initial?.originalNumber?.let { MetadataOriginal(it.toString()) }
+
+        Text(
+            text = stringResource(R.string.metadata_cover),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                if (cover != null) {
+                    AsyncImage(
+                        model = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp),
+                    )
+                }
+            }
+            TextButton(
+                onClick = {
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.metadata_choose_cover))
+            }
+        }
     }
 }
 
@@ -269,6 +437,8 @@ private fun MetadataEditorFrame(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp, vertical = 8.dp),
         ) {
             content()
@@ -355,5 +525,110 @@ private fun MetadataOriginal(value: String) {
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.Normal,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** O tempo entre a última tecla e a busca no catálogo. */
+private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
+
+/** Quantos resultados da busca cabem na folha; a função devolve até 8. */
+private const val MAX_ARTIST_RESULTS = 4
+
+/** A cápsula de um artista já na faixa: foto, nome e o x que o tira. */
+@Composable
+private fun ArtistChip(artist: EditArtist, photo: String?, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .widthIn(max = 220.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ArtistAvatar(name = artist.name, photo = photo, side = 24.dp)
+        Text(
+            text = artist.name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 160.dp),
+        )
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                SfIcons.Close,
+                contentDescription = stringResource(R.string.metadata_artist_remove, artist.name),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+    }
+}
+
+/** Uma linha da busca: a foto do artista e o nome; o toque escolhe. */
+@Composable
+private fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .clickable(onClick = onPick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ArtistAvatar(name = item.title, photo = item.thumbnailUrl, side = 36.dp)
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A foto do artista, ou a inicial do nome quando não há foto nenhuma. */
+@Composable
+private fun ArtistAvatar(name: String, photo: String?, side: Dp) {
+    Box(
+        Modifier
+            .size(side)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (photo != null) {
+            AsyncImage(
+                model = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            Text(
+                text = name.trim().take(1).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** As linhas cinzas da busca: buscando, nenhum resultado, nome sem página. */
+@Composable
+private fun ArtistSearchNote(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
     )
 }

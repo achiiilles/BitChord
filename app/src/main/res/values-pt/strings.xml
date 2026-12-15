@@ -1649,4 +1649,10 @@
     <string name="metadata_today">Hoje: %1$s</string>
     <string name="edit_tags">Editar tags</string>
     <string name="edit_album">Editar álbum</string>
+    <string name="metadata_artist_search">Buscar artista</string>
+    <string name="metadata_artist_searching">Buscando…</string>
+    <string name="metadata_artist_none">Nenhum artista com esse nome</string>
+    <string name="metadata_artist_free">Usar “%1$s” sem página</string>
+    <string name="metadata_artist_remove">Remover %1$s</string>
+    <string name="metadata_artist_plain_hint">Nome digitado sem escolher um resultado não tem página do artista.</string>
 </resources>

@@ -24,6 +24,14 @@ object CoverStore {
     private const val JPEG_QUALITY = 92
     private const val DIR = "metadata-artwork"
 
+    /**
+     * O prefixo que separa a capa da faixa da capa do álbum na mesma pasta.
+     * Um browseId de álbum ("MPREb…") nunca começa com "track:", então as duas
+     * nunca se cruzam — e as capas de álbum já gravadas continuam com o nome de
+     * hoje (sha256 do browseId), sem uma regravação.
+     */
+    private const val TRACK_KEY_PREFIX = "track:"
+
     /** O destino da capa daquele álbum, criando a pasta se preciso. */
     fun fileFor(context: Context, albumId: String): File {
         val dir = File(context.filesDir, DIR)
@@ -58,6 +66,14 @@ object CoverStore {
 
     fun delete(context: Context, albumId: String) {
         fileFor(context, albumId).delete()
+    }
+
+    /** A capa de uma faixa: mesmo molde da do álbum, com a chave do videoId. */
+    suspend fun importTrack(context: Context, videoId: String, uri: Uri): String? =
+        CoverStore.import(context, TRACK_KEY_PREFIX + videoId, uri)
+
+    fun deleteTrack(context: Context, videoId: String) {
+        fileFor(context, TRACK_KEY_PREFIX + videoId).delete()
     }
 
     private fun scaleDown(bitmap: Bitmap): Bitmap {

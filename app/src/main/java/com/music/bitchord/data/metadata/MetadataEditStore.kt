@@ -97,18 +97,21 @@ object MetadataEditStore {
                 id,
                 JSONObject().apply {
                     e.title?.let { put("title", it) }
-                    e.artists?.let { list -> put("artists", JSONArray(list)) }
+                    e.artists?.let { putArtists(this, "artists", it) }
                     e.number?.let { put("number", it) }
+                    e.cover?.let { put("cover", it) }
                     val o = JSONObject()
                     e.originalTitle?.let { o.put("title", it) }
                     e.originalArtist?.let { o.put("artist", it) }
+                    e.originalArtists?.let { putArtists(o, "artists", it) }
                     e.originalNumber?.let { o.put("number", it) }
+                    e.originalCover?.let { o.put("cover", it) }
                     if (o.length() > 0) put("o", o)
                 },
             )
         }
         val root = JSONObject()
-            .put("version", 1)
+            .put("version", 2)
             .put("albums", albums)
             .put("tracks", tracks)
         prefs.edit().putString(KEY_JSON, root.toString()).apply()
@@ -146,13 +149,14 @@ object MetadataEditStore {
                             id,
                             TrackEdit(
                                 title = e.optStringOrNull("title"),
-                                artists = e.optJSONArray("artists")?.let { arr ->
-                                    List(arr.length()) { arr.getString(it) }
-                                },
+                                artists = e.optArtists("artists"),
                                 number = e.optIntOrNull("number"),
+                                cover = e.optStringOrNull("cover"),
                                 originalTitle = o?.optStringOrNull("title"),
                                 originalArtist = o?.optStringOrNull("artist"),
+                                originalArtists = o?.optArtists("artists"),
                                 originalNumber = o?.optIntOrNull("number"),
+                                originalCover = o?.optStringOrNull("cover"),
                             ),
                         )
                     }
@@ -169,4 +173,48 @@ object MetadataEditStore {
 
     private fun JSONObject.optIntOrNull(key: String): Int? =
         if (has(key) && !isNull(key)) optInt(key) else null
+
+    /**
+     * Os artistas nos dois formatos, lado a lado: "artists" continua sendo o
+     * array de nomes que já está gravado hoje — um app anterior a esta mudança
+     * segue lendo — e "artistList" guarda o nome com o id e a foto.
+     */
+    private fun putArtists(target: JSONObject, key: String, list: List<EditArtist>) {
+        target.put(key, JSONArray(list.map { it.name }))
+        val full = JSONArray()
+        list.forEach { a ->
+            val o = JSONObject()
+            o.put("name", a.name)
+            a.browseId?.let { o.put("id", it) }
+            a.photo?.let { o.put("photo", it) }
+            full.put(o)
+        }
+        target.put(key + "List", full)
+    }
+
+    /**
+     * Lê "artistList" quando ele existe; quando não existe, lê os nomes de
+     * "artists" e devolve cada um sem id — é a migração de quem já editou antes
+     * desta mudança: a edição continua, só o link é que não existia.
+     */
+    private fun JSONObject.optArtists(key: String): List<EditArtist>? {
+        optJSONArray(key + "List")?.let { arr ->
+            val out = ArrayList<EditArtist>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optStringOrNull("name").orEmpty()
+                if (name.isNotEmpty()) {
+                    out += EditArtist(name, o.optStringOrNull("id"), o.optStringOrNull("photo"))
+                }
+            }
+            return out
+        }
+        val names = optJSONArray(key) ?: return null
+        val out = ArrayList<EditArtist>(names.length())
+        for (i in 0 until names.length()) {
+            val name = names.optString(i).trim()
+            if (name.isNotEmpty()) out += EditArtist(name)
+        }
+        return out
+    }
 }

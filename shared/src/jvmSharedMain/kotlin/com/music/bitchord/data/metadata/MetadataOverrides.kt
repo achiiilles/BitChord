@@ -10,11 +10,32 @@ import com.music.bitchord.data.model.*
  */
 data class TrackEdit(
     val title: String? = null,
-    val artists: List<String>? = null,
+    val artists: List<EditArtist>? = null,
     val number: Int? = null,
+    val cover: String? = null,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
+    val originalArtists: List<EditArtist>? = null,
     val originalNumber: Int? = null,
+    val originalCover: String? = null,
+)
+
+/**
+ * Um artista dentro de uma edição: o nome que aparece e, quando ele veio da
+ * busca do catálogo, a página dele.
+ *
+ * Com browseId o nome abre a página certa — no cabeçalho do álbum ele só é
+ * tocável quando existe (DetailScreen), e no player o crédito sem id cai na
+ * procura por nome exato que o app já faz. Sem browseId, o nome é só texto: é
+ * o caso do nome digitado à mão, e o editor avisa isso na própria tela.
+ *
+ * [photo] é a foto da linha do resultado, guardada apenas para desenhar a
+ * cápsula na lista; não é identidade de nada.
+ */
+data class EditArtist(
+    val name: String,
+    val browseId: String? = null,
+    val photo: String? = null,
 )
 
 /** O mesmo para o álbum. A chave é o browseId "MPREb…". */
@@ -69,16 +90,19 @@ object MetadataOverrides {
         val e = snapshot.tracks[s.videoId]
         val album = albumEdit(s.albumId)
         if (e == null && album == null) return s
+        val edited = e?.artists
         return s.copy(
             title = e?.title ?: e?.originalTitle ?: s.title,
-            artist = e?.artists?.joinToString(", ") ?: e?.originalArtist ?: s.artist,
-            // Nome editado não tem canal: o ArtistRef vai sem browseId, que é
-            // o que o próprio modelo já prevê ("nome sem link"), e o artistId
-            // do crédito antigo cai para "Abrir artista" não abrir o errado.
-            artists = if (e?.artists != null) e.artists.map { ArtistRef(it) } else s.artists,
-            artistId = if (e?.artists != null) null else s.artistId,
+            artist = edited?.joinToString(", ") { it.name } ?: e?.originalArtist ?: s.artist,
+            // A lista editada carrega o id de cada um: o crédito passa a abrir
+            // a página certa, e o artistId volta a ser o do primeiro.
+            artists = edited?.map { ArtistRef(it.name, it.browseId) } ?: s.artists,
+            artistId = if (edited != null) edited.firstOrNull()?.browseId else s.artistId,
             trackNumber = e?.number ?: e?.originalNumber ?: s.trackNumber,
             albumName = album?.let { it.title ?: it.originalTitle } ?: s.albumName,
+            // A capa da faixa, quando existe, ganha do que veio na linha. A do
+            // álbum não passa por aqui: ela vive no DetailPage e no AlbumEdit.
+            thumbnailUrl = e?.cover ?: s.thumbnailUrl,
         )
     }
 

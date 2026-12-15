@@ -149,6 +149,7 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LikeStatus
@@ -6236,19 +6237,36 @@ private fun BitChordApp(
                         initial = MetadataOverrides.trackEdit(song.videoId),
                         currentTitle = song.title,
                         currentArtist = song.artist,
+                        currentArtists = song.artists,
                         currentNumber = song.trackNumber,
+                        currentCover = song.thumbnailUrl,
                         onDismiss = { trackMetadataEdit = null },
                         onSave = { edit ->
-                            val empty = edit.title == null && edit.artists == null && edit.number == null
+                            val empty = edit.title == null && edit.artists == null &&
+                                edit.number == null && edit.cover == null
                             if (empty) {
                                 MetadataEditStore.saveTrack(song.videoId, null)
+                                CoverStore.deleteTrack(context, song.videoId)
                             } else {
                                 MetadataEditStore.saveTrack(
                                     song.videoId,
                                     edit.copy(
                                         originalTitle = edit.originalTitle ?: song.title,
                                         originalArtist = edit.originalArtist ?: song.artist,
+                                        originalArtists = edit.originalArtists
+                                            ?: song.artists
+                                                .map { ArtistRef(it.name, it.browseId) }
+                                                .takeIf { it.isNotEmpty() },
                                         originalNumber = edit.originalNumber ?: song.trackNumber,
+                                        // Só quando a capa foi trocada: sem isso, um
+                                        // Salvar de título guardaria a capa do álbum
+                                        // como "original" da faixa e ela ficaria
+                                        // presa à capa de hoje.
+                                        originalCover = if (edit.cover != null) {
+                                            edit.originalCover ?: song.thumbnailUrl
+                                        } else {
+                                            null
+                                        },
                                     ),
                                 )
                             }

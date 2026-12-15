@@ -41,7 +41,7 @@ class MetadataOverridesTest {
                 tracks = mapOf(
                     "v1" to TrackEdit(
                         title = "Novo",
-                        artists = listOf("C", "D"),
+                        artists = listOf(EditArtist("C"), EditArtist("D")),
                         number = 3,
                         originalTitle = "Título",
                         originalArtist = "A & B",
