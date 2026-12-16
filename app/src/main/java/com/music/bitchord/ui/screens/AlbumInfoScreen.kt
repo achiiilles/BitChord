@@ -89,6 +89,7 @@ import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.ALERT_CORNER
 import com.music.bitchord.ui.components.ALERT_WIDTH

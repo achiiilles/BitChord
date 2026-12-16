@@ -2993,6 +2993,9 @@ private fun PlayCircle(
             animationSpec = spring(dampingRatio = 0.25f, stiffness = 500f),
         )
     }
+    // O diâmetro com outro nome: dentro do graphicsLayer o `size` do escopo não
+    // existe e o parâmetro do composable ficaria na sombra.
+    val buttonSize = size
     Box(
         modifier = modifier
             .size(size)
@@ -3020,17 +3023,18 @@ private fun PlayCircle(
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
                 val squeeze = pressScale.value
-                // A gelatina: inchaço de 10% do menor lado (entre 2dp e 5dp), o
+                // A gelatina: inchaço de 10% do diâmetro (entre 2dp e 5dp), o
                 // esticão na direção do arrasto e o afinamento no eixo cruzado.
                 // Lido aqui dentro, muda a camada sem recompor o botão.
+                val diameter = buttonSize.toPx()
                 val gel = jelly.value.coerceAtLeast(0f)
                 val swell =
-                    (size.minDimension * 0.10f).coerceIn(2.dp.toPx(), 5.dp.toPx()) * gel
+                    (diameter * 0.10f).coerceIn(2.dp.toPx(), 5.dp.toPx()) * gel
                 val leanX = (jellyDrag.x / 40.dp.toPx()).coerceIn(-1f, 1f)
                 val leanY = (jellyDrag.y / 40.dp.toPx()).coerceIn(-1f, 1f)
-                scaleX = squeeze * (1f + swell / size.width +
+                scaleX = squeeze * (1f + swell / diameter +
                     (abs(leanX) * 0.05f - abs(leanY) * 0.025f) * gel)
-                scaleY = squeeze * (1f + swell / size.height +
+                scaleY = squeeze * (1f + swell / diameter +
                     (abs(leanY) * 0.05f - abs(leanX) * 0.025f) * gel)
                 translationX = leanX * 3.dp.toPx() * gel
                 translationY = leanY * 3.dp.toPx() * gel
