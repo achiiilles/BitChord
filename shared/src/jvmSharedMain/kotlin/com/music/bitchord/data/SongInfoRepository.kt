@@ -61,10 +61,35 @@ object SongInfoRepository {
         install(HttpTimeout) { requestTimeoutMillis = 15_000 }
     }
 
+    /** Quantas fichas o mapa guarda: o bastante para navegar, sem crescer sem fim. */
+    private const val CACHE_LIMIT = 40
+
+    /**
+     * As fichas já buscadas, por videoId. O acesso reordena o mapa (accessOrder),
+     * então o descarte tira a que ficou mais tempo sem ser tocada.
+     */
+    private val cache = object : LinkedHashMap<String, SongInfo>(0, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SongInfo>?): Boolean =
+            size > CACHE_LIMIT
+    }
+
+    /** A ficha já guardada desta faixa, ou null. Lê sem suspender, para a tela abrir com ela. */
+    fun cached(videoId: String): SongInfo? = synchronized(cache) { cache[videoId] }
+
+    /**
+     * Começa a busca no fundo, sem segurar a tela nem mostrar carregamento:
+     * quando a página "Sobre a faixa" abrir logo em seguida, [load] devolve
+     * esta mesma ficha na hora.
+     */
+    suspend fun prefetch(song: Song) {
+        load(song)
+    }
+
     suspend fun load(song: Song): SongInfo = withContext(Dispatchers.IO) {
         if (song.localUri != null || !Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) {
             return@withContext SongInfo(album = song.albumName)
         }
+        synchronized(cache) { cache[song.videoId] }?.let { return@withContext it }
         val statistics = async {
             attempt {
                 val response = client.get("https://www.youtube.com/watch") {
@@ -98,11 +123,14 @@ object SongInfoRepository {
         }
         val stat = statistics.await().getOrNull()
         val ytmCredits = credits.await()
-        (stat ?: SongInfo(failed = true)).copy(
+        val info = (stat ?: SongInfo(failed = true)).copy(
             album = album,
             releaseYear = year,
             credits = ytmCredits.ifEmpty { stat?.credits.orEmpty() },
         ).let { it.copy(failed = it.failed || release.isFailure) }
+        // Uma busca que falhou não entra no cache: a próxima tentativa busca de novo.
+        if (!info.failed) synchronized(cache) { cache[song.videoId] = info }
+        info
     }
 
     private suspend fun fetchCredits(videoId: String): List<SongCredit> {
