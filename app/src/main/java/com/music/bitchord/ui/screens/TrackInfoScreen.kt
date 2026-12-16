@@ -96,7 +96,7 @@ import java.util.Locale
 // álbum (22dp), para a capa e o texto caírem exatamente na coluna de lá.
 
 /** Pé da capa → título. */
-private val COVER_TO_TITLE = 32.dp
+private val COVER_TO_TITLE = 12.dp
 
 /** Título → artista. */
 private val TITLE_TO_ARTIST = 8.dp
@@ -108,7 +108,7 @@ private val ARTIST_TO_ALBUM = 6.dp
 private val ALBUM_TO_SECTION = 36.dp
 
 /** Cabeçalho da seção → a primeira linha. */
-private val HEADER_TO_FIRST_ROW = 24.dp
+private val HEADER_TO_FIRST_ROW = 0.dp
 
 /** O respiro de cada linha; com o fio de 1dp no meio, dá os 20dp entre linhas. */
 private val ROW_PADDING = 10.dp
@@ -129,7 +129,7 @@ private val COLUMN_GAP = 16.dp
 
 // OS TAMANHOS -------------------------------------------------------------------
 
-private const val SECTION_HEADER_SIZE = 12.5f
+private const val SECTION_HEADER_SIZE = 14f
 private const val ROW_LABEL_SIZE = 13.5f
 private const val ROW_VALUE_SIZE = 13.5f
 private const val ALBUM_LINE_SIZE = 13.5f
@@ -503,7 +503,7 @@ private fun SectionBlock(section: Section, palette: ArtworkPalette) {
         text = section.title.uppercase(),
         fontSize = SECTION_HEADER_SIZE.sp,
         fontWeight = FontWeight.SemiBold,
-        color = palette.onBackgroundVariant,
+        color = palette.onBackground,
     )
     Spacer(Modifier.height(HEADER_TO_FIRST_ROW))
     section.rows.forEachIndexed { index, row ->
