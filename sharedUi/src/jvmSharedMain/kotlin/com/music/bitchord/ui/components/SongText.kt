@@ -171,12 +171,12 @@ private val FullFade = { 1f }
  * tile, never what's under it.
  */
 @Composable
-fun ExplicitBadge(color: Color, modifier: Modifier = Modifier) {
+fun ExplicitBadge(color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
     val measurer = rememberTextMeasurer()
     // W800, the Bold cut in this app's family: a step up from the Semibold
     // the label's Bold draws. No tracking, which sat the letter left of centre.
     val style = MaterialTheme.typography.labelSmall.copy(
-        fontSize = BADGE_LETTER_SIZE,
+        fontSize = BADGE_LETTER_SIZE * scale,
         fontWeight = FontWeight.W800,
         letterSpacing = 0.sp,
     )
@@ -190,7 +190,7 @@ fun ExplicitBadge(color: Color, modifier: Modifier = Modifier) {
             .size(side)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
     ) {
-        drawRoundRect(color = color, cornerRadius = CornerRadius(2.dp.toPx()))
+        drawRoundRect(color = color, cornerRadius = CornerRadius(2.dp.toPx() * scale))
         drawText(
             textLayoutResult = letter,
             // Centred on the capital's own height rather than on its line box,

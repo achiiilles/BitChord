@@ -144,7 +144,8 @@ private const val FOOTER_ALPHA = 0.72f
  * o selo, que mede ~12,9dp (letra de 9,5sp, altura de maiúscula 0,705 e o
  * quadrado ocupando 0,52 dela, em SongText.kt 186-214).
  */
-private val BADGE_RESERVE = 20.dp
+private const val BADGE_SCALE = 1.4f
+private val BADGE_RESERVE = 25.dp
 private val BADGE_GAP = 6.dp
 
 /**
@@ -427,6 +428,7 @@ private fun TrackTitleLine(title: String, explicit: Boolean, palette: ArtworkPal
                 ExplicitBadge(
                     color = palette.onBackgroundVariant,
                     modifier = Modifier.padding(top = (size.value * BADGE_TOP_SHARE).dp),
+                    scale = BADGE_SCALE,
                 )
             }
         }
