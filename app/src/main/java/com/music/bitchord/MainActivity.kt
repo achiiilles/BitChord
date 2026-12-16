@@ -4921,6 +4921,7 @@ private fun BitChordApp(
                                 },
                                 modifier = Modifier
                                     .size(44.dp)
+                                    .offset(x = 12.dp)
                                     .iconCircle(
                                         color = detailPalette.background,
                                         progress = { trackInfoCircleProgress },
@@ -4930,7 +4931,7 @@ private fun BitChordApp(
                                     SfIcons.Pencil,
                                     contentDescription = stringResource(R.string.edit_metadata),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
@@ -5233,7 +5234,7 @@ private fun BitChordApp(
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
                             // profile off its album pages too.
-                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo) TopBarAccountButton(
+                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo && route !is AppRoute.TrackInfo) TopBarAccountButton(
                                 account = account,
                                 onClick = {
                                     if (signedIn) {
