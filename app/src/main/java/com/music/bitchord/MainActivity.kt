@@ -3309,7 +3309,9 @@ private fun BitChordApp(
             }
         }
     }
-    // O "Restaurar" do pé: apaga a edição inteira do álbum, como o de antes.
+    // O "Restaurar" do pé: apaga a edição inteira do álbum e a capa importada,
+    // e a página aberta volta ao cru NA HORA, cruzando a troca. Fica na
+    // página: quem sai é o check; o Restaurar é para ver o original voltar.
     val restoreAlbumInfo: (AlbumInfoDraft) -> Unit = { draft ->
         if (!draft.saving) {
             draft.saving = true
@@ -3318,9 +3320,9 @@ private fun BitChordApp(
                 CoverStore.delete(context, draft.browseId)
                 viewModel.remapDetail(draft.browseId)
                 viewModel.remapShelves()
+                draft.restoreOriginal()
                 draft.saving = false
                 albumInfoDiscardAsk = false
-                navigator.pop()
             }
         }
     }

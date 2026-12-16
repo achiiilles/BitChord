@@ -5,6 +5,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
@@ -134,6 +138,8 @@ class AlbumInfoDraft(
      * a página diz. A folha do artista edita esta lista inteira.
      */
     private val startArtists: List<EditArtist>,
+    /** Os artistas do cru: é para eles que o "Restaurar" volta. */
+    private val originalArtists: List<EditArtist>,
     val originalCover: String?,
     val originalYear: Int?,
     val originalType: String,
@@ -166,10 +172,14 @@ class AlbumInfoDraft(
     var picked by mutableStateOf<Uri?>(null)
 
     /** A capa que já estava salva (a do YouTube não conta como edição). */
-    val savedCover: String? = initial?.cover
-    private val coverAllSongs: Boolean = initial?.coverAllSongs == true
-    private val extras = initial?.extras
-    val hasSavedEdit: Boolean = initial != null
+    var savedCover by mutableStateOf(initial?.cover)
+        private set
+    private var coverAllSongs: Boolean = initial?.coverAllSongs == true
+    private var extras = initial?.extras
+
+    /** O pé mostra o "Restaurar" enquanto há edição salva; o Restaurar apaga. */
+    var hasSavedEdit by mutableStateOf(initial != null)
+        private set
 
     var saving by mutableStateOf(false)
 
@@ -180,7 +190,7 @@ class AlbumInfoDraft(
         get() =
             picked != null ||
                 title.trim() != originalTitle.trim() ||
-                artists.map { it.name } != startArtists.map { it.name } ||
+                artists.map { it.name } != originalArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
                 type != originalType ||
                 explicit != originalExplicit ||
@@ -219,6 +229,26 @@ class AlbumInfoDraft(
             extras = extras,
         )
     }
+
+    /**
+     * O "Restaurar" já apagou a edição no disco e remapeou a página: o
+     * rascunho volta ao cru de uma vez. O cabeçalho cruza a troca porque o
+     * valor que ele desenha muda de uma vez (AlbumInfoScreen,
+     * InfoHeaderCrossfade).
+     */
+    fun restoreOriginal() {
+        title = originalTitle
+        artists = originalArtists
+        year = originalYear?.toString().orEmpty()
+        type = originalType
+        explicit = originalExplicit
+        description = originalDescription
+        picked = null
+        savedCover = null
+        coverAllSongs = false
+        extras = null
+        hasSavedEdit = false
+    }
 }
 
 /** O rascunho de uma abertura da página. Um por entrada na pilha. */
@@ -232,6 +262,13 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             configuration.locale.language
         }
     ).lowercase(Locale.ROOT)
+    // O cru do cabeçalho, guardado na página quando ela carregou: é dele que
+    // saem o ano e o tipo originais, mesmo depois de uma edição de artista
+    // ter trocado o subtítulo inteiro pelo crédito (MainViewModel.remapDetail).
+    val base = page.originals
+    val rawSubtitle = base?.subtitle ?: page.subtitle
+    val rawArtists = (base?.artists ?: page.artists)
+        .map { EditArtist(it.name, it.browseId) }
     // Fora do remember: headerLines é @Composable.
     val credit = page.headerLines(songs.size).first
         .ifBlank { songs.firstOrNull()?.artist.orEmpty() }
@@ -239,15 +276,18 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
         ?: page.description.orEmpty()
     return remember(page.browseId) {
         val initial = MetadataOverrides.albumEdit(page.browseId)
+        val originalArtist = initial?.originalArtist ?: credit
         AlbumInfoDraft(
             browseId = page.browseId,
             initial = initial,
-            originalTitle = initial?.originalTitle ?: page.title,
-            originalArtist = initial?.originalArtist ?: credit,
-            startArtists = initialArtistsOf(initial, page, credit),
-            originalCover = initial?.originalCover ?: page.thumbnailUrl,
-            originalYear = infoSubtitleYear(page.subtitle),
-            originalType = infoSubtitleType(page.subtitle),
+            originalTitle = initial?.originalTitle ?: base?.title ?: page.title,
+            originalArtist = originalArtist,
+            startArtists = initialArtistsOf(initial, rawArtists, originalArtist),
+            originalArtists = rawArtists,
+            originalCover = initial?.originalCover ?: base?.thumbnailUrl
+                ?: page.thumbnailUrl,
+            originalYear = infoSubtitleYear(rawSubtitle),
+            originalType = infoSubtitleType(rawSubtitle),
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
             maxSide = initial?.extras?.coverMaxSide ?: 1000,
@@ -262,9 +302,12 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
  * um texto só ("A, B") com o id do primeiro, então um crédito de dois nomes
  * volta como duas cápsulas, sem os ids do segundo em diante.
  */
-private fun initialArtistsOf(edit: AlbumEdit?, page: DetailPage, credit: String): List<EditArtist> {
-    val fromPage = page.artists
-        .map { EditArtist(it.name, it.browseId) }
+private fun initialArtistsOf(
+    edit: AlbumEdit?,
+    pageArtists: List<EditArtist>,
+    credit: String,
+): List<EditArtist> {
+    val fromPage = pageArtists
         .ifEmpty {
             credit.split(",")
                 .map { it.trim() }
@@ -361,42 +404,36 @@ fun AlbumInfoScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "info-header") {
-                AlbumHeaderBlock(
-                    page = page,
+                val face = InfoHeaderFace(
+                    title = draft.title.ifBlank { draft.originalTitle },
                     credit = draft.artist.ifBlank { draft.originalArtist },
-                    artist = songs.firstOrNull(),
-                    // Todos os artistas do rascunho: o cabeçalho desenha cada
-                    // nome com a vírgula entre eles, e o toque em qualquer um
-                    // abre a folha do artista.
-                    artistChoices = draft.artists.map { ArtistRef(it.name, it.browseId) },
-                    metaSegments = infoMetaSegments(
-                        draft = draft,
+                    artists = draft.artists.map { ArtistRef(it.name, it.browseId) },
+                    type = draft.type,
+                    year = draft.shownYear,
+                    explicit = draft.explicit,
+                    cover = cover,
+                )
+                val playtime = songs.playtime()
+                val yearField: (@Composable () -> Unit)? = if (editingYear) {
+                    {
+                        InfoYearField(
+                            draft = draft,
+                            palette = palette,
+                            onDone = { editingYear = false },
+                        )
+                    }
+                } else {
+                    null
+                }
+                val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
+                    InfoHeaderBlock(
+                        face = f,
+                        page = page,
+                        artist = songs.firstOrNull(),
                         palette = palette,
                         trackCount = songs.size,
-                        playtime = songs.playtime(),
-                        onType = { typeOpen = !typeOpen },
-                        onYear = { editingYear = true },
-                        yearField = if (editingYear) {
-                            {
-                                InfoYearField(
-                                    draft = draft,
-                                    palette = palette,
-                                    onDone = { editingYear = false },
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    ),
-                    isExplicit = draft.explicit,
-                    textColor = palette.onBackground,
-                    secondaryTextColor = palette.onBackgroundVariant,
-                    metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
-                    onArtistClick = null,
-                    coverUrl = cover,
-                    coverBackground = palette.elevated,
-                    editing = AlbumHeaderEditing(
-                        title = draft.title.ifBlank { draft.originalTitle },
+                        playtime = playtime,
+                        yearField = yearField,
                         onTitle = { sheet = InfoSheetKind.TITLE },
                         onArtist = { sheet = InfoSheetKind.ARTIST },
                         onCover = {
@@ -407,8 +444,17 @@ fun AlbumInfoScreen(
                             )
                         },
                         onExplicit = { draft.explicit = !draft.explicit },
-                    ),
-                )
+                        onType = { typeOpen = !typeOpen },
+                        onYear = { editingYear = true },
+                    )
+                }
+                if (editingYear) {
+                    // O campo do ano é ao vivo: aberto, a linha não cruza, senão
+                    // cada tecla reiniciaria o crossfade.
+                    draw(face)
+                } else {
+                    InfoHeaderCrossfade(face = face, content = draw)
+                }
             }
 
             // A lista do tipo de mídia, aberta logo abaixo da linha, no lugar
@@ -589,8 +635,115 @@ fun AlbumInfoScreen(
  * dizem, e não se tocam.
  */
 @Composable
+/** O que o cabeçalho da página desenha, como dado: é o que o crossfade do Restaurar cruza. */
+private data class InfoHeaderFace(
+    val title: String,
+    val credit: String,
+    val artists: List<ArtistRef>,
+    val type: String,
+    val year: String,
+    val explicit: Boolean,
+    val cover: String?,
+)
+
+/**
+ * O cabeçalho da página desenhado a partir de [face] (o rascunho de agora, ou o
+ * de antes do Restaurar). Os toques vêm ao vivo; as medidas são as de sempre.
+ */
+@Composable
+private fun InfoHeaderBlock(
+    face: InfoHeaderFace,
+    page: DetailPage,
+    artist: Song?,
+    palette: ArtworkPalette,
+    trackCount: Int,
+    playtime: String?,
+    yearField: (@Composable () -> Unit)?,
+    onTitle: () -> Unit,
+    onArtist: () -> Unit,
+    onCover: () -> Unit,
+    onExplicit: () -> Unit,
+    onType: () -> Unit,
+    onYear: () -> Unit,
+) {
+    AlbumHeaderBlock(
+        page = page,
+        credit = face.credit,
+        artist = artist,
+        // Todos os artistas do rascunho: o cabeçalho desenha cada nome com a
+        // vírgula entre eles, e o toque em qualquer um abre a folha do artista.
+        artistChoices = face.artists,
+        metaSegments = infoMetaSegments(
+            type = face.type,
+            year = face.year,
+            palette = palette,
+            trackCount = trackCount,
+            playtime = playtime,
+            onType = onType,
+            onYear = onYear,
+            yearField = yearField,
+        ),
+        isExplicit = face.explicit,
+        textColor = palette.onBackground,
+        secondaryTextColor = palette.onBackgroundVariant,
+        metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
+        onArtistClick = null,
+        coverUrl = face.cover,
+        coverBackground = palette.elevated,
+        editing = AlbumHeaderEditing(
+            title = face.title,
+            onTitle = onTitle,
+            onArtist = onArtist,
+            onCover = onCover,
+            onExplicit = onExplicit,
+        ),
+    )
+}
+
+/** O crossfade do Restaurar: 200 ms, uma curva só (ease-in-out do iOS), só alpha. */
+private const val INFO_SWAP_MS = 200
+private val INFO_SWAP_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+/**
+ * A troca do cabeçalho não é seca: o de antes continua desenhado na mesma
+ * caixa com o alpha caindo (1 → 0) enquanto o de agora sobe (0 → 1), no mesmo
+ * tempo e na mesma curva. Nada se move, nada muda de tamanho; com a troca
+ * terminada fica um cabeçalho só, o de agora, idêntico ao da página.
+ */
+@Composable
+private fun InfoHeaderCrossfade(
+    face: InfoHeaderFace,
+    content: @Composable (InfoHeaderFace) -> Unit,
+) {
+    var shown by remember { mutableStateOf(face) }
+    var outgoing by remember { mutableStateOf<InfoHeaderFace?>(null) }
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(face) {
+        if (face != shown) {
+            alpha.snapTo(0f)
+            outgoing = shown
+            shown = face
+            alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
+            outgoing = null
+        }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        outgoing?.let { old ->
+            Box(Modifier.graphicsLayer { this.alpha = 1f - alpha.value }) { content(old) }
+        }
+        Box(
+            Modifier.graphicsLayer {
+                this.alpha = if (outgoing != null) alpha.value else 1f
+            },
+        ) {
+            content(shown)
+        }
+    }
+}
+
 private fun infoMetaSegments(
-    draft: AlbumInfoDraft,
+    type: String,
+    year: String,
     palette: ArtworkPalette,
     trackCount: Int,
     playtime: String?,
@@ -603,13 +756,13 @@ private fun infoMetaSegments(
     // (faixas e tempo) vai no apagado dos botões da página, 38%.
     val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
     segments += AlbumMetaSegment(
-        text = releaseTypeLabel(draft.type) ?: stringResource(R.string.release_type_album),
+        text = releaseTypeLabel(type) ?: stringResource(R.string.release_type_album),
         onTap = onType,
         color = palette.onBackground,
     )
-    if (draft.shownYear.isNotEmpty()) {
+    if (year.isNotEmpty()) {
         segments += AlbumMetaSegment(
-            text = draft.shownYear,
+            text = year,
             onTap = onYear,
             content = yearField,
             color = palette.onBackground,

@@ -647,6 +647,19 @@ data class LibraryPage(
         get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty()
 }
 
+/**
+ * O cru de uma página de detalhe: o título, o subtítulo (crédito, tipo e ano),
+ * a capa e os artistas que o catálogo entregou antes de a camada de edições de
+ * metadados entrar. O "Restaurar" volta para cá sem rede; a página passa a ser
+ * sempre este cru com a edição por cima, nunca o valor editado como base.
+ */
+data class DetailOriginals(
+    val title: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val artists: List<ArtistRef>,
+)
+
 /** A browsed album / artist / playlist page. */
 data class DetailPage(
     val browseId: String,
@@ -690,6 +703,14 @@ data class DetailPage(
     val subscription: SubscriptionState? = null,
     /** Artist identities read from this page's own header runs; null ids stay unresolved. */
     val artists: List<ArtistRef> = emptyList(),
+    /** O cru da página, guardado quando ela carrega; ver [DetailOriginals]. */
+    val originals: DetailOriginals? = null,
+    /**
+     * A versão da camada de edições de metadados já aplicada nesta página. Muda
+     * a cada remap, mesmo quando o valor visível não muda, para o StateFlow da
+     * pilha avisar quem desenha.
+     */
+    val metadataVersion: Int = 0,
 )
 
 /**

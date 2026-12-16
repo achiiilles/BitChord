@@ -53,6 +53,7 @@ import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.DetailOriginals
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.LibraryPage
@@ -3078,13 +3079,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.browseId == browseId &&
                     (it.songs is UiState.Loading || (onDevice.isNotEmpty() && state is UiState.Success))
                 ) {
+                    // O cru fica guardado na página uma vez: a edição entra por
+                    // cima e o "Restaurar" tem para onde voltar sem rede.
+                    val originals = it.originals ?: DetailOriginals(
+                        title = albumEdit?.originalTitle ?: (name ?: it.title),
+                        subtitle = credit ?: it.subtitle,
+                        thumbnailUrl = albumEdit?.originalCover ?: artwork ?: it.thumbnailUrl,
+                        artists = headerArtists ?: it.artists,
+                    )
                     it.copy(
                         songs = state,
                         sections = sections,
-                        thumbnailUrl = albumEdit?.cover ?: albumEdit?.originalCover
-                            ?: artwork ?: it.thumbnailUrl,
-                        title = albumEdit?.title ?: albumEdit?.originalTitle ?: (name ?: it.title),
-                        subtitle = albumEdit?.artist ?: (credit ?: it.subtitle),
+                        originals = originals,
+                        metadataVersion = if (albumEdit != null) MetadataOverrides.version
+                            else it.metadataVersion,
+                        thumbnailUrl = albumEdit?.cover ?: originals.thumbnailUrl,
+                        title = albumEdit?.title ?: originals.title,
+                        subtitle = albumEdit?.artist ?: originals.subtitle,
                         artists = headerArtists ?: it.artists,
                         suggestedSongs = suggested,
                         continuation = more,
@@ -3161,22 +3172,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun remapDetail(browseId: String) {
         val edit = MetadataOverrides.albumEdit(browseId)
+        val version = MetadataOverrides.version
         _detailStack.value = _detailStack.value.map { page ->
-            if (page.browseId != browseId) page else page.copy(
-                title = edit?.title ?: edit?.originalTitle ?: page.title,
-                subtitle = edit?.artist ?: page.subtitle,
-                // O artista escolhido na página de informações traz o id junto:
-                // sem isto o crédito editado vira texto e não abre a página dele.
-                artists = edit?.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
-                    ?: page.artists,
-                thumbnailUrl = edit?.cover ?: edit?.originalCover ?: page.thumbnailUrl,
-                songs = (page.songs as? UiState.Success)?.data
-                    ?.let {
-                        UiState.Success(
-                            LocalTrackRows.withRows(page.browseId, MetadataOverrides.songs(it, browseId)),
-                        )
-                    } ?: page.songs,
-            )
+            if (page.browseId != browseId) page else {
+                // Sem cru guardado (página que não veio de openDetail), o que a
+                // página tem agora vira a base — é o caso em que não há edição.
+                val originals = page.originals ?: DetailOriginals(
+                    title = page.title,
+                    subtitle = page.subtitle,
+                    thumbnailUrl = page.thumbnailUrl,
+                    artists = page.artists,
+                )
+                page.copy(
+                    originals = originals,
+                    metadataVersion = version,
+                    title = edit?.title ?: edit?.originalTitle ?: originals.title,
+                    subtitle = edit?.artist ?: originals.subtitle,
+                    // O artista escolhido na página de informações traz o id junto:
+                    // sem isto o crédito editado vira texto e não abre a página dele.
+                    artists = edit?.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
+                        ?: originals.artists,
+                    thumbnailUrl = edit?.cover ?: originals.thumbnailUrl,
+                    songs = (page.songs as? UiState.Success)?.data
+                        ?.let {
+                            UiState.Success(
+                                LocalTrackRows.withRows(page.browseId, MetadataOverrides.songs(it, browseId)),
+                            )
+                        } ?: page.songs,
+                )
+            }
         }
         YtMusicRepository.invalidateBrowsePage(browseId)
     }
