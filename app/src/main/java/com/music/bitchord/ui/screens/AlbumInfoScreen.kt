@@ -2,11 +2,16 @@ package com.music.bitchord.ui.screens
 
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,7 +54,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,10 +68,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -77,6 +93,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +112,7 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ALERT_CORNER
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
@@ -103,10 +121,16 @@ import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
+import com.music.bitchord.ui.components.IosMenuRow
+import com.music.bitchord.ui.components.IosMenuWidth
+import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
+import com.music.bitchord.ui.components.albumIosMenuColors
+import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * A página de informações do álbum é a página de álbum desenhada pelas mesmas
@@ -375,6 +399,7 @@ fun AlbumInfoScreen(
     }
     var sheet by remember { mutableStateOf<InfoSheetKind?>(null) }
     var typeOpen by remember { mutableStateOf(false) }
+    var typeAnchor by remember { mutableStateOf<Rect?>(null) }
     var editingYear by remember { mutableStateOf(false) }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
 
@@ -446,7 +471,10 @@ fun AlbumInfoScreen(
                             )
                         },
                         onExplicit = { draft.explicit = !draft.explicit },
-                        onType = { typeOpen = !typeOpen },
+                        onType = { rect ->
+                            typeAnchor = rect
+                            typeOpen = true
+                        },
                         onYear = { editingYear = true },
                     )
                 }
@@ -456,27 +484,6 @@ fun AlbumInfoScreen(
                     draw(face)
                 } else {
                     InfoHeaderCrossfade(face = face, content = draw)
-                }
-            }
-
-            // A lista do tipo de mídia, aberta logo abaixo da linha, no lugar
-            // em que a página não tem nada.
-            if (typeOpen) {
-                item(key = "info-type-list") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = ABOUT_GUTTER),
-                    ) {
-                        InfoTypeList(
-                            current = draft.type,
-                            palette = palette,
-                            onPick = { picked ->
-                                draft.type = picked
-                                typeOpen = false
-                            },
-                        )
-                    }
                 }
             }
 
@@ -564,6 +571,18 @@ fun AlbumInfoScreen(
                 }
             }
         }
+
+        InfoTypeMenu(
+            open = typeOpen,
+            anchor = typeAnchor,
+            current = draft.type,
+            palette = palette,
+            onDismiss = { typeOpen = false },
+            onPick = { picked ->
+                draft.type = picked
+                typeOpen = false
+            },
+        )
     }
 
     when (sheet) {
@@ -659,7 +678,7 @@ private fun InfoHeaderBlock(
     onArtist: () -> Unit,
     onCover: () -> Unit,
     onExplicit: () -> Unit,
-    onType: () -> Unit,
+    onType: (Rect) -> Unit,
     onYear: () -> Unit,
 ) {
     AlbumHeaderBlock(
@@ -749,7 +768,7 @@ private fun infoMetaSegments(
     palette: ArtworkPalette,
     trackCount: Int,
     playtime: String?,
-    onType: () -> Unit,
+    onType: (Rect) -> Unit,
     onYear: () -> Unit,
     yearField: (@Composable () -> Unit)?,
 ): List<AlbumMetaSegment> {
@@ -759,7 +778,7 @@ private fun infoMetaSegments(
     val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
     segments += AlbumMetaSegment(
         text = releaseTypeLabel(type) ?: stringResource(R.string.release_type_album),
-        onTap = onType,
+        onTapAt = onType,
         color = palette.onBackground,
     )
     if (year.isNotEmpty()) {
@@ -821,40 +840,169 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
     )
 }
 
-/** A lista do tipo de mídia, aberta ali embaixo da linha, com o check no atual. */
+// O MENU DO TIPO ----------------------------------------------------------------
+
+/** Piso de largura do painel: o mesmo do menu de toque longo da capa. */
+private val TYPE_MENU_MIN_WIDTH = 200.dp
+/** Folga entre o campo tocado e o painel: a do menu da capa. */
+private val TYPE_MENU_GAP = 10.dp
+/** Margem do painel às bordas da tela: a do menu da capa. */
+private val TYPE_MENU_MARGIN = 12.dp
+
+/**
+ * O tipo de mídia aberto no menu pequeno da capa (HeldContextMenu): mesmo fio
+ * de 1dp, mesma cor do fundo da página, mesmo canto, mesma abertura em mola,
+ * ancorado logo abaixo do campo tocado sem empurrar a página.
+ */
 @Composable
-private fun InfoTypeList(
+private fun InfoTypeMenu(
+    open: Boolean,
+    anchor: Rect?,
     current: String,
     palette: ArtworkPalette,
+    onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        ReleaseTypes.all.forEach { option ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
+    var lastAnchor by remember { mutableStateOf<Rect?>(null) }
+    if (open && anchor != null) {
+        SideEffect { lastAnchor = anchor }
+    }
+    val shownAnchor = if (open) anchor else lastAnchor
+    if (!open && lastAnchor == null) return
+    val context = LocalContext.current
+    val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val systemAnimationsOff = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+    val reduceMotion = appReduceAnimation || systemAnimationsOff
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open) {
+            progress.animateTo(
+                1f,
+                if (reduceMotion) {
+                    tween(durationMillis = 140, easing = LinearEasing)
+                } else {
+                    spring(dampingRatio = 0.72f, stiffness = 420f)
+                },
+            )
+        } else {
+            progress.animateTo(
+                0f,
+                tween(
+                    durationMillis = if (reduceMotion) 110 else 230,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            lastAnchor = null
+        }
+    }
+    BackHandler(enabled = open, onBack = onDismiss)
+    val colors = remember(palette.background) { albumIosMenuColors(palette.background) }
+    val insets = WindowInsets.safeDrawing
+    var overlayOffset by remember { mutableStateOf(Offset.Zero) }
+    Layout(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overlayOffset = it.positionInWindow() }
+            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllTaps() }),
+        content = {
+            Box(
+                Modifier
+                    .fillMaxSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { onPick(option) }
-                    .padding(vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                        enabled = open,
+                        onClick = onDismiss,
+                    ),
+            )
+            Box(
+                Modifier
+                    .pointerInput(Unit) {}
+                    .iosMenuPanel(colors = colors)
+                    .padding(vertical = 8.dp),
             ) {
-                Text(
-                    text = releaseTypeLabel(option) ?: option,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                if (option == current) {
-                    Icon(
-                        SfIcons.Check,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
+                CompositionLocalProvider(LocalIosMenuColors provides colors) {
+                    Column {
+                        ReleaseTypes.all.forEach { option ->
+                            IosMenuRow(
+                                label = releaseTypeLabel(option) ?: option,
+                                icon = if (option == current) SfIcons.Check else null,
+                                onClick = { onPick(option) },
+                            )
+                        }
+                    }
                 }
             }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val margin = TYPE_MENU_MARGIN.roundToPx()
+        val gap = TYPE_MENU_GAP.roundToPx()
+        val top = insets.getTop(this) + 8.dp.roundToPx()
+        val bottom = height - insets.getBottom(this) - 8.dp.roundToPx()
+        val scrim = measurables[0].measure(Constraints.fixed(width, height))
+        val menuCap = (width - margin * 2)
+            .coerceAtMost(IosMenuWidth.roundToPx())
+            .coerceAtLeast(0)
+        val panelWidth = measurables[1]
+            .maxIntrinsicWidth(Int.MAX_VALUE)
+            .coerceAtLeast(TYPE_MENU_MIN_WIDTH.roundToPx().coerceAtMost(menuCap))
+            .coerceAtMost(menuCap)
+        val panel = measurables[1].measure(
+            Constraints(
+                minWidth = panelWidth,
+                maxWidth = panelWidth,
+                maxHeight = (bottom - top).coerceAtLeast(0),
+            ),
+        )
+        val field = (shownAnchor ?: Rect.Zero).translate(-overlayOffset)
+        val panelX = field.left.roundToInt()
+            .coerceIn(margin, (width - margin - panel.width).coerceAtLeast(margin))
+        val below = field.bottom.roundToInt() + gap
+        val above = field.top.roundToInt() - gap - panel.height
+        val hangsDown = below + panel.height <= bottom || above < top
+        val panelY = if (hangsDown) {
+            below.coerceIn(top, (bottom - panel.height).coerceAtLeast(top))
+        } else {
+            above.coerceAtLeast(top)
+        }
+        val origin = TransformOrigin(
+            pivotFractionX = if (panel.width > 0) {
+                ((field.left - panelX) / panel.width).coerceIn(0f, 1f)
+            } else {
+                0f
+            },
+            pivotFractionY = if (hangsDown) 0f else 1f,
+        )
+        layout(width, height) {
+            scrim.place(0, 0)
+            panel.placeWithLayer(panelX, panelY) {
+                val p = progress.value
+                alpha = ((p - 0.1f) / 0.9f).coerceIn(0f, 1f)
+                if (!reduceMotion) {
+                    transformOrigin = origin
+                    val scale = 0.55f + 0.45f * p
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
+    }
+}
+
+private suspend fun PointerInputScope.swallowAllTaps() {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

@@ -135,6 +135,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -156,6 +157,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
@@ -4279,6 +4283,8 @@ internal class AlbumHeaderEditing(
 internal class AlbumMetaSegment(
     val text: String = "",
     val onTap: (() -> Unit)? = null,
+    /** Chamado com o retângulo do pedaço na janela, quando o menu abre ancorado nele. */
+    val onTapAt: ((Rect) -> Unit)? = null,
     val content: (@Composable () -> Unit)? = null,
     /**
      * A cor deste pedaço. Null é a cor secundária da linha, que é a da página
@@ -4386,6 +4392,22 @@ internal fun AlbumMetaLine(
                     }
                     when {
                         part.content != null -> part.content.invoke()
+                        part.onTapAt != null -> {
+                            var bounds by remember { mutableStateOf(Rect.Zero) }
+                            Text(
+                                text = part.text,
+                                style = segmentStyle,
+                                color = part.color ?: secondaryTextColor,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .onGloballyPositioned { bounds = it.boundsInWindow() }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { part.onTapAt?.invoke(bounds) },
+                                    ),
+                            )
+                        }
                         part.onTap != null -> Text(
                             text = part.text,
                             style = segmentStyle,
@@ -4409,22 +4431,33 @@ internal fun AlbumMetaLine(
         } else {
             val taps = rememberUpdatedState(albumMetaTaps(segments))
             var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            var lineOrigin by remember { mutableStateOf(Offset.Zero) }
             Text(
                 text = albumMetaText(segments, separatorColor),
                 style = segmentStyle,
                 color = secondaryTextColor,
                 onTextLayout = { textLayout = it },
                 modifier = if (onExplicit != null) {
-                    Modifier.pointerInput(Unit) {
-                        detectTapGestures { at ->
-                            val result = textLayout ?: return@detectTapGestures
-                            taps.value.firstOrNull { (start, end, _) ->
-                                start < end &&
-                                    at.x >= result.getBoundingBox(start).left &&
-                                    at.x <= result.getBoundingBox(end - 1).right
-                            }?.third?.invoke()
+                    Modifier
+                        .onGloballyPositioned { lineOrigin = it.positionInWindow() }
+                        .pointerInput(Unit) {
+                            detectTapGestures { at ->
+                                val result = textLayout ?: return@detectTapGestures
+                                taps.value.firstOrNull { (start, end, _) ->
+                                    start < end &&
+                                        at.x >= result.getBoundingBox(start).left &&
+                                        at.x <= result.getBoundingBox(end - 1).right
+                                }?.let { (start, end, onTapAt) ->
+                                    val box = Rect(
+                                        left = result.getBoundingBox(start).left,
+                                        top = 0f,
+                                        right = result.getBoundingBox(end - 1).right,
+                                        bottom = result.size.height.toFloat(),
+                                    ).translate(lineOrigin)
+                                    onTapAt(box)
+                                }
+                            }
                         }
-                    }
                 } else {
                     Modifier
                 },
@@ -4460,14 +4493,20 @@ private fun albumMetaText(segments: List<AlbumMetaSegment>, separatorColor: Colo
     }
 
 /** Onde cada campo começa e termina nesse texto, e o que o toque nele faz. */
-private fun albumMetaTaps(segments: List<AlbumMetaSegment>): List<Triple<Int, Int, () -> Unit>> {
+private fun albumMetaTaps(segments: List<AlbumMetaSegment>): List<Triple<Int, Int, (Rect) -> Unit>> {
     var cursor = 0
-    val taps = mutableListOf<Triple<Int, Int, () -> Unit>>()
+    val taps = mutableListOf<Triple<Int, Int, (Rect) -> Unit>>()
     segments.forEachIndexed { index, part ->
         if (index > 0) cursor += 5 // "  ·  "
         val start = cursor
         cursor += part.text.length
-        part.onTap?.let { taps += Triple(start, cursor, it) }
+        val onTapAt = part.onTapAt
+        val onTap = part.onTap
+        if (onTapAt != null) {
+            taps += Triple(start, cursor, onTapAt)
+        } else if (onTap != null) {
+            taps += Triple(start, cursor, { onTap() })
+        }
     }
     return taps
 }
