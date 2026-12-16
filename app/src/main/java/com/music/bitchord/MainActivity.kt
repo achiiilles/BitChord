@@ -85,6 +85,7 @@ import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -283,6 +284,7 @@ import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.TrackEditDraft
+import com.music.bitchord.ui.components.TrackDiscardAlert
 import com.music.bitchord.ui.components.TrackEditorPage
 import com.music.bitchord.ui.components.trackEditDraftOf
 import com.music.bitchord.ui.screens.TrackInfoScreen
@@ -4593,7 +4595,7 @@ private fun BitChordApp(
                         detail.type == BrowseType.PLAYLIST ||
                         detail.type == BrowseType.ARTIST) &&
                     !isLocalDetail
-                val chromePageColor = if (isDetailVisible) {
+                val chromePageColor = if (isDetailVisible || trackEditOpen) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -4846,6 +4848,40 @@ private fun BitChordApp(
                                     contentDescription = stringResource(R.string.metadata_save),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
+                            }
+                        }
+                        if (trackEditOpen) {
+                            trackEditDraft?.let { draft ->
+                                IconButton(
+                                    onClick = {
+                                        if (draft.canSave) {
+                                            saveTrackEdit(draft)
+                                        } else {
+                                            draft.saveAttempted = true
+                                        }
+                                    },
+                                    enabled = draft.dirty && !draft.saving,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .iconCircle(color = detailPalette.background),
+                                ) {
+                                    if (draft.saving) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            SfIcons.Check,
+                                            contentDescription = stringResource(
+                                                R.string.metadata_save_changes,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                         // O lápis: a única porta do editor da faixa.
@@ -6973,13 +7009,16 @@ private fun BitChordApp(
 
         // ---- Descartar a edição da faixa ----
         if (trackEditDiscardAsk) {
-            DiscardEditsAlert(
+            val draft = trackEditDraft
+            TrackDiscardAlert(
                 onDiscard = {
-                    trackEditDraft?.picked = null
+                    draft?.picked = null
                     trackEditDiscardAsk = false
                     navigator.pop()
                 },
-                onKeep = { trackEditDiscardAsk = false },
+                onSave = {
+                    if (draft != null) saveTrackEdit(draft) else trackEditDiscardAsk = false
+                },
             )
         }
 

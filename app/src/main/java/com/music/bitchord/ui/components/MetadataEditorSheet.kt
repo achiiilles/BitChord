@@ -69,7 +69,14 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.ui.screens.GAP_CAPA_TITULO
+import androidx.compose.foundation.border
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import com.music.bitchord.ui.screens.ABOUT_GUTTER
+import com.music.bitchord.ui.screens.SLEEVE_SHAPE
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -323,6 +330,9 @@ class TrackEditDraft(
     var picked by mutableStateOf<Uri?>(null)
     var saving by mutableStateOf(false)
 
+    /** Um check já foi tocado com o formulário incompleto: a página mostra o erro. */
+    var saveAttempted by mutableStateOf(false)
+
     val maxSide: Int get() = extras.coverMaxSide ?: 1000
 
     /** Há uma edição salva para o "Restaurar" apagar. */
@@ -330,6 +340,28 @@ class TrackEditDraft(
 
     /** A capa que a página desenha agora. */
     val cover: String? get() = picked?.toString() ?: initial?.cover ?: originalCover
+
+    /** O Título é o único campo obrigatório desta tela. */
+    val titleMissing: Boolean get() = title.isBlank()
+
+    /**
+     * O Nº só é inválido quando foi escrito: vazio quer dizer "a posição da
+     * tracklist vale", como o campo avisa embaixo dele.
+     */
+    val numberInvalid: Boolean
+        get() = number.trim().isNotEmpty() &&
+            (number.trim().toIntOrNull() ?: 0) !in 1..999
+
+    /**
+     * O ISRC avisa e não trava: catálogo com formato antigo continua salvando,
+     * porque o app não é quem decide o que é um ISRC válido.
+     */
+    val isrcOff: Boolean
+        get() = extras.isrc?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { !ISRC_SHAPE.matches(it.uppercase()) } == true
+
+    /** O que o check precisa: nada de Título nem de Nº errado. */
+    val canSave: Boolean get() = !titleMissing && !numberInvalid
 
     val dirty: Boolean
         get() =
@@ -373,13 +405,42 @@ class TrackEditDraft(
         )
     }
 
-    /** O "Preencher com o original": não salva nada. */
+    /**
+     * O "Preencher com o original": volta TODOS os campos ao que o YouTube
+     * entregou e não salva nada. Depois dele o rascunho está limpo — é o mesmo
+     * estado de quando a página abriu, e o check da barra apaga.
+     */
     fun fillOriginal() {
         title = originalTitle
         artists = originalArtists
+        number = originalNumber?.toString().orEmpty()
+        explicit = originalExplicit ?: false
+        lyrics = ""
+        extras = MetadataExtras()
         picked = null
+        saveAttempted = false
     }
 }
+
+/** O formato padrão de um ISRC: dois de país, três do registro, sete dígitos. */
+private val ISRC_SHAPE = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
+
+/** A marca de tempo do LRC, no começo de cada verso. */
+private val LRC_TAG = Regex("^\\s*\\[\\d{1,2}:\\d{2}(\\.\\d{1,3})?]\\s*")
+
+/** A primeira linha sem marca de tempo: o resumo da linha "Letras". */
+private fun lyricsSummary(text: String): String = text.lineSequence()
+    .map { it.replace(LRC_TAG, "").trim() }
+    .firstOrNull { it.isNotEmpty() }
+    .orEmpty()
+
+/** O texto sem as marcas de tempo, para "Texto simples". */
+private fun plainLyrics(text: String): String =
+    text.lines().joinToString("\n") { it.replace(LRC_TAG, "") }.trim()
+
+/** Se o texto já vem em LRC, a folha abre no lado "LRC". */
+private fun looksLrc(text: String): Boolean =
+    text.lineSequence().any { LRC_TAG.containsMatchIn(it) }
 
 /**
  * O rascunho de uma abertura do editor. Um por entrada na pilha: a chave é o
@@ -411,12 +472,49 @@ fun trackEditDraftOf(song: Song): TrackEditDraft = remember(song.videoId) {
     )
 }
 
+// OS TOKENS DESTA PÁGINA -------------------------------------------------------
+//
+// Nenhum número novo: o que já existe no app vem por nome, e o que é desta tela
+// é medido uma vez aqui. A margem é a ABOUT_GUTTER (22dp), a mesma da capa e do
+// texto na página de álbum; a do esboço (24dp) é a folga dele, não a do app.
+
+/** A margem lateral: a da página de álbum, para as duas colunas baterem. */
+private val EDITOR_GUTTER = ABOUT_GUTTER
+
+/** A capa do topo e o raio dos cards, os mesmos da página de álbum. */
+private val COVER_THUMB = 120.dp
+private const val COVER_THUMB_PX = 320
+
+/** A folga entre a capa e a coluna de texto ao lado dela. */
+private val COVER_GAP = 16.dp
+
+/** O respiro entre uma seção e a próxima. */
+private val SECTION_GAP = 24.dp
+
+/** O alvo de toque de uma linha inteira. */
+private val ROW_TOUCH = 48.dp
+
+/** A altura do campo de letras dentro da folha. */
+private val LYRICS_FIELD = 220.dp
+
+/** O que uma folha do editor pode ser. */
+private enum class TrackSheet { COVER, GENRE, LYRICS }
+
 /**
- * O editor da faixa como página: os mesmos campos do formulário de antes, sem a
- * casca de folha. O topo é a barra do app — voltar à esquerda, check à direita —
- * e o "Restaurar" fica no pé, como na página de informações do álbum.
+ * O editor da faixa como página, no desenho de 16/12.
+ *
+ * De cima para baixo: a capa de 120dp com "Toque para trocar" ao lado (e todas
+ * as opções dela numa folha), "Informações" com Título, Artistas, Álbum, Nº,
+ * Gênero, Explícito e o "Preencher com o original", "Letras" numa linha só, e
+ * "Avançado" recolhido. Não existe cabeçalho de prévia: título, artista, álbum e
+ * número aparecem uma vez, nos campos.
+ *
+ * O fundo é o da página de álbum, e vem da paleta da capa: o host já passa
+ * [palette] por esta rota (MainActivity, albumPage, com TrackEditor na lista) e
+ * a página a pinta de ponta a ponta. A barra do app (voltar à esquerda, check à
+ * direita) é do host; o check chama saveTrackEdit.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TrackEditorPage(
     draft: TrackEditDraft,
@@ -428,11 +526,10 @@ fun TrackEditorPage(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (it != null) draft.picked = it
     }
+    var sheet by remember(draft.videoId) { mutableStateOf<TrackSheet?>(null) }
     var finding by remember(draft.videoId) { mutableStateOf(false) }
     var findMissed by remember(draft.videoId) { mutableStateOf(false) }
-    val albumEdit = remember(draft.currentAlbumId) {
-        MetadataOverrides.albumEdit(draft.currentAlbumId)
-    }
+    var confirmFill by remember(draft.videoId) { mutableStateOf(false) }
 
     val esquema = MaterialTheme.colorScheme
     MaterialTheme(
@@ -458,66 +555,240 @@ fun TrackEditorPage(
                     top = contentPadding.calculateTopPadding(),
                     bottom = contentPadding.calculateBottomPadding(),
                 )
-                .padding(start = 22.dp, end = 22.dp),
+                .padding(horizontal = EDITOR_GUTTER),
         ) {
-            CoverSection(
+            // O erro no topo, só depois de um check: antes disso a tela não
+            // acusa nada de quem ainda não terminou de escrever.
+            if (draft.saveAttempted && !draft.canSave) {
+                Spacer(Modifier.height(10.dp))
+                TrackSaveError(draft)
+            }
+            Spacer(Modifier.height(if (draft.saveAttempted && !draft.canSave) 10.dp else 4.dp))
+            TrackCoverRow(
                 cover = draft.cover,
-                onPick = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+                onOpen = { sheet = TrackSheet.COVER },
+            )
+            Spacer(Modifier.height(SECTION_GAP))
+            TrackSectionHeader(stringResource(R.string.metadata_info_section))
+            TrackField(
+                label = stringResource(R.string.metadata_title),
+                value = draft.title,
+                onValueChange = { draft.title = it },
+                error = if (draft.saveAttempted && draft.titleMissing) {
+                    stringResource(R.string.metadata_error_title)
+                } else {
+                    null
                 },
-            maxSide = draft.maxSide,
-            onMaxSide = { draft.extras = draft.extras.copy(coverMaxSide = it) },
-        )
-        EditorHeader(
-            title = draft.title.ifBlank { draft.originalTitle },
-            artists = draft.artists,
-            album = draft.currentAlbum,
-            number = draft.number,
-            year = albumEdit?.year,
-            explicit = draft.explicit,
-            onExplicit = { draft.explicit = !draft.explicit },
-        )
-        FillOriginalRow(onFill = draft::fillOriginal)
-            EditorSection(header = stringResource(R.string.metadata_section)) {
-                EditorField(
-                    label = stringResource(R.string.metadata_title),
-                    value = draft.title,
-                    onValueChange = { draft.title = it },
-                )
+            )
             ArtistsField(artists = draft.artists, onChange = { draft.artists = it })
-            EditorField(
+            TrackStoredRow(
+                label = stringResource(R.string.metadata_album_name),
+                value = draft.currentAlbum.orEmpty(),
+            )
+            TrackField(
                 label = stringResource(R.string.metadata_number),
-                    value = draft.number,
-                    onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
-                    hint = stringResource(R.string.metadata_number_hint),
-                    keyboardType = KeyboardType.Number,
-                )
-                EditorField(
-                    label = stringResource(R.string.metadata_genre),
-                    value = draft.extras.genre.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(genre = it) },
-                )
-                EditorField(
+                value = draft.number,
+                onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
+                hint = stringResource(R.string.metadata_number_hint),
+                error = if (draft.saveAttempted && draft.numberInvalid) {
+                    stringResource(R.string.metadata_error_number)
+                } else {
+                    null
+                },
+                keyboardType = KeyboardType.Number,
+            )
+            TrackValueRow(
+                label = stringResource(R.string.metadata_genre),
+                value = draft.extras.genre.orEmpty(),
+                onOpen = { sheet = TrackSheet.GENRE },
+            )
+            TrackToggleRow(
+                label = stringResource(R.string.metadata_explicit),
+                checked = draft.explicit,
+                onCheckedChange = { draft.explicit = it },
+                last = true,
+            )
+            Spacer(Modifier.height(16.dp))
+            TrackFillOriginalButton(
+                onClick = {
+                    if (draft.dirty) confirmFill = true else draft.fillOriginal()
+                },
+            )
+            Spacer(Modifier.height(SECTION_GAP))
+            TrackSectionHeader(stringResource(R.string.metadata_lyrics_section))
+            TrackValueRow(
+                value = lyricsSummary(draft.lyrics),
+                placeholder = stringResource(R.string.metadata_lyrics_empty),
+                onOpen = { sheet = TrackSheet.LYRICS },
+                last = true,
+            )
+            Spacer(Modifier.height(SECTION_GAP))
+            TrackAdvancedSection {
+                TrackField(
                     label = stringResource(R.string.metadata_isrc),
                     value = draft.extras.isrc.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(isrc = it) },
+                    onValueChange = {
+                        draft.extras = draft.extras.copy(isrc = it.uppercase().take(12))
+                    },
+                    // Avisa e não trava: o campo aceita o que o catálogo tem.
+                    error = if (draft.isrcOff) {
+                        stringResource(R.string.metadata_error_isrc)
+                    } else {
+                        null
+                    },
+                )
+                TrackField(
+                    label = stringResource(R.string.metadata_label),
+                    value = draft.extras.label.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(label = it) },
+                )
+                TrackField(
+                    label = stringResource(R.string.metadata_copyright),
+                    value = draft.extras.copyright.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(copyright = it) },
+                )
+                TrackField(
+                    label = stringResource(R.string.metadata_composer),
+                    value = draft.extras.composer.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(composer = it) },
+                )
+                TrackField(
+                    label = stringResource(R.string.metadata_upc),
+                    value = draft.extras.upc.orEmpty(),
+                    onValueChange = {
+                        draft.extras = draft.extras.copy(upc = it.filter(Char::isDigit))
+                    },
+                    keyboardType = KeyboardType.Number,
+                )
+                TrackField(
+                    label = stringResource(R.string.metadata_comment),
+                    value = draft.extras.comment.orEmpty(),
+                    onValueChange = { draft.extras = draft.extras.copy(comment = it) },
                     last = true,
                 )
             }
-            EditorSection(header = stringResource(R.string.metadata_lyrics_section)) {
-                EditorField(
-                    label = stringResource(R.string.metadata_lyrics),
-                    value = draft.lyrics,
-                    onValueChange = { draft.lyrics = it },
-                    hint = stringResource(R.string.metadata_lyrics_hint),
-                    singleLine = false,
-                    minHeight = 150.dp,
-                    last = true,
+            if (draft.hasSavedEdit) {
+                Spacer(Modifier.height(26.dp))
+                TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.metadata_restore),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            TrackFooterNote(stringResource(R.string.metadata_priority_note))
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+
+    // ---- a folha da capa ----
+    if (sheet == TrackSheet.COVER) {
+        TrackSheet(
+            title = stringResource(R.string.metadata_cover),
+            onDone = { sheet = null },
+            onDismiss = { sheet = null },
+        ) {
+            val measure = rememberCoverMeasure(draft.cover)
+            Text(
+                text = coverSourceLine(cover = draft.cover, measure = measure),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            TrackSheetAction(stringResource(R.string.metadata_choose_cover)) {
+                picker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = stringResource(R.string.metadata_cover_resolution),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            listOf(1000, 600, 300).forEach { side ->
+                TrackSheetCheck(
+                    label = stringResource(R.string.metadata_cover_resolution_value, side),
+                    selected = draft.maxSide == side,
+                    onClick = { draft.extras = draft.extras.copy(coverMaxSide = side) },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            EditorNote(stringResource(R.string.metadata_cover_resolution_hint))
+        }
+    }
+
+    // ---- a folha do gênero ----
+    if (sheet == TrackSheet.GENRE) {
+        TrackSheet(
+            title = stringResource(R.string.metadata_genre),
+            onDone = { sheet = null },
+            onDismiss = { sheet = null },
+        ) {
+            TrackField(
+                label = stringResource(R.string.metadata_genre),
+                value = draft.extras.genre.orEmpty(),
+                onValueChange = { draft.extras = draft.extras.copy(genre = it) },
+                hint = null,
+                last = true,
+            )
+            EditorNote(stringResource(R.string.metadata_genre_note))
+        }
+    }
+
+    // ---- a folha das letras ----
+    if (sheet == TrackSheet.LYRICS) {
+        var lrc by remember(draft.videoId) { mutableStateOf(looksLrc(draft.lyrics)) }
+        TrackSheet(
+            title = stringResource(R.string.metadata_lyrics_section),
+            onDone = { sheet = null },
+            onDismiss = { sheet = null },
+        ) {
+            TrackSegment(
+                left = stringResource(R.string.metadata_lyrics_plain),
+                right = "LRC",
+                leftSelected = !lrc,
+                onLeft = {
+                    draft.lyrics = plainLyrics(draft.lyrics)
+                    lrc = false
+                },
+                onRight = { lrc = true },
+            )
+            Spacer(Modifier.height(6.dp))
+            val focus = LocalFocusManager.current
+            BasicTextField(
+                value = draft.lyrics,
+                onValueChange = { draft.lyrics = it },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onBackground,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = LYRICS_FIELD)
+                    .padding(top = 12.dp, bottom = 12.dp),
+                decorationBox = { inner ->
+                    if (draft.lyrics.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.metadata_lyrics_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    inner()
+                },
+            )
+            EditorDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(
                     onClick = {
+                        focus.clearFocus()
                         finding = true
                         findMissed = false
                         scope.launch {
@@ -537,6 +808,7 @@ fun TrackEditorPage(
                             finding = false
                             if (found != null) {
                                 draft.lyrics = found.lines.toLrc()
+                                lrc = true
                             } else {
                                 findMissed = true
                             }
@@ -551,55 +823,593 @@ fun TrackEditorPage(
                         ),
                     )
                 }
-                EditorNote(
-                    when {
-                        findMissed -> stringResource(R.string.metadata_lyrics_none)
-                        else -> stringResource(R.string.metadata_lyrics_kept)
-                    },
+            }
+            EditorNote(
+                when {
+                    findMissed -> stringResource(R.string.metadata_lyrics_none)
+                    lrc -> stringResource(R.string.metadata_lyrics_hint)
+                    else -> stringResource(R.string.metadata_lyrics_kept)
+                },
+            )
+        }
+    }
+
+    // ---- "Descartar alterações?" antes de preencher com o original ----
+    if (confirmFill) {
+        TrackFillOriginalAlert(
+            onFill = {
+                draft.fillOriginal()
+                confirmFill = false
+            },
+            onKeep = { confirmFill = false },
+        )
+    }
+}
+
+/** A capa do topo: miniatura tocável e o texto ao lado. */
+@Composable
+private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
+    val measure = rememberCoverMeasure(cover)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpen)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(COVER_THUMB)
+                .clip(SLEEVE_SHAPE)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            if (cover != null) {
+                AsyncImage(
+                    model = cover.artworkAt(COVER_THUMB_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
-            AdvancedSection {
-                EditorField(
-                    label = stringResource(R.string.metadata_label),
-                    value = draft.extras.label.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(label = it) },
-                )
-                EditorField(
-                    label = stringResource(R.string.metadata_copyright),
-                    value = draft.extras.copyright.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(copyright = it) },
-                )
-                EditorField(
-                    label = stringResource(R.string.metadata_composer),
-                    value = draft.extras.composer.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(composer = it) },
-                )
-            EditorField(
-                label = stringResource(R.string.metadata_upc),
-                    value = draft.extras.upc.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(upc = it) },
-                )
-                EditorField(
-                    label = stringResource(R.string.metadata_comment),
-                    value = draft.extras.comment.orEmpty(),
-                    onValueChange = { draft.extras = draft.extras.copy(comment = it) },
-                    last = true,
-                )
-            }
-            if (draft.hasSavedEdit) {
-                Spacer(Modifier.height(30.dp))
-                TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.metadata_restore),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            Spacer(Modifier.height(30.dp))
+        }
+        Spacer(Modifier.width(COVER_GAP))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.metadata_cover),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = coverSourceLine(cover = cover, measure = measure),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.metadata_cover_tap),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
         }
     }
 }
+
+/**
+ * De onde vem a capa de hoje: o YouTube, ou o arquivo do app com a medida dele.
+ *
+ * A medida só existe para uma capa que é arquivo (file://): de uma capa do
+ * YouTube não se sabe o tamanho sem baixar, e escrever "1000 px" ali seria a
+ * nossa resolução de importação passando por tamanho da imagem.
+ */
+@Composable
+private fun coverSourceLine(cover: String?, measure: String?): String = when {
+    measure != null -> measure
+    cover?.startsWith("http") == true -> stringResource(R.string.metadata_cover_from_youtube)
+    cover != null -> stringResource(R.string.metadata_cover_source_file)
+    else -> stringResource(R.string.metadata_cover_source_none)
+}
+
+/** O cabeçalho de uma seção: o mesmo peso dos Ajustes, em Title Case. */
+@Composable
+private fun TrackSectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 2.dp),
+    )
+}
+
+/**
+ * Um campo: rótulo pequeno em cima, valor grande embaixo, fio de 1dp no fim.
+ * É o padrão único da tela, e o mesmo para Título, Nº e todo o Avançado.
+ */
+@Composable
+private fun TrackField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String? = null,
+    error: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    last: Boolean = false,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onBackground,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .padding(top = 4.dp, bottom = 10.dp),
+        )
+        val note = error ?: hint
+        if (note != null) {
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (error != null) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+    }
+    if (!last) EditorDivider()
+}
+
+/** Um valor que a faixa só mostra, porque ele é do álbum: Álbum. */
+@Composable
+private fun TrackStoredRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        Text(
+            text = value.ifBlank { stringResource(R.string.metadata_optional) },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+    }
+    EditorDivider()
+}
+
+/** Uma linha que mostra o valor e abre uma folha: Gênero e Letras. */
+@Composable
+private fun TrackValueRow(
+    value: String,
+    onOpen: () -> Unit,
+    label: String? = null,
+    placeholder: String = "",
+    last: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+    ) {
+        if (label != null) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ROW_TOUCH),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value.ifBlank { placeholder },
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (value.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            DisclosureChevron(open = false)
+        }
+    }
+    if (!last) EditorDivider()
+}
+
+/** Explícito: o rótulo à esquerda e o interruptor à direita, na mesma linha. */
+@Composable
+private fun TrackToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    last: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+    if (!last) EditorDivider()
+}
+
+/** "Preencher com o original" em contorno, no fim do grupo. */
+@Composable
+private fun TrackFillOriginalButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.metadata_fill_original),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+    }
+}
+
+/** "Avançado": recolhido por padrão, com o chevron à direita. */
+@Composable
+private fun TrackAdvancedSection(content: @Composable ColumnScope.() -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ROW_TOUCH)
+                .clickable { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_advanced),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            DisclosureChevron(open = open)
+        }
+        if (open) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+/** O erro do topo: a primeira coisa que impede o check de gravar. */
+@Composable
+private fun TrackSaveError(draft: TrackEditDraft) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            SfIcons.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (draft.titleMissing) {
+                stringResource(R.string.metadata_error_title)
+            } else {
+                stringResource(R.string.metadata_error_number)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/** O pé: o (i) e a frase que diz de quem é a prioridade. */
+@Composable
+private fun TrackFooterNote(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            SfIcons.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+        )
+    }
+}
+
+// AS FOLHAS DO EDITOR ----------------------------------------------------------
+
+/** A casca de uma folha do editor: título, "Pronto" e o conteúdo. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackSheet(
+    title: String,
+    onDone: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(start = EDITOR_GUTTER, end = EDITOR_GUTTER, bottom = 22.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDone) {
+                    Text(
+                        text = stringResource(R.string.album_info_done),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            content()
+        }
+    }
+}
+
+/** Uma ação de texto dentro da folha, com alvo de toque cheio. */
+@Composable
+private fun TrackSheetAction(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+    )
+}
+
+/** Uma escolha da folha, com o check no que está valendo. */
+@Composable
+private fun TrackSheetCheck(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                SfIcons.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** "Texto simples | LRC": dois lados num só controle, no fundo do chip. */
+@Composable
+private fun TrackSegment(
+    left: String,
+    right: String,
+    leftSelected: Boolean,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackSegmentSide(left, !leftSelected, onLeft)
+        TrackSegmentSide(right, leftSelected, onRight)
+    }
+}
+
+@Composable
+private fun TrackSegmentSide(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f)
+                } else {
+                    Color.Transparent
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+/** "Descartar alterações?" do editor da faixa: Descartar ou Salvar. */
+@Composable
+fun TrackDiscardAlert(onDiscard: () -> Unit, onSave: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SCRIM_COLOR)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(ALERT_WIDTH)
+                .clip(RoundedCornerShape(ALERT_CORNER))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_discard_title),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.W600,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+            )
+            AlertRule()
+            AlertAction(
+                label = stringResource(R.string.metadata_discard_action),
+                emphasised = false,
+                destructive = true,
+                onClick = onDiscard,
+            )
+            AlertRule()
+            AlertAction(
+                label = stringResource(R.string.metadata_save),
+                emphasised = true,
+                onClick = onSave,
+            )
+        }
+    }
+}
+
+/** "Preencher com o original?" — só aparece quando há edição para perder. */
+@Composable
+private fun TrackFillOriginalAlert(onFill: () -> Unit, onKeep: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SCRIM_COLOR)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onKeep,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(ALERT_WIDTH)
+                .clip(RoundedCornerShape(ALERT_CORNER))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_fill_original_confirm),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.W600,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+            )
+            AlertRule()
+            AlertAction(
+                label = stringResource(R.string.metadata_fill_original_do),
+                emphasised = true,
+                onClick = onFill,
+            )
+            AlertRule()
+            AlertAction(
+                label = stringResource(R.string.cancel),
+                emphasised = false,
+                onClick = onKeep,
+            )
+        }
+    }
+}
+
 
 /**
  * A casca das duas telas: topo com voltar, título e Salvar, o miolo que rola e o
@@ -1578,97 +2388,6 @@ fun LocalTrackEditor(
             ) {
                 Text(stringResource(R.string.metadata_choose_cover))
             }
-        }
-    }
-}
-
-@Composable
-private fun EditorHeader(
-    title: String,
-    artists: List<EditArtist>,
-    album: String?,
-    number: String,
-    year: Int?,
-    explicit: Boolean,
-    onExplicit: () -> Unit,
-) {
-    Spacer(Modifier.height(GAP_CAPA_TITULO))
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val medidor = rememberTextMeasurer()
-        val densidade = LocalDensity.current
-        val larguraPx = with(densidade) { maxWidth.roundToPx() }
-        val estilo = MaterialTheme.typography.headlineMedium.copy(
-            fontWeight = FontWeight.ExtraBold,
-            lineBreak = LineBreak.Heading,
-        )
-        val tamanho = remember(title, larguraPx, densidade, estilo) {
-            fun cabe(sp: Float): Boolean {
-                val r = medidor.measure(
-                    text = title,
-                    style = estilo.copy(fontSize = sp.sp),
-                    overflow = TextOverflow.Clip,
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = larguraPx),
-                )
-                if (r.lineCount > 2) return false
-                if (r.lineCount == 1) return true
-                return r.getLineRight(r.lineCount - 1) >= larguraPx * 0.55f
-            }
-            var sp = 36f
-            while (sp >= 16f && !cabe(sp)) sp -= 1f
-            sp.coerceAtLeast(16f).sp
-        }
-        Text(
-            text = title,
-            style = estilo.copy(fontSize = tamanho),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .offset(y = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onExplicit,
-                    )
-                    .padding(horizontal = 4.dp, vertical = 5.dp),
-            ) {
-                ExplicitBadge(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = if (explicit) 1f else 0.55f,
-                    ),
-                )
-            }
-            Spacer(Modifier.width(2.dp))
-            Text(
-                text = artists.joinToString(", ") { it.name },
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        val info = listOfNotNull(
-            album?.takeIf { it.isNotBlank() },
-            number.takeIf { it.isNotBlank() },
-            year?.toString(),
-        )
-        if (info.isNotEmpty()) {
-            Text(
-                text = info.joinToString("  ·  "),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
