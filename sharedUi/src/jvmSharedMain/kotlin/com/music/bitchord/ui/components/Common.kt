@@ -420,6 +420,12 @@ fun SongRow(
      * songs folder's per-track download button. Null on every other list.
      */
     trailing: (@Composable () -> Unit)? = null,
+    /**
+     * Linha de só leitura: desenha a linha inteira, inclusive o ⋮, e não
+     * responde a toque nenhum. É o que a página de informações do álbum usa
+     * para mostrar a tracklist sem que ela seja uma lista de verdade.
+     */
+    inert: Boolean = false,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -458,6 +464,7 @@ fun SongRow(
             trackTitleColor = trackTitleColor,
             onArtistClick = onArtistClick,
             trailing = trailing,
+            inert = inert,
         )
     }
 }
@@ -758,6 +765,7 @@ private fun SongRowContent(
      * lugar da foto capturada, para o equalizador continuar andando.
      */
     preview: Boolean = false,
+    inert: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent && !searchPlayingStyle) activeTint
@@ -818,7 +826,7 @@ private fun SongRowContent(
             // gesto nenhum: o card e amostra, nao alvo.
             .background(if (preview) Color.Transparent else activeBackground)
             .then(
-                if (preview) {
+                if (preview || inert) {
                     Modifier
                 } else {
                     Modifier
@@ -1175,9 +1183,12 @@ private fun SongRowContent(
             // direita; a linha viva guarda o mesmo, para a minutagem cair no
             // mesmo pixel.
             if (alignAlbumTrackTrailing) Spacer(Modifier.width(12.dp))
-        } else if (onMore != null && !matching && !unavailable) {
+        } else if ((onMore != null || inert) && !matching && !unavailable) {
             RowMoreButton(
-                onClick = onMore,
+                onClick = { onMore?.invoke() },
+                // Numa linha de só leitura o ⋮ é desenho: mesma caixa, mesmo
+                // glifo, mesmo lugar, sem toque e sem semântica.
+                enabled = !inert,
                 modifier = if (alignAlbumTrackTrailing) {
                     Modifier.padding(end = 12.dp)
                 } else {
@@ -1204,15 +1215,17 @@ fun RowMoreButton(
     /** Quanto o botão alcança para fora da borda da linha; acima do padrão só
      *  onde o glifo deixa muita caixa vazia à direita. */
     outset: Dp = ROW_MORE_OUTSET,
+    /** Desligado, o botão é desenho: mesma caixa, mesmo glifo, sem toque. */
+    enabled: Boolean = true,
 ) {
     Box(
         modifier = modifier
             .leftOutOfHeldPicture()
             .hangIntoGutter(outset)
             .size(36.dp)
-            .menuAnchor()
+            .then(if (enabled) Modifier.menuAnchor() else Modifier)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

@@ -3733,6 +3733,9 @@ private fun BitChordApp(
                                     listState = infoState,
                                     contentPadding = listPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
+                                    // A mesma linha destacada da página de trás.
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
                                 )
                             }
                         } else if (pageRoute is AppRoute.TrackInfo) {

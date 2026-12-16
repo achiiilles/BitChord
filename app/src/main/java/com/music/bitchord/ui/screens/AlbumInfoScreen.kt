@@ -5,13 +5,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,26 +16,22 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -58,68 +51,58 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
+import com.music.bitchord.data.download.Downloads
 import com.music.bitchord.data.metadata.AlbumEdit
+import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.DetailPage
-import com.music.bitchord.data.model.HEADER_ART_PX
-import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.ui.components.ALERT_CORNER
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistResultRow
 import com.music.bitchord.ui.components.ArtistSearchNote
-import com.music.bitchord.ui.components.ExplicitBadge
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
 import com.music.bitchord.ui.components.SCRIM_COLOR
-import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
- * A página espelhada da página de álbum: as mesmas peças, nas mesmas medidas, com
- * cada informação editável no lugar. Do controle do álbum para baixo ela é a
- * página, apagada a 0.38 e sem toque nenhum.
+ * A página de informações do álbum é a página de álbum desenhada pelas mesmas
+ * funções, com um parâmetro de só leitura: os mesmos dp, as mesmas fontes, a
+ * mesma ordem. O que é campo responde ao toque; o que não é (os botões e a
+ * tracklist) é o desenho da página a 38%, e não responde a nada.
  */
 
 /** O mesmo alpha que a página usa num controle que não pode ser tocado. */
 private const val INERT_ALPHA = 0.38f
-
-/**
- * O valor de tudo o que NÃO é campo — o 0.55 do aleatório apagado. O realce do que
- * se edita é este contraste, e não um enfeite em cima do texto.
- */
-private const val FIELD_DIM_ALPHA = 0.55f
 
 private val INFO_TEXT_FIELD_HEIGHT = 160.dp
 
@@ -129,8 +112,8 @@ private val INFO_TEXT_FIELD_HEIGHT = 160.dp
  * O que ele mudou desde que a página abriu.
  *
  * Vive fora do composable de propósito: o check mora na barra do topo, que é do
- * host, e os campos moram na página. Com o rascunho num lugar só, os dois leem a
- * mesma verdade, e o "tem alteração" nunca discorda do que está na tela.
+ * host, e os campos moram na página. Com o rascunho num lugar só, os dois leem
+ * a mesma verdade, e o "tem alteração" nunca discorda do que está na tela.
  */
 @Stable
 class AlbumInfoDraft(
@@ -260,6 +243,12 @@ private fun infoSubtitleType(subtitle: String): String {
     }
 }
 
+/** "10 faixas" → "10 Faixas", como a página desenha. */
+private fun String.capitalizeWords(): String =
+    split(' ').joinToString(" ") { word ->
+        word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+    }
+
 // A TELA ------------------------------------------------------------------------
 
 private enum class InfoSheetKind { TITLE, ARTIST, DESCRIPTION }
@@ -273,6 +262,8 @@ fun AlbumInfoScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (it != null) draft.picked = it
@@ -282,83 +273,198 @@ fun AlbumInfoScreen(
     var editingYear by remember { mutableStateOf(false) }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
 
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().background(palette.background),
-    ) {
-        item(key = "info-header") {
-            InfoHeader(
-                page = page,
-                songs = songs,
-                draft = draft,
-                palette = palette,
-                cover = cover,
-                typeOpen = typeOpen,
-                editingYear = editingYear,
-                onCover = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-                onTitle = { sheet = InfoSheetKind.TITLE },
-                onArtist = { sheet = InfoSheetKind.ARTIST },
-                onType = { typeOpen = !typeOpen },
-                onPickType = { picked ->
-                    draft.type = picked
-                    typeOpen = false
-                },
-                onYear = { editingYear = true },
-                onYearDone = { editingYear = false },
-                onExplicit = { draft.explicit = !draft.explicit },
-            )
+    // As linhas do celular deste álbum e as que perderam o arquivo: a página
+    // marca essas com "Sem arquivo", e a cópia marca igual.
+    val context = LocalContext.current
+    val localRowsHere = remember(page.browseId) { LocalTrackRows.inAlbum(page.browseId) }
+    var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(localRowsHere) {
+        missingLocal = if (localRowsHere.isEmpty()) {
+            emptySet()
+        } else {
+            LocalTrackRows.missing(context, page.browseId)
         }
+    }
+    val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val downloadedIds by Downloads.saved.collectAsStateWithLifecycle()
+    val downloaded = songs.isNotEmpty() && songs.all { it.videoId in downloadedIds }
+    // A linha que está tocando é a mesma linha destacada na página.
+    val isCurrentRow = playingRowMatcher(songs, currentSong)
 
-        item(key = "info-description") {
-            InfoDescription(
-                text = draft.description,
-                palette = palette,
-                onEdit = { sheet = InfoSheetKind.DESCRIPTION },
-            )
-        }
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
+        // A capa é a MESMA camada da página: mesma posição, mesma rolagem,
+        // mesmo desvanecimento no pé. Na página de álbum ela só desenha a capa
+        // quadrada (o ramo da capa animada é para playlist), então a cópia fica
+        // idêntica sem pedir canvas nenhum.
+        AlbumArtworkBackground(
+            page = page,
+            palette = palette,
+            canvas = null,
+            canvasLookupFinished = true,
+            failedPortraitCanvasUrl = null,
+            onCanvasPlaybackFailed = {},
+            artHeight = maxWidth * (4f / 3f),
+            listState = listState,
+            coverUrl = cover,
+            modifier = Modifier.matchParentSize(),
+        )
 
-        item(key = "info-controls") {
-            Spacer(Modifier.height(22.dp))
-            InfoInertControls(
-                palette = palette,
-                saved = page.library?.saved == true,
-            )
-        }
+        LazyColumn(
+            state = listState,
+            // O topo é o da camada do título: quem reserva a barra é o
+            // cabeçalho, como na página.
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "info-header") {
+                AlbumHeaderBlock(
+                    page = page,
+                    credit = draft.artist.ifBlank { draft.originalArtist },
+                    artist = songs.firstOrNull(),
+                    artistChoices = if (draft.artist.trim() == draft.originalArtist.trim()) {
+                        page.artists
+                    } else {
+                        emptyList()
+                    },
+                    metaSegments = infoMetaSegments(
+                        draft = draft,
+                        trackCount = songs.size,
+                        playtime = songs.playtime(),
+                        onType = { typeOpen = !typeOpen },
+                        onYear = { editingYear = true },
+                        yearField = if (editingYear) {
+                            {
+                                InfoYearField(
+                                    draft = draft,
+                                    palette = palette,
+                                    onDone = { editingYear = false },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    ),
+                    isExplicit = draft.explicit,
+                    textColor = palette.onBackground,
+                    secondaryTextColor = palette.onBackgroundVariant,
+                    onArtistClick = null,
+                    editing = AlbumHeaderEditing(
+                        title = draft.title.ifBlank { draft.originalTitle },
+                        onTitle = { sheet = InfoSheetKind.TITLE },
+                        onArtist = { sheet = InfoSheetKind.ARTIST },
+                        onCover = {
+                            picker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
+                        onExplicit = { draft.explicit = !draft.explicit },
+                    ),
+                )
+            }
 
-        itemsIndexed(songs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
-            SongRow(
-                song = song,
-                onClick = {},
-                modifier = Modifier
-                    .alpha(INERT_ALPHA)
-                    .clearAndSetSemantics { },
-                trackNumber = song.trackNumber ?: (index + 1),
-                subtitleColor = palette.onBackgroundVariant,
-                rowBackground = palette.background,
-                downloadedTint = null,
-                isCurrent = false,
-                isPlaying = false,
-                activeTint = palette.accent,
-            )
-        }
-
-        item(key = "info-foot") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 30.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (draft.hasSavedEdit) {
-                    TextButton(onClick = onRestore) {
-                        Text(
-                            text = stringResource(R.string.metadata_restore),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.error,
+            // A lista do tipo de mídia, aberta logo abaixo da linha, no lugar
+            // em que a página não tem nada.
+            if (typeOpen) {
+                item(key = "info-type-list") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ABOUT_GUTTER),
+                    ) {
+                        InfoTypeList(
+                            current = draft.type,
+                            palette = palette,
+                            onPick = { picked ->
+                                draft.type = picked
+                                typeOpen = false
+                            },
                         )
+                    }
+                }
+            }
+
+            // Os botões da página, na ordem da página: 18dp depois do cabeçalho.
+            if (songs.isNotEmpty()) {
+                item(key = "info-controls") {
+                    Spacer(Modifier.height(18.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .alpha(INERT_ALPHA)
+                            .clearAndSetSemantics { },
+                    ) {
+                        AlbumActionRow(
+                            palette = palette,
+                            title = page.title,
+                            resetKey = page.browseId,
+                            savedToLibrary = page.library?.saved == true,
+                            libraryEnabled = page.library != null,
+                            downloadState = if (downloaded) {
+                                DOWNLOAD_STATE_DOWNLOADED
+                            } else {
+                                DOWNLOAD_STATE_DOWNLOAD
+                            },
+                            downloadProgress = null,
+                            shuffleActive = false,
+                            isPlaying = false,
+                            inert = true,
+                        )
+                    }
+                }
+            }
+
+            // A descrição DEPOIS dos botões, como na página.
+            item(key = "info-description") {
+                AlbumDescriptionBlock(
+                    text = draft.description,
+                    palette = palette,
+                    onEdit = { sheet = InfoSheetKind.DESCRIPTION },
+                )
+            }
+
+            itemsIndexed(songs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
+                AlbumTrackRow(
+                    song = song,
+                    numbered = true,
+                    credit = draft.originalArtist,
+                    releaseCover = page.thumbnailUrl,
+                    palette = palette,
+                    trackNumber = song.trackNumber ?: (index + 1),
+                    downloadedTint = palette.onBackground,
+                    liked = likeOverrides[song.videoId] == LikeStatus.LIKE,
+                    isCurrent = isCurrentRow(song),
+                    isPlaying = isCurrentRow(song) && isPlaying,
+                    localRow = LocalTrackRows.row(song.videoId) != null,
+                    missing = song.videoId in missingLocal,
+                    modifier = Modifier
+                        .alpha(INERT_ALPHA)
+                        .clearAndSetSemantics { },
+                    inert = true,
+                )
+                if (index < songs.lastIndex) AlbumRowDivider(palette)
+            }
+
+            if (songs.isNotEmpty()) {
+                item(key = "album-tracklist-end") {
+                    AlbumTracklistEnd(palette)
+                }
+            }
+
+            item(key = "info-foot") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (draft.hasSavedEdit) {
+                        TextButton(onClick = onRestore) {
+                            Text(
+                                text = stringResource(R.string.metadata_restore),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
@@ -440,272 +546,64 @@ fun AlbumInfoScreen(
     }
 }
 
-// O CABEÇALHO -------------------------------------------------------------------
-
-@Composable
-private fun InfoHeader(
-    page: DetailPage,
-    songs: List<Song>,
-    draft: AlbumInfoDraft,
-    palette: ArtworkPalette,
-    cover: String?,
-    typeOpen: Boolean,
-    editingYear: Boolean,
-    onCover: () -> Unit,
-    onTitle: () -> Unit,
-    onArtist: () -> Unit,
-    onType: () -> Unit,
-    onPickType: (String) -> Unit,
-    onYear: () -> Unit,
-    onYearDone: () -> Unit,
-    onExplicit: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // A capa, nas medidas da página: margem do texto, quadrada, canto de 10dp,
-        // fundo da página atrás. Sem sombra, como na página.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = ABOUT_GUTTER)
-                .aspectRatio(1f)
-                .clip(SLEEVE_SHAPE)
-                .background(palette.elevated)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onCover,
-                ),
-        ) {
-            if (cover != null) {
-                AsyncImage(
-                    model = cover?.artworkAt(HEADER_ART_PX),
-                    contentDescription = stringResource(R.string.metadata_cover),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-        }
-        Spacer(Modifier.height(GAP_CAPA_TITULO))
-        InfoTitle(
-            title = draft.title.ifBlank { draft.originalTitle },
-            palette = palette,
-            onClick = onTitle,
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(y = 8.dp)
-                .padding(horizontal = ABOUT_GUTTER),
-        ) {
-            InfoCredit(
-                artist = draft.artist.ifBlank { draft.originalArtist },
-                palette = palette,
-                onClick = onArtist,
-            )
-            Spacer(Modifier.height(6.dp))
-            InfoMetaLine(
-                draft = draft,
-                palette = palette,
-                trackCount = songs.size,
-                playtime = songs.playtime(),
-                onType = onType,
-                onYear = onYear,
-                onYearDone = onYearDone,
-                editingYear = editingYear,
-                onExplicit = onExplicit,
-            )
-            if (typeOpen) {
-                InfoTypeList(
-                    current = draft.type,
-                    palette = palette,
-                    onPick = onPickType,
-                )
-            }
-        }
-    }
-}
-
 /**
- * O título com o medidor da página de álbum: o maior tamanho em que o nome fecha em
- * no máximo duas linhas, com a última passando de metade da largura.
+ * "Tipo · ano · 6 Faixas · 12 min", na ordem e nos textos da página, com o
+ * toque de quem se edita. O número de faixas e a duração são o que as faixas
+ * dizem, e não se tocam.
  */
 @Composable
-private fun InfoTitle(title: String, palette: ArtworkPalette, onClick: () -> Unit) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER),
-    ) {
-        val textMeasurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val availableWidthPx = with(density) { maxWidth.roundToPx() }
-        val titleStyle = MaterialTheme.typography.headlineMedium.copy(
-            fontWeight = FontWeight.ExtraBold,
-            lineBreak = LineBreak.Heading,
-        )
-        val size = remember(title, availableWidthPx, density, titleStyle) {
-            val minimumSp = 16f
-            val maximumSp = 36f
-            fun breaksWell(sizeSp: Float): Boolean {
-                val result = textMeasurer.measure(
-                    text = title,
-                    style = titleStyle.copy(fontSize = sizeSp.sp),
-                    overflow = TextOverflow.Clip,
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = availableWidthPx),
-                )
-                if (result.lineCount > 2) return false
-                if (result.lineCount == 1) return true
-                val used = result.getLineRight(result.lineCount - 1)
-                return used >= availableWidthPx * 0.55f
-            }
-            var candidate = maximumSp
-            while (candidate >= minimumSp) {
-                if (breaksWell(candidate)) break
-                candidate -= 1f
-            }
-            candidate.coerceAtLeast(minimumSp).sp
-        }
-        Text(
-            text = title,
-            style = titleStyle.copy(fontSize = size),
-            color = palette.onBackground,
-            modifier = Modifier
-                .fillMaxWidth()
-                .infoField(onClick)
-                .alpha(fieldReveal(0)),
-        )
-    }
-}
-
-@Composable
-private fun InfoCredit(
-    artist: String,
-    palette: ArtworkPalette,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = artist,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.onBackgroundVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .infoField(onClick)
-                .alpha(fieldReveal(1)),
-        )
-    }
-}
-
-/**
- * "E  EP · 2023 · 6 Faixas · 12 min".
- *
- * As duas espaços em volta do ponto da página viraram 7dp aqui, porque a linha é
- * feita de pedaços tocáveis; o desenho é o mesmo. Os pontos, o número de faixas e a
- * duração ficam a 55%: o que está cheio se edita, o que está apagado não. O E
- * desligado fica no lugar, apagado — senão não haveria o que tocar para ligar.
- */
-@Composable
-private fun InfoMetaLine(
+private fun infoMetaSegments(
     draft: AlbumInfoDraft,
-    palette: ArtworkPalette,
     trackCount: Int,
     playtime: String?,
     onType: () -> Unit,
     onYear: () -> Unit,
-    onYearDone: () -> Unit,
-    editingYear: Boolean,
-    onExplicit: () -> Unit,
-) {
-    val metaStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
+    yearField: (@Composable () -> Unit)?,
+): List<AlbumMetaSegment> {
+    val segments = mutableListOf<AlbumMetaSegment>()
+    segments += AlbumMetaSegment(
+        text = releaseTypeLabel(draft.type) ?: stringResource(R.string.release_type_album),
+        onTap = onType,
     )
-    val dim = palette.onBackgroundVariant.copy(alpha = FIELD_DIM_ALPHA)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .alpha(if (draft.explicit) fieldReveal(4) else FIELD_DIM_ALPHA)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onExplicit,
-                )
-                .padding(horizontal = 4.dp, vertical = 5.dp),
-        ) {
-            ExplicitBadge(
-                color = if (draft.explicit) {
-                    palette.onBackgroundVariant
-                } else {
-                    palette.onBackgroundVariant.copy(alpha = FIELD_DIM_ALPHA)
-                },
-            )
-        }
-        Spacer(Modifier.width(2.dp))
-
-        Text(
-            text = releaseTypeLabel(draft.type) ?: stringResource(R.string.release_type_album),
-            style = metaStyle,
-            color = palette.onBackgroundVariant,
-            modifier = Modifier.infoField(onType).alpha(fieldReveal(2)),
-        )
-
-        if (draft.shownYear.isNotEmpty()) {
-            InfoDot(metaStyle, dim)
-            if (editingYear) {
-                val yearFocus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { yearFocus.requestFocus() }
-                BasicTextField(
-                    value = draft.year,
-                    onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
-                    singleLine = true,
-                    textStyle = metaStyle.copy(color = palette.onBackgroundVariant),
-                    cursorBrush = SolidColor(palette.accent),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onYearDone() }),
-                    modifier = Modifier
-                        .width(46.dp)
-                        .focusRequester(yearFocus),
-                )
-            } else {
-                Text(
-                    text = draft.shownYear,
-                    style = metaStyle,
-                    color = palette.onBackgroundVariant,
-                    modifier = Modifier.infoField(onYear).alpha(fieldReveal(3)),
-                )
-            }
-        }
-
-        if (trackCount > 0) {
-            InfoDot(metaStyle, dim)
-            Text(
-                text = pluralStringResource(R.plurals.track_count_plural, trackCount, trackCount)
-                    .capitalizeWords(),
-                style = metaStyle,
-                color = dim,
-            )
-        }
-        if (!playtime.isNullOrEmpty()) {
-            InfoDot(metaStyle, dim)
-            Text(text = playtime, style = metaStyle, color = dim)
-        }
+    if (draft.shownYear.isNotEmpty()) {
+        segments += AlbumMetaSegment(text = draft.shownYear, onTap = onYear, content = yearField)
     }
+    if (trackCount > 0) {
+        segments += AlbumMetaSegment(
+            text = pluralStringResource(R.plurals.track_count_plural, trackCount, trackCount)
+                .capitalizeWords(),
+        )
+    }
+    if (!playtime.isNullOrEmpty()) {
+        segments += AlbumMetaSegment(text = playtime)
+    }
+    return segments
 }
 
+/** O ano aberto no lugar do texto, com o mesmo tipo e a mesma cor da linha. */
 @Composable
-private fun InfoDot(style: TextStyle, color: Color) {
-    Spacer(Modifier.width(7.dp))
-    Text(text = "·", style = style.copy(fontWeight = FontWeight.Black), color = color)
-    Spacer(Modifier.width(7.dp))
+private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone: () -> Unit) {
+    val yearFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { yearFocus.requestFocus() }
+    BasicTextField(
+        value = draft.year,
+        onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onBackgroundVariant,
+        ),
+        cursorBrush = SolidColor(palette.accent),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier
+            .width(46.dp)
+            .focusRequester(yearFocus),
+    )
 }
 
 /** A lista do tipo de mídia, aberta ali embaixo da linha, com o check no atual. */
@@ -744,97 +642,6 @@ private fun InfoTypeList(
             }
         }
     }
-}
-
-// A DESCRIÇÃO -------------------------------------------------------------------
-
-@Composable
-private fun InfoDescription(text: String, palette: ArtworkPalette, onEdit: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 0.5.dp,
-            color = palette.divider,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .infoField(onEdit)
-                .alpha(fieldReveal(5))
-                .padding(horizontal = ABOUT_GUTTER)
-                .padding(top = 8.dp, bottom = 8.dp),
-        ) {
-            Text(
-                text = text.ifBlank { stringResource(R.string.album_info_add_description) },
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.onBackgroundVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 0.5.dp,
-            color = palette.divider,
-        )
-    }
-}
-
-// O QUE NÃO É CAMPO: OS CONTROLES E A TRACKLIST, APAGADOS -------------------------
-
-/**
- * A fileira de controles da página, desenhada e não respondida.
- *
- * Ícones puros, sem clickable nenhum: não são botões desabilitados, são desenho. O
- * alpha é o mesmo 0.38 que a página usa num controle que não pode ser tocado; a
- * tracklist logo abaixo leva o mesmo.
- */
-@Composable
-private fun InfoInertControls(palette: ArtworkPalette, saved: Boolean) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(INERT_ALPHA)
-            .clearAndSetSemantics { }
-            .padding(horizontal = ABOUT_GUTTER),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
-            contentDescription = null,
-            tint = palette.onBackground,
-            modifier = Modifier.offset(x = (-7).dp).size(44.dp).padding(10.dp),
-        )
-        Icon(
-            imageVector = SfIcons.Download,
-            contentDescription = null,
-            tint = palette.onBackground,
-            modifier = Modifier.offset(x = (-7).dp).size(44.dp).padding(10.dp),
-        )
-        Icon(
-            imageVector = BitChordIcons.Shuffle,
-            contentDescription = null,
-            tint = palette.onBackground,
-            modifier = Modifier.offset(x = (-7).dp).size(44.dp).padding(10.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(palette.onBackground),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = BitChordIcons.Play,
-                contentDescription = null,
-                tint = palette.background,
-                modifier = Modifier.size(34.dp),
-            )
-        }
-    }
-    Spacer(Modifier.height(10.dp))
 }
 
 // AS FOLHAS ---------------------------------------------------------------------
@@ -1014,28 +821,15 @@ fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
     }
 }
 
-// O REALCE ----------------------------------------------------------------------
+// O CAMPO NO TOQUE ---------------------------------------------------------------
 
 /**
- * A entrada de um campo: uma passagem de 0.55 para o valor cheio ao abrir a página,
- * com 40ms entre um campo e o seguinte. É a única animação da página, e é o que diz
- * uma vez, sem enfeite nenhum, quais peças respondem ao toque.
+ * O campo no toque: sem ripple, e caindo para 0.60 enquanto o dedo está nele.
+ * É a única resposta de toque da página de informações, e é `internal` porque
+ * o cabeçalho da página de álbum (outro arquivo) chama esta função.
  */
 @Composable
-private fun fieldReveal(index: Int): Float {
-    var lit by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { lit = true }
-    val value by animateFloatAsState(
-        targetValue = if (lit) 1f else FIELD_DIM_ALPHA,
-        animationSpec = tween(durationMillis = 180, delayMillis = index * 40),
-        label = "infoFieldReveal$index",
-    )
-    return value
-}
-
-/** O campo no toque: sem ripple, e caindo para 0.60 enquanto o dedo está nele. */
-@Composable
-private fun Modifier.infoField(onClick: () -> Unit): Modifier {
+internal fun Modifier.infoField(onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     return this
@@ -1047,9 +841,3 @@ private fun Modifier.infoField(onClick: () -> Unit): Modifier {
         )
         .alpha(if (pressed) 0.60f else 1f)
 }
-
-/** "10 faixas" → "10 Faixas", como a página desenha. */
-private fun String.capitalizeWords(): String =
-    split(' ').joinToString(" ") { word ->
-        word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
-    }

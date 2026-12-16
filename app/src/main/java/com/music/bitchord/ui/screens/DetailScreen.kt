@@ -222,6 +222,7 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -1106,33 +1107,20 @@ fun DetailScreen(
                         } else {
                             isCurrent
                         }
-                        val rowSong = if (numbered) {
-                            val trackArtist = song.artist.trim()
-                            val releaseArtist = credit.trim()
-                            song.copy(
-                                artist = trackArtist.takeUnless {
-                                    it.isBlank() ||
-                                        it.equals("Unknown artist", ignoreCase = true) ||
-                                        (releaseArtist.isNotBlank() &&
-                                            it.equals(releaseArtist, ignoreCase = true))
-                                }.orEmpty(),
-                            )
-                        } else {
-                            song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
-                        }
-                        SongRow(
-                            song = rowSong,
-                            compactAlbumTracklist = numbered,
-                            artistMetadataChrome = numbered && palette.onBackground == Color.White,
-                            trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
-                            trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
-                            trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
-                            reserveAlbumTrackStarSpace = numbered,
-                            trackLiked = likeOverrides[song.videoId] == LikeStatus.LIKE,
-                            // Só na tracklist do álbum o nome do artista no
-                            // subtítulo abre o artista; nas outras páginas
-                            // takeIf devolve null e a linha é a de hoje.
-                            onArtistClick = onArtistClick.takeIf { numbered },
+                        AlbumTrackRow(
+                            song = song,
+                            numbered = numbered,
+                            credit = credit,
+                            releaseCover = page.thumbnailUrl,
+                            palette = palette,
+                            trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
+                            downloadedTint = downloadedTint,
+                            liked = likeOverrides[song.videoId] == LikeStatus.LIKE,
+                            isCurrent = current,
+                            isPlaying = current && isPlaying,
+                            localRow = localRow != null,
+                            missing = missing,
+                            onArtistClick = onArtistClick,
                             onClick = {
                                 onSongClick(queue, position)
                             },
@@ -1144,46 +1132,15 @@ fun DetailScreen(
                                 }
                                 onSongLongPress(song)
                             },
-                            onSwipeToQueue = { onSongSwipe(song) },
-                            // Só na tracklist de álbum: o mais cresce com o
-                            // arrasto e veste o azul da aba, como no Apple Music.
-                            queueSwipeGrows = numbered,
-                            queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
-                            rowBackground = Color.Transparent,
-                            // The track's place on the release, not its place in
-                            // what the filter — or a sort — left standing.
-                            trackNumber = originalTrackNumbers[song.videoId].takeIf { numbered },
-                            subtitleColor = palette.onBackgroundVariant,
-                            downloadedTint = downloadedTint,
-                            showDownloadedMarkAfterTitle = numbered,
-                            downloadedMarkIcon = SfIcons.DownloadFill,
-                            titleMarkIcon = if (localRow != null) SfIcons.Phone else null,
-                            trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
-                            isCurrent = current,
-                            isPlaying = current && isPlaying,
-                            activeTint = palette.accent,
-                            trackTitleColor = palette.onBackground.takeIf { numbered },
-                            alignAlbumTrackTrailing = numbered,
-                            searchPlayingStyle = true,
+                            onSwipe = { onSongSwipe(song) },
                         )
                         if (position < matches.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(
-                                    start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
-                                    end = if (numbered) ABOUT_GUTTER else 0.dp,
-                                ),
-                                thickness = if (numbered) 1.dp else 0.5.dp,
-                                color = palette.divider,
-                            )
+                            AlbumRowDivider(palette, numbered)
                         }
                     }
                     if (numbered && matches.isNotEmpty()) {
                         item(key = "album-tracklist-end") {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-                                thickness = 1.dp,
-                                color = palette.divider,
-                            )
+                            AlbumTracklistEnd(palette)
                         }
                     }
                 }
@@ -1319,17 +1276,27 @@ fun DetailScreen(
 }
 }
 }
+/**
+ * O cabeçalho da página de álbum: o espaço da capa, o título, o crédito e a
+ * linha de informações.
+ *
+ * A página de informações chama esta mesma função com [editing] preenchido: os
+ * mesmos dp, os mesmos estilos, os mesmos textos; cada campo ganha um toque e
+ * nada mais muda. Sem [editing] (a página), o desenho é exatamente o de antes.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NovoCabecalhoAlbum(
+internal fun AlbumHeaderBlock(
     page: DetailPage,
     credit: String,
     artist: Song?,
-    onArtistClick: ((String, String) -> Unit)?,
-    meta: String = "",
-    isExplicit: Boolean = false,
+    artistChoices: List<ArtistRef>,
+    metaSegments: List<AlbumMetaSegment>,
+    isExplicit: Boolean,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
+    onArtistClick: ((String, String) -> Unit)? = null,
+    editing: AlbumHeaderEditing? = null,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1370,9 +1337,9 @@ private fun NovoCabecalhoAlbum(
                 ?.let { artistPhotoUrl = it }
         }
     }
-    val artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() }
-    val artistClick = onArtistClick
-    val usaTextoBranco = textColor == Color.White
+    // Na cópia o toque no nome é o campo do artista, não abrir o artista.
+    val artistClick = if (editing != null) null else onArtistClick
+    val title = editing?.title ?: page.title
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -1389,7 +1356,31 @@ private fun NovoCabecalhoAlbum(
             val inicioDoTitulo = fimDaCapa + GAP_CAPA_TITULO
 
             Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(inicioDoTitulo))
+                // O espaço da capa. Na página é só espaço: a capa é a camada
+                // desenhada atrás da lista. Na cópia, o toque cai exatamente
+                // sobre o quadrado dela, para trocar a foto.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(inicioDoTitulo),
+                ) {
+                    if (editing != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = ABOUT_GUTTER)
+                                .padding(bottom = GAP_CAPA_TITULO)
+                                .aspectRatio(1f)
+                                .clip(SLEEVE_SHAPE)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = editing.onCover,
+                                ),
+                        )
+                    }
+                }
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1405,7 +1396,7 @@ private fun NovoCabecalhoAlbum(
                 )
 
                 val titleFontSize = remember(
-                    page.title,
+                    title,
                     availableWidthPx,
                     density,
                     titleStyle,
@@ -1419,7 +1410,7 @@ private fun NovoCabecalhoAlbum(
                     // título curto fica no maior tamanho.
                     fun breaksWell(sizeSp: Float): Boolean {
                         val result = textMeasurer.measure(
-                            text = page.title,
+                            text = title,
                             style = titleStyle.copy(fontSize = sizeSp.sp),
                             overflow = TextOverflow.Clip,
                             softWrap = true,
@@ -1440,10 +1431,18 @@ private fun NovoCabecalhoAlbum(
                 }
 
                 Text(
-                    text = page.title,
+                    text = title,
                     style = titleStyle.copy(fontSize = titleFontSize),
                     color = textColor,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (editing != null) {
+                                Modifier.infoField(editing.onTitle)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
 }
@@ -1518,7 +1517,15 @@ Column {
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = secondaryTextColor,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (editing != null) {
+                                        Modifier.infoField(editing.onArtist)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                     } else {
                         FlowRow(
@@ -1541,16 +1548,16 @@ Column {
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = secondaryTextColor,
-                                        modifier = if (
-                                            browseId != null && artistClick != null
-                                        ) {
-                                            Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .clickable {
-                                                    artistClick(browseId, choice.name)
-                                                }
-                                        } else {
-                                            Modifier
+                                        modifier = when {
+                                            editing != null ->
+                                                Modifier.infoField(editing.onArtist)
+                                            browseId != null && artistClick != null ->
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable {
+                                                        artistClick(browseId, choice.name)
+                                                    }
+                                            else -> Modifier
                                         },
                                     )
 
@@ -1570,36 +1577,13 @@ Column {
 
                 Spacer(Modifier.height(6.dp))
 
-                val partesMeta = meta.split(" · ").toMutableList()
-
-                val metaText = buildAnnotatedString {
-                    partesMeta.forEachIndexed { index, parte ->
-                        if (index > 0) {
-                            append("  ")
-                            withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
-                                append("·")
-                            }
-                            append("  ")
-                        }
-                        append(parte)
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isExplicit && meta.isNotBlank()) {
-                        ExplicitBadge(
-                            color = if (usaTextoBranco) Color.White.copy(alpha = 0.55f) else secondaryTextColor,
-                            modifier = if (usaTextoBranco) Modifier.additiveChrome(enabled = true) else Modifier,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(
-                        text = metaText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = secondaryTextColor,
-                    )
-                }
+                AlbumMetaLine(
+                    segments = metaSegments,
+                    explicit = isExplicit,
+                    textColor = textColor,
+                    secondaryTextColor = secondaryTextColor,
+                    onExplicit = editing?.onExplicit,
+                )
             }
         }
     }
@@ -1701,17 +1685,18 @@ private fun ReleaseHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (page.type == BrowseType.ALBUM) {
-            NovoCabecalhoAlbum(
+            AlbumHeaderBlock(
                 page = page,
                 credit = credit,
                 artist = artist,
-                onArtistClick = onArtistClick,
-                meta = meta,
+                artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() },
+                metaSegments = albumMetaSegments(meta),
                 // O campo do álbum, quando ele mexeu, vence o que as faixas dizem.
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit
                     ?: songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
+                onArtistClick = onArtistClick,
             )
 } else {
         if (bleed) {
@@ -1884,7 +1869,36 @@ private fun ReleaseHeader(
             // is willing to take the write — see [onToggleLibrary].
             val library = page.library?.takeIf { onToggleLibrary != null }
             Spacer(Modifier.height(18.dp))
-            Row(
+            // A fileira do álbum, na função que a página de informações também
+            // chama. As outras páginas seguem com a fileira de sempre.
+            if (page.type == BrowseType.ALBUM && !page.browseId.startsWith("local:")) {
+                AlbumActionRow(
+                    palette = palette,
+                    title = page.title,
+                    resetKey = page.browseId,
+                    savedToLibrary = library?.saved == true,
+                    libraryEnabled = library != null,
+                    downloadState = when {
+                        // Until the track list lands, "downloaded" cannot be
+                        // computed (it is a check over those very tracks):
+                        // empty until known.
+                        page.songs is UiState.Loading && !albumDownloadInProgress ->
+                            DOWNLOAD_STATE_LOADING
+                        albumDownloadInProgress -> DOWNLOAD_STATE_PROGRESS
+                        albumDownloaded -> DOWNLOAD_STATE_DOWNLOADED
+                        else -> DOWNLOAD_STATE_DOWNLOAD
+                    },
+                    downloadProgress = albumDownloadProgress,
+                    shuffleActive = isShuffleActive,
+                    isPlaying = isPlaying,
+                    onToggleLibrary = onToggleLibrary,
+                    onDownload = onDownloadAlbum,
+                    onCancelDownload = onCancelAlbumDownload,
+                    onRemoveDownload = onRemoveAlbumDownload,
+                    onShuffle = onShuffle,
+                    onPlay = onPlay,
+                )
+            } else Row(
                 modifier = Modifier
                     .then(
                         if (
@@ -1951,153 +1965,6 @@ private fun ReleaseHeader(
                 contentColor = if (page.type == BrowseType.ALBUM) palette.onBackground else localAlbumAccent,
             )
         }
-        return@Row
-    }
-    if (page.type == BrowseType.ALBUM) {
-        val libraryHaptics = rememberHaptics()
-        val savedToLibrary = library?.saved == true
-        // Library and download are two buttons, each with its own glyph,
-        // never one slot cycling meanings: the star is always the library
-        // toggle (outline → filled), and the download button is born beside
-        // it once the album is saved — arrow in a circle → stop in a circle
-        // while it downloads → the same arrow filled once downloaded. A
-        // single button that turned + into an arrow into a check made
-        // "saved" and "downloaded" indistinguishable.
-        val libraryActionLabel = stringResource(
-            if (savedToLibrary) R.string.remove_from_library else R.string.add_to_library,
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = (-7).dp)
-                .size(44.dp)
-                .alpha(if (library != null) 1f else DISABLED_ACTION_ALPHA)
-                .clip(CircleShape)
-                .clickable(
-                    enabled = library != null,
-                    onClickLabel = libraryActionLabel,
-                    interactionSource = remember {
-                        androidx.compose.foundation.interaction.MutableInteractionSource()
-                    },
-                    indication = null,
-                ) {
-                    libraryHaptics.play(if (savedToLibrary) Haptic.ToggleOff else Haptic.ToggleOn)
-                    onToggleLibrary?.invoke()
-                }
-                .semantics { contentDescription = libraryActionLabel },
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(
-                targetState = savedToLibrary,
-                transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                },
-                label = "albumLibraryStar",
-            ) { saved ->
-                Icon(
-                    imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
-                    contentDescription = null,
-                    tint = palette.onBackground,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        }
-
-
-        val downloadAction = rememberDownloadAction(
-            state = when {
-                // Until the track list lands, "downloaded" cannot be computed
-                // (it is a check over those very tracks): empty until known.
-                page.songs is UiState.Loading && !albumDownloadInProgress ->
-                    DOWNLOAD_STATE_LOADING
-                albumDownloadInProgress -> DOWNLOAD_STATE_PROGRESS
-                albumDownloaded -> DOWNLOAD_STATE_DOWNLOADED
-                else -> DOWNLOAD_STATE_DOWNLOAD
-            },
-            title = page.title,
-            downloadLabel = stringResource(R.string.download_all),
-            // Another album is another download: a trash armed on this one has
-            // nothing to delete on the next.
-            resetKey = page.browseId,
-            onDownload = onDownloadAlbum,
-            onCancel = onCancelAlbumDownload,
-            onRemove = onRemoveAlbumDownload,
-        )
-        AnimatedVisibility(
-            // The downloaded state is part of what makes the button exist: an
-            // album off the library whose files are on disk has to be able to
-            // take them off, and until now its button simply vanished.
-            visible = savedToLibrary ||
-                albumDownloadInProgress ||
-                downloadAction.state == DOWNLOAD_STATE_DOWNLOADED,
-            enter = expandHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                expandFrom = Alignment.Start,
-            ) + fadeIn(tween(180)) + scaleIn(
-                initialScale = 0.6f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
-            ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .offset(x = (-7).dp)
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = downloadAction.enabled,
-                        onClickLabel = downloadAction.label,
-                        interactionSource = remember {
-                            androidx.compose.foundation.interaction.MutableInteractionSource()
-                        },
-                        indication = null,
-                        onClick = downloadAction.onClick,
-                    )
-                    .semantics { contentDescription = downloadAction.description },
-                contentAlignment = Alignment.Center,
-            ) {
-                DownloadGlyph(
-                    action = downloadAction,
-                    tint = palette.onBackground,
-                    activeTint = palette.onBackground,
-                    size = 24.dp,
-                    progressFraction = albumDownloadProgress,
-                )
-            }
-        }
-
-        val haptics = rememberHaptics()
-        Box(
-            modifier = Modifier
-                .offset(x = (-7).dp)
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable {
-                    haptics.play(Haptic.Resume)
-                    onShuffle()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = BitChordIcons.Shuffle,
-                contentDescription = stringResource(R.string.shuffle),
-                tint = palette.onBackground,
-                modifier = Modifier
-                    .size(24.dp)
-                    .alpha(if (isShuffleActive) 1f else 0.55f),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        PlayCircle(
-            onClick = onPlay,
-            isPlaying = isPlaying,
-            size = 56.dp,
-            iconScale = 0.60f,
-            pauseScale = 1.20f,
-            playScale = 1.10f,
-            containerColor = palette.onBackground,
-            pressInk = true,
-            pressSqueeze = 1f,
-        )
         return@Row
     }
     CircleIconButton(
@@ -2168,24 +2035,8 @@ private fun ReleaseHeader(
                 page.description
             }
 
-            if (page.type == BrowseType.ALBUM && !visibleDescription.isNullOrBlank()) {
-                Spacer(Modifier.height(16.dp))
-                AboutSection(
-                    title = stringResource(R.string.about_album),
-                    text = visibleDescription,
-                    palette = palette,
-                    horizontalPadding = ABOUT_GUTTER,
-                    showTitle = false,
-                    descriptionFontWeight = FontWeight.Bold,
-                    moreFontWeight = FontWeight.Bold,
-                )
-            } else if (page.type == BrowseType.ALBUM) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-                    thickness = 1.dp,
-                    color = palette.divider,
-                )
+            if (page.type == BrowseType.ALBUM) {
+                AlbumDescriptionBlock(text = visibleDescription, palette = palette)
             }
     }
 }
@@ -2593,7 +2444,7 @@ private fun PageBackground(
 }
 
 @Composable
-private fun AlbumArtworkBackground(
+internal fun AlbumArtworkBackground(
     page: DetailPage,
     palette: ArtworkPalette,
     canvas: CanvasArtwork?,
@@ -2602,6 +2453,11 @@ private fun AlbumArtworkBackground(
     onCanvasPlaybackFailed: (String) -> Unit,
     artHeight: Dp,
     listState: LazyListState,
+    /**
+     * A foto a desenhar, quando ela não é a do YouTube: a capa escolhida na
+     * página de informações. Null usa page.thumbnailUrl, como hoje.
+     */
+    coverUrl: String? = null,
     /** O puxão da mola, em px, para a capa descer junto com o texto. */
     pullOffset: () -> Float = { 0f },
     modifier: Modifier = Modifier,
@@ -2616,13 +2472,14 @@ private fun AlbumArtworkBackground(
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
+    val cover = coverUrl ?: page.thumbnailUrl
 
     // A capa do card que foi tocado, tirada do cache de memória do Coil no
     // próprio quadro em que a página entra: nada é pedido e nada é decodificado,
     // e não há crossfade nenhum no meio, então a capa já está aqui no primeiro
     // quadro em que esta página existe. Ver o arquivo #56.
     val coverContext = LocalPlatformContext.current
-    val cardCopy = page.thumbnailUrl.artworkAt(CARD_ART_PX)
+    val cardCopy = if (coverUrl == null) cover.artworkAt(CARD_ART_PX) else null
     val instantCover = remember(cardCopy) {
         cardCopy?.let { url ->
             SingletonImageLoader.get(coverContext)
@@ -2672,7 +2529,7 @@ private fun AlbumArtworkBackground(
                         // despejou): a mesma cópia do card, mas vinda do disco,
                         // e cortando em vez de aparecer em 200 ms.
                         cardCopy
-                            ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
+                            ?.takeIf { it != cover.artworkAt(HEADER_ART_PX) }
                             ?.let { fallback ->
                                 AsyncImage(
                                     model = ImageRequest.Builder(coverContext)
@@ -2689,7 +2546,7 @@ private fun AlbumArtworkBackground(
                     // igual no mesmo lugar: a troca não muda nada na tela.
                     AsyncImage(
                         model = ImageRequest.Builder(coverContext)
-                            .data(page.thumbnailUrl.artworkAt(HEADER_ART_PX))
+                            .data(cover.artworkAt(HEADER_ART_PX))
                             .crossfade(false)
                             .build(),
                         contentDescription = page.title,
@@ -2702,7 +2559,7 @@ private fun AlbumArtworkBackground(
                 }
             } else {
                 AsyncImage(
-                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    model = cover.artworkAt(HEADER_ART_PX),
                     contentDescription = page.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -2931,6 +2788,8 @@ private fun PlayCircle(
     pressInk: Boolean = false,
     /** O aperto do botão. 1f desliga: quem responde ao toque é a tinta. */
     pressSqueeze: Float = 0.92f,
+    /** Desligado, o círculo é desenho: sem tinta, sem gelatina, sem toque. */
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
@@ -3001,21 +2860,27 @@ private fun PlayCircle(
             .size(size)
             .clip(CircleShape)
             // Só olha o dedo para a gelatina: o toque segue inteiro para o clickable.
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull() ?: continue
-                        if (change.pressed && !change.previousPressed) {
-                            jellyOrigin = change.position
-                            jellyDrag = Offset.Zero
-                        } else if (change.pressed) {
-                            jellyDrag = change.position - jellyOrigin
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull() ?: continue
+                                if (change.pressed && !change.previousPressed) {
+                                    jellyOrigin = change.position
+                                    jellyDrag = Offset.Zero
+                                } else if (change.pressed) {
+                                    jellyDrag = change.position - jellyOrigin
+                                }
+                            }
                         }
                     }
-                }
-            }
-            .clickable(interactionSource = interaction, indication = null) {
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(enabled = enabled, interactionSource = interaction, indication = null) {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
             }
@@ -3342,14 +3207,20 @@ private fun AboutSignature(
 }
 
 @Composable
-private fun AlbumEditorialDescription(
+internal fun AlbumEditorialDescription(
     text: String,
     palette: ArtworkPalette,
     horizontalPadding: Dp,
     descriptionFontWeight: FontWeight?,
     moreFontWeight: FontWeight?,
+    /** Com toque, o texto abre a edição em vez de abrir e recolher. */
+    editable: (() -> Unit)? = null,
 ) {
     var expanded by remember(text) { mutableStateOf(false) }
+    // O mesmo gesto de sempre, só que entregue a quem edita quando há edição.
+    fun toggle() {
+        if (editable != null) editable.invoke() else expanded = !expanded
+    }
     var clipped by remember(text) { mutableStateOf(false) }
     // The credit rides at the end of the last paragraph in the raw text;
     // lift it out so the expanded footer can set it on the same line as
@@ -3384,7 +3255,7 @@ private fun AlbumEditorialDescription(
                         .padding(
                             bottom = if (index < paragraphs.lastIndex) 16.dp else 0.dp,
                         )
-                        .clickable { expanded = false },
+                        .clickable { toggle() },
                 )
             }
         } else {
@@ -3397,7 +3268,7 @@ private fun AlbumEditorialDescription(
                 modifier = Modifier
                     .fillMaxWidth()
                     .let { modifier ->
-                        if (clipped) modifier.clickable { expanded = true } else modifier
+                        if (clipped || editable != null) modifier.clickable { toggle() } else modifier
                     },
             ) {
                 Text(
@@ -3445,7 +3316,7 @@ private fun AlbumEditorialDescription(
                                     drawContent()
                                 }
                                 .padding(start = 12.dp)
-                                .clickable { expanded = true },
+                                .clickable { toggle() },
                         )
                     }
                 }
@@ -3504,7 +3375,7 @@ private fun AlbumEditorialDescription(
 }
 
 @Composable
-private fun AboutSection(
+internal fun AboutSection(
     title: String,
     text: String?,
     palette: ArtworkPalette,
@@ -3512,6 +3383,11 @@ private fun AboutSection(
     showTitle: Boolean = true,
     descriptionFontWeight: FontWeight? = null,
     moreFontWeight: FontWeight? = null,
+    /**
+     * O toque que edita o texto, no lugar do abrir e recolher. Null na página;
+     * a página de informações passa o dela.
+     */
+    editable: (() -> Unit)? = null,
     /** Drawn under the text. */
     stats: (@Composable () -> Unit)? = null,
     /** Drawn last, under the stats. */
@@ -3544,6 +3420,7 @@ private fun AboutSection(
                     horizontalPadding = horizontalPadding,
                     descriptionFontWeight = descriptionFontWeight,
                     moreFontWeight = moreFontWeight,
+                    editable = editable,
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = horizontalPadding),
@@ -4294,5 +4171,448 @@ internal fun List<Song>.playtime(): String? {
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
     }
+}
+
+// AS PEÇAS DA PÁGINA DO ÁLBUM, COMPARTILHADAS COM A PÁGINA DE INFORMAÇÕES ---------
+
+/**
+ * O que a página de informações acrescenta ao cabeçalho da página de álbum: o
+ * título do rascunho e o toque de cada campo. A página passa null e não sabe
+ * que isto existe.
+ */
+internal class AlbumHeaderEditing(
+    /** O título como está no rascunho. */
+    val title: String,
+    val onTitle: () -> Unit,
+    val onArtist: () -> Unit,
+    val onCover: () -> Unit,
+    val onExplicit: () -> Unit,
+)
+
+/**
+ * Um pedaço da linha de informações. Sem toque e sem campo, é o texto de hoje;
+ * com toque, é o campo; com campo, é o ano aberto no lugar do texto.
+ */
+internal class AlbumMetaSegment(
+    val text: String = "",
+    val onTap: (() -> Unit)? = null,
+    val content: (@Composable () -> Unit)? = null,
+)
+
+/** "Tipo · ano · faixas · duração" do headerLines, em pedaços. */
+internal fun albumMetaSegments(meta: String): List<AlbumMetaSegment> =
+    if (meta.isBlank()) {
+        // Vazio é vazio: um pedaço de texto em branco faria o E aparecer
+        // sozinho numa página que hoje o esconde quando não há linha.
+        emptyList()
+    } else {
+        meta.split(" · ").map { AlbumMetaSegment(text = it) }
+    }
+
+/**
+ * A linha de informações da página: "E EP · 2023 · 6 Faixas · 12 min".
+ *
+ * Com todo pedaço sem toque ela sai num Text só, com um AnnotatedString, que é
+ * como a página sempre desenhou. Com toque (a página de informações), os mesmos
+ * glifos saem em pedaços, um por campo, sem nenhum espaço a mais: a medida é a
+ * mesma, o que muda é quem responde ao dedo.
+ *
+ * O E só aparece quando o álbum é explícito, como na página. Na página de
+ * informações ele aparece sempre, apagado quando desligado, senão não haveria
+ * como ligar.
+ */
+@Composable
+internal fun AlbumMetaLine(
+    segments: List<AlbumMetaSegment>,
+    explicit: Boolean,
+    textColor: Color,
+    secondaryTextColor: Color,
+    onExplicit: (() -> Unit)? = null,
+) {
+    val usaTextoBranco = textColor == Color.White
+    val badgeColor = if (usaTextoBranco) Color.White.copy(alpha = 0.55f) else secondaryTextColor
+    val badgeModifier = if (usaTextoBranco) Modifier.additiveChrome(enabled = true) else Modifier
+    val segmentStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
+            val badge: @Composable () -> Unit = {
+                ExplicitBadge(
+                    color = if (explicit || onExplicit == null) {
+                        badgeColor
+                    } else {
+                        secondaryTextColor.copy(alpha = DISABLED_ACTION_ALPHA)
+                    },
+                    modifier = badgeModifier,
+                )
+            }
+            if (onExplicit != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onExplicit,
+                        ),
+                ) { badge() }
+            } else {
+                badge()
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        if (segments.none { it.onTap != null || it.content != null }) {
+            // O caminho da página, palavra por palavra como sempre foi.
+            val text = buildAnnotatedString {
+                segments.forEachIndexed { index, part ->
+                    if (index > 0) {
+                        append("  ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
+                            append("·")
+                        }
+                        append("  ")
+                    }
+                    append(part.text)
+                }
+            }
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = secondaryTextColor,
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                segments.forEachIndexed { index, part ->
+                    if (index > 0) {
+                        Text(
+                            text = "  ·  ",
+                            style = segmentStyle.copy(fontWeight = FontWeight.Black),
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                        )
+                    }
+                    when {
+                        part.content != null -> part.content.invoke()
+                        part.onTap != null -> Text(
+                            text = part.text,
+                            style = segmentStyle,
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = part.onTap,
+                                ),
+                        )
+                        else -> Text(
+                            text = part.text,
+                            style = segmentStyle,
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A fileira de controles da página de álbum: estrela, download, aleatório e o
+ * play, nas caixas e nos deslocamentos de sempre.
+ *
+ * A página de informações chama a mesma com inert = true: os mesmos alvos, os
+ * mesmos glifos, os mesmos 18dp de respiro, e nenhum toque.
+ */
+@Composable
+internal fun AlbumActionRow(
+    palette: ArtworkPalette,
+    title: String,
+    resetKey: Any?,
+    savedToLibrary: Boolean,
+    libraryEnabled: Boolean,
+    downloadState: String,
+    downloadProgress: Float?,
+    shuffleActive: Boolean,
+    isPlaying: Boolean,
+    inert: Boolean = false,
+    onToggleLibrary: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
+    onCancelDownload: (() -> Unit)? = null,
+    onRemoveDownload: (() -> Unit)? = null,
+    onShuffle: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+) {
+    val libraryHaptics = rememberHaptics()
+    val libraryActionLabel = stringResource(
+        if (savedToLibrary) R.string.remove_from_library else R.string.add_to_library,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ABOUT_GUTTER),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = (-7).dp)
+                .size(44.dp)
+                .alpha(if (libraryEnabled) 1f else DISABLED_ACTION_ALPHA)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = libraryEnabled && !inert,
+                    onClickLabel = libraryActionLabel,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    libraryHaptics.play(if (savedToLibrary) Haptic.ToggleOff else Haptic.ToggleOn)
+                    onToggleLibrary?.invoke()
+                }
+                .semantics { contentDescription = libraryActionLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = savedToLibrary,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                },
+                label = "albumLibraryStar",
+            ) { saved ->
+                Icon(
+                    imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
+                    contentDescription = null,
+                    tint = palette.onBackground,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        val downloadAction = rememberDownloadAction(
+            state = downloadState,
+            title = title,
+            downloadLabel = stringResource(R.string.download_all),
+            // Another album is another download: a trash armed on this one has
+            // nothing to delete on the next.
+            resetKey = resetKey,
+            onDownload = onDownload,
+            onCancel = onCancelDownload,
+            onRemove = onRemoveDownload,
+        )
+        AnimatedVisibility(
+            // The downloaded state is part of what makes the button exist: an
+            // album off the library whose files are on disk has to be able to
+            // take them off, and until now its button simply vanished.
+            visible = savedToLibrary ||
+                downloadState == DOWNLOAD_STATE_PROGRESS ||
+                downloadAction.state == DOWNLOAD_STATE_DOWNLOADED,
+            enter = expandHorizontally(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                expandFrom = Alignment.Start,
+            ) + fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.6f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
+            ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (-7).dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = downloadAction.enabled && !inert,
+                        onClickLabel = downloadAction.label,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = downloadAction.onClick,
+                    )
+                    .semantics { contentDescription = downloadAction.description },
+                contentAlignment = Alignment.Center,
+            ) {
+                DownloadGlyph(
+                    action = downloadAction,
+                    tint = palette.onBackground,
+                    activeTint = palette.onBackground,
+                    size = 24.dp,
+                    progressFraction = downloadProgress,
+                )
+            }
+        }
+
+        val haptics = rememberHaptics()
+        Box(
+            modifier = Modifier
+                .offset(x = (-7).dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(enabled = !inert) {
+                    haptics.play(Haptic.Resume)
+                    onShuffle?.invoke()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = BitChordIcons.Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
+                tint = palette.onBackground,
+                modifier = Modifier
+                    .size(24.dp)
+                    .alpha(if (shuffleActive) 1f else 0.55f),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        PlayCircle(
+            onClick = { onPlay?.invoke() },
+            isPlaying = isPlaying,
+            size = 56.dp,
+            iconScale = 0.60f,
+            pauseScale = 1.20f,
+            playScale = 1.10f,
+            containerColor = palette.onBackground,
+            pressInk = true,
+            pressSqueeze = 1f,
+            enabled = !inert,
+        )
+    }
+}
+
+/**
+ * A descrição da página: 16dp, a divisória, o texto com o MAIS, a divisória. Sem
+ * descrição, os mesmos 16dp e a divisória sozinha. É o que a página desenha
+ * depois dos botões.
+ *
+ * Na página de informações o mesmo bloco leva onEdit: o desenho é este, e o
+ * toque abre a folha da descrição.
+ */
+@Composable
+internal fun AlbumDescriptionBlock(
+    text: String?,
+    palette: ArtworkPalette,
+    onEdit: (() -> Unit)? = null,
+) {
+    Spacer(Modifier.height(16.dp))
+    if (!text.isNullOrBlank()) {
+        AboutSection(
+            title = stringResource(R.string.about_album),
+            text = text,
+            palette = palette,
+            horizontalPadding = ABOUT_GUTTER,
+            showTitle = false,
+            descriptionFontWeight = FontWeight.Bold,
+            moreFontWeight = FontWeight.Bold,
+            editable = onEdit,
+        )
+    } else {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+    }
+}
+
+/** A divisória entre duas linhas da tracklist, na medida da página. */
+@Composable
+internal fun AlbumRowDivider(palette: ArtworkPalette, numbered: Boolean = true) {
+    HorizontalDivider(
+        modifier = Modifier.padding(
+            start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
+            end = if (numbered) ABOUT_GUTTER else 0.dp,
+        ),
+        thickness = if (numbered) 1.dp else 0.5.dp,
+        color = palette.divider,
+    )
+}
+
+/** A divisória que fecha a tracklist do álbum. */
+@Composable
+internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+        thickness = 1.dp,
+        color = palette.divider,
+    )
+}
+
+/**
+ * A linha da tracklist da página, em todas as medidas: a numerada do álbum e a
+ * de capa das playlists. É esta função que a página de informações chama com
+ * inert = true, e é por isso que as duas não podem mais divergir.
+ */
+@Composable
+internal fun AlbumTrackRow(
+    song: Song,
+    numbered: Boolean,
+    credit: String,
+    releaseCover: String?,
+    palette: ArtworkPalette,
+    trackNumber: Int,
+    downloadedTint: Color?,
+    liked: Boolean,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    localRow: Boolean,
+    missing: Boolean,
+    onArtistClick: ((String, String) -> Unit)? = null,
+    onClick: () -> Unit = {},
+    onLongPress: (() -> Unit)? = null,
+    onSwipe: (() -> Unit)? = null,
+    inert: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
+    // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
+    val rowSong = if (numbered) {
+        val trackArtist = song.artist.trim()
+        val releaseArtist = credit.trim()
+        song.copy(
+            artist = trackArtist.takeUnless {
+                it.isBlank() ||
+                    it.equals("Unknown artist", ignoreCase = true) ||
+                    (releaseArtist.isNotBlank() &&
+                        it.equals(releaseArtist, ignoreCase = true))
+            }.orEmpty(),
+        )
+    } else {
+        song.copy(thumbnailUrl = song.thumbnailUrl ?: releaseCover)
+    }
+    SongRow(
+        song = rowSong,
+        compactAlbumTracklist = numbered,
+        artistMetadataChrome = numbered && palette.onBackground == Color.White,
+        trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
+        trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
+        trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
+        reserveAlbumTrackStarSpace = numbered,
+        trackLiked = liked,
+        onArtistClick = onArtistClick.takeIf { numbered },
+        onClick = onClick,
+        onLongPress = onLongPress,
+        onSwipeToQueue = onSwipe,
+        queueSwipeGrows = numbered,
+        queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
+        rowBackground = Color.Transparent,
+        trackNumber = trackNumber.takeIf { numbered },
+        subtitleColor = palette.onBackgroundVariant,
+        downloadedTint = downloadedTint,
+        showDownloadedMarkAfterTitle = numbered,
+        downloadedMarkIcon = SfIcons.DownloadFill,
+        titleMarkIcon = if (localRow) SfIcons.Phone else null,
+        trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
+        isCurrent = isCurrent,
+        isPlaying = isPlaying,
+        activeTint = palette.accent,
+        trackTitleColor = palette.onBackground.takeIf { numbered },
+        alignAlbumTrackTrailing = numbered,
+        searchPlayingStyle = true,
+        inert = inert,
+        modifier = modifier,
+    )
 }
 

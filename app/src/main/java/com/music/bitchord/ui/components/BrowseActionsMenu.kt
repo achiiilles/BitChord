@@ -324,10 +324,9 @@ fun BrowseActionsMenu(
                 }
                 if (onEditMetadata != null) {
                     IosMenuSeparator()
-                    ActionRow(SfIcons.Pencil, stringResource(R.string.album_info), onClick = onEditMetadata)
-                }
-                onAddLocalTrack?.let {
-                    ActionRow(SfIcons.Phone, stringResource(R.string.add_local_file), onClick = it)
+                    // Informação, não edição: a linha abre uma página, e o lápis
+                    // já quer dizer "editar" em todo o resto do app.
+                    ActionRow(SfIcons.Info, stringResource(R.string.album_info), onClick = onEditMetadata)
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {
@@ -523,7 +522,7 @@ fun BrowseActionsMenu(
             // Só álbum tem metadados para editar: sem este gate a linha
             // apareceria em playlist e artista.
             if (onEditMetadata != null && target.type == BrowseType.ALBUM && !useAlbumHeaderLayout) {
-                ActionRow(SfIcons.Pencil, stringResource(R.string.album_info), onClick = onEditMetadata)
+                ActionRow(SfIcons.Info, stringResource(R.string.album_info), onClick = onEditMetadata)
             }
             if (onRename != null) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {
