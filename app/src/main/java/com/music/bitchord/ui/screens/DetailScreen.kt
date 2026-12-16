@@ -163,6 +163,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
@@ -4297,6 +4298,13 @@ internal fun albumMetaSegments(meta: String): List<AlbumMetaSegment> =
         meta.split(" · ").map { AlbumMetaSegment(text = it) }
     }
 
+@Composable
+internal fun albumMetaLineStyle(): TextStyle =
+    MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+
 /**
  * A linha de informações da página: "E EP · 2023 · 6 Faixas · 12 min".
  *
@@ -4333,10 +4341,7 @@ internal fun AlbumMetaLine(
     } else {
         Modifier
     }
-    val segmentStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
+    val segmentStyle = albumMetaLineStyle()
     Row(verticalAlignment = Alignment.CenterVertically) {
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
             val badge: @Composable () -> Unit = {
@@ -4369,8 +4374,12 @@ internal fun AlbumMetaLine(
                 segments.forEachIndexed { index, part ->
                     if (index > 0) {
                         Text(
-                            text = "  ·  ",
-                            style = segmentStyle.copy(fontWeight = FontWeight.Black),
+                            text = buildAnnotatedString {
+                                append("  ")
+                                withStyle(SpanStyle(fontWeight = FontWeight.Black)) { append("·") }
+                                append("  ")
+                            },
+                            style = segmentStyle,
                             color = separatorColor ?: secondaryTextColor,
                             maxLines = 1,
                         )
@@ -4402,8 +4411,7 @@ internal fun AlbumMetaLine(
             var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             Text(
                 text = albumMetaText(segments, separatorColor),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = segmentStyle,
                 color = secondaryTextColor,
                 onTextLayout = { textLayout = it },
                 modifier = if (onExplicit != null) {

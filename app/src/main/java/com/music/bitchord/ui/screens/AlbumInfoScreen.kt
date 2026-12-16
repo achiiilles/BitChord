@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -74,6 +75,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -785,16 +787,28 @@ private fun infoMetaSegments(
 @Composable
 private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone: () -> Unit) {
     val yearFocus = remember { FocusRequester() }
+    // A caixa tem a largura exata do texto do ano que ela substitui: ocupa o
+    // mesmo espaço e não empurra o "·" seguinte nem o resto da linha.
+    val slotText = remember { draft.shownYear.ifEmpty { "0000" } }
+    val lineStyle = albumMetaLineStyle()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val slotWidth = remember(slotText, lineStyle) {
+        with(density) {
+            measurer.measure(
+                text = slotText,
+                style = lineStyle,
+                maxLines = 1,
+                softWrap = false,
+            ).size.width.toDp()
+        }
+    }
     LaunchedEffect(Unit) { yearFocus.requestFocus() }
     BasicTextField(
         value = draft.year,
         onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.onBackground,
-        ),
+        textStyle = lineStyle.copy(color = palette.onBackground),
         cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
@@ -802,7 +816,7 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         modifier = Modifier
-            .width(46.dp)
+            .width(slotWidth)
             .focusRequester(yearFocus),
     )
 }
