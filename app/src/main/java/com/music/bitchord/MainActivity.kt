@@ -4856,11 +4856,18 @@ private fun BitChordApp(
                                         navigator.push(AppRoute.TrackEditor(it))
                                     }
                                 },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .iconCircle(
+                                        color = detailPalette.background,
+                                        progress = { trackInfoCircleProgress },
+                                    ),
                             ) {
                                 Icon(
                                     SfIcons.Pencil,
                                     contentDescription = stringResource(R.string.edit_metadata),
                                     tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(30.dp),
                                 )
                             }
                         }
