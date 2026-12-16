@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -169,6 +170,12 @@ fun FrostedTopBar(
     /** Source sampled by floating top-bar surfaces when liquid glass is off. */
     backButtonHazeState: HazeState? = null,
     backButtonWithoutSurface: Boolean = false,
+    /**
+     * Só na página de álbum: o voltar com o traço na margem do conteúdo
+     * (alvo 48dp, glifo 24dp, traço 2dp). Padrão false mantém as outras
+     * páginas idênticas.
+     */
+    backButtonOnContentEdge: Boolean = false,
     /** Cor do círculo atrás dos ícones soltos; Unspecified não desenha círculo. */
     iconCircleColor: Color = Color.Unspecified,
     /** 0 com a página no topo, 1 depois da faixa de rolagem. */
@@ -307,12 +314,22 @@ fun FrostedTopBar(
                         showSurface = !backButtonWithoutSurface,
                         circleColor = iconCircleColor,
                         circleProgress = iconCircleProgress,
+                        onContentEdge = backButtonOnContentEdge,
                         // The surface edge aligns with the floating navbar. The
                         // padding belongs outside the circle; its icon remains
                         // centred in the same 44dp control in every material.
+                        // Na página de álbum o alvo tem 48dp e recua 12dp para
+                        // o traço do chevron cair na margem de 22dp: 4..52dp.
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = BAR_GUTTER),
+                            .padding(start = BAR_GUTTER)
+                            .then(
+                                if (backButtonOnContentEdge) {
+                                    Modifier.offset(x = (-12).dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 } else {
                     IconButton(
@@ -402,6 +419,7 @@ private fun ArtworkPageBackButton(
     modifier: Modifier = Modifier,
     circleColor: Color = Color.Unspecified,
     circleProgress: () -> Float = { 1f },
+    onContentEdge: Boolean = false,
 ) {
     val shape = CircleShape
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -415,7 +433,7 @@ private fun ArtworkPageBackButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .size(TOP_CONTROL_SIZE)
+            .size(if (onContentEdge) ALBUM_TOP_CONTROL_SIZE else TOP_CONTROL_SIZE)
             .then(
                 when {
                     showSurface -> artworkPageSurface(shape = shape, hazeState = hazeState)
@@ -425,16 +443,25 @@ private fun ArtworkPageBackButton(
                 },
             ),
     ) {
-        Icon(
-            imageVector = if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
-            contentDescription = stringResource(R.string.back),
-            tint = contentColor,
-            modifier = Modifier
-                .size(if (showSurface) 24.dp else 30.dp)
-                .graphicsLayer {
-                    translationX = 0f
-                },
-        )
+        if (onContentEdge) {
+            Icon(
+                imageVector = SfIcons.AlbumChevronBack,
+                contentDescription = stringResource(R.string.back),
+                tint = contentColor,
+                modifier = Modifier.size(24.dp),
+            )
+        } else {
+            Icon(
+                imageVector = if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
+                contentDescription = stringResource(R.string.back),
+                tint = contentColor,
+                modifier = Modifier
+                    .size(if (showSurface) 24.dp else 30.dp)
+                    .graphicsLayer {
+                        translationX = 0f
+                    },
+            )
+        }
     }
 }
 
@@ -726,6 +753,12 @@ private val PUCK_SIZE = 40.dp
  * alike — and each action's slot in the pill: Apple's 44pt.
  */
 private val TOP_CONTROL_SIZE = 44.dp
+
+/**
+ * Alvo de toque do voltar na página de álbum: 48dp, o mínimo do Material.
+ * O glifo tem 24dp e o traço fica na margem de 22dp do conteúdo.
+ */
+private val ALBUM_TOP_CONTROL_SIZE = 48.dp
 
 /**
  * Between two actions in the pill, and from each end to the action there,

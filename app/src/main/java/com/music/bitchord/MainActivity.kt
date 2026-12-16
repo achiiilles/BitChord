@@ -77,7 +77,6 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
@@ -4793,6 +4792,7 @@ private fun BitChordApp(
                     backButtonHazeState = hazeState,
                     backButtonWithoutSurface =
                         albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen,
+                    backButtonOnContentEdge = albumChrome,
                     iconCircleColor =
                         if (albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen) {
                             detailPalette.background
@@ -5215,8 +5215,8 @@ private fun BitChordApp(
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
                                 IconButton(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .offset(x = 12.dp)
+                                        .size(48.dp)
+                                        .offset(x = 21.5.dp)
                                         .menuAnchor()
                                         .iconCircle(
                                             color = detailPalette.background,
@@ -5243,10 +5243,10 @@ private fun BitChordApp(
                                     },
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
+                                        imageVector = SfIcons.AlbumMoreVert,
                                         contentDescription = stringResource(R.string.more),
                                         tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(32.dp),
+                                        modifier = Modifier.size(24.dp),
                                     )
                                 }
                             }

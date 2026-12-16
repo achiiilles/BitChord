@@ -1,9 +1,13 @@
 package com.music.bitchord.ui.icons
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 import com.composables.sfsymbols.SfSymbols
 import com.composables.sfsymbols.monochrome.SFApplewatch
@@ -141,6 +145,55 @@ object SfIcons {
     val Apps: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSquareGrid2x2) }
     val ArrowBack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChevronBackward) }
     val AlbumArrowBack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChevronBackward, 1.5f) }
+
+    /**
+     * O chevron da página de álbum: 24dp, traço de 2dp com pontas arredondadas.
+     * Tinta de 12dp x 18dp centrada na caixa: x de 6 a 18, y de 3 a 21.
+     * A borda esquerda da tinta fica 6dp dentro da caixa.
+     */
+    val AlbumChevronBack: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumChevronBack",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes("M17,4 L7,12 L17,20"),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    /**
+     * Os três pontos verticais do ⋮ na mesma família do chevron: raio 2,5dp,
+     * centros em y = 5,5, 12 e 18,5 (espaçamento 6,5dp). Tinta de 5dp x 18dp
+     * centrada na caixa: x de 9,5 a 14,5, y de 3 a 21. A borda direita da
+     * tinta fica 9,5dp dentro da caixa.
+     */
+    val AlbumMoreVert: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumMoreVert",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes(
+                    "M9.5,5.5 A2.5,2.5 0 1,1 14.5,5.5 A2.5,2.5 0 1,1 9.5,5.5 Z " +
+                        "M9.5,12 A2.5,2.5 0 1,1 14.5,12 A2.5,2.5 0 1,1 9.5,12 Z " +
+                        "M9.5,18.5 A2.5,2.5 0 1,1 14.5,18.5 A2.5,2.5 0 1,1 9.5,18.5 Z",
+                ),
+                fill = SolidColor(Color.Black),
+            )
+        }.build()
+    }
     val AutoAwesome: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSparkles) }
     val BarChart: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChartBar) }
     val Bluetooth: ImageVector by lazy { bold(SfSymbols.Monochrome.SFHeadphones) }
