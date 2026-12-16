@@ -200,6 +200,7 @@ import coil3.transform.Transformation
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -2813,6 +2814,11 @@ private val PRESS_JELLY_DRAG_SPAN = 40.dp
 /** Quanto o círculo desliza atrás do dedo, com o arrasto no máximo. */
 private val PRESS_JELLY_SLIDE = 3.dp
 
+/** Até este tempo desde o encoste do dedo, o solto ainda é toque rápido. */
+private const val PRESS_TAP_MAX_MS = 180L
+/** No toque rápido, quanto a gelatina cresce depois do solto antes de voltar. */
+private const val PRESS_TAP_HOLD_MS = 160L
+
 /**
  * The artist page's Play: a filled circle with the triangle punched out of it,
  * so the page shows through, as Apple's does.
@@ -2839,6 +2845,14 @@ private fun PlayCircle(
      * protótipo). Só o play de 56dp do cabeçalho do álbum recebe true.
      */
     pressJelly: Boolean = false,
+    /**
+     * O toque rápido também faz o aperto: com true, um toque mais curto que
+     * PRESS_TAP_MAX_MS completa a sequência do aperto — a gelatina cresce na
+     * mola do #58 (0,25/500) e só então volta para zero — em vez de o solto
+     * cortar o crescimento. Só o play de 56dp do álbum recebe true; o padrão
+     * false mantém idênticos o artista e o ramo de 70dp.
+     */
+    tapJelly: Boolean = false,
     /** O aperto do botão, lido só com pressJelly = false. 1f desliga. */
     pressSqueeze: Float = 0.92f,
     /** Desligado, o círculo é desenho: sem tinta, sem gelatina, sem toque. */
@@ -2900,8 +2914,16 @@ private fun PlayCircle(
     val jelly = remember { Animatable(0f) }
     var jellyOrigin by remember { mutableStateOf(Offset.Zero) }
     var jellyDrag by remember { mutableStateOf(Offset.Zero) }
+    // O toque rápido assume a gelatina no solto: enquanto tapJellyRun for
+    // true, os efeitos ligados ao pressed não devolvem a gelatina nem
+    // disparam o pulso da troca. O token invalida o finally de uma
+    // sequência antiga quando um toque novo começa antes de ela terminar.
+    val jellyScope = rememberCoroutineScope()
+    var tapJellyRun by remember { mutableStateOf(false) }
+    var tapJellyToken by remember { mutableStateOf(0) }
     LaunchedEffect(pressed, pressJelly) {
         if (!pressJelly) return@LaunchedEffect
+        if (tapJellyRun) return@LaunchedEffect
         jelly.animateTo(
             targetValue = if (pressed) 1f else 0f,
             animationSpec = spring(
@@ -2924,14 +2946,18 @@ private fun PlayCircle(
             pulse.snapTo(0f)
         } else if (wasPressed) {
             wasPressed = false
-            pulse.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = PRESS_PULSE_DAMPING,
-                    stiffness = PRESS_PULSE_STIFFNESS,
-                ),
-                initialVelocity = PRESS_PULSE_LAUNCH,
-            )
+            // No toque rápido o pulso da troca não entra: quem mexe o
+            // círculo é a sequência da gelatina.
+            if (!tapJellyRun) {
+                pulse.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = PRESS_PULSE_DAMPING,
+                        stiffness = PRESS_PULSE_STIFFNESS,
+                    ),
+                    initialVelocity = PRESS_PULSE_LAUNCH,
+                )
+            }
         }
     }
     // O diâmetro com outro nome: dentro do graphicsLayer o `size` do escopo não
@@ -2941,8 +2967,9 @@ private fun PlayCircle(
         modifier = modifier
             .size(size)
             // Só olha o dedo para a gelatina: o toque segue inteiro para o clickable.
-            .pointerInput(pressJelly, enabled) {
-                if (!pressJelly || !enabled) return@pointerInput
+            .pointerInput(pressJelly, tapJelly, enabled) {
+                if (!enabled || (!pressJelly && !tapJelly)) return@pointerInput
+                var downAt = 0L
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -2950,8 +2977,48 @@ private fun PlayCircle(
                         if (change.pressed && !change.previousPressed) {
                             jellyOrigin = change.position
                             jellyDrag = Offset.Zero
+                            downAt = change.uptimeMillis
+                            tapJellyToken += 1
+                            tapJellyRun = false
                         } else if (change.pressed) {
                             jellyDrag = change.position - jellyOrigin
+                        } else if (change.previousPressed) {
+                            // Dedo levantou, ou o gesto foi cancelado: o up e
+                            // o cancel chegam com pressed=false e
+                            // previousPressed=true.
+                            val heldMs = change.uptimeMillis - downAt
+                            if (tapJelly && pressJelly && heldMs < PRESS_TAP_MAX_MS) {
+                                // Toque rápido: o aperto mal começou. Completa
+                                // a sequência do aperto na mola do #58 — cresce
+                                // até passar do pico e só então volta — em vez
+                                // de o solto cortar o crescimento.
+                                jellyDrag = Offset.Zero
+                                tapJellyToken += 1
+                                val token = tapJellyToken
+                                tapJellyRun = true
+                                jellyScope.launch {
+                                    try {
+                                        withTimeoutOrNull(PRESS_TAP_HOLD_MS) {
+                                            jelly.animateTo(
+                                                targetValue = 1f,
+                                                animationSpec = spring(
+                                                    dampingRatio = PRESS_JELLY_DAMPING,
+                                                    stiffness = PRESS_JELLY_STIFFNESS,
+                                                ),
+                                            )
+                                        }
+                                        jelly.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = PRESS_JELLY_DAMPING,
+                                                stiffness = PRESS_JELLY_STIFFNESS,
+                                            ),
+                                        )
+                                    } finally {
+                                        if (tapJellyToken == token) tapJellyRun = false
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -4673,6 +4740,7 @@ internal fun AlbumActionRow(
             playScale = 1.10f,
             containerColor = palette.onBackground,
             pressJelly = true,
+            tapJelly = true,
             enabled = !inert,
         )
     }
