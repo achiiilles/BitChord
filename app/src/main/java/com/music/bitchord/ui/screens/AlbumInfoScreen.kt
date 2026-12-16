@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -68,14 +70,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
-import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.metadata.AlbumEdit
+import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
-import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
@@ -84,14 +86,13 @@ import com.music.bitchord.ui.components.ALERT_CORNER
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
-import com.music.bitchord.ui.components.ArtistResultRow
-import com.music.bitchord.ui.components.ArtistSearchNote
+import com.music.bitchord.ui.components.ArtistChipsField
+import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
-import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
@@ -121,7 +122,11 @@ class AlbumInfoDraft(
     private val initial: AlbumEdit?,
     val originalTitle: String,
     val originalArtist: String,
-    val originalArtistId: String?,
+    /**
+     * Os artistas com que a folha abre: a lista salva, se houver, senão os que
+     * a página diz. A folha do artista edita esta lista inteira.
+     */
+    private val startArtists: List<EditArtist>,
     val originalCover: String?,
     val originalYear: Int?,
     val originalType: String,
@@ -130,8 +135,21 @@ class AlbumInfoDraft(
     val maxSide: Int,
 ) {
     var title by mutableStateOf(initial?.title ?: originalTitle)
-    var artist by mutableStateOf(initial?.artist ?: originalArtist)
-    var artistId by mutableStateOf(initial?.artistId ?: originalArtistId)
+
+    /** Os artistas do álbum, na ordem das cápsulas. A página mostra todos. */
+    var artists by mutableStateOf(startArtists)
+
+    /** O crédito como o resto do app lê: "A, B". */
+    val artist: String
+        get() = artists.map { it.name }
+            .filter { it.isNotBlank() }
+            .joinToString(", ")
+            .ifBlank { originalArtist }
+
+    /** O id do primeiro nome: é ele que abre a página do crédito. */
+    val artistId: String?
+        get() = artists.firstOrNull()?.browseId
+
     var year by mutableStateOf((initial?.year ?: originalYear)?.toString().orEmpty())
     var type by mutableStateOf(initial?.releaseType ?: originalType)
     var explicit by mutableStateOf(initial?.explicit ?: originalExplicit)
@@ -155,7 +173,7 @@ class AlbumInfoDraft(
         get() =
             picked != null ||
                 title.trim() != originalTitle.trim() ||
-                artist.trim() != originalArtist.trim() ||
+                artists.map { it.name } != startArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
                 type != originalType ||
                 explicit != originalExplicit ||
@@ -168,13 +186,18 @@ class AlbumInfoDraft(
      * subtítulo é quem carregava o ano e o tipo: por isso, com o artista mexido,
      * ano e tipo são gravados junto, mesmo sem ele ter tocado nos dois. Sem isso a
      * linha perderia "EP" e "2023" por causa de uma troca de nome.
+     *
+     * Os vários nomes entram no crédito junto ("A, B"), que é o que o resto do
+     * app lê, com o id do primeiro: o segundo nome continua aparecendo, mas não
+     * abre a página dele.
      */
     fun toEdit(importedCover: String?): AlbumEdit {
-        val artistChanged = artist.trim() != originalArtist
+        val credit = artist
+        val artistChanged = credit != originalArtist
         val yearInt = year.trim().toIntOrNull()
         return AlbumEdit(
             title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
-            artist = artist.trim().takeIf { it.isNotEmpty() && it != originalArtist },
+            artist = credit.takeIf { artistChanged },
             artistId = if (artistChanged) artistId else null,
             cover = importedCover ?: savedCover,
             coverAllSongs = coverAllSongs,
@@ -214,13 +237,43 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             initial = initial,
             originalTitle = initial?.originalTitle ?: page.title,
             originalArtist = initial?.originalArtist ?: credit,
-            originalArtistId = initial?.artistId ?: page.artists.firstOrNull()?.browseId,
+            startArtists = initialArtistsOf(initial, page, credit),
             originalCover = initial?.originalCover ?: page.thumbnailUrl,
             originalYear = infoSubtitleYear(page.subtitle),
             originalType = infoSubtitleType(page.subtitle),
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
             maxSide = initial?.extras?.coverMaxSide ?: 1000,
+        )
+    }
+}
+
+/**
+ * Os artistas com que a folha abre.
+ *
+ * A lista salva vence; sem ela, vale o que a página diz. O crédito guardado é
+ * um texto só ("A, B") com o id do primeiro, então um crédito de dois nomes
+ * volta como duas cápsulas, sem os ids do segundo em diante.
+ */
+private fun initialArtistsOf(edit: AlbumEdit?, page: DetailPage, credit: String): List<EditArtist> {
+    val fromPage = page.artists
+        .map { EditArtist(it.name, it.browseId) }
+        .ifEmpty {
+            credit.split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { EditArtist(it) }
+        }
+    val saved = edit?.artist
+        ?.split(",")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+    if (saved.isNullOrEmpty()) return fromPage
+    return saved.mapIndexed { index, name ->
+        val known = fromPage.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        EditArtist(
+            name = name,
+            browseId = known?.browseId ?: edit?.artistId?.takeIf { index == 0 },
         )
     }
 }
@@ -321,13 +374,13 @@ fun AlbumInfoScreen(
                     page = page,
                     credit = draft.artist.ifBlank { draft.originalArtist },
                     artist = songs.firstOrNull(),
-                    artistChoices = if (draft.artist.trim() == draft.originalArtist.trim()) {
-                        page.artists
-                    } else {
-                        emptyList()
-                    },
+                    // Todos os artistas do rascunho: o cabeçalho desenha cada
+                    // nome com a vírgula entre eles, e o toque em qualquer um
+                    // abre a folha do artista.
+                    artistChoices = draft.artists.map { ArtistRef(it.name, it.browseId) },
                     metaSegments = infoMetaSegments(
                         draft = draft,
+                        palette = palette,
                         trackCount = songs.size,
                         playtime = songs.playtime(),
                         onType = { typeOpen = !typeOpen },
@@ -492,33 +545,23 @@ fun AlbumInfoScreen(
             }
         }
         InfoSheetKind.ARTIST -> {
-            var name by remember { mutableStateOf(draft.artist) }
-            var pickedId by remember { mutableStateOf(draft.artistId) }
             InfoSheet(
                 title = stringResource(R.string.metadata_artist),
-                onDone = {
-                    val clean = name.trim()
-                    draft.artist = clean.ifEmpty { draft.originalArtist }
-                    draft.artistId = if (clean == draft.originalArtist) {
-                        draft.originalArtistId
-                    } else {
-                        pickedId
-                    }
-                    sheet = null
-                },
+                onDone = { sheet = null },
                 onDismiss = { sheet = null },
                 palette = palette,
             ) {
-                InfoArtistSearch(
-                    name = name,
-                    onName = {
-                        name = it
-                        pickedId = null
-                    },
-                    onPick = { item ->
-                        name = item.title
-                        pickedId = item.browseId
-                    },
+                ArtistChipsField(
+                    artists = draft.artists,
+                    // O álbum não fica sem artista: o crédito é o nome que a
+                    // página mostra, então tirar a última cápsula não faz nada.
+                    onChange = { next -> if (next.isNotEmpty()) draft.artists = next },
+                    colors = ArtistFieldColors(
+                        ink = palette.onBackground,
+                        secondary = palette.onBackgroundVariant,
+                        chip = palette.elevated,
+                        accent = palette.accent,
+                    ),
                 )
             }
         }
@@ -554,6 +597,7 @@ fun AlbumInfoScreen(
 @Composable
 private fun infoMetaSegments(
     draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
     trackCount: Int,
     playtime: String?,
     onType: () -> Unit,
@@ -568,14 +612,18 @@ private fun infoMetaSegments(
     if (draft.shownYear.isNotEmpty()) {
         segments += AlbumMetaSegment(text = draft.shownYear, onTap = onYear, content = yearField)
     }
+    // O número de faixas e a duração na cor do texto principal, como o botão:
+    // são os dois dados que se leem de relance. Tipo, ano e os pontos ficam na
+    // cor secundária, senão a linha vira um bloco só.
     if (trackCount > 0) {
         segments += AlbumMetaSegment(
             text = pluralStringResource(R.plurals.track_count_plural, trackCount, trackCount)
                 .capitalizeWords(),
+            color = palette.onBackground,
         )
     }
     if (!playtime.isNullOrEmpty()) {
-        segments += AlbumMetaSegment(text = playtime)
+        segments += AlbumMetaSegment(text = playtime, color = palette.onBackground)
     }
     return segments
 }
@@ -646,6 +694,16 @@ private fun InfoTypeList(
 
 // AS FOLHAS ---------------------------------------------------------------------
 
+/** A faixa da barrinha de arrastar: 12dp no lugar dos 48dp do Material. */
+private val SHEET_DRAG_BAND = 12.dp
+private val SHEET_DRAG_BAR_WIDTH = 36.dp
+private val SHEET_DRAG_BAR_HEIGHT = 3.dp
+private const val SHEET_DRAG_BAR_ALPHA = 0.26f
+
+/** O check do canto: o mesmo tamanho e o mesmo alvo do check da barra do topo. */
+private val SHEET_CHECK_TARGET = 44.dp
+private val SHEET_CHECK_SIZE = 30.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InfoSheet(
@@ -659,12 +717,30 @@ private fun InfoSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = palette.background,
+        // A barrinha: 12dp de faixa no lugar dos 48dp do Material 3. Quem
+        // arrasta é a folha inteira (o gesto mora na superfície), então a área
+        // de arrastar no topo continua com os 12dp mais os 44 do cabeçalho.
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(SHEET_DRAG_BAND),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = SHEET_DRAG_BAR_WIDTH, height = SHEET_DRAG_BAR_HEIGHT)
+                        .clip(CircleShape)
+                        .background(palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA)),
+                )
+            }
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .padding(start = 22.dp, end = 22.dp, bottom = 26.dp),
+                .padding(start = 22.dp, end = 22.dp, bottom = 22.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -676,11 +752,16 @@ private fun InfoSheet(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onDone) {
-                    Text(
-                        text = stringResource(R.string.album_info_done),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                // O check da barra do topo, no mesmo tamanho e no mesmo alvo.
+                IconButton(
+                    onClick = onDone,
+                    modifier = Modifier.size(SHEET_CHECK_TARGET),
+                ) {
+                    Icon(
+                        SfIcons.Check,
+                        contentDescription = stringResource(R.string.metadata_save),
+                        tint = palette.onBackground,
+                        modifier = Modifier.size(SHEET_CHECK_SIZE),
                     )
                 }
             }
@@ -714,53 +795,8 @@ private fun InfoTextField(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minHeight)
-            .padding(top = 12.dp, bottom = 12.dp),
+            .padding(top = 8.dp, bottom = 8.dp),
     )
-}
-
-/** O nome do artista e a busca do catálogo embaixo, para escolher o que tem página. */
-@Composable
-private fun InfoArtistSearch(
-    name: String,
-    onName: (String) -> Unit,
-    onPick: (BrowseItem) -> Unit,
-) {
-    var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-    var answered by remember { mutableStateOf(false) }
-    LaunchedEffect(name) {
-        val text = name.trim()
-        results = emptyList()
-        answered = false
-        if (text.isEmpty()) {
-            searching = false
-            return@LaunchedEffect
-        }
-        searching = true
-        delay(350)
-        results = YtMusicRepository.searchArtists(text).getOrNull().orEmpty()
-        searching = false
-        answered = true
-    }
-    Column(Modifier.fillMaxWidth()) {
-        InfoTextField(
-            value = name,
-            onValueChange = onName,
-            singleLine = true,
-            keyboardType = KeyboardType.Text,
-        )
-        if (searching) {
-            ArtistSearchNote(stringResource(R.string.metadata_artist_searching))
-        } else if (answered && results.isEmpty()) {
-            ArtistSearchNote(stringResource(R.string.metadata_artist_none))
-        }
-        results.take(4).forEach { item ->
-            ArtistResultRow(item = item) { onPick(item) }
-        }
-        if (name.isNotBlank()) {
-            ArtistSearchNote(stringResource(R.string.metadata_artist_plain_hint))
-        }
-    }
 }
 
 // O ALERTA DE DESCARTAR ---------------------------------------------------------

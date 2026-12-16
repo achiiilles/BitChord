@@ -4262,6 +4262,12 @@ internal class AlbumMetaSegment(
     val text: String = "",
     val onTap: (() -> Unit)? = null,
     val content: (@Composable () -> Unit)? = null,
+    /**
+     * A cor deste pedaço. Null é a cor secundária da linha, que é a da página
+     * de álbum; a página de informações pinta o número de faixas e a duração
+     * com a cor do texto principal.
+     */
+    val color: Color? = null,
 )
 
 /** "Tipo · ano · faixas · duração" do headerLines, em pedaços. */
@@ -4347,7 +4353,7 @@ internal fun AlbumMetaLine(
                         part.onTap != null -> Text(
                             text = part.text,
                             style = segmentStyle,
-                            color = secondaryTextColor,
+                            color = part.color ?: secondaryTextColor,
                             maxLines = 1,
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -4358,7 +4364,7 @@ internal fun AlbumMetaLine(
                         else -> Text(
                             text = part.text,
                             style = segmentStyle,
-                            color = secondaryTextColor,
+                            color = part.color ?: secondaryTextColor,
                             maxLines = 1,
                         )
                     }
@@ -4403,7 +4409,13 @@ private fun albumMetaText(segments: List<AlbumMetaSegment>): AnnotatedString =
                 }
                 append("  ")
             }
-            append(part.text)
+            // A cor por pedaço vale também neste caminho: a página de
+            // informações pinta faixas e duração sem deixar de ser um texto só.
+            if (part.color != null) {
+                withStyle(SpanStyle(color = part.color)) { append(part.text) }
+            } else {
+                append(part.text)
+            }
         }
     }
 
