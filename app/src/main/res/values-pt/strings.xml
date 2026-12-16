@@ -1648,6 +1648,7 @@
     <string name="metadata_title">Título</string>
     <string name="metadata_artist">Artista</string>
     <string name="metadata_artists">Artistas</string>
+    <string name="metadata_add_artist">＋ Adicionar artista</string>
     <string name="metadata_cover">Capa</string>
     <string name="metadata_choose_cover">Escolher imagem</string>
     <string name="metadata_number">Número da faixa</string>
@@ -1676,7 +1677,6 @@
     <string name="metadata_cover_all_hint">A capa deste álbum em todas as músicas dele</string>
     <!-- A tela de editar metadados -->
     <string name="metadata_section">Metadados</string>
-    <string name="metadata_lyrics_section">Letras</string>
     <string name="metadata_advanced">Avançado</string>
     <string name="metadata_advanced_hint">Guardados junto com o item. A página de informações da faixa mostra gênero, compositor, ISRC, gravadora e direitos; UPC e comentário continuam só guardados.</string>
     <string name="metadata_fill_original">Preencher com o original</string>
@@ -1694,12 +1694,6 @@
     <string name="metadata_explicit_hint">Marca esta faixa como conteúdo explícito</string>
     <string name="metadata_upc">UPC / Código de barras</string>
     <string name="metadata_comment">Comentário</string>
-    <string name="metadata_lyrics">Letras</string>
-    <string name="metadata_lyrics_hint">Marcas de tempo em LRC: [01:23.45] verso</string>
-    <string name="metadata_lyrics_find">Buscar letras online</string>
-    <string name="metadata_lyrics_finding">Buscando letras…</string>
-    <string name="metadata_lyrics_none">Nenhuma fonte tinha letras para esta faixa</string>
-    <string name="metadata_lyrics_kept">O que você escrever aqui vence as fontes que o player usa.</string>
     <string name="metadata_cover_current">Capa atual</string>
     <string name="metadata_cover_from_youtube">Capa atual · do YouTube</string>
     <string name="metadata_cover_resolution">Resolução da capa</string>
@@ -1709,9 +1703,6 @@
     <string name="metadata_cover_source_file">Capa do arquivo</string>
     <string name="metadata_cover_source_none">Sem capa</string>
     <string name="metadata_optional">Opcional</string>
-    <string name="metadata_genre_note">O app não tem lista de gêneros: aqui o campo é livre.</string>
-    <string name="metadata_lyrics_empty">Sem letras</string>
-    <string name="metadata_lyrics_plain">Texto simples</string>
     <string name="metadata_priority_note">Alterações têm prioridade sobre as fontes do player.</string>
     <string name="metadata_save_changes">Salvar alterações</string>
     <string name="metadata_discard_title">Descartar alterações?</string>
@@ -1719,7 +1710,6 @@
     <string name="metadata_fill_original_confirm">Sobrescrever suas alterações com o original?</string>
     <string name="metadata_error_title">Título obrigatório</string>
     <string name="metadata_error_number">O Nº da faixa precisa ser 1 ou mais</string>
-    <string name="metadata_error_isrc">ISRC fora do formato padrão</string>
     <string name="metadata_cover_resolution_hint">Define o lado maior ao salvar. Aumentar não devolve detalhe.</string>
     <string name="metadata_pick_cover">Escolher capa</string>
     <string name="metadata_release_type">Tipo de lançamento</string>

@@ -1485,6 +1485,7 @@
     <string name="metadata_title">Title</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
+    <string name="metadata_add_artist">＋ Add artist</string>
     <string name="metadata_cover">Cover</string>
     <string name="metadata_choose_cover">Choose image</string>
     <string name="metadata_number">Track number</string>
@@ -1513,7 +1514,6 @@
     <string name="metadata_cover_all_hint">This album\'s cover on every song of it</string>
     <!-- A tela de editar metadados -->
     <string name="metadata_section">Metadata</string>
-    <string name="metadata_lyrics_section">Lyrics</string>
     <string name="metadata_advanced">Advanced</string>
     <string name="metadata_advanced_hint">Stored with the item. Nothing in BitChord shows these fields yet.</string>
     <string name="metadata_fill_original">Fill from the original</string>
@@ -1531,12 +1531,6 @@
     <string name="metadata_explicit_hint">Mark this track as containing explicit content</string>
     <string name="metadata_upc">UPC / Barcode</string>
     <string name="metadata_comment">Comment</string>
-    <string name="metadata_lyrics">Lyrics</string>
-    <string name="metadata_lyrics_hint">Time stamps in LRC: [01:23.45] line</string>
-    <string name="metadata_lyrics_find">Find lyrics online</string>
-    <string name="metadata_lyrics_finding">Finding lyrics…</string>
-    <string name="metadata_lyrics_none">No source had lyrics for this track</string>
-    <string name="metadata_lyrics_kept">What you write here wins over the sources the player uses.</string>
     <string name="metadata_cover_current">Current cover</string>
     <string name="metadata_cover_from_youtube">Current cover · from YouTube</string>
     <string name="metadata_cover_resolution">Cover resolution</string>
@@ -1546,9 +1540,6 @@
     <string name="metadata_cover_source_file">File cover</string>
     <string name="metadata_cover_source_none">No cover</string>
     <string name="metadata_optional">Optional</string>
-    <string name="metadata_genre_note">The app has no genre list: the field is free text.</string>
-    <string name="metadata_lyrics_empty">No lyrics</string>
-    <string name="metadata_lyrics_plain">Plain text</string>
     <string name="metadata_priority_note">Changes take priority over the player\'s sources.</string>
     <string name="metadata_save_changes">Save changes</string>
     <string name="metadata_discard_title">Discard changes?</string>
@@ -1556,7 +1547,6 @@
     <string name="metadata_fill_original_confirm">Overwrite your edits with the original?</string>
     <string name="metadata_error_title">Title is required</string>
     <string name="metadata_error_number">Track number must be 1 or more</string>
-    <string name="metadata_error_isrc">ISRC is not in the standard format</string>
     <string name="metadata_cover_resolution_hint">Sets the longest edge when saved. Enlarging does not add image detail.</string>
     <string name="metadata_pick_cover">Pick cover</string>
     <string name="metadata_release_type">Release type</string>
