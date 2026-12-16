@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,9 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,7 +58,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -696,6 +704,13 @@ private const val SHEET_DRAG_BAR_ALPHA = 0.26f
 private val SHEET_CHECK_TARGET = 44.dp
 private val SHEET_CHECK_SIZE = 30.dp
 
+/** O fio da folha: o mesmo do mini player na página de álbum (PageBarColors.kt). */
+private val SHEET_EDGE_WIDTH = 1.dp
+private const val SHEET_EDGE_ALPHA_DARK = 0.14f
+private const val SHEET_EDGE_ALPHA_LIGHT = 0.10f
+/** O canto de hoje da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
+private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InfoSheet(
@@ -705,14 +720,33 @@ private fun InfoSheet(
     palette: ArtworkPalette,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val edge = if (dark) {
+        Color.White.copy(alpha = SHEET_EDGE_ALPHA_DARK)
+    } else {
+        palette.onBackground.copy(alpha = SHEET_EDGE_ALPHA_LIGHT)
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = SHEET_SHAPE,
         containerColor = palette.background,
-        // A barrinha: 12dp de faixa no lugar dos 48dp do Material 3. Quem
-        // arrasta é a folha inteira (o gesto mora na superfície), então a área
-        // de arrastar no topo continua com os 12dp mais os 44 do cabeçalho.
-        dragHandle = {
+        // O inset de baixo entra depois do fio, no Column, para o fio
+        // fechar o contorno da folha até o pé da tela.
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        // Sem a barrinha do Material: ela desce para dentro do Column, e o
+        // fio passa a começar no topo da folha. Quem arrasta é a folha.
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .imePadding()
+                .padding(start = 22.dp, end = 22.dp, bottom = 22.dp),
+        ) {
+            // A barrinha: 12dp de faixa, como antes.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -726,14 +760,6 @@ private fun InfoSheet(
                         .background(palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA)),
                 )
             }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(start = 22.dp, end = 22.dp, bottom = 22.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
