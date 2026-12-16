@@ -505,6 +505,7 @@ fun TrackEditorPage(
             error = AccentRed,
         ),
     ) {
+        val barColors = rememberPageBarColors(palette = palette, active = true)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -540,7 +541,7 @@ fun TrackEditorPage(
                     null
                 },
             )
-            ArtistsField(artists = draft.artists, onChange = { draft.artists = it })
+            ArtistsField(colors = barColors, artists = draft.artists, onChange = { draft.artists = it })
             TrackStoredRow(
                 label = stringResource(R.string.metadata_album_name),
                 value = draft.currentAlbum.orEmpty(),
@@ -565,6 +566,7 @@ fun TrackEditorPage(
             )
             Spacer(Modifier.height(16.dp))
             TrackFillOriginalButton(
+                colors = barColors,
                 onClick = {
                     if (draft.dirty) confirmFill = true else draft.fillOriginal()
                 },
@@ -840,14 +842,13 @@ private fun TrackToggleRow(
 
 /** "Preencher com o original" em contorno, no fim do grupo. */
 @Composable
-private fun TrackFillOriginalButton(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+private fun TrackFillOriginalButton(colors: PageBarColors, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .pageBarSurface(shape = shape, colors = colors, behind = Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1518,6 +1519,7 @@ private fun ToggleRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArtistsField(
+    colors: PageBarColors,
     artists: List<EditArtist>,
     onChange: (List<EditArtist>) -> Unit,
     last: Boolean = false,
@@ -1572,6 +1574,7 @@ private fun ArtistsField(
             ) {
                 artists.forEachIndexed { index, artist ->
                     ArtistChip(
+                        colors = colors,
                         artist = artist,
                         photo = artist.photo ?: photos[artist.name],
                         onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
@@ -1887,12 +1890,16 @@ private const val MAX_ARTIST_RESULTS = 4
 
 /** A cápsula de um artista já na faixa: foto, nome e o x que o tira. */
 @Composable
-private fun ArtistChip(artist: EditArtist, photo: String?, onRemove: () -> Unit) {
+private fun ArtistChip(
+    colors: PageBarColors,
+    artist: EditArtist,
+    photo: String?,
+    onRemove: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .widthIn(max = 220.dp)
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .pageBarSurface(shape = RoundedCornerShape(percent = 50), colors = colors, behind = Modifier)
             .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
