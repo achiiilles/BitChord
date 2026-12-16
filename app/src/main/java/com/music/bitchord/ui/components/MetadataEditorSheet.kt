@@ -77,6 +77,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextAlign
 import com.music.bitchord.ui.screens.ABOUT_GUTTER
 import com.music.bitchord.ui.screens.SLEEVE_SHAPE
@@ -585,42 +591,34 @@ fun TrackEditorPage(
             TrackFooterNote(stringResource(R.string.metadata_priority_note))
             Spacer(Modifier.height(30.dp))
         }
-    }
 
-    // ---- a folha da capa ----
-    if (coverSheet) {
-        TrackSheet(
-            title = stringResource(R.string.metadata_cover),
-            onDone = { coverSheet = false },
-            onDismiss = { coverSheet = false },
-        ) {
-            val measure = rememberCoverMeasure(draft.cover)
-            Text(
-                text = coverSourceLine(cover = draft.cover, measure = measure),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(14.dp))
-            TrackSheetAction(stringResource(R.string.metadata_choose_cover)) {
-                picker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        // ---- a folha da capa ----
+        if (coverSheet) {
+            TrackSheet(
+                title = stringResource(R.string.metadata_cover),
+                onDone = { coverSheet = false },
+                onDismiss = { coverSheet = false },
+            ) {
+                TrackSheetAction(stringResource(R.string.metadata_choose_cover)) {
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.metadata_cover_resolution),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                listOf(1000, 600, 300).forEach { side ->
+                    TrackSheetCheck(
+                        label = stringResource(R.string.metadata_cover_resolution_value, side),
+                        selected = draft.maxSide == side,
+                        onClick = { draft.extras = draft.extras.copy(coverMaxSide = side) },
+                    )
+                }
+                EditorNote(stringResource(R.string.metadata_cover_resolution_hint))
             }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = stringResource(R.string.metadata_cover_resolution),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            listOf(1000, 600, 300).forEach { side ->
-                TrackSheetCheck(
-                    label = stringResource(R.string.metadata_cover_resolution_value, side),
-                    selected = draft.maxSide == side,
-                    onClick = { draft.extras = draft.extras.copy(coverMaxSide = side) },
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            EditorNote(stringResource(R.string.metadata_cover_resolution_hint))
         }
     }
 
@@ -905,7 +903,25 @@ private fun TrackFooterNote(text: String) {
 
 // AS FOLHAS DO EDITOR ----------------------------------------------------------
 
-/** A casca de uma folha do editor: título, "Pronto" e o conteúdo. */
+/** A faixa da barrinha: 12dp, a mesma da InfoSheet. */
+private val TRACK_SHEET_DRAG_BAND = 12.dp
+private val TRACK_SHEET_DRAG_BAR_WIDTH = 36.dp
+private val TRACK_SHEET_DRAG_BAR_HEIGHT = 3.dp
+private const val TRACK_SHEET_DRAG_BAR_ALPHA = 0.26f
+
+/** O check do canto: o mesmo tamanho e o mesmo alvo do check da barra do topo. */
+private val TRACK_SHEET_CHECK_TARGET = 44.dp
+private val TRACK_SHEET_CHECK_SIZE = 30.dp
+
+/** O fio da folha: o mesmo do mini player na página de álbum (PageBarColors.kt). */
+private val TRACK_SHEET_EDGE_WIDTH = 1.dp
+private const val TRACK_SHEET_EDGE_ALPHA_DARK = 0.14f
+private const val TRACK_SHEET_EDGE_ALPHA_LIGHT = 0.10f
+
+/** O canto da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
+private val TRACK_SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+/** A casca de uma folha do editor: barrinha, título, check e o conteúdo. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackSheet(
@@ -914,17 +930,53 @@ private fun TrackSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val edge = if (dark) {
+        Color.White.copy(alpha = TRACK_SHEET_EDGE_ALPHA_DARK)
+    } else {
+        MaterialTheme.colorScheme.onBackground.copy(alpha = TRACK_SHEET_EDGE_ALPHA_LIGHT)
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TRACK_SHEET_SHAPE,
         containerColor = MaterialTheme.colorScheme.background,
+        // O inset de baixo entra depois do fio, no Column, para o fio
+        // fechar o contorno da folha até o pé da tela.
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        // Sem a barrinha do Material: ela desce para dentro do Column, e o
+        // fio passa a começar no topo da folha. Quem arrasta é a folha.
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .border(TRACK_SHEET_EDGE_WIDTH, edge, TRACK_SHEET_SHAPE)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .imePadding()
                 .padding(start = EDITOR_GUTTER, end = EDITOR_GUTTER, bottom = 22.dp),
         ) {
+            // A barrinha: 12dp de faixa, como na InfoSheet.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(TRACK_SHEET_DRAG_BAND),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(
+                            width = TRACK_SHEET_DRAG_BAR_WIDTH,
+                            height = TRACK_SHEET_DRAG_BAR_HEIGHT,
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            MaterialTheme.colorScheme.onBackground.copy(
+                                alpha = TRACK_SHEET_DRAG_BAR_ALPHA,
+                            ),
+                        ),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -935,11 +987,16 @@ private fun TrackSheet(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onDone) {
-                    Text(
-                        text = stringResource(R.string.album_info_done),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                // O check da barra do topo, no mesmo tamanho e no mesmo alvo.
+                IconButton(
+                    onClick = onDone,
+                    modifier = Modifier.size(TRACK_SHEET_CHECK_TARGET),
+                ) {
+                    Icon(
+                        SfIcons.Check,
+                        contentDescription = stringResource(R.string.metadata_save),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(TRACK_SHEET_CHECK_SIZE),
                     )
                 }
             }
