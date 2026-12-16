@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -156,11 +157,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -4274,10 +4277,9 @@ internal fun albumMetaSegments(meta: String): List<AlbumMetaSegment> =
 /**
  * A linha de informações da página: "E EP · 2023 · 6 Faixas · 12 min".
  *
- * Com todo pedaço sem toque ela sai num Text só, com um AnnotatedString, que é
- * como a página sempre desenhou. Com toque (a página de informações), os mesmos
- * glifos saem em pedaços, um por campo, sem nenhum espaço a mais: a medida é a
- * mesma, o que muda é quem responde ao dedo.
+ * É UM texto nos dois caminhos: o mesmo Text, o mesmo estilo, a mesma medida.
+ * Na página de informações o toque (tipo e ano) é lido do layout desse mesmo
+ * texto, por baixo, sem mover um glifo.
  *
  * O E só aparece quando o álbum é explícito, como na página. Na página de
  * informações ele aparece sempre, apagado quando desligado, senão não haveria
@@ -4324,27 +4326,12 @@ internal fun AlbumMetaLine(
             }
             Spacer(Modifier.width(6.dp))
         }
-        if (segments.none { it.onTap != null || it.content != null }) {
-            // O caminho da página, palavra por palavra como sempre foi.
-            val text = buildAnnotatedString {
-                segments.forEachIndexed { index, part ->
-                    if (index > 0) {
-                        append("  ")
-                        withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
-                            append("·")
-                        }
-                        append("  ")
-                    }
-                    append(part.text)
-                }
-            }
-            Text(
-                text = text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = secondaryTextColor,
-            )
-        } else {
+        // A linha é UMA nos dois caminhos: o mesmo texto, o mesmo estilo, a mesma
+        // medida. O toque da página de informações fala por baixo, lido do layout
+        // deste mesmo texto, e não muda um glifo de lugar.
+        if (segments.any { it.content != null }) {
+            // O ano aberto no lugar do texto não cabe num Text: só enquanto o
+            // campo está aberto a linha volta a ser pedaços.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 segments.forEachIndexed { index, part ->
                     if (index > 0) {
@@ -4362,13 +4349,11 @@ internal fun AlbumMetaLine(
                             style = segmentStyle,
                             color = secondaryTextColor,
                             maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = part.onTap,
-                                ),
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = part.onTap,
+                            ),
                         )
                         else -> Text(
                             text = part.text,
@@ -4379,8 +4364,60 @@ internal fun AlbumMetaLine(
                     }
                 }
             }
+        } else {
+            val taps = rememberUpdatedState(albumMetaTaps(segments))
+            var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            Text(
+                text = albumMetaText(segments),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = secondaryTextColor,
+                onTextLayout = { textLayout = it },
+                modifier = if (onExplicit != null) {
+                    Modifier.pointerInput(Unit) {
+                        detectTapGestures { at ->
+                            val result = textLayout ?: return@detectTapGestures
+                            taps.value.firstOrNull { (start, end, _) ->
+                                start < end &&
+                                    at.x >= result.getBoundingBox(start).left &&
+                                    at.x <= result.getBoundingBox(end - 1).right
+                            }?.third?.invoke()
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
         }
     }
+}
+
+/** O texto da linha, como a página sempre desenhou - e agora o único jeito. */
+private fun albumMetaText(segments: List<AlbumMetaSegment>): AnnotatedString =
+    buildAnnotatedString {
+        segments.forEachIndexed { index, part ->
+            if (index > 0) {
+                append("  ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
+                    append("·")
+                }
+                append("  ")
+            }
+            append(part.text)
+        }
+    }
+
+/** Onde cada campo começa e termina nesse texto, e o que o toque nele faz. */
+private fun albumMetaTaps(segments: List<AlbumMetaSegment>): List<Triple<Int, Int, () -> Unit>> {
+    var cursor = 0
+    val taps = mutableListOf<Triple<Int, Int, () -> Unit>>()
+    segments.forEachIndexed { index, part ->
+        if (index > 0) cursor += 5 // "  ·  "
+        val start = cursor
+        cursor += part.text.length
+        part.onTap?.let { taps += Triple(start, cursor, it) }
+    }
+    return taps
 }
 
 /**
