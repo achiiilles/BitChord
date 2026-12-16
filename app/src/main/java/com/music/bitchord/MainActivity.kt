@@ -3755,7 +3755,9 @@ private fun BitChordApp(
                             if (song == null) {
                                 // Sem a faixa na página de baixo não há o que
                                 // mostrar: volta para o álbum.
-                                LaunchedEffect(pageRoute) { navigator.pop() }
+                                LaunchedEffect(pageRoute) {
+                                    if (navigator.visibleRoute() == pageRoute) navigator.pop()
+                                }
                             } else {
                                 val infoState = remember(key) { LazyListState() }
                                 // O círculo atrás da seta: o mesmo número da
