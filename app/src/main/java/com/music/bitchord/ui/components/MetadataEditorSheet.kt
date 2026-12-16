@@ -992,8 +992,6 @@ private fun TrackSheetCheck(label: String, selected: Boolean, onClick: () -> Uni
     }
 }
 
-/** "Texto simples | LRC": dois lados num só controle, no fundo do chip. */
-@Composable
 /** "Descartar alterações?" do editor da faixa: Descartar ou Salvar. */
 @Composable
 fun TrackDiscardAlert(onDiscard: () -> Unit, onSave: () -> Unit) {

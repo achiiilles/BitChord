@@ -629,12 +629,6 @@ fun AlbumInfoScreen(
     }
 }
 
-/**
- * "Tipo · ano · 6 Faixas · 12 min", na ordem e nos textos da página, com o
- * toque de quem se edita. O número de faixas e a duração são o que as faixas
- * dizem, e não se tocam.
- */
-@Composable
 /** O que o cabeçalho da página desenha, como dado: é o que o crossfade do Restaurar cruza. */
 private data class InfoHeaderFace(
     val title: String,
@@ -741,6 +735,12 @@ private fun InfoHeaderCrossfade(
     }
 }
 
+/**
+ * "Tipo · ano · 6 Faixas · 12 min", na ordem e nos textos da página, com o
+ * toque de quem se edita. O número de faixas e a duração são o que as faixas
+ * dizem, e não se tocam.
+ */
+@Composable
 private fun infoMetaSegments(
     type: String,
     year: String,
