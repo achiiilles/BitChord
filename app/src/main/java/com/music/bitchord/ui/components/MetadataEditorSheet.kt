@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -521,6 +522,7 @@ fun TrackEditorPage(
     contentPadding: PaddingValues,
     palette: ArtworkPalette,
     onRestore: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
@@ -550,7 +552,7 @@ fun TrackEditorPage(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(
                     top = contentPadding.calculateTopPadding(),
                     bottom = contentPadding.calculateBottomPadding(),

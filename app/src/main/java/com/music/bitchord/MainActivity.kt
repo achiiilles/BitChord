@@ -35,6 +35,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -857,6 +858,7 @@ private fun BitChordApp(
     var trackInfoListScrolled by remember { mutableStateOf(false) }
     var trackInfoCircleProgress by remember { mutableStateOf(0f) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
+    var trackEditCircleProgress by remember { mutableStateOf(0f) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
     var localTrackFile by remember { mutableStateOf<Uri?>(null) }
@@ -3802,11 +3804,18 @@ private fun BitChordApp(
                             if (draft == null) {
                                 LaunchedEffect(pageRoute) { navigator.pop() }
                             } else {
+                                val editState = rememberScrollState()
+                                val density = LocalDensity.current
+                                val fadeStart = with(density) { ALBUM_CIRCLE_FADE_START.toPx() }
+                                val fadeEnd = with(density) { ALBUM_CIRCLE_FADE_END.toPx() }
+                                trackEditCircleProgress =
+                                    ((editState.value - fadeStart) / (fadeEnd - fadeStart)).coerceIn(0f, 1f)
                                 TrackEditorPage(
                                     draft = draft,
                                     contentPadding = listPadding,
                                     palette = detailPalette,
                                     onRestore = { draft.let(restoreTrackEdit) },
+                                    scrollState = editState,
                                 )
                             }
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
@@ -4789,6 +4798,7 @@ private fun BitChordApp(
                         },
                     iconCircleProgress = {
                         when {
+                            trackEditOpen -> trackEditCircleProgress
                             trackInfoOpen -> trackInfoCircleProgress
                             albumInfoDraft != null -> albumInfoCircleProgress
                             else -> albumCircleProgress
@@ -4892,7 +4902,11 @@ private fun BitChordApp(
                                     enabled = draft.dirty && !draft.saving,
                                     modifier = Modifier
                                         .size(44.dp)
-                                        .iconCircle(color = detailPalette.background),
+                                        .offset(x = 12.dp)
+                                        .iconCircle(
+                                            color = detailPalette.background,
+                                            progress = { trackEditCircleProgress },
+                                        ),
                                 ) {
                                     if (draft.saving) {
                                         CircularProgressIndicator(
@@ -4907,7 +4921,7 @@ private fun BitChordApp(
                                                 R.string.metadata_save_changes,
                                             ),
                                             tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(22.dp),
+                                            modifier = Modifier.size(24.dp),
                                         )
                                     }
                                 }
@@ -5236,7 +5250,7 @@ private fun BitChordApp(
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
                             // profile off its album pages too.
-                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo && route !is AppRoute.TrackInfo) TopBarAccountButton(
+                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo && route !is AppRoute.TrackInfo && route !is AppRoute.TrackEditor) TopBarAccountButton(
                                 account = account,
                                 onClick = {
                                     if (signedIn) {
