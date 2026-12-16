@@ -853,6 +853,7 @@ private fun BitChordApp(
     /** A pergunta "quer descartar?" da página de informações, e se ela já rolou. */
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
+    var albumInfoCircleProgress by remember { mutableStateOf(0f) }
     var trackInfoListScrolled by remember { mutableStateOf(false) }
     var trackInfoCircleProgress by remember { mutableStateOf(0f) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
@@ -3725,8 +3726,15 @@ private fun BitChordApp(
                             val infoPage = albumInfoPage
                             if (infoDraft != null && infoPage != null) {
                                 val infoState = remember(key) { LazyListState() }
+                                val density = LocalDensity.current
+                                val fadeStart = with(density) { ALBUM_CIRCLE_FADE_START.toPx() }
+                                val fadeEnd = with(density) { ALBUM_CIRCLE_FADE_END.toPx() }
                                 albumInfoListScrolled = infoState.firstVisibleItemIndex > 0 ||
                                     infoState.firstVisibleItemScrollOffset > 0
+                                albumInfoCircleProgress =
+                                    if (infoState.firstVisibleItemIndex > 0) 1f
+                                    else ((infoState.firstVisibleItemScrollOffset - fadeStart) /
+                                        (fadeEnd - fadeStart)).coerceIn(0f, 1f)
                                 AlbumInfoScreen(
                                     page = infoPage,
                                     songs = (infoPage.songs as? UiState.Success)?.data.orEmpty(),
@@ -4773,7 +4781,11 @@ private fun BitChordApp(
                             Color.Unspecified
                         },
                     iconCircleProgress = {
-                        if (trackInfoOpen) trackInfoCircleProgress else albumCircleProgress
+                        when {
+                            trackInfoOpen -> trackInfoCircleProgress
+                            albumInfoDraft != null -> albumInfoCircleProgress
+                            else -> albumCircleProgress
+                        }
                     },
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     // Search has no large in-list header to hand the title back to —
@@ -4849,14 +4861,14 @@ private fun BitChordApp(
                                     .offset(x = 12.dp)
                                     .iconCircle(
                                         color = detailPalette.background,
-                                        progress = { albumCircleProgress },
+                                        progress = { albumInfoCircleProgress },
                                     ),
                             ) {
                                 Icon(
                                     SfIcons.Check,
                                     contentDescription = stringResource(R.string.metadata_save),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
