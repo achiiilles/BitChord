@@ -2757,7 +2757,7 @@ private fun ActionPill(
 // O toque do play do cabeçalho: um disco de tinta que nasce onde o dedo
 // encostou, cresce até cobrir o botão e se desfaz. Uma curva só, a mesma na
 // entrada e na saída; sem mola e sem ornamento. O botão não cresce, não encolhe
-// e não muda de forma em nenhum quadro — só a tinta dentro dele se move.
+// e não muda de forma por causa dela; no play do álbum a tinta está desligada.
 private const val PRESS_INK_SPREAD_MS = 200
 private const val PRESS_INK_DRAIN_MS = 180
 private val PRESS_INK_EASING = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
@@ -2765,6 +2765,20 @@ private val PRESS_INK_EASING = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
 private const val PRESS_INK_OVER_WHITE_ALPHA = 0.14f
 /** Branco sobre o círculo preto do tema claro. */
 private const val PRESS_INK_OVER_BLACK_ALPHA = 0.22f
+
+// A gelatina do toque, do protótipo: duas molas e três medidas.
+private const val PRESS_JELLY_DAMPING = 0.25f
+private const val PRESS_JELLY_STIFFNESS = 500f
+/** 1f é o do protótipo; multiplica inchaço, inclinação e deslize. */
+private const val PRESS_JELLY_INTENSITY = 1f
+private const val PRESS_PULSE_DAMPING = 0.38f
+private const val PRESS_PULSE_STIFFNESS = 420f
+/** Velocidade inicial do pulso, em escala por segundo. */
+private const val PRESS_PULSE_LAUNCH = -2.2f
+/** O dedo anda 40dp para a inclinação chegar ao máximo. */
+private val PRESS_JELLY_DRAG_SPAN = 40.dp
+/** Quanto o círculo desliza atrás do dedo, com o arrasto no máximo. */
+private val PRESS_JELLY_SLIDE = 3.dp
 
 /**
  * The artist page's Play: a filled circle with the triangle punched out of it,
@@ -2781,12 +2795,18 @@ private fun PlayCircle(
     isPlaying: Boolean = false,
     iconColor: Color? = null,
     /**
-     * A tinta do toque: nasce no ponto em que o dedo encostou e cresce até
-     * cobrir o círculo. False mantém o botão exatamente como é hoje — é o que
-     * a página do artista recebe, e lá nada muda.
+     * A tinta do toque do #52: nasce no ponto em que o dedo encostou e cresce
+     * até cobrir o círculo. Desligada no play do álbum, onde quem responde ao
+     * toque é a gelatina; nenhuma outra tela a usa.
      */
     pressInk: Boolean = false,
-    /** O aperto do botão. 1f desliga: quem responde ao toque é a tinta. */
+    /**
+     * A gelatina do toque: com true o círculo incha, estica na direção do dedo
+     * e dá o pulso na troca, sem o aperto que encolhe (base = 1, como no
+     * protótipo). Só o play de 56dp do cabeçalho do álbum recebe true.
+     */
+    pressJelly: Boolean = false,
+    /** O aperto do botão, lido só com pressJelly = false. 1f desliga. */
     pressSqueeze: Float = 0.92f,
     /** Desligado, o círculo é desenho: sem tinta, sem gelatina, sem toque. */
     enabled: Boolean = true,
@@ -2830,7 +2850,8 @@ private fun PlayCircle(
     // O aperto do botão: o círculo encolhe um fio enquanto o dedo está nele.
     // Entra rápido numa mola firme e volta na mola mais lenta e macia, como no
     // Mornye — o toque gruda e relaxa, em vez de ir e voltar iguais.
-    // pressSqueeze = 1f desliga: no play do álbum quem responde é a tinta.
+    // pressSqueeze = 1f desliga; com pressJelly = true ele nem é lido, porque a
+    // base vira 1 e quem responde ao toque é a gelatina.
     val pressScale = remember { Animatable(1f) }
     LaunchedEffect(pressed, pressSqueeze) {
         if (pressed) {
@@ -2839,18 +2860,46 @@ private fun PlayCircle(
             pressScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f))
         }
     }
-    // A gelatina do Mornye: o círculo incha sob o dedo, estica na direção do
-    // arrasto, afina no eixo perpendicular e desliza até 3dp atrás do toque.
-    // Mola bem elástica (damping 0,25): solta com um wobble. A luz que o Mornye
-    // desenha no ponto do dedo fica de fora.
+    // A gelatina do toque: o círculo incha sob o dedo, estica na direção do
+    // arrasto, afina no eixo cruzado e desliza até 3dp atrás do dedo. Mola
+    // 0,25/500, elástica de propósito: é o wobble que faz parecer gelatina.
+    // Com pressJelly = false nada disto roda e o botão fica como era.
     val jelly = remember { Animatable(0f) }
     var jellyOrigin by remember { mutableStateOf(Offset.Zero) }
     var jellyDrag by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(pressed) {
+    LaunchedEffect(pressed, pressJelly) {
+        if (!pressJelly) return@LaunchedEffect
         jelly.animateTo(
             targetValue = if (pressed) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.25f, stiffness = 500f),
+            animationSpec = spring(
+                dampingRatio = PRESS_JELLY_DAMPING,
+                stiffness = PRESS_JELLY_STIFFNESS,
+            ),
         )
+    }
+    // O pulso da troca: no quadro em que o glifo troca, a mola sai do zero com
+    // velocidade -2,2, então o círculo afunda uns 6,6% e volta passando uns
+    // 1,8% acima, parado em meio segundo. O wasPressed existe para o pulso não
+    // disparar na primeira composição da tela, antes de qualquer toque.
+    val pulse = remember { Animatable(0f) }
+    var wasPressed by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed, pressJelly) {
+        if (!pressJelly) return@LaunchedEffect
+        if (pressed) {
+            // Um toque novo zera o pulso do anterior em vez de somar dois.
+            wasPressed = true
+            pulse.snapTo(0f)
+        } else if (wasPressed) {
+            wasPressed = false
+            pulse.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = PRESS_PULSE_DAMPING,
+                    stiffness = PRESS_PULSE_STIFFNESS,
+                ),
+                initialVelocity = PRESS_PULSE_LAUNCH,
+            )
+        }
     }
     // O diâmetro com outro nome: dentro do graphicsLayer o `size` do escopo não
     // existe e o parâmetro do composable ficaria na sombra.
@@ -2858,28 +2907,22 @@ private fun PlayCircle(
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
             // Só olha o dedo para a gelatina: o toque segue inteiro para o clickable.
-            .then(
-                if (enabled) {
-                    Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull() ?: continue
-                                if (change.pressed && !change.previousPressed) {
-                                    jellyOrigin = change.position
-                                    jellyDrag = Offset.Zero
-                                } else if (change.pressed) {
-                                    jellyDrag = change.position - jellyOrigin
-                                }
-                            }
+            .pointerInput(pressJelly, enabled) {
+                if (!pressJelly || !enabled) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.pressed && !change.previousPressed) {
+                            jellyOrigin = change.position
+                            jellyDrag = Offset.Zero
+                        } else if (change.pressed) {
+                            jellyDrag = change.position - jellyOrigin
                         }
                     }
-                } else {
-                    Modifier
-                },
-            )
+                }
+            }
             .clickable(enabled = enabled, interactionSource = interaction, indication = null) {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
@@ -2887,23 +2930,42 @@ private fun PlayCircle(
             // Offscreen para que o desenho abaixo recorte o círculo, não a página atrás dele.
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                val squeeze = pressScale.value
-                // A gelatina: inchaço de 10% do diâmetro (entre 2dp e 5dp), o
-                // esticão na direção do arrasto e o afinamento no eixo cruzado.
-                // Lido aqui dentro, muda a camada sem recompor o botão.
+                // A base: com a gelatina ligada é 1 — no protótipo o aperto que
+                // encolhe não se aplica quando a gelatina está ligada. Sem ela,
+                // é o aperto de sempre, e a página de artista não muda.
+                val base = if (pressJelly) 1f else pressScale.value
                 val diameter = buttonSize.toPx()
-                val gel = jelly.value.coerceAtLeast(0f)
+                // O inchaço: 10% do diâmetro, entre 2dp e 5dp. No botão de 56dp
+                // dá 5dp, uns 8,9% — no protótipo, com o círculo de 156px, os
+                // mesmos 5px eram 3,2%, então aqui a proporção é maior.
+                val gel = if (pressJelly) jelly.value.coerceAtLeast(0f) else 0f
                 val swell =
-                    (diameter * 0.10f).coerceIn(2.dp.toPx(), 5.dp.toPx()) * gel
-                val leanX = (jellyDrag.x / 40.dp.toPx()).coerceIn(-1f, 1f)
-                val leanY = (jellyDrag.y / 40.dp.toPx()).coerceIn(-1f, 1f)
-                scaleX = squeeze * (1f + swell / diameter +
-                    (abs(leanX) * 0.05f - abs(leanY) * 0.025f) * gel)
-                scaleY = squeeze * (1f + swell / diameter +
-                    (abs(leanY) * 0.05f - abs(leanX) * 0.025f) * gel)
-                translationX = leanX * 3.dp.toPx() * gel
-                translationY = leanY * 3.dp.toPx() * gel
+                    (diameter * 0.10f).coerceIn(2.dp.toPx(), 5.dp.toPx()) *
+                        gel * PRESS_JELLY_INTENSITY
+                // O arrasto do dedo: 40dp para chegar ao máximo, preso em -1..1.
+                val leanX = if (pressJelly) {
+                    (jellyDrag.x / PRESS_JELLY_DRAG_SPAN.toPx()).coerceIn(-1f, 1f)
+                } else {
+                    0f
+                }
+                val leanY = if (pressJelly) {
+                    (jellyDrag.y / PRESS_JELLY_DRAG_SPAN.toPx()).coerceIn(-1f, 1f)
+                } else {
+                    0f
+                }
+                // O pulso da troca, em cima de tudo: 1 + o valor da mola.
+                val beat = 1f + pulse.value
+                scaleX = base * beat * (1f + swell / diameter +
+                    (abs(leanX) * 0.05f - abs(leanY) * 0.025f) * gel * PRESS_JELLY_INTENSITY)
+                scaleY = base * beat * (1f + swell / diameter +
+                    (abs(leanY) * 0.05f - abs(leanX) * 0.025f) * gel * PRESS_JELLY_INTENSITY)
+                translationX = leanX * PRESS_JELLY_SLIDE.toPx() * gel * PRESS_JELLY_INTENSITY
+                translationY = leanY * PRESS_JELLY_SLIDE.toPx() * gel * PRESS_JELLY_INTENSITY
             }
+            // O recorte vem DEPOIS da camada, não antes: assim ele cresce e
+            // encolhe junto com o botão. Antes dela, o clip de 56dp cortava
+            // exatamente o que a gelatina cresce, e o inchaço não aparecia.
+            .clip(CircleShape)
             .drawWithContent {
                 drawCircle(containerColor)
                 // A tinta do toque: nasce onde o dedo encostou e cresce até a
@@ -4475,8 +4537,7 @@ internal fun AlbumActionRow(
             pauseScale = 1.20f,
             playScale = 1.10f,
             containerColor = palette.onBackground,
-            pressInk = true,
-            pressSqueeze = 1f,
+            pressJelly = true,
             enabled = !inert,
         )
     }
