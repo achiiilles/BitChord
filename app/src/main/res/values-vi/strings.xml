@@ -1324,7 +1324,7 @@
     <string name="wear_os_code_hint">Mã ghép nối</string>
     <string name="wear_os_done">Xong</string>
     <string name="signed_by">Được ký bởi %1$s</string>
-    <string name="song_info">Thông tin bài hát</string>
+    <string name="song_info">About the song</string>
     <string name="song_info_album">Album</string>
     <string name="song_info_release_date">Ngày phát hành</string>
     <string name="song_info_views">Lượt phát / lượt xem</string>

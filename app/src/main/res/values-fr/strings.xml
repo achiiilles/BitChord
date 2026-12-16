@@ -1408,7 +1408,7 @@
     <string name="wear_os_code_hint">Code d\'association</string>
     <string name="wear_os_done">Terminé</string>
     <string name="signed_by">Signé par %1$s</string>
-    <string name="song_info">Informations sur le titre</string>
+    <string name="song_info">About the song</string>
     <string name="song_info_album">Album</string>
     <string name="song_info_release_date">Date de sortie</string>
     <string name="song_info_views">Écoutes / vues</string>

@@ -1447,7 +1447,7 @@
     <string name="wear_os_code_hint">Kod parowania</string>
     <string name="wear_os_done">Gotowe</string>
     <string name="signed_by">Podpisano przez %1$s</string>
-    <string name="song_info">Informacje o utworze</string>
+    <string name="song_info">About the song</string>
     <string name="song_info_album">Album</string>
     <string name="song_info_release_date">Data wydania</string>
     <string name="song_info_views">Odtworzenia / wyświetlenia</string>
