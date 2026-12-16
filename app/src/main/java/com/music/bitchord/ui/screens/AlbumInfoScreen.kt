@@ -400,6 +400,7 @@ fun AlbumInfoScreen(
                     isExplicit = draft.explicit,
                     textColor = palette.onBackground,
                     secondaryTextColor = palette.onBackgroundVariant,
+                    metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
                     onArtistClick = null,
                     editing = AlbumHeaderEditing(
                         title = draft.title.ifBlank { draft.originalTitle },
@@ -605,25 +606,31 @@ private fun infoMetaSegments(
     yearField: (@Composable () -> Unit)?,
 ): List<AlbumMetaSegment> {
     val segments = mutableListOf<AlbumMetaSegment>()
+    // O que se edita (tipo, ano, E) vai na cor principal; o que não se edita
+    // (faixas e tempo) vai no apagado dos botões da página, 38%.
+    val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
     segments += AlbumMetaSegment(
         text = releaseTypeLabel(draft.type) ?: stringResource(R.string.release_type_album),
         onTap = onType,
+        color = palette.onBackground,
     )
     if (draft.shownYear.isNotEmpty()) {
-        segments += AlbumMetaSegment(text = draft.shownYear, onTap = onYear, content = yearField)
+        segments += AlbumMetaSegment(
+            text = draft.shownYear,
+            onTap = onYear,
+            content = yearField,
+            color = palette.onBackground,
+        )
     }
-    // O número de faixas e a duração na cor do texto principal, como o botão:
-    // são os dois dados que se leem de relance. Tipo, ano e os pontos ficam na
-    // cor secundária, senão a linha vira um bloco só.
     if (trackCount > 0) {
         segments += AlbumMetaSegment(
             text = pluralStringResource(R.plurals.track_count_plural, trackCount, trackCount)
                 .capitalizeWords(),
-            color = palette.onBackground,
+            color = metaApagada,
         )
     }
     if (!playtime.isNullOrEmpty()) {
-        segments += AlbumMetaSegment(text = playtime, color = palette.onBackground)
+        segments += AlbumMetaSegment(text = playtime, color = metaApagada)
     }
     return segments
 }
@@ -640,7 +647,7 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.onBackgroundVariant,
+            color = palette.onBackground,
         ),
         cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(

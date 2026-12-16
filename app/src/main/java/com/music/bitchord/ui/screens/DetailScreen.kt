@@ -1298,6 +1298,7 @@ internal fun AlbumHeaderBlock(
     isExplicit: Boolean,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
+    metaSeparatorColor: Color? = null,
     onArtistClick: ((String, String) -> Unit)? = null,
     editing: AlbumHeaderEditing? = null,
 ) {
@@ -1586,6 +1587,7 @@ Column {
                     textColor = textColor,
                     secondaryTextColor = secondaryTextColor,
                     onExplicit = editing?.onExplicit,
+                    separatorColor = metaSeparatorColor,
                 )
             }
         }
@@ -4298,10 +4300,24 @@ internal fun AlbumMetaLine(
     textColor: Color,
     secondaryTextColor: Color,
     onExplicit: (() -> Unit)? = null,
+    separatorColor: Color? = null,
 ) {
     val usaTextoBranco = textColor == Color.White
-    val badgeColor = if (usaTextoBranco) Color.White.copy(alpha = 0.55f) else secondaryTextColor
-    val badgeModifier = if (usaTextoBranco) Modifier.additiveChrome(enabled = true) else Modifier
+    // Só a página de informações passa onExplicit: lá o E ligado é campo e vai
+    // na cor principal, como o tipo e o ano; desligado continua apagado. Na
+    // página de álbum o E fica exatamente como era.
+    val explicitEditavel = onExplicit != null && explicit
+    val badgeColor = when {
+        explicitEditavel -> textColor
+        onExplicit != null -> secondaryTextColor.copy(alpha = DISABLED_ACTION_ALPHA)
+        usaTextoBranco -> Color.White.copy(alpha = 0.55f)
+        else -> secondaryTextColor
+    }
+    val badgeModifier = if (usaTextoBranco && !explicitEditavel) {
+        Modifier.additiveChrome(enabled = true)
+    } else {
+        Modifier
+    }
     val segmentStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
@@ -4310,11 +4326,7 @@ internal fun AlbumMetaLine(
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
             val badge: @Composable () -> Unit = {
                 ExplicitBadge(
-                    color = if (explicit || onExplicit == null) {
-                        badgeColor
-                    } else {
-                        secondaryTextColor.copy(alpha = DISABLED_ACTION_ALPHA)
-                    },
+                    color = badgeColor,
                     modifier = badgeModifier,
                 )
             }
@@ -4344,7 +4356,7 @@ internal fun AlbumMetaLine(
                         Text(
                             text = "  ·  ",
                             style = segmentStyle.copy(fontWeight = FontWeight.Black),
-                            color = secondaryTextColor,
+                            color = separatorColor ?: secondaryTextColor,
                             maxLines = 1,
                         )
                     }
@@ -4374,7 +4386,7 @@ internal fun AlbumMetaLine(
             val taps = rememberUpdatedState(albumMetaTaps(segments))
             var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             Text(
-                text = albumMetaText(segments),
+                text = albumMetaText(segments, separatorColor),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = secondaryTextColor,
@@ -4399,12 +4411,17 @@ internal fun AlbumMetaLine(
 }
 
 /** O texto da linha, como a página sempre desenhou - e agora o único jeito. */
-private fun albumMetaText(segments: List<AlbumMetaSegment>): AnnotatedString =
+private fun albumMetaText(segments: List<AlbumMetaSegment>, separatorColor: Color? = null): AnnotatedString =
     buildAnnotatedString {
         segments.forEachIndexed { index, part ->
             if (index > 0) {
                 append("  ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Black)) {
+                withStyle(
+                    SpanStyle(
+                        fontWeight = FontWeight.Black,
+                        color = separatorColor ?: Color.Unspecified,
+                    ),
+                ) {
                     append("·")
                 }
                 append("  ")
