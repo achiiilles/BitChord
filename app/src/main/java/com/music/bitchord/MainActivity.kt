@@ -4621,7 +4621,7 @@ private fun BitChordApp(
                 val albumInfoChrome = route is AppRoute.AlbumInfo &&
                     detailActiveShelf == null &&
                     topDetail?.type == BrowseType.ALBUM
-                val chromePageColor = if (isDetailVisible || trackEditOpen || albumInfoChrome) {
+                val chromePageColor = if (isDetailVisible || trackEditOpen || albumInfoChrome || trackInfoOpen) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -4633,7 +4633,7 @@ private fun BitChordApp(
                 // normal na mesma transição — ver [rememberPageBarColors].
                 val pageBarColors = rememberPageBarColors(
                     palette = detailPalette,
-                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen,
+                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen || trackInfoOpen,
                 )
                 // O círculo atrás dos ícones do topo da página de álbum: zero no
                 // topo, inteiro passada a faixa de rolagem. Lê o mesmo
@@ -5269,7 +5269,7 @@ private fun BitChordApp(
                 // Drawn before the bars so their own glass reads on top of it.
                 if (!(route == null && detailActiveShelf == null &&
                         isDetailVisible && detail?.type == BrowseType.ALBUM) &&
-                    !albumInfoChrome && !trackEditOpen
+                    !albumInfoChrome && !trackEditOpen && !trackInfoOpen
                 ) {
                     BottomFadeScrim(
                         withMiniPlayer = player.song != null,
