@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -344,23 +343,7 @@ fun AlbumInfoScreen(
     // A linha que está tocando é a mesma linha destacada na página.
     val isCurrentRow = playingRowMatcher(songs, currentSong)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
-        // A capa é a MESMA camada da página: mesma posição, mesma rolagem,
-        // mesmo desvanecimento no pé. Na página de álbum ela só desenha a capa
-        // quadrada (o ramo da capa animada é para playlist), então a cópia fica
-        // idêntica sem pedir canvas nenhum.
-        AlbumArtworkBackground(
-            page = page,
-            palette = palette,
-            canvas = null,
-            canvasLookupFinished = true,
-            failedPortraitCanvasUrl = null,
-            onCanvasPlaybackFailed = {},
-            artHeight = maxWidth * (4f / 3f),
-            listState = listState,
-            coverUrl = cover,
-            modifier = Modifier.matchParentSize(),
-        )
+    Box(Modifier.fillMaxSize().background(palette.background)) {
 
         LazyColumn(
             state = listState,
@@ -402,6 +385,8 @@ fun AlbumInfoScreen(
                     secondaryTextColor = palette.onBackgroundVariant,
                     metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
                     onArtistClick = null,
+                    coverUrl = cover,
+                    coverBackground = palette.elevated,
                     editing = AlbumHeaderEditing(
                         title = draft.title.ifBlank { draft.originalTitle },
                         onTitle = { sheet = InfoSheetKind.TITLE },

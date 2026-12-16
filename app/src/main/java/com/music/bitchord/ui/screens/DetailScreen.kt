@@ -1301,6 +1301,11 @@ internal fun AlbumHeaderBlock(
     metaSeparatorColor: Color? = null,
     onArtistClick: ((String, String) -> Unit)? = null,
     editing: AlbumHeaderEditing? = null,
+    /** A foto da capa dentro do próprio cabeçalho, no quadrado do editing.
+     *  Null na página do álbum: lá a capa é a camada de trás (AlbumArtworkBackground). */
+    coverUrl: String? = null,
+    /** O fundo do quadrado da capa enquanto a foto não chega. */
+    coverBackground: Color = Color.Transparent,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1377,12 +1382,22 @@ internal fun AlbumHeaderBlock(
                                 .padding(bottom = GAP_CAPA_TITULO)
                                 .aspectRatio(1f)
                                 .clip(SLEEVE_SHAPE)
+                                .background(coverBackground)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = editing.onCover,
                                 ),
-                        )
+                        ) {
+                            if (coverUrl != null) {
+                                AsyncImage(
+                                    model = coverUrl.artworkAt(HEADER_ART_PX),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
+                        }
                     }
                 }
                 BoxWithConstraints(
