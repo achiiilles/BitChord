@@ -3802,7 +3802,9 @@ private fun BitChordApp(
                         } else if (pageRoute is AppRoute.TrackEditor) {
                             val draft = trackEditDraft
                             if (draft == null) {
-                                LaunchedEffect(pageRoute) { navigator.pop() }
+                                LaunchedEffect(pageRoute) {
+                                    if (navigator.visibleRoute() == pageRoute) navigator.pop()
+                                }
                             } else {
                                 val editState = rememberScrollState()
                                 val density = LocalDensity.current
