@@ -120,7 +120,8 @@ object SongInfoRepository {
     /**
      * Finds the credits browse endpoint in a `next` response. Prefers an endpoint
      * whose page type marks it as track credits, falling back to any menu
-     * navigation whose text suggests credits.
+     * navigation whose text suggests credits. Only the row for [videoId] is
+     * read: the rest of the queue belongs to other songs.
      */
     internal fun findCreditsEndpoint(root: JsonElement, videoId: String): JsonObject? {
         fun JsonObject.pageType(): String =
@@ -137,9 +138,7 @@ object SongInfoRepository {
         val rows = objectsNamed(root, "playlistPanelVideoRenderer")
             .filter { (it["videoId"] as? JsonPrimitive)?.contentOrNull == videoId }
             .toList()
-            .ifEmpty { objectsNamed(root, "playlistPanelVideoRenderer").toList() }
-        val menuScopes = (rows + listOfNotNull(root as? JsonObject))
-        for (scope in menuScopes) {
+        for (scope in rows) {
             val items = objectsNamed(scope, "menuNavigationItemRenderer").toList()
             val endpoint = items.firstNotNullOfOrNull { nav ->
                 val browse = (nav["navigationEndpoint"] as? JsonObject)?.get("browseEndpoint") as? JsonObject
@@ -152,7 +151,9 @@ object SongInfoRepository {
             }
             if (endpoint != null) return endpoint
         }
-        return objectsNamed(root, "browseEndpoint").firstOrNull(::isCreditsBrowse)
+        return rows.asSequence()
+            .flatMap { objectsNamed(it, "browseEndpoint") }
+            .firstOrNull(::isCreditsBrowse)
     }
 
     internal fun parseCreditsPage(root: JsonElement): List<SongCredit> {
