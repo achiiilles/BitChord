@@ -1,6 +1,5 @@
 package com.music.bitchord.ui.screens
 
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,16 +36,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.music.bitchord.R
+import com.music.bitchord.data.SongCredit
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.metadata.LocalTrackRows
@@ -54,26 +55,139 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.ExplicitBadge
-import com.music.bitchord.ui.components.SourceQuality
-import com.music.bitchord.ui.components.SourceQualityBadge
-import com.music.bitchord.ui.components.sourceQualityBadge
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.theme.ArtworkPalette
-import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
- * A página de informações de uma faixa: o retrato dela nas medidas da página de
- * álbum — capa quadrada, título, artista, álbum — e, embaixo, o que o app sabe
- * dela em quatro seções.
+ * "Sobre a faixa": a página de detalhe da música, na estrutura da especificação
+ * de 16/12.
  *
- * É uma página só de leitura. Quem edita é o lápis da barra, que abre o editor
- * da faixa; nada aqui é campo, e por isso nada aqui acende nem responde ao toque,
- * com duas exceções que levam a outro lugar: o nome de cada artista e o nome do
- * álbum.
+ * De cima para baixo: a capa quadrada (a mesma da página de álbum, no mesmo
+ * lugar, do mesmo tamanho e com o mesmo raio), o cabeçalho com título, E,
+ * artista e álbum, a seção "Informações" (lançamento, duração, faixa) e a seção
+ * "Créditos" inteira à vista, fechando com a linha da fonte.
+ *
+ * Nada se repete: título, artista e álbum só no cabeçalho — não existe mais o
+ * bloco "METADADOS"; "Explícito" é só o E ao lado do título; e a procedência fica
+ * no rodapé, não nos créditos.
+ *
+ * É uma página de leitura. O que responde ao toque são três campos que levam a
+ * outro lugar: cada nome de artista (quando o YouTube deu o id) e o nome do
+ * álbum. Quem edita é o lápis da barra, e a barra é do host (MainActivity).
+ *
+ * Os rótulos estão em pt-BR, como a especificação pede. Os que ainda não existem
+ * em strings.xml, para quando ele quiser traduzir (chave → pt / en):
+ *   track_info_information → Informações / Information
+ *   track_info_track       → Faixa / Track
+ *   track_info_performed   → Interpretação / Performed by
+ *   track_info_composed    → Composição / Written by
+ *   track_info_produced    → Produção / Produced by
+ *   track_info_source      → Metadados fornecidos por %1$s / Metadata provided by %1$s
+ * "Lançamento" e "Duração" já existem (song_info_release e song_info_duration).
  */
+
+// AS FOLGAS DA ESPECIFICAÇÃO ----------------------------------------------------
+//
+// A margem lateral não está aqui de propósito: é a ABOUT_GUTTER da página de
+// álbum (22dp), para a capa e o texto caírem exatamente na coluna de lá.
+
+/** Pé da capa → título. */
+private val COVER_TO_TITLE = 32.dp
+
+/** Título → artista. */
+private val TITLE_TO_ARTIST = 8.dp
+
+/** Artista → álbum. */
+private val ARTIST_TO_ALBUM = 6.dp
+
+/** Álbum → o primeiro cabeçalho de seção. */
+private val ALBUM_TO_SECTION = 36.dp
+
+/** Cabeçalho da seção → a primeira linha. */
+private val HEADER_TO_FIRST_ROW = 24.dp
+
+/** O respiro de cada linha; com o fio de 1dp no meio, dá os 20dp entre linhas. */
+private val ROW_PADDING = 10.dp
+
+/** O último valor de uma seção → o cabeçalho da seguinte. */
+private val BETWEEN_SECTIONS = 32.dp
+
+/** A última linha → a fonte. */
+private val BEFORE_SOURCE = 24.dp
+
+/** O pé da página, para o mini player e a barra de baixo não cobrirem nada. */
+private val BOTTOM_SPACE = 24.dp
+
+/** As duas colunas da linha: o rótulo respira, o valor pode quebrar. */
+private const val LABEL_SHARE = 0.42f
+private const val VALUE_SHARE = 0.58f
+private val COLUMN_GAP = 16.dp
+
+// OS TAMANHOS -------------------------------------------------------------------
+
+private const val SECTION_HEADER_SIZE = 12.5f
+private const val ROW_LABEL_SIZE = 13.5f
+private const val ROW_VALUE_SIZE = 13.5f
+private const val ALBUM_LINE_SIZE = 13.5f
+private const val FOOTER_SIZE = 10.5f
+
+/** Um degrau abaixo do secundário: é uma nota de rodapé, não um dado. */
+private const val FOOTER_ALPHA = 0.72f
+
+/**
+ * O E é o da tracklist do álbum, o mesmo ExplicitBadge: a folga é a mesma que
+ * ExplicitSongTitle usa (6dp), e o que se reserva no medidor é essa folga mais
+ * o selo, que mede ~12,9dp (letra de 9,5sp, altura de maiúscula 0,705 e o
+ * quadrado ocupando 0,52 dela, em SongText.kt 186-214).
+ */
+private val BADGE_RESERVE = 20.dp
+private val BADGE_GAP = 6.dp
+
+/**
+ * Onde o E encosta no alto da linha do título.
+ *
+ * O quadrado é baixo e o título é alto: alinhados pelo topo, o E fica pendurado
+ * acima da linha. A folga é uma fração do próprio tamanho do título, então
+ * acompanha o medidor sem número chutado.
+ */
+private const val BADGE_TOP_SHARE = 0.34f
+
+// OS RÓTULOS --------------------------------------------------------------------
+
+private const val LABEL_INFORMATION = "Informações"
+private const val LABEL_CREDITS = "Créditos"
+private const val LABEL_RELEASE = "Lançamento"
+private const val LABEL_DURATION = "Duração"
+private const val LABEL_TRACK = "Faixa"
+private const val LABEL_PERFORMED = "Interpretação"
+private const val LABEL_COMPOSED = "Composição"
+private const val LABEL_PRODUCED = "Produção"
+private const val LABEL_OPEN_ARTIST = "Abrir artista"
+private const val LABEL_OPEN_ALBUM = "Abrir álbum"
+private const val SOURCE_PREFIX = "Metadados fornecidos por "
+private const val SOURCE_FILE_ONLY = "Metadados fornecidos pelo arquivo local"
+
+private val DATE_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d 'de' MMM 'de' yyyy", Locale.forLanguageTag("pt-BR"))
+
+/**
+ * As funções de crédito do YouTube Music, nas duas línguas que o app fala hoje.
+ * O papel vem escrito pela fonte, então é por palavra-chave que se acha cada um.
+ */
+private val PERFORMER_ROLES = listOf(
+    "perform", "interpret", "artist", "artista", "voz", "voice", "singer", "cantor",
+)
+private val COMPOSER_ROLES = listOf(
+    "compos", "songwriter", "song writer", "written", "writer", "letra", "lyric",
+    "autor", "author", "escrit",
+)
+private val PRODUCER_ROLES = listOf("produc", "produ", "produtor")
+
+// A TELA ------------------------------------------------------------------------
+
 @Composable
 fun TrackInfoScreen(
     song: Song,
@@ -91,107 +205,119 @@ fun TrackInfoScreen(
     val extras = edit?.extras
     val albumId = album?.browseId ?: song.albumId
     val albumTitle = song.albumName?.takeIf { it.isNotBlank() } ?: album?.title
-    val albumYear = remember(albumId) { MetadataOverrides.albumEdit(albumId)?.year }
-    // O mesmo número que a tracklist mostra: edição, tag do arquivo, posição no
-    // álbum, ou a posição guardada da linha do celular.
+    val albumEdit = remember(albumId) {
+        albumId?.let { MetadataOverrides.albumEdit(it) }
+    }
+
+    // A posição e o total são os da tracklist: o número da edição, o da linha do
+    // celular, ou o lugar da faixa na lista do álbum.
+    val songs = (album?.songs as? UiState.Success)?.data.orEmpty()
     val number = song.trackNumber
         ?: LocalTrackRows.row(song.videoId)?.number
-        ?: (album?.songs as? UiState.Success)?.data
-            ?.indexOfFirst { it.videoId == song.videoId }
+        ?: songs.indexOfFirst { it.videoId == song.videoId }
+            .takeIf { it >= 0 }
             ?.plus(1)
-            ?.takeIf { it > 0 }
-    val released = info?.releaseDate ?: info?.releaseYear ?: albumYear?.toString()
-    val quality = song.sourceQualityBadge()
+    val total = songs.size.takeIf { it > 0 }
 
-    val metadata = buildList {
-        add(InfoEntry(stringResource(R.string.metadata_title), song.title))
-        if (song.artist.isNotBlank()) {
-            add(InfoEntry(stringResource(R.string.metadata_artists), song.artist))
-        }
-        albumTitle?.let { add(InfoEntry(stringResource(R.string.metadata_album_name), it)) }
-        number?.let { add(InfoEntry(stringResource(R.string.metadata_number), it.toString())) }
-        if (song.isExplicit == true) {
-            add(InfoEntry(stringResource(R.string.metadata_explicit), explicit = true))
-        }
-        extras?.genre?.let { add(InfoEntry(stringResource(R.string.metadata_genre), it)) }
-        extras?.composer?.let { add(InfoEntry(stringResource(R.string.metadata_composer), it)) }
-        extras?.isrc?.let { add(InfoEntry(stringResource(R.string.metadata_isrc), it)) }
+    val release = releaseText(
+        date = info?.releaseDate,
+        year = info?.releaseYear,
+        editedYear = albumEdit?.year?.toString(),
+    )
+    val duration = song.durationText?.trim()?.takeIf { it.isNotEmpty() }
+    val track = number?.let { position ->
+        total?.let { "$position de $it" } ?: position.toString()
     }
-    val release = buildList {
-        released?.let { add(InfoEntry(stringResource(R.string.song_info_release_date), it)) }
-        extras?.label?.let { add(InfoEntry(stringResource(R.string.metadata_label), it)) }
-        extras?.copyright?.let { add(InfoEntry(stringResource(R.string.metadata_copyright), it)) }
+
+    // CRÉDITOS. O papel de cada nome vem do YouTube Music; a composição também
+    // pode vir da edição dele, e aí ela vence. "Interpretação" só entra quando
+    // acrescenta algo: se o nome é o mesmo do cabeçalho, seria o artista duas
+    // vezes, que é justamente o que a tela não faz.
+    val credits = info?.credits.orEmpty()
+    val headerCredit = song.artist.ifBlank { song.artists.joinToString(", ") { it.name } }
+    val performed = creditText(credits, PERFORMER_ROLES)
+        ?.takeIf { it.trim().equals(headerCredit.trim(), ignoreCase = true).not() }
+    val composed = extras?.composer ?: creditText(credits, COMPOSER_ROLES)
+    val produced = creditText(credits, PRODUCER_ROLES)
+
+    val information = buildList {
+        release?.let { add(InfoLine(LABEL_RELEASE, it)) }
+        duration?.let { add(InfoLine(LABEL_DURATION, it)) }
+        track?.let { add(InfoLine(LABEL_TRACK, it)) }
     }
-    val audio = buildList {
-        song.durationText?.takeIf { it.isNotBlank() }
-            ?.let { add(InfoEntry(stringResource(R.string.song_info_duration), it)) }
-        quality?.let { add(InfoEntry(stringResource(R.string.audio_quality), quality = it)) }
+    val creditLines = buildList {
+        performed?.let { add(InfoLine(LABEL_PERFORMED, it)) }
+        composed?.let { add(InfoLine(LABEL_COMPOSED, it)) }
+        produced?.let { add(InfoLine(LABEL_PRODUCED, it)) }
     }
-    // ARQUIVO: só existe quando há arquivo (linha do celular ou download).
-    val path = song.localPath
-    val fileName = path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-        ?: song.localUri
-            ?.substringAfterLast('/')
-            ?.substringBefore('?')
-            ?.takeIf { it.isNotBlank() }
-            ?.let { Uri.decode(it) }
-    val format = fileName
-        ?.substringAfterLast('.', "")
-        ?.takeIf { it.length in 2..5 }
-        ?.uppercase(Locale.getDefault())
-        ?: song.downloadFormat?.uppercase(Locale.getDefault())
-    var size by remember(path) { mutableStateOf<String?>(null) }
-    LaunchedEffect(path) {
-        size = withContext(Dispatchers.IO) {
-            path?.let { p -> runCatching { File(p).length() }.getOrNull() }
-        }?.takeIf { it > 0L }?.let { sizeText(it) }
+    val sections = buildList {
+        if (information.isNotEmpty()) add(Section(LABEL_INFORMATION, information))
+        if (creditLines.isNotEmpty()) add(Section(LABEL_CREDITS, creditLines))
     }
-    val file = buildList {
-        if (song.localUri == null) return@buildList
-        fileName?.let { add(InfoEntry(stringResource(R.string.song_info_file_name), it)) }
-        format?.let { add(InfoEntry(stringResource(R.string.song_info_format), it)) }
-        size?.let { add(InfoEntry(stringResource(R.string.song_info_size), it)) }
-    }
-    val credits = info?.credits.orEmpty().map { InfoEntry(it.role, it.text) }
+    val source = sourceLine(
+        youtube = info?.let { it.releaseDate != null || it.credits.isNotEmpty() } == true,
+        file = song.localUri != null,
+        edited = extras?.composer != null || albumEdit?.year != null,
+    )
 
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize().background(palette.background),
     ) {
-        item(key = "track-info-header") {
-            TrackInfoHeader(
+        item(key = "track-info-head") {
+            TrackHeader(
                 song = song,
+                albumCover = album?.thumbnailUrl,
                 albumTitle = albumTitle,
+                explicit = song.isExplicit == true,
                 palette = palette,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
             )
         }
-        item(key = "track-info-sections") {
+        item(key = "track-info-body") {
             Column(Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-                Spacer(Modifier.height(22.dp))
-                InfoSection(stringResource(R.string.metadata_section), palette, metadata)
-                InfoSection(stringResource(R.string.song_info_release), palette, release)
-                InfoSection(stringResource(R.string.song_info_audio), palette, audio)
-                InfoSection(stringResource(R.string.song_info_file), palette, file)
-                InfoSection(stringResource(R.string.song_info_credits), palette, credits)
+                sections.forEachIndexed { index, section ->
+                    Spacer(
+                        Modifier.height(
+                            if (index == 0) ALBUM_TO_SECTION else BETWEEN_SECTIONS,
+                        ),
+                    )
+                    SectionBlock(section, palette)
+                }
+                if (source != null) {
+                    Spacer(Modifier.height(BEFORE_SOURCE))
+                    Text(
+                        text = source,
+                        fontSize = FOOTER_SIZE.sp,
+                        color = palette.onBackgroundVariant.copy(alpha = FOOTER_ALPHA),
+                    )
+                }
+                Spacer(Modifier.height(BOTTOM_SPACE))
             }
         }
-        item(key = "track-info-end") { Spacer(Modifier.height(30.dp)) }
     }
 }
 
-/** O cabeçalho: capa, título, artista e álbum, nas medidas da página de álbum. */
+// O CABEÇALHO -------------------------------------------------------------------
+
 @Composable
-private fun TrackInfoHeader(
+private fun TrackHeader(
     song: Song,
+    albumCover: String?,
     albumTitle: String?,
+    explicit: Boolean,
     palette: ArtworkPalette,
     onOpenArtist: (String, String) -> Unit,
     onOpenAlbum: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
+        // A MESMA capa da página de álbum, na mesma geometria: o topo é o
+        // topBarContentPadding() puro (sem folga a mais), a margem é a
+        // ABOUT_GUTTER, o lado é a largura da janela menos as duas margens e o
+        // raio é o SLEEVE_SHAPE. É o desenho de AlbumArtworkBackground
+        // (DetailScreen.kt 2510-2519), copiado medida por medida.
         Spacer(Modifier.height(topBarContentPadding()))
         Box(
             modifier = Modifier
@@ -201,7 +327,9 @@ private fun TrackInfoHeader(
                 .clip(SLEEVE_SHAPE)
                 .background(palette.elevated),
         ) {
-            song.thumbnailUrl?.let { cover ->
+            // A capa do álbum, não a da faixa: a página de álbum desenha
+            // page.thumbnailUrl, e a capa editada do álbum vale para as faixas.
+            (albumCover ?: song.thumbnailUrl)?.let { cover ->
                 AsyncImage(
                     model = cover,
                     contentDescription = null,
@@ -210,29 +338,25 @@ private fun TrackInfoHeader(
                 )
             }
         }
-        Spacer(Modifier.height(GAP_CAPA_TITULO))
-        TrackTitle(song.title, palette)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(y = 8.dp)
-                .padding(horizontal = ABOUT_GUTTER),
-        ) {
-            TrackCredit(song, palette, onOpenArtist)
+        Spacer(Modifier.height(COVER_TO_TITLE))
+        TrackTitleLine(song.title, explicit, palette)
+        Spacer(Modifier.height(TITLE_TO_ARTIST))
+        Column(Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
+            TrackArtistLine(song, palette, onOpenArtist)
             if (!albumTitle.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(ARTIST_TO_ALBUM))
+                val interaction = remember { MutableInteractionSource() }
                 Text(
                     text = albumTitle,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = ALBUM_LINE_SIZE.sp,
                     color = palette.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interaction,
                             indication = null,
+                            onClickLabel = LABEL_OPEN_ALBUM,
+                            role = Role.Button,
                             onClick = onOpenAlbum,
                         ),
                 )
@@ -242,26 +366,33 @@ private fun TrackInfoHeader(
 }
 
 /**
- * O título com o medidor da página de álbum: o maior tamanho em que o nome fecha
- * em no máximo duas linhas, com a última passando de metade da largura.
+ * O título com o medidor da página de álbum — o maior tamanho em que o nome fecha
+ * em no máximo duas linhas, com a última passando de metade da largura — e o E ao
+ * lado direito do texto quando a faixa é explícita.
+ *
+ * O medidor recebe a largura já sem o que o E ocupa: sem isso um título de uma
+ * linha quebraria ao ganhar o selo. Título longo quebra em duas linhas e nada é
+ * cortado com reticências.
  */
 @Composable
-private fun TrackTitle(title: String, palette: ArtworkPalette) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER),
-    ) {
-        val textMeasurer = rememberTextMeasurer()
+private fun TrackTitleLine(title: String, explicit: Boolean, palette: ArtworkPalette) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
+        val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val availableWidthPx = with(density) { maxWidth.roundToPx() }
         val titleStyle = MaterialTheme.typography.headlineMedium.copy(
             fontWeight = FontWeight.ExtraBold,
             lineBreak = LineBreak.Heading,
         )
+        val badgeReservePx = with(density) {
+            if (explicit) BADGE_RESERVE.roundToPx() else 0
+        }
+        val availableWidthPx = (with(density) { maxWidth.roundToPx() } - badgeReservePx)
+            .coerceAtLeast(1)
         val size = remember(title, availableWidthPx, density, titleStyle) {
             val minimumSp = 16f
             val maximumSp = 36f
             fun breaksWell(sizeSp: Float): Boolean {
-                val result = textMeasurer.measure(
+                val result = measurer.measure(
                     text = title,
                     style = titleStyle.copy(fontSize = sizeSp.sp),
                     overflow = TextOverflow.Clip,
@@ -280,32 +411,43 @@ private fun TrackTitle(title: String, palette: ArtworkPalette) {
             }
             candidate.coerceAtLeast(minimumSp).sp
         }
-        Text(
-            text = title,
-            style = titleStyle.copy(fontSize = size),
-            color = palette.onBackground,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = title,
+                style = titleStyle.copy(fontSize = size),
+                color = palette.onBackground,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (explicit) {
+                Spacer(Modifier.width(BADGE_GAP))
+                // O E do app, o mesmo da tracklist e do cabeçalho do álbum, na
+                // cor da linha secundária, que é como ExplicitSongTitle o
+                // desenha ao lado do nome da faixa.
+                ExplicitBadge(
+                    color = palette.onBackgroundVariant,
+                    modifier = Modifier.padding(top = (size.value * BADGE_TOP_SHARE).dp),
+                )
+            }
+        }
     }
 }
 
 /** O crédito: cada nome abre a página dele quando o YouTube deu o id. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TrackCredit(
+private fun TrackArtistLine(
     song: Song,
     palette: ArtworkPalette,
     onOpenArtist: (String, String) -> Unit,
 ) {
     val artists = song.artists
     if (artists.isEmpty()) {
+        if (song.artist.isBlank()) return
         Text(
             text = song.artist,
             fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.onBackgroundVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Medium,
+            color = palette.onBackground,
             modifier = Modifier.fillMaxWidth(),
         )
         return
@@ -313,18 +455,21 @@ private fun TrackCredit(
     FlowRow(modifier = Modifier.fillMaxWidth()) {
         artists.forEachIndexed { index, artist ->
             val id = artist.browseId?.takeIf { it.isNotBlank() }
+            val interaction = remember(artist.browseId) { MutableInteractionSource() }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = artist.name,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.onBackgroundVariant,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.onBackground,
                     modifier = if (id != null) {
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = interaction,
                                 indication = null,
+                                onClickLabel = LABEL_OPEN_ARTIST,
+                                role = Role.Button,
                             ) { onOpenArtist(id, artist.name) }
                     } else {
                         Modifier
@@ -334,8 +479,8 @@ private fun TrackCredit(
                     Text(
                         text = ", ",
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.onBackground,
                     )
                 }
             }
@@ -345,69 +490,95 @@ private fun TrackCredit(
 
 // AS SEÇÕES ---------------------------------------------------------------------
 
-/**
- * Uma linha da página. [value] é o texto; [explicit] desenha o E do app no lugar
- * do valor; [quality] desenha o selo de qualidade da fonte. As três alternativas
- * existem para a seção poder ser uma lista de dados, sem lambda de composição.
- */
-private data class InfoEntry(
-    val label: String,
-    val value: String? = null,
-    val explicit: Boolean = false,
-    val quality: SourceQuality? = null,
-)
+/** Uma linha da seção, na ordem em que aparece. */
+private data class InfoLine(val label: String, val value: String)
 
-/**
- * Uma seção: o cabeçalho em maiúsculas pequenas do editor e as linhas com fio
- * entre elas. Seção sem linha não é desenhada.
- */
+/** Uma seção inteira: o cabeçalho e as linhas dele. */
+private data class Section(val title: String, val rows: List<InfoLine>)
+
 @Composable
-private fun InfoSection(title: String, palette: ArtworkPalette, entries: List<InfoEntry>) {
-    if (entries.isEmpty()) return
+private fun SectionBlock(section: Section, palette: ArtworkPalette) {
     Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        text = section.title.uppercase(),
+        fontSize = SECTION_HEADER_SIZE.sp,
+        fontWeight = FontWeight.SemiBold,
         color = palette.onBackgroundVariant,
-        modifier = Modifier.padding(top = 26.dp, bottom = 4.dp),
     )
-    entries.forEachIndexed { index, entry ->
+    Spacer(Modifier.height(HEADER_TO_FIRST_ROW))
+    section.rows.forEachIndexed { index, row ->
         if (index > 0) {
-            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+            HorizontalDivider(thickness = 1.dp, color = palette.divider)
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 12.dp),
-        ) {
-            Text(
-                text = entry.label,
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.onBackgroundVariant,
-            )
-            Spacer(Modifier.height(3.dp))
-            when {
-                entry.explicit -> ExplicitBadge(color = palette.onBackground)
-                entry.quality != null -> SourceQualityBadge(
-                    quality = entry.quality,
-                    color = palette.onBackground,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                else -> Text(
-                    text = entry.value.orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.onBackground,
-                )
-            }
-        }
+        InfoRow(row, palette)
     }
 }
 
-/** "12,4 MB" / "840 KB", com o separador do idioma do aparelho. */
-private fun sizeText(bytes: Long): String {
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1.0) {
-        String.format(Locale.getDefault(), "%.1f MB", mb)
-    } else {
-        String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+/** Label à esquerda, valor à direita, os dois podendo quebrar. */
+@Composable
+private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = ROW_PADDING),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        Text(
+            text = row.label,
+            fontSize = ROW_LABEL_SIZE.sp,
+            color = palette.onBackgroundVariant,
+            modifier = Modifier.weight(LABEL_SHARE),
+        )
+        Spacer(Modifier.width(COLUMN_GAP))
+        Text(
+            text = row.value,
+            fontSize = ROW_VALUE_SIZE.sp,
+            color = palette.onBackground,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(VALUE_SHARE),
+        )
+    }
+}
+
+// OS DADOS ----------------------------------------------------------------------
+
+/**
+ * O lançamento: a data completa em pt-BR quando o YouTube diz o dia ("4 de dez.
+ * de 2026", nunca ISO), o ano quando só o ano existe, e nada quando não há nem um
+ * nem outro. O ano da edição do álbum entra por último, que é o único caso em que
+ * ele é o que o app sabe.
+ */
+private fun releaseText(date: String?, year: String?, editedYear: String?): String? {
+    date?.takeIf { it.isNotBlank() }?.let { iso ->
+        runCatching { LocalDate.parse(iso) }.getOrNull()
+            ?.let { return it.format(DATE_FORMAT) }
+    }
+    return year?.takeIf { it.isNotBlank() }
+        ?: editedYear?.takeIf { it.isNotBlank() }
+}
+
+/** O valor do primeiro crédito cujo papel é um dos procurados. */
+private fun creditText(credits: List<SongCredit>, roles: List<String>): String? =
+    credits.firstOrNull { credit ->
+        val role = credit.role.lowercase(Locale.ROOT)
+        roles.any { role.contains(it) }
+    }?.text?.takeIf { it.isNotBlank() }
+
+/**
+ * De onde veio o que está na tela: o YouTube Music (lançamento e créditos), o
+ * arquivo local (título, artista e duração de uma faixa do celular) e as edições
+ * dele. A fonte só aparece quando há alguma.
+ *
+ * O selo e a gravadora que o editor guarda são outra coisa: um dado do disco, não
+ * quem forneceu o texto desta página. Ver a nota no arquivo entregue.
+ */
+private fun sourceLine(youtube: Boolean, file: Boolean, edited: Boolean): String? {
+    val parts = buildList {
+        if (youtube) add("YouTube Music")
+        if (file) add("arquivo local")
+        if (edited) add("suas edições")
+    }
+    return when {
+        parts.isEmpty() -> null
+        parts.size == 1 && file && !youtube && !edited -> SOURCE_FILE_ONLY
+        else -> SOURCE_PREFIX + parts.joinToString(" e ")
     }
 }
