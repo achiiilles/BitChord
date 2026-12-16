@@ -52,10 +52,11 @@ import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.ExplicitBadge
-import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.theme.ArtworkPalette
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -313,12 +314,12 @@ private fun TrackHeader(
     onOpenAlbum: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        // A MESMA capa da página de álbum, na mesma geometria: o topo é o
-        // topBarContentPadding() puro (sem folga a mais), a margem é a
-        // ABOUT_GUTTER, o lado é a largura da janela menos as duas margens e o
-        // raio é o SLEEVE_SHAPE. É o desenho de AlbumArtworkBackground
-        // (DetailScreen.kt 2510-2519), copiado medida por medida.
-        Spacer(Modifier.height(topBarContentPadding()))
+        // A MESMA capa da página de álbum, na mesma geometria: o topo já vem
+        // do contentPadding da rota (listPadding, MainActivity.kt 2806), que é
+        // o topBarContentPadding(); aqui não se reserva nada, senão o espaço da
+        // barra conta duas vezes. A margem é a ABOUT_GUTTER, o lado é a largura
+        // da janela menos as duas margens e o raio é o SLEEVE_SHAPE. É o
+        // desenho de AlbumArtworkBackground (DetailScreen.kt 2509-2516).
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -331,7 +332,7 @@ private fun TrackHeader(
             // page.thumbnailUrl, e a capa editada do álbum vale para as faixas.
             (albumCover ?: song.thumbnailUrl)?.let { cover ->
                 AsyncImage(
-                    model = cover,
+                    model = cover.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
