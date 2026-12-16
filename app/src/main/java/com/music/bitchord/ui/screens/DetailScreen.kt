@@ -33,6 +33,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -176,6 +177,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import coil3.request.crossfade
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
@@ -262,6 +266,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
+import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.vibrantChrome
@@ -2612,6 +2617,24 @@ private fun AlbumArtworkBackground(
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
 
+    // A capa do card que foi tocado, tirada do cache de memória do Coil no
+    // próprio quadro em que a página entra: nada é pedido e nada é decodificado,
+    // e não há crossfade nenhum no meio, então a capa já está aqui no primeiro
+    // quadro em que esta página existe. Ver o arquivo #56.
+    val coverContext = LocalPlatformContext.current
+    val cardCopy = page.thumbnailUrl.artworkAt(CARD_ART_PX)
+    val instantCover = remember(cardCopy) {
+        cardCopy?.let { url ->
+            SingletonImageLoader.get(coverContext)
+                .memoryCache
+                ?.get(MemoryCache.Key(url))
+                ?.image
+                ?.toImageBitmap()
+        }
+    }
+    // A cópia nítida ainda vem; quando ela chega, a de baixo sai de cena.
+    var sharpArrived by remember(cardCopy) { mutableStateOf(false) }
+
     Box(modifier.clipToBounds()) {
         Box(
             Modifier
@@ -2635,24 +2658,45 @@ private fun AlbumArtworkBackground(
                         .clip(SLEEVE_SHAPE)
                         .background(palette.elevated),
                 ) {
-                    // The card that was tapped carried the 480px copy, so it
-                    // is already decoded: it fills the sleeve on the first
-                    // frame while the header-sized copy is still on its way,
-                    // instead of the sleeve sitting blank until that lands.
-                    page.thumbnailUrl.artworkAt(CARD_ART_PX)
-                        ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
-                        ?.let { instant ->
-                            AsyncImage(
-                                model = instant,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize(),
-                            )
-                        }
+                    // A capa do card, desenhada do cache de memória: é isto
+                    // que faz o primeiro quadro da página já ter imagem.
+                    if (!sharpArrived && instantCover != null) {
+                        Image(
+                            bitmap = instantCover,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    } else if (instantCover == null) {
+                        // Sem nada na memória (aberto por link, ou o cache já
+                        // despejou): a mesma cópia do card, mas vinda do disco,
+                        // e cortando em vez de aparecer em 200 ms.
+                        cardCopy
+                            ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
+                            ?.let { fallback ->
+                                AsyncImage(
+                                    model = ImageRequest.Builder(coverContext)
+                                        .data(fallback)
+                                        .crossfade(false)
+                                        .build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
+                    }
+                    // A cópia nítida entra cortando, por cima de uma imagem
+                    // igual no mesmo lugar: a troca não muda nada na tela.
                     AsyncImage(
-                        model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                        model = ImageRequest.Builder(coverContext)
+                            .data(page.thumbnailUrl.artworkAt(HEADER_ART_PX))
+                            .crossfade(false)
+                            .build(),
                         contentDescription = page.title,
                         contentScale = ContentScale.Crop,
+                        onState = {
+                            if (it is AsyncImagePainter.State.Success) sharpArrived = true
+                        },
                         modifier = Modifier.matchParentSize(),
                     )
                 }
