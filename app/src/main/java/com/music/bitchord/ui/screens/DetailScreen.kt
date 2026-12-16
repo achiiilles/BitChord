@@ -4313,7 +4313,6 @@ internal fun AlbumMetaLine(
             if (onExplicit != null) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
