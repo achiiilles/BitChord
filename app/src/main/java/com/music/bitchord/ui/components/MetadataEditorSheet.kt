@@ -525,12 +525,14 @@ fun TrackEditorPage(
                 .padding(horizontal = EDITOR_GUTTER),
         ) {
             // O erro no topo, só depois de um check: antes disso a tela não
-            // acusa nada de quem ainda não terminou de escrever.
+            // acusa nada de quem ainda não terminou de escrever. A folga de
+            // cima agora é a da barra (16dp no artworkListPadding); o 4dp
+            // antigo saiu para a capa começar na mesma linha das outras telas.
             if (draft.saveAttempted && !draft.canSave) {
                 Spacer(Modifier.height(10.dp))
                 TrackSaveError(draft)
+                Spacer(Modifier.height(10.dp))
             }
-            Spacer(Modifier.height(if (draft.saveAttempted && !draft.canSave) 10.dp else 4.dp))
             TrackCoverRow(
                 cover = draft.cover,
                 onOpen = { coverSheet = true },

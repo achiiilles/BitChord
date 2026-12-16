@@ -268,6 +268,7 @@ import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
+import com.music.bitchord.ui.components.artworkTopBarContentPadding
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -1362,7 +1363,7 @@ internal fun AlbumHeaderBlock(
             // A capa quadrada começa abaixo da barra e respeita ABOUT_GUTTER,
             // a mesma margem do texto embaixo dela.
             val fimDaCapa = minOf(
-                topBarContentPadding() + (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp),
+                artworkTopBarContentPadding() + (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp),
                 alturaAntiga,
             )
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
@@ -2498,6 +2499,13 @@ internal fun AlbumArtworkBackground(
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
     val cover = coverUrl ?: page.thumbnailUrl
+    // A página de álbum usa a barra de 56dp + 16dp; as outras páginas de
+    // release continuam com a barra de 52dp + 12dp.
+    val coverTopPadding = if (page.type == BrowseType.ALBUM) {
+        artworkTopBarContentPadding()
+    } else {
+        topBarContentPadding()
+    }
 
     // A capa do card que foi tocado, tirada do cache de memória do Coil no
     // próprio quadro em que a página entra: nada é pedido e nada é decodificado,
@@ -2535,7 +2543,7 @@ internal fun AlbumArtworkBackground(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(horizontal = ABOUT_GUTTER)
-                        .padding(top = topBarContentPadding())
+                        .padding(top = coverTopPadding)
                         .aspectRatio(1f)
                         .clip(SLEEVE_SHAPE)
                         .background(palette.elevated),

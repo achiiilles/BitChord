@@ -147,8 +147,8 @@ object SfIcons {
     val AlbumArrowBack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFChevronBackward, 1.5f) }
 
     /**
-     * O chevron da página de álbum: 24dp, traço de 2dp com pontas arredondadas.
-     * Tinta de 12dp x 18dp centrada na caixa: x de 6 a 18, y de 3 a 21.
+     * O chevron da barra das telas de álbum: 24dp, traço de 2dp com pontas
+     * arredondadas. Tinta de 12dp x 18dp centrada: x de 6 a 18, y de 3 a 21.
      * A borda esquerda da tinta fica 6dp dentro da caixa.
      */
     val AlbumChevronBack: ImageVector by lazy {
@@ -171,10 +171,9 @@ object SfIcons {
     }
 
     /**
-     * Os três pontos verticais do ⋮ na mesma família do chevron: raio 2,5dp,
-     * centros em y = 5,5, 12 e 18,5 (espaçamento 6,5dp). Tinta de 5dp x 18dp
-     * centrada na caixa: x de 9,5 a 14,5, y de 3 a 21. A borda direita da
-     * tinta fica 9,5dp dentro da caixa.
+     * Os três pontos verticais da barra: raio 2,5dp, centros em y = 5,5, 12 e
+     * 18,5 (espaçamento 6,5dp). Tinta de 5dp x 18dp centrada: x de 9,5 a 14,5,
+     * y de 3 a 21. A borda direita da tinta fica 9,5dp dentro da caixa.
      */
     val AlbumMoreVert: ImageVector by lazy {
         ImageVector.Builder(
@@ -191,6 +190,54 @@ object SfIcons {
                         "M9.5,18.5 A2.5,2.5 0 1,1 14.5,18.5 A2.5,2.5 0 1,1 9.5,18.5 Z",
                 ),
                 fill = SolidColor(Color.Black),
+            )
+        }.build()
+    }
+
+    /**
+     * O lápis da barra: 24dp, traço de 2dp com pontas e junção arredondadas.
+     * Tinta de 16dp x 16dp centrada: x de 4 a 20, y de 4 a 20. A borda direita
+     * da tinta fica 4dp dentro da caixa.
+     */
+    val AlbumPencil: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumPencil",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes("M5,19 L9,18 L19,8 L16,5 L6,15 Z"),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    /**
+     * O check da barra: 24dp, traço de 2dp com pontas arredondadas. Tinta de
+     * 17dp x 13dp centrada: x de 3,5 a 20,5, y de 5,5 a 18,5. A borda direita
+     * da tinta fica 3,5dp dentro da caixa.
+     */
+    val AlbumCheck: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumCheck",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes("M4.5,12.5 L9.5,17.5 L19.5,6.5"),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
             )
         }.build()
     }

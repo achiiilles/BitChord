@@ -85,7 +85,6 @@ import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -295,7 +294,6 @@ import com.music.bitchord.ui.components.AlbumTrackCardPreview
 import com.music.bitchord.ui.screens.headerLines
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
-import com.music.bitchord.ui.components.iconCircle
 import com.music.bitchord.ui.components.HeldItem
 import androidx.media3.session.MediaController
 import com.music.bitchord.playback.QualityUpgrade
@@ -315,6 +313,9 @@ import com.music.bitchord.ui.components.PageBarColors
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
+import com.music.bitchord.ui.components.ArtworkTopBar
+import com.music.bitchord.ui.components.ArtworkTopBarAction
+import com.music.bitchord.ui.components.artworkTopBarContentPadding
 import com.music.bitchord.ui.components.LastfmLoginAlert
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
@@ -352,7 +353,6 @@ import com.music.bitchord.ui.components.UpdateAvailableDialog
 import com.music.bitchord.ui.components.WebDavConflictAlert
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.icons.BitChordIcons
-import com.music.bitchord.ui.icons.SfIcons
 import androidx.media3.common.Player
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
@@ -2812,6 +2812,11 @@ private fun BitChordApp(
         top = topBarContentPadding(),
         bottom = if (player.song != null) 210.dp else 140.dp,
     )
+    // Topo das telas que vêm da página de álbum: barra de 56dp + 16dp de folga.
+    val artworkListPadding = PaddingValues(
+        top = artworkTopBarContentPadding(),
+        bottom = listPadding.calculateBottomPadding(),
+    )
 
     // What colour the page currently under the bars is. The fades either end
     // of the screen are flat colour wherever their blur has least to say, so
@@ -3745,7 +3750,7 @@ private fun BitChordApp(
                                     draft = infoDraft,
                                     palette = detailPalette,
                                     listState = infoState,
-                                    contentPadding = listPadding,
+                                    contentPadding = artworkListPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
                                     // A mesma linha destacada da página de trás.
                                     currentSong = player.song,
@@ -3786,7 +3791,7 @@ private fun BitChordApp(
                                     album = trackAlbumPage,
                                     palette = detailPalette,
                                     listState = infoState,
-                                    contentPadding = listPadding,
+                                    contentPadding = artworkListPadding,
                                     onOpenArtist = { id, name ->
                                         viewModel.openDetail(
                                             id,
@@ -3814,7 +3819,7 @@ private fun BitChordApp(
                                     ((editState.value - fadeStart) / (fadeEnd - fadeStart)).coerceIn(0f, 1f)
                                 TrackEditorPage(
                                     draft = draft,
-                                    contentPadding = listPadding,
+                                    contentPadding = artworkListPadding,
                                     palette = detailPalette,
                                     onRestore = { draft.let(restoreTrackEdit) },
                                     scrollState = editState,
@@ -4752,7 +4757,130 @@ private fun BitChordApp(
                     )
                 }
 
-                FrostedTopBar(
+
+                val artworkTopBarRoute =
+                    albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen
+                if (artworkTopBarRoute) {
+                    val artworkAction: ArtworkTopBarAction? = when {
+                        trackEditOpen ->
+                            if (trackEditDraft != null) ArtworkTopBarAction.Save else null
+                        trackInfoOpen ->
+                            if (trackCanEdit) ArtworkTopBarAction.Edit else null
+                        albumInfoDraft != null -> ArtworkTopBarAction.Save
+                        albumChrome ->
+                            if (route == null &&
+                                detailActiveShelf == null &&
+                                detail != null &&
+                                detail.type == BrowseType.ALBUM &&
+                                !detail.browseId.startsWith("local:")
+                            ) {
+                                ArtworkTopBarAction.More
+                            } else {
+                                null
+                            }
+                        else -> null
+                    }
+                    ArtworkTopBar(
+                        onBack = goBack,
+                        action = artworkAction,
+                        onAction = {
+                            when (artworkAction) {
+                                ArtworkTopBarAction.More -> {
+                                    detail?.let { d ->
+                                        val releaseSongs = (d.songs as? UiState.Success)?.data.orEmpty()
+                                        openBrowseMenu(
+                                            BrowseTarget(
+                                                browseId = d.browseId,
+                                                title = d.title,
+                                                subtitle = d.subtitle,
+                                                thumbnailUrl = d.thumbnailUrl,
+                                                type = d.type,
+                                                songs = releaseSongs.sortedForDetail(songSort).map { song ->
+                                                    song.copy(albumName = song.albumName ?: d.title)
+                                                },
+                                                fromCard = false,
+                                                downloadId = downloadIdFor(d.browseId),
+                                            ),
+                                        )
+                                        browseMenuFromAlbumHeader = true
+                                    }
+                                }
+                                ArtworkTopBarAction.Edit -> {
+                                    trackVideoId?.let { navigator.push(AppRoute.TrackEditor(it)) }
+                                }
+                                ArtworkTopBarAction.Save -> when {
+                                    trackEditOpen -> trackEditDraft?.let { draft ->
+                                        if (draft.canSave) {
+                                            saveTrackEdit(draft)
+                                        } else {
+                                            draft.saveAttempted = true
+                                        }
+                                    }
+                                    albumInfoDraft != null -> albumInfoDraft.let(saveAlbumInfo)
+                                    else -> Unit
+                                }
+                                null -> Unit
+                            }
+                        },
+                        actionDescription = when (artworkAction) {
+                            ArtworkTopBarAction.More -> stringResource(R.string.more)
+                            ArtworkTopBarAction.Edit -> stringResource(R.string.edit_metadata)
+                            ArtworkTopBarAction.Save -> if (trackEditOpen) {
+                                stringResource(R.string.metadata_save_changes)
+                            } else {
+                                stringResource(R.string.metadata_save)
+                            }
+                            null -> null
+                        },
+                        actionEnabled = when {
+                            trackEditOpen -> trackEditDraft?.dirty == true
+                            trackInfoOpen -> true
+                            albumInfoDraft != null -> albumInfoDraft.dirty
+                            else -> true
+                        },
+                        actionSaving = when {
+                            trackEditOpen -> trackEditDraft?.saving == true
+                            albumInfoDraft != null -> albumInfoDraft.saving
+                            else -> false
+                        },
+                        contentColor = detailPalette.onBackground,
+                        inactiveActionColor = detailPalette.onBackgroundVariant,
+                        circleColor = detailPalette.background,
+                        circleProgress = {
+                            when {
+                                trackEditOpen -> trackEditCircleProgress
+                                trackInfoOpen -> trackInfoCircleProgress
+                                albumInfoDraft != null -> albumInfoCircleProgress
+                                else -> albumCircleProgress
+                            }
+                        },
+                        actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
+                            Modifier.menuAnchor()
+                        } else {
+                            Modifier
+                        },
+                        extraActions = if (route != AppRoute.Downloads) {
+                            {
+                                TopBarDownloadButton(
+                                    onClick = { navigator.push(AppRoute.Downloads) },
+                                    hideNonErrorStatus = route == null &&
+                                        detailActiveShelf == null &&
+                                        detail != null &&
+                                        detail.type == BrowseType.ALBUM &&
+                                        !detail.browseId.startsWith("local:"),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        refreshing = (currentFeed != null && currentFeed in refreshing) ||
+                            (detail != null && detailRefreshing),
+                        pullFraction = { currentPull?.distanceFraction ?: detailPull.distanceFraction },
+                        showRefreshPuck = !albumChrome,
+                        modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
+                    )
+                } else {
+                    FrostedTopBar(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4790,23 +4918,9 @@ private fun BitChordApp(
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
-                    backButtonWithoutSurface =
-                        albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen,
-                    backButtonOnContentEdge = albumChrome,
-                    iconCircleColor =
-                        if (albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen) {
-                            detailPalette.background
-                        } else {
-                            Color.Unspecified
-                        },
-                    iconCircleProgress = {
-                        when {
-                            trackEditOpen -> trackEditCircleProgress
-                            trackInfoOpen -> trackInfoCircleProgress
-                            albumInfoDraft != null -> albumInfoCircleProgress
-                            else -> albumCircleProgress
-                        }
-                    },
+                    // As quatro telas de arte usam o ArtworkTopBar acima; nas
+                    // outras o voltar continua com a superfície de sempre.
+                    backButtonWithoutSurface = false,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     // Search has no large in-list header to hand the title back to —
                     // the field takes that space — so its bar title is always up.
@@ -4873,87 +4987,6 @@ private fun BitChordApp(
                         }
                     } else null,
                     actions = {
-                        if (albumInfoDraft != null) {
-                            IconButton(
-                                onClick = { albumInfoDraft.let(saveAlbumInfo) },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .offset(x = 12.dp)
-                                    .iconCircle(
-                                        color = detailPalette.background,
-                                        progress = { albumInfoCircleProgress },
-                                    ),
-                            ) {
-                                Icon(
-                                    SfIcons.Check,
-                                    contentDescription = stringResource(R.string.metadata_save),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                        if (trackEditOpen) {
-                            trackEditDraft?.let { draft ->
-                                IconButton(
-                                    onClick = {
-                                        if (draft.canSave) {
-                                            saveTrackEdit(draft)
-                                        } else {
-                                            draft.saveAttempted = true
-                                        }
-                                    },
-                                    enabled = draft.dirty && !draft.saving,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .offset(x = 12.dp)
-                                        .iconCircle(
-                                            color = detailPalette.background,
-                                            progress = { trackEditCircleProgress },
-                                        ),
-                                ) {
-                                    if (draft.saving) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            SfIcons.Check,
-                                            contentDescription = stringResource(
-                                                R.string.metadata_save_changes,
-                                            ),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        // O lápis: a única porta do editor da faixa.
-                        if (trackInfoOpen && trackCanEdit) {
-                            IconButton(
-                                onClick = {
-                                    trackVideoId?.let {
-                                        navigator.push(AppRoute.TrackEditor(it))
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .offset(x = 12.dp)
-                                    .iconCircle(
-                                        color = detailPalette.background,
-                                        progress = { trackInfoCircleProgress },
-                                    ),
-                            ) {
-                                Icon(
-                                    SfIcons.Pencil,
-                                    contentDescription = stringResource(R.string.edit_metadata),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
                         // This is intentionally scoped to Listen together: the
                         // round-trip time is meaningful while coordinating a
                         // party, but would be noise in the rest of the app.
@@ -5205,51 +5238,6 @@ private fun BitChordApp(
                                         !detail.browseId.startsWith("local:"),
                                 )
                             }
-                            if (
-                                route == null &&
-                                detailActiveShelf == null &&
-                                detail != null &&
-                                detail.type == BrowseType.ALBUM &&
-                                !detail.browseId.startsWith("local:")
-                            ) {
-                                val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
-                                IconButton(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .offset(x = 21.5.dp)
-                                        .menuAnchor()
-                                        .iconCircle(
-                                            color = detailPalette.background,
-                                            progress = { albumCircleProgress },
-                                        ),
-                                    onClick = {
-                                        openBrowseMenu(
-                                            BrowseTarget(
-                                                browseId = detail.browseId,
-                                                title = detail.title,
-                                                subtitle = detail.subtitle,
-                                                thumbnailUrl = detail.thumbnailUrl,
-                                                type = detail.type,
-                                                songs = releaseSongs.sortedForDetail(songSort).map { song ->
-                                                    song.copy(
-                                                        albumName = song.albumName ?: detail.title,
-                                                    )
-                                                },
-                                                fromCard = false,
-                                                downloadId = downloadIdFor(detail.browseId),
-                                            ),
-                                        )
-                                        browseMenuFromAlbumHeader = true
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = SfIcons.AlbumMoreVert,
-                                        contentDescription = stringResource(R.string.more),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
                             // profile off its album pages too.
@@ -5265,7 +5253,8 @@ private fun BitChordApp(
                             )
                         }
                     },
-                )
+                    )
+                }
 
                 // Drawn before the bars so their own glass reads on top of it.
                 if (!(route == null && detailActiveShelf == null &&

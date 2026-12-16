@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -97,6 +98,15 @@ val TopBarContentHeight = 52.dp
  * it, so content rests below the glass instead of against it.
  */
 val TopBarContentGap = 12.dp
+
+/**
+ * Altura da barra das telas que vêm da página de álbum — a página do álbum,
+ * Informações do álbum, Sobre a faixa e o editor da faixa.
+ */
+val ArtworkTopBarContentHeight = 56.dp
+
+/** Folga entre essa barra e o conteúdo dessas telas. */
+val ArtworkTopBarContentGap = 16.dp
 
 /**
  * How much of each end of the bar is spoken for, so a long title truncates
@@ -142,6 +152,12 @@ fun topBarHeight(): Dp =
 @Composable
 fun topBarContentPadding(): Dp = topBarHeight() + TopBarContentGap
 
+/** Topo do conteúdo das telas que vêm da página de álbum: barra de 56dp + 16dp. */
+@Composable
+fun artworkTopBarContentPadding(): Dp =
+    stableStatusBarInsets().asPaddingValues().calculateTopPadding() +
+        ArtworkTopBarContentHeight + ArtworkTopBarContentGap
+
 /**
  * The top bar's content — title, back affordance, actions — over no blur of its
  * own.
@@ -170,12 +186,6 @@ fun FrostedTopBar(
     /** Source sampled by floating top-bar surfaces when liquid glass is off. */
     backButtonHazeState: HazeState? = null,
     backButtonWithoutSurface: Boolean = false,
-    /**
-     * Só na página de álbum: o voltar com o traço na margem do conteúdo
-     * (alvo 48dp, glifo 24dp, traço 2dp). Padrão false mantém as outras
-     * páginas idênticas.
-     */
-    backButtonOnContentEdge: Boolean = false,
     /** Cor do círculo atrás dos ícones soltos; Unspecified não desenha círculo. */
     iconCircleColor: Color = Color.Unspecified,
     /** 0 com a página no topo, 1 depois da faixa de rolagem. */
@@ -314,22 +324,12 @@ fun FrostedTopBar(
                         showSurface = !backButtonWithoutSurface,
                         circleColor = iconCircleColor,
                         circleProgress = iconCircleProgress,
-                        onContentEdge = backButtonOnContentEdge,
                         // The surface edge aligns with the floating navbar. The
                         // padding belongs outside the circle; its icon remains
                         // centred in the same 44dp control in every material.
-                        // Na página de álbum o alvo tem 48dp e recua 12dp para
-                        // o traço do chevron cair na margem de 22dp: 4..52dp.
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = BAR_GUTTER)
-                            .then(
-                                if (backButtonOnContentEdge) {
-                                    Modifier.offset(x = (-12).dp)
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .padding(start = BAR_GUTTER),
                     )
                 } else {
                     IconButton(
@@ -383,6 +383,157 @@ fun FrostedTopBar(
     }
 }
 
+/** A ação à direita da barra das telas que vêm da página de álbum. */
+enum class ArtworkTopBarAction { More, Edit, Save }
+
+/**
+ * A barra do topo das telas que vêm da página de álbum: voltar à esquerda e
+ * uma ação à direita, sem título central (as páginas têm o título grande logo
+ * abaixo). Barra de 56dp, alvos de 48dp, glifos de 24dp com traço de 2dp, e o
+ * traço desenhado — não a caixa — encostando na margem de 22dp do conteúdo.
+ *
+ * O círculo atrás dos ícones ao rolar é o mesmo [iconCircle] de 40dp, 40% de
+ * alfa, na cor da página, centrado em cada alvo de 48dp.
+ *
+ * [action] null deixa só o voltar; [actionSaving] troca o glifo do check pelo
+ * anel de 18dp; [actionEnabled] false apaga o check com [inactiveActionColor];
+ * [extraActions] fica à esquerda da ação principal, no alvo de 44dp de antes
+ * (o botão de download da barra).
+ */
+@Composable
+fun ArtworkTopBar(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    action: ArtworkTopBarAction? = null,
+    onAction: () -> Unit = {},
+    actionDescription: String? = null,
+    actionEnabled: Boolean = true,
+    actionSaving: Boolean = false,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    inactiveActionColor: Color = contentColor.copy(alpha = 0.38f),
+    circleColor: Color = Color.Unspecified,
+    circleProgress: () -> Float = { 0f },
+    actionModifier: Modifier = Modifier,
+    refreshing: Boolean = false,
+    pullFraction: () -> Float = { 0f },
+    showRefreshPuck: Boolean = true,
+    extraActions: (@Composable () -> Unit)? = null,
+) {
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val activeColor = if (useLiquidGlass && !reduceDynamicBlur) {
+        glassContentColor()
+    } else {
+        contentColor
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(stableStatusBarInsets())
+                .height(ArtworkTopBarContentHeight),
+        ) {
+            ArtworkTopBarButton(
+                onClick = onBack,
+                contentDescription = stringResource(R.string.back),
+                icon = SfIcons.AlbumChevronBack,
+                tint = activeColor,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = BAR_GUTTER)
+                    .offset(x = ARTWORK_BACK_OFFSET),
+                circleColor = circleColor,
+                circleProgress = circleProgress,
+            )
+            if (action != null || extraActions != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = ARTWORK_CONTENT_GUTTER),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (extraActions != null) {
+                        CompositionLocalProvider(
+                            LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE,
+                        ) {
+                            extraActions()
+                        }
+                    }
+                    if (action != null) {
+                        val icon = when (action) {
+                            ArtworkTopBarAction.More -> SfIcons.AlbumMoreVert
+                            ArtworkTopBarAction.Edit -> SfIcons.AlbumPencil
+                            ArtworkTopBarAction.Save -> SfIcons.AlbumCheck
+                        }
+                        val edgeOffset = when (action) {
+                            ArtworkTopBarAction.More -> ARTWORK_MORE_OFFSET
+                            ArtworkTopBarAction.Edit -> ARTWORK_PENCIL_OFFSET
+                            ArtworkTopBarAction.Save -> ARTWORK_CHECK_OFFSET
+                        }
+                        ArtworkTopBarButton(
+                            onClick = onAction,
+                            contentDescription = actionDescription,
+                            icon = icon,
+                            tint = if (actionEnabled || actionSaving) {
+                                activeColor
+                            } else {
+                                inactiveActionColor
+                            },
+                            enabled = actionEnabled,
+                            saving = actionSaving,
+                            modifier = Modifier.offset(x = edgeOffset),
+                            buttonModifier = actionModifier,
+                            circleColor = circleColor,
+                            circleProgress = circleProgress,
+                        )
+                    }
+                }
+            }
+        }
+        if (showRefreshPuck) {
+            RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
+        }
+    }
+}
+
+@Composable
+private fun ArtworkTopBarButton(
+    onClick: () -> Unit,
+    contentDescription: String?,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    buttonModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    saving: Boolean = false,
+    circleColor: Color = Color.Unspecified,
+    circleProgress: () -> Float = { 0f },
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled && !saving,
+        modifier = modifier
+            .size(ARTWORK_TOP_CONTROL_SIZE)
+            .then(buttonModifier)
+            .iconCircle(color = circleColor, progress = circleProgress),
+    ) {
+        if (saving) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = tint,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
 /**
  * Um círculo liso atrás de um ícone solto: na cor de fundo da própria página,
  * com alfa baixo, aparecendo conforme a página rola. Sem desfoque e sem barra.
@@ -419,7 +570,6 @@ private fun ArtworkPageBackButton(
     modifier: Modifier = Modifier,
     circleColor: Color = Color.Unspecified,
     circleProgress: () -> Float = { 1f },
-    onContentEdge: Boolean = false,
 ) {
     val shape = CircleShape
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -433,7 +583,7 @@ private fun ArtworkPageBackButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .size(if (onContentEdge) ALBUM_TOP_CONTROL_SIZE else TOP_CONTROL_SIZE)
+            .size(TOP_CONTROL_SIZE)
             .then(
                 when {
                     showSurface -> artworkPageSurface(shape = shape, hazeState = hazeState)
@@ -443,25 +593,16 @@ private fun ArtworkPageBackButton(
                 },
             ),
     ) {
-        if (onContentEdge) {
-            Icon(
-                imageVector = SfIcons.AlbumChevronBack,
-                contentDescription = stringResource(R.string.back),
-                tint = contentColor,
-                modifier = Modifier.size(24.dp),
-            )
-        } else {
-            Icon(
-                imageVector = if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
-                contentDescription = stringResource(R.string.back),
-                tint = contentColor,
-                modifier = Modifier
-                    .size(if (showSurface) 24.dp else 30.dp)
-                    .graphicsLayer {
-                        translationX = 0f
-                    },
-            )
-        }
+        Icon(
+            imageVector = if (showSurface) SfIcons.ArrowBack else SfIcons.AlbumArrowBack,
+            contentDescription = stringResource(R.string.back),
+            tint = contentColor,
+            modifier = Modifier
+                .size(if (showSurface) 24.dp else 30.dp)
+                .graphicsLayer {
+                    translationX = 0f
+                },
+        )
     }
 }
 
@@ -754,11 +895,19 @@ private val PUCK_SIZE = 40.dp
  */
 private val TOP_CONTROL_SIZE = 44.dp
 
-/**
- * Alvo de toque do voltar na página de álbum: 48dp, o mínimo do Material.
- * O glifo tem 24dp e o traço fica na margem de 22dp do conteúdo.
- */
-private val ALBUM_TOP_CONTROL_SIZE = 48.dp
+/** Alvo de toque dos controles da barra das telas de álbum. */
+private val ARTWORK_TOP_CONTROL_SIZE = 48.dp
+
+/** Margem do conteúdo dessas telas: ABOUT_GUTTER (DetailScreen.kt) = PAGE_GUTTER + 6dp. */
+private val ARTWORK_CONTENT_GUTTER = PAGE_GUTTER + 6.dp
+
+/** Quanto o alvo do voltar recua para o traço do chevron (x=6 no glifo de 24) cair em 22dp. */
+private val ARTWORK_BACK_OFFSET = (-12).dp
+
+/** Quanto o alvo da ação avança para o traço direito do glifo encostar em 22dp. */
+private val ARTWORK_MORE_OFFSET = 21.5.dp
+private val ARTWORK_PENCIL_OFFSET = 16.dp
+private val ARTWORK_CHECK_OFFSET = 15.5.dp
 
 /**
  * Between two actions in the pill, and from each end to the action there,
