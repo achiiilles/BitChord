@@ -70,7 +70,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
-import com.music.bitchord.data.download.Downloads
+import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
