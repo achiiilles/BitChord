@@ -1534,6 +1534,11 @@
     <string name="queue_undo_action">Отменить</string>
     <string name="queue_cleared">Очередь очищена</string>
     <string name="queue_selected_count">Выбрано: %1$d</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">Выбрана %1$d</item>
+        <item quantity="other">Выбрано %1$d</item>
+    </plurals>
+    <string name="album_selection_exit">Выйти из выбора</string>
     <string name="queue_playlist_added">Добавлено %1$d из %2$d треков</string>
     <string name="queue_playlist_partial">%1$s (несовместимых: %2$d, уже есть: %3$d, ошибок: %4$d)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->

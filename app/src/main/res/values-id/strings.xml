@@ -1476,6 +1476,11 @@
     <string name="queue_undo_action">Urungkan</string>
     <string name="queue_cleared">Antrean dikosongkan</string>
     <string name="queue_selected_count">%1$d dipilih</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">%1$d dipilih</item>
+        <item quantity="other">%1$d dipilih</item>
+    </plurals>
+    <string name="album_selection_exit">Keluar dari pilihan</string>
     <string name="queue_playlist_added">%1$d dari %2$d lagu ditambahkan</string>
     <string name="queue_playlist_partial">%1$s (%2$d tidak kompatibel, %3$d sudah ada, %4$d gagal)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->

@@ -1501,6 +1501,11 @@
     <string name="queue_undo_action">Annuler</string>
     <string name="queue_cleared">File d’attente vidée</string>
     <string name="queue_selected_count">Sélection : %1$d</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">%1$d sélectionnée</item>
+        <item quantity="other">%1$d sélectionnées</item>
+    </plurals>
+    <string name="album_selection_exit">Quitter la sélection</string>
     <string name="queue_playlist_added">%1$d titres sur %2$d ajoutés</string>
     <string name="queue_playlist_partial">%1$s (%2$d incompatibles, %3$d déjà présents, %4$d en échec)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->
