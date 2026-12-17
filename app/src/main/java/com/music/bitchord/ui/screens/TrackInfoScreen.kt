@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -63,13 +66,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * "Sobre a faixa": a página de detalhe da música, na estrutura da especificação
- * de 16/12.
+ * "Sobre a faixa": a página de detalhe da música.
  *
  * De cima para baixo: a capa quadrada (a mesma da página de álbum, no mesmo
  * lugar, do mesmo tamanho e com o mesmo raio), o cabeçalho com título, E,
- * artista e álbum, a seção "Informações" (lançamento, duração, faixa) e a seção
- * "Créditos" inteira à vista, fechando com a linha da fonte.
+ * artista e álbum, o cartão "Informações" (lançamento, duração, faixa) e os
+ * créditos agrupados como no Apple Music: "Interpretação", "Composição e letra"
+ * e "Produção e engenharia", cada pessoa com a bolinha das iniciais, o nome e os
+ * papéis embaixo, fechando com a linha da fonte.
  *
  * Nada se repete: título, artista e álbum só no cabeçalho — não existe mais o
  * bloco "METADADOS"; "Explícito" é só o E ao lado do título; e a procedência fica
@@ -83,9 +87,9 @@ import java.util.Locale
  * em strings.xml, para quando ele quiser traduzir (chave → pt / en):
  *   track_info_information → Informações / Information
  *   track_info_track       → Faixa / Track
- *   track_info_performed   → Interpretação / Performed by
- *   track_info_composed    → Composição / Written by
- *   track_info_produced    → Produção / Produced by
+ *   track_info_group_performed → Interpretação / Performed by
+ *   track_info_group_written   → Composição e letra / Written by
+ *   track_info_group_produced  → Produção e engenharia / Produced by
  *   track_info_source      → Metadados fornecidos por %1$s / Metadata provided by %1$s
  * "Lançamento" e "Duração" já existem (song_info_release e song_info_duration).
  */
@@ -107,13 +111,16 @@ private val ARTIST_TO_ALBUM = 6.dp
 /** Álbum → o primeiro cabeçalho de seção. */
 private val ALBUM_TO_SECTION = 36.dp
 
-/** Cabeçalho da seção → a primeira linha. */
-private val HEADER_TO_FIRST_ROW = 0.dp
+/** Cabeçalho da seção → o cartão dela. */
+private val HEADER_TO_GROUP = 10.dp
 
-/** O respiro de cada linha; com o fio de 1dp no meio, dá os 20dp entre linhas. */
+/** O respiro de dentro do cartão: nas laterais e entre a linha e o fio. */
+private val GROUP_PADDING = 10.dp
+
+/** O respiro de cada linha do cartão de informações; com o fio, dá 20dp entre linhas. */
 private val ROW_PADDING = 10.dp
 
-/** O último valor de uma seção → o cabeçalho da seguinte. */
+/** O último cartão de uma seção → o cabeçalho da seguinte. */
 private val BETWEEN_SECTIONS = 32.dp
 
 /** A última linha → a fonte. */
@@ -122,18 +129,33 @@ private val BEFORE_SOURCE = 24.dp
 /** O pé da página, para o mini player e a barra de baixo não cobrirem nada. */
 private val BOTTOM_SPACE = 24.dp
 
-/** As duas colunas da linha: o rótulo respira, o valor pode quebrar. */
+/** O raio dos cartões agrupados. */
+private val GROUP_SHAPE = RoundedCornerShape(14.dp)
+
+/** A bolinha das iniciais e o respiro dela até o nome. */
+private val AVATAR_SIZE = 36.dp
+private val AVATAR_TO_TEXT = 12.dp
+
+/** As duas colunas da linha de informação: o rótulo respira, o valor pode quebrar. */
 private const val LABEL_SHARE = 0.42f
 private const val VALUE_SHARE = 0.58f
 private val COLUMN_GAP = 16.dp
 
 // OS TAMANHOS -------------------------------------------------------------------
 
-private const val SECTION_HEADER_SIZE = 14f
+private const val SECTION_HEADER_SIZE = 15f
 private const val ROW_LABEL_SIZE = 13.5f
 private const val ROW_VALUE_SIZE = 13.5f
 private const val ALBUM_LINE_SIZE = 13.5f
 private const val FOOTER_SIZE = 10.5f
+
+/** Nome e papéis de uma pessoa creditada, e as iniciais da bolinha dela. */
+private const val PERSON_NAME_SIZE = 15f
+private const val PERSON_ROLE_SIZE = 12f
+private const val AVATAR_TEXT_SIZE = 12f
+
+/** O quanto a bolinha das iniciais puxa da tinta da página. */
+private const val AVATAR_FILL_ALPHA = 0.12f
 
 /** Um degrau abaixo do secundário: é uma nota de rodapé, não um dado. */
 private const val FOOTER_ALPHA = 0.72f
@@ -160,13 +182,13 @@ private const val BADGE_TOP_SHARE = 0.34f
 // OS RÓTULOS --------------------------------------------------------------------
 
 private const val LABEL_INFORMATION = "Informações"
-private const val LABEL_CREDITS = "Créditos"
+private const val LABEL_GROUP_PERFORMED = "Interpretação"
+private const val LABEL_GROUP_WRITTEN = "Composição e letra"
+private const val LABEL_GROUP_PRODUCTION = "Produção e engenharia"
 private const val LABEL_RELEASE = "Lançamento"
 private const val LABEL_DURATION = "Duração"
 private const val LABEL_TRACK = "Faixa"
-private const val LABEL_PERFORMED = "Interpretação"
 private const val LABEL_COMPOSED = "Composição"
-private const val LABEL_PRODUCED = "Produção"
 private const val LABEL_OPEN_ARTIST = "Abrir artista"
 private const val LABEL_OPEN_ALBUM = "Abrir álbum"
 private const val SOURCE_PREFIX = "Metadados fornecidos por "
@@ -180,13 +202,64 @@ private val DATE_FORMAT: DateTimeFormatter =
  * O papel vem escrito pela fonte, então é por palavra-chave que se acha cada um.
  */
 private val PERFORMER_ROLES = listOf(
-    "perform", "interpret", "artist", "artista", "voz", "voice", "singer", "cantor",
+    "perform", "interpret", "artist", "artista", "voz", "voice", "vocal", "singer", "cantor",
 )
 private val COMPOSER_ROLES = listOf(
     "compos", "songwriter", "song writer", "written", "writer", "letra", "lyric",
     "autor", "author", "escrit",
 )
-private val PRODUCER_ROLES = listOf("produc", "produ", "produtor")
+
+/** Os instrumentos também são interpretação: é o que a pessoa tocou. */
+private val INSTRUMENT_ROLES = listOf(
+    "guitar", "violão", "bass", "baixo", "drum", "bateria", "piano", "keyboard",
+    "teclado", "synth", "sintetizador", "program", "string", "corda",
+)
+
+/**
+ * O papel escrito pela fonte → o nome que a tela usa. A fonte escreve em inglês
+ * ou português; a chave é o pedaço em minúsculas que basta para reconhecer o
+ * papel, e a ordem importa: o mais específico primeiro ("remix" antes de "mix",
+ * "master" e "mix" antes de "engineer"). O que não estiver aqui fica como veio.
+ */
+private val ROLE_LABELS = listOf(
+    "master" to "Masterização",
+    "remix" to "Remix",
+    "mix" to "Mixagem",
+    "engenheir" to "Engenharia",
+    "engineer" to "Engenharia",
+    "produc" to "Produção",
+    "produtor" to "Produção",
+    "compos" to "Composição",
+    "songwriter" to "Composição",
+    "written" to "Composição",
+    "writer" to "Composição",
+    "autor" to "Composição",
+    "letra" to "Letra",
+    "lyric" to "Letra",
+    "vocal" to "Voz",
+    "voz" to "Voz",
+    "voice" to "Voz",
+    "singer" to "Voz",
+    "cantor" to "Voz",
+    "perform" to "Interpretação",
+    "interpret" to "Interpretação",
+    "artista" to "Interpretação",
+    "artist" to "Interpretação",
+    "guitar" to "Guitarra",
+    "violão" to "Violão",
+    "bass" to "Baixo",
+    "baixo" to "Baixo",
+    "drum" to "Bateria",
+    "bateria" to "Bateria",
+    "piano" to "Piano",
+    "keyboard" to "Teclados",
+    "teclado" to "Teclados",
+    "synth" to "Sintetizador",
+    "sintetizador" to "Sintetizador",
+    "program" to "Programação",
+    "string" to "Cordas",
+    "corda" to "Cordas",
+)
 
 // A TELA ------------------------------------------------------------------------
 
@@ -236,29 +309,20 @@ fun TrackInfoScreen(
     }
 
     // CRÉDITOS. O papel de cada nome vem do YouTube Music; a composição também
-    // pode vir da edição dele, e aí ela vence. "Interpretação" só entra quando
-    // acrescenta algo: se o nome é o mesmo do cabeçalho, seria o artista duas
-    // vezes, que é justamente o que a tela não faz.
+    // pode vir da edição dele, e aí ela vence. Cada pessoa entra no grupo do
+    // papel que tem: quem interpretou, quem escreveu, quem produziu ou gravou.
+    // O artista do cabeçalho é o intérprete da faixa: entra em "Interpretação"
+    // mesmo quando a fonte não repete isso.
     val credits = info?.credits.orEmpty()
-    val headerCredit = song.artist.ifBlank { song.artists.joinToString(", ") { it.name } }
-    val performed = creditText(credits, PERFORMER_ROLES)
-        ?.takeIf { it.trim().equals(headerCredit.trim(), ignoreCase = true).not() }
-    val composed = extras?.composer ?: creditText(credits, COMPOSER_ROLES)
-    val produced = creditText(credits, PRODUCER_ROLES)
+    val headerArtists = song.artists.map { it.name }
+        .ifEmpty { listOf(song.artist) }
+        .filter { it.isNotBlank() }
+    val groups = creditGroups(credits, extras?.composer, headerArtists)
 
     val information = buildList {
         release?.let { add(InfoLine(LABEL_RELEASE, it)) }
         duration?.let { add(InfoLine(LABEL_DURATION, it)) }
         track?.let { add(InfoLine(LABEL_TRACK, it)) }
-    }
-    val creditLines = buildList {
-        performed?.let { add(InfoLine(LABEL_PERFORMED, it)) }
-        composed?.let { add(InfoLine(LABEL_COMPOSED, it)) }
-        produced?.let { add(InfoLine(LABEL_PRODUCED, it)) }
-    }
-    val sections = buildList {
-        if (information.isNotEmpty()) add(Section(LABEL_INFORMATION, information))
-        if (creditLines.isNotEmpty()) add(Section(LABEL_CREDITS, creditLines))
     }
     val source = sourceLine(
         youtube = info?.let { it.releaseDate != null || it.credits.isNotEmpty() } == true,
@@ -284,13 +348,22 @@ fun TrackInfoScreen(
         }
         item(key = "track-info-body") {
             Column(Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-                sections.forEachIndexed { index, section ->
+                val hasInfo = information.isNotEmpty()
+                if (hasInfo) {
+                    Spacer(Modifier.height(ALBUM_TO_SECTION))
+                    GroupTitle(LABEL_INFORMATION, palette)
+                    Spacer(Modifier.height(HEADER_TO_GROUP))
+                    InfoCard(information, palette)
+                }
+                groups.forEachIndexed { index, group ->
                     Spacer(
                         Modifier.height(
-                            if (index == 0) ALBUM_TO_SECTION else BETWEEN_SECTIONS,
+                            if (hasInfo || index > 0) BETWEEN_SECTIONS else ALBUM_TO_SECTION,
                         ),
                     )
-                    SectionBlock(section, palette)
+                    GroupTitle(group.title, palette)
+                    Spacer(Modifier.height(HEADER_TO_GROUP))
+                    PeopleCard(group.people, palette)
                 }
                 if (source != null) {
                     Spacer(Modifier.height(BEFORE_SOURCE))
@@ -497,26 +570,52 @@ private fun TrackArtistLine(
 
 // AS SEÇÕES ---------------------------------------------------------------------
 
-/** Uma linha da seção, na ordem em que aparece. */
+/** Uma linha do cartão de informações, na ordem em que aparece. */
 private data class InfoLine(val label: String, val value: String)
 
-/** Uma seção inteira: o cabeçalho e as linhas dele. */
-private data class Section(val title: String, val rows: List<InfoLine>)
+/** Uma pessoa creditada e os papéis dela dentro do grupo. */
+private data class CreditPerson(val name: String, val roles: List<String>)
+
+/** Um grupo de créditos: o título e as pessoas, na ordem em que a fonte deu. */
+private data class CreditGroup(val title: String, val people: List<CreditPerson>)
+
+/** Os papéis de uma pessoa enquanto os créditos são ajuntados, sem repetir. */
+private class CreditBucket(val name: String) {
+    val roles = linkedSetOf<String>()
+}
 
 @Composable
-private fun SectionBlock(section: Section, palette: ArtworkPalette) {
+private fun GroupTitle(title: String, palette: ArtworkPalette) {
     Text(
-        text = section.title.uppercase(),
+        text = title,
         fontSize = SECTION_HEADER_SIZE.sp,
         fontWeight = FontWeight.SemiBold,
         color = palette.onBackground,
+        modifier = Modifier.padding(start = 4.dp),
     )
-    Spacer(Modifier.height(HEADER_TO_FIRST_ROW))
-    section.rows.forEachIndexed { index, row ->
-        if (index > 0) {
-            HorizontalDivider(thickness = 1.dp, color = palette.divider)
+}
+
+/** O cartão da seção: o fundo agrupado, com um fio entre as linhas. */
+@Composable
+private fun GroupCard(palette: ArtworkPalette, content: ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(GROUP_SHAPE)
+            .background(palette.elevated),
+        content = content,
+    )
+}
+
+@Composable
+private fun InfoCard(rows: List<InfoLine>, palette: ArtworkPalette) {
+    GroupCard(palette) {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) {
+                HorizontalDivider(thickness = 1.dp, color = palette.divider)
+            }
+            InfoRow(row, palette)
         }
-        InfoRow(row, palette)
     }
 }
 
@@ -524,7 +623,9 @@ private fun SectionBlock(section: Section, palette: ArtworkPalette) {
 @Composable
 private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = ROW_PADDING),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_PADDING, vertical = ROW_PADDING),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.Start,
     ) {
@@ -545,6 +646,67 @@ private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
     }
 }
 
+@Composable
+private fun PeopleCard(people: List<CreditPerson>, palette: ArtworkPalette) {
+    GroupCard(palette) {
+        people.forEachIndexed { index, person ->
+            if (index > 0) {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = palette.divider,
+                    modifier = Modifier.padding(start = GROUP_PADDING + AVATAR_SIZE + AVATAR_TO_TEXT),
+                )
+            }
+            PersonRow(person, palette)
+        }
+    }
+}
+
+/** A linha de uma pessoa: as iniciais, o nome, e os papéis embaixo. */
+@Composable
+private fun PersonRow(person: CreditPerson, palette: ArtworkPalette) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_PADDING, vertical = GROUP_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(AVATAR_SIZE)
+                .clip(CircleShape)
+                .background(palette.onBackground.copy(alpha = AVATAR_FILL_ALPHA)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initials(person.name),
+                fontSize = AVATAR_TEXT_SIZE.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.onBackground,
+            )
+        }
+        Spacer(Modifier.width(AVATAR_TO_TEXT))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = person.name,
+                fontSize = PERSON_NAME_SIZE.sp,
+                color = palette.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (person.roles.isNotEmpty()) {
+                Text(
+                    text = person.roles.joinToString(", "),
+                    fontSize = PERSON_ROLE_SIZE.sp,
+                    color = palette.onBackgroundVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 // OS DADOS ----------------------------------------------------------------------
 
 /**
@@ -562,12 +724,101 @@ private fun releaseText(date: String?, year: String?, editedYear: String?): Stri
         ?: editedYear?.takeIf { it.isNotBlank() }
 }
 
-/** O valor do primeiro crédito cujo papel é um dos procurados. */
-private fun creditText(credits: List<SongCredit>, roles: List<String>): String? =
-    credits.firstOrNull { credit ->
-        val role = credit.role.lowercase(Locale.ROOT)
-        roles.any { role.contains(it) }
-    }?.text?.takeIf { it.isNotBlank() }
+/**
+ * Os créditos da fonte em três grupos, como na tela de créditos do Apple Music:
+ * quem interpretou, quem escreveu e quem produziu ou gravou. Cada pessoa
+ * aparece uma vez por grupo, com todos os papéis que ela tem ali, na ordem em
+ * que a fonte deu.
+ *
+ * [editedComposer], quando existe, vence a composição da fonte, como antes.
+ * [headerArtists] entram em "Interpretação" mesmo sem a fonte repetir: eles são
+ * os intérpretes da faixa.
+ */
+private fun creditGroups(
+    credits: List<SongCredit>,
+    editedComposer: String?,
+    headerArtists: List<String>,
+): List<CreditGroup> {
+    val performed = linkedMapOf<String, CreditBucket>()
+    val written = linkedMapOf<String, CreditBucket>()
+    val produced = linkedMapOf<String, CreditBucket>()
+
+    credits.forEach { credit ->
+        val parts = roleParts(credit.role)
+        val bucket = when {
+            parts.any { part ->
+                matchesRole(part, PERFORMER_ROLES) || matchesRole(part, INSTRUMENT_ROLES)
+            } -> performed
+            parts.any { part -> matchesRole(part, COMPOSER_ROLES) } -> written
+            else -> produced
+        }
+        val labels = parts.map(::roleLabel)
+            .ifEmpty { listOf(roleLabel(credit.role)) }
+            .distinct()
+        credit.names.forEach { name ->
+            val key = name.trim().lowercase(Locale.ROOT)
+            if (key.isEmpty()) return@forEach
+            bucket.getOrPut(key) { CreditBucket(name.trim()) }.roles.addAll(labels)
+        }
+    }
+
+    headerArtists.forEach { artist ->
+        val key = artist.trim().lowercase(Locale.ROOT)
+        val bucket = performed.getOrPut(key) { CreditBucket(artist.trim()) }
+        if (bucket.roles.isEmpty()) bucket.roles.add(LABEL_GROUP_PERFORMED)
+    }
+
+    if (editedComposer != null) {
+        written.clear()
+        editedComposer.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { name ->
+                written[name.lowercase(Locale.ROOT)] =
+                    CreditBucket(name).apply { roles.add(LABEL_COMPOSED) }
+            }
+    }
+
+    return listOf(
+        CreditGroup(LABEL_GROUP_PERFORMED, performed.toPeople()),
+        CreditGroup(LABEL_GROUP_WRITTEN, written.toPeople()),
+        CreditGroup(LABEL_GROUP_PRODUCTION, produced.toPeople()),
+    ).filter { it.people.isNotEmpty() }
+}
+
+private fun Map<String, CreditBucket>.toPeople(): List<CreditPerson> =
+    values.map { CreditPerson(it.name, it.roles.toList()) }
+
+/** Um papel pode vir composto ("Composição, Letra"): cada pedaço vale sozinho. */
+private fun roleParts(role: String): List<String> =
+    role.split(',', '/', '&').map { it.trim() }.filter { it.isNotEmpty() }
+
+private fun matchesRole(part: String, roles: List<String>): Boolean {
+    val lower = part.lowercase(Locale.ROOT)
+    return roles.any { lower.contains(it) }
+}
+
+/** O papel da fonte no nome que a tela usa; o desconhecido fica como veio. */
+private fun roleLabel(role: String): String {
+    val trimmed = role.trim()
+    val lower = trimmed.lowercase(Locale.ROOT)
+    ROLE_LABELS.firstOrNull { lower.contains(it.first) }?.let { return it.second }
+    return trimmed.replaceFirstChar { it.uppercaseChar().toString() }
+}
+
+/** As iniciais da bolinha: a primeira e a última palavra do nome ("AC"). */
+private fun initials(name: String): String {
+    val words = name.split(' ', '\u00A0')
+        .map { it.trim().trim('.', ',', '\'', '"') }
+        .filter { word -> word.any { it.isLetterOrDigit() } }
+    val first = words.firstOrNull()?.firstOrNull { it.isLetterOrDigit() } ?: return "?"
+    val last = words.lastOrNull()?.firstOrNull { it.isLetterOrDigit() }
+    return if (words.size == 1 || last == null) {
+        first.uppercaseChar().toString()
+    } else {
+        "${first.uppercaseChar()}${last.uppercaseChar()}"
+    }
+}
 
 /**
  * De onde veio o que está na tela: o YouTube Music (lançamento e créditos), o
