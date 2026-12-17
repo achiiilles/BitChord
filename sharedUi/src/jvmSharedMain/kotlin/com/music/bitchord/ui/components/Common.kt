@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -93,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -169,6 +172,8 @@ private val ALBUM_TRACK_STAR_COLUMN_WIDTH = 12.dp
 
 /** Space between an album track's number column and its title. */
 private val ALBUM_NUMBER_TO_TITLE_GAP = 6.dp
+private const val ALBUM_HIDDEN_MS = 200
+private val ALBUM_HIDDEN_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /**
  * A coluna da minutagem na tracklist de álbum: largura mínima fixa, medida
@@ -799,12 +804,17 @@ private fun SongRowContent(
     albumHidden: Boolean = false,
     hiddenIcon: ImageVector? = null,
 ) {
-    val titleColor by animateColorAsState(
-        targetValue = if (albumHidden) subtitleColor
-            else if (isCurrent && !searchPlayingStyle) activeTint
+    val hiddenAlpha by animateFloatAsState(
+        targetValue = if (albumHidden) 1f else 0f,
+        animationSpec = tween(durationMillis = ALBUM_HIDDEN_MS, easing = ALBUM_HIDDEN_EASING),
+        label = "album hidden",
+    )
+    val baseTitleColor by animateColorAsState(
+        targetValue = if (isCurrent && !searchPlayingStyle) activeTint
             else trackTitleColor ?: MaterialTheme.colorScheme.onBackground,
         label = "song row title",
     )
+    val titleColor = lerp(baseTitleColor, subtitleColor, hiddenAlpha)
     val activeBackground by animateColorAsState(
         targetValue = when {
             selectionChecked == true -> activeTint.copy(alpha = 0.10f)
@@ -858,7 +868,7 @@ private fun SongRowContent(
                 },
             )
             .fillMaxWidth()
-            .alpha(if (unavailable) 0.45f else if (albumHidden) 0.5f else 1f)
+            .alpha(if (unavailable) 0.45f else 1f - 0.5f * hiddenAlpha)
             // No card levantado o realce e a propria placa, e a linha nao leva
             // gesto nenhum: o card e amostra, nao alvo.
             .background(if (preview) Color.Transparent else activeBackground)
@@ -905,18 +915,7 @@ private fun SongRowContent(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
                 ) {
-                    if (albumHidden) {
-                        hiddenIcon?.let { icon ->
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = subtitleColor,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(ALBUM_TRACK_NUMBER_WIDTH),
-                            )
-                        }
-                    } else if (selectionChecked != null) {
+                    if (selectionChecked != null) {
                         // Modo seleção: o círculo de check ocupa a coluna do
                         // número; estrela, número e barrinhas saem, e o título
                         // não se move.
@@ -927,7 +926,8 @@ private fun SongRowContent(
                                 tint = activeTint,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(ALBUM_TRACK_NUMBER_WIDTH),
+                                    .size(ALBUM_TRACK_NUMBER_WIDTH)
+                                    .alpha(1f - hiddenAlpha),
                             )
                         } else {
                             Box(
@@ -939,6 +939,7 @@ private fun SongRowContent(
                                         color = subtitleColor.copy(alpha = 0.55f),
                                         shape = CircleShape,
                                     ),
+                                    .alpha(1f - hiddenAlpha),
                             )
                         }
                     } else {
@@ -958,7 +959,7 @@ private fun SongRowContent(
                                     .align(Alignment.CenterStart)
                                     .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
                                     .size(12.dp)
-                                    .alpha(1f - playingFade),
+                                    .alpha((1f - playingFade) * (1f - hiddenAlpha)),
                             )
                         }
                         // Centrado na coluna, como na referência: um e dois
@@ -973,7 +974,7 @@ private fun SongRowContent(
                             maxLines = 1,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .alpha(1f - playingFade),
+                                .alpha((1f - playingFade) * (1f - hiddenAlpha)),
                         )
                         if (isCurrent || playingFade > 0f) {
                             if (searchPlayingStyle && isPlaying) {
@@ -983,7 +984,7 @@ private fun SongRowContent(
                                 SearchPlayingBars(
                                     Modifier
                                         .align(Alignment.Center)
-                                        .alpha(playingFade),
+                                        .alpha(playingFade * (1f - hiddenAlpha)),
                                     showBackground = false,
                                     barColor = titleColor,
                                 )
@@ -995,9 +996,27 @@ private fun SongRowContent(
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .size(22.dp)
-                                        .alpha(playingFade),
+                                        .alpha(playingFade * (1f - hiddenAlpha)),
                                 )
                             }
+                        }
+                    }
+                    if (hiddenAlpha > 0f) {
+                        hiddenIcon?.let { icon ->
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(ALBUM_TRACK_NUMBER_WIDTH)
+                                    .graphicsLayer {
+                                        alpha = hiddenAlpha
+                                        val hiddenScale = 0.85f + 0.15f * hiddenAlpha
+                                        scaleX = hiddenScale
+                                        scaleY = hiddenScale
+                                    },
+                            )
                         }
                     }
                 }
