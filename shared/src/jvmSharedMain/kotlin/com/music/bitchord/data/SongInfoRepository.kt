@@ -14,6 +14,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import java.time.LocalDate
@@ -76,13 +80,54 @@ object SongInfoRepository {
     /** A ficha já guardada desta faixa, ou null. Lê sem suspender, para a tela abrir com ela. */
     fun cached(videoId: String): SongInfo? = synchronized(cache) { cache[videoId] }
 
+    /** Buscas em andamento por videoId: quem chega enquanto ela roda espera a mesma resposta. */
+    private val inFlight = HashMap<String, CompletableDeferred<SongInfo>>()
+
+    /** Onde o prefetch roda: fora do menu e da tela, fechar qualquer um não cancela a busca. */
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
      * Começa a busca no fundo, sem segurar a tela nem mostrar carregamento:
-     * quando a página "Sobre a faixa" abrir logo em seguida, [load] devolve
-     * esta mesma ficha na hora.
+     * quando a página "Sobre a faixa" abrir logo em seguida, [cachedOrLoad]
+     * devolve esta mesma ficha assim que ela chegar.
      */
     suspend fun prefetch(song: Song) {
-        load(song)
+        if (song.localUri != null || !Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) return
+        synchronized(cache) { cache[song.videoId] }?.let { return }
+        val pending = synchronized(inFlight) {
+            inFlight[song.videoId] ?: CompletableDeferred<SongInfo>().also { deferred ->
+                inFlight[song.videoId] = deferred
+                fetchScope.launch {
+                    try {
+                        deferred.complete(load(song))
+                    } catch (e: CancellationException) {
+                        deferred.completeExceptionally(e)
+                        throw e
+                    } catch (e: Exception) {
+                        deferred.completeExceptionally(e)
+                    } finally {
+                        synchronized(inFlight) {
+                            if (inFlight[song.videoId] === deferred) inFlight.remove(song.videoId)
+                        }
+                    }
+                }
+            }
+        }
+        pending.await()
+    }
+
+    /**
+     * Para a tela "Sobre a faixa": a ficha já guardada, ou a busca que o
+     * [prefetch] deixou no ar, ou a busca de sempre. Não começa uma segunda
+     * busca para a mesma faixa enquanto a primeira está rodando.
+     */
+    suspend fun cachedOrLoad(song: Song): SongInfo {
+        if (song.localUri != null || !Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) {
+            return SongInfo(album = song.albumName)
+        }
+        synchronized(cache) { cache[song.videoId] }?.let { return it }
+        val pending = synchronized(inFlight) { inFlight[song.videoId] }
+        return pending?.await() ?: load(song)
     }
 
     suspend fun load(song: Song): SongInfo = withContext(Dispatchers.IO) {

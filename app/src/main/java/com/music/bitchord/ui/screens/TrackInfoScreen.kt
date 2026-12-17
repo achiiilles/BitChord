@@ -200,8 +200,12 @@ fun TrackInfoScreen(
     onOpenArtist: (String, String) -> Unit,
     onOpenAlbum: () -> Unit,
 ) {
-    var info by remember(song.videoId) { mutableStateOf<SongInfo?>(SongInfoRepository.cached(song.videoId)) }
-    LaunchedEffect(song.videoId) { info = SongInfoRepository.load(song) }
+    var info by remember(song.videoId) {
+        mutableStateOf<SongInfo?>(SongInfoRepository.cached(song.videoId))
+    }
+    LaunchedEffect(song.videoId) {
+        if (info == null) info = SongInfoRepository.cachedOrLoad(song)
+    }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
     val extras = edit?.extras

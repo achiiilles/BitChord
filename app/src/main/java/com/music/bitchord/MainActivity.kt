@@ -5852,6 +5852,7 @@ private fun BitChordApp(
                 onOpenSongInfo = if (albumTrackMenu) {
                     {
                         songActions = null
+                        scope.launch { SongInfoRepository.prefetch(song) }
                         navigator.push(AppRoute.TrackInfo(song.videoId))
                     }
                 } else {
