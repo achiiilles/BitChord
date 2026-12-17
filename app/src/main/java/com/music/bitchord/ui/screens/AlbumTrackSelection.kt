@@ -2,6 +2,7 @@ package com.music.bitchord.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -26,6 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +93,36 @@ private val SELECTION_MORE_GUTTER = PAGE_GUTTER + 6.dp
 /** O mesmo avanço do alvo do ⋮ no ArtworkTopBar, para o traço direito encostar em 22dp. */
 private val SELECTION_MORE_OFFSET = 15.dp
 
+/** O mesmo recuo do alvo do voltar no ArtworkTopBar (ARTWORK_BACK_OFFSET), para a tinta cair em 22dp. */
+private val SELECTION_BACK_OFFSET = (-12).dp
+
+/** Curva do app (#105) para o fade da coluna e da contagem. */
+private val SELECTION_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+/**
+ * O X do modo seleção: 24dp, traço de 2dp e ponta redonda, no mesmo estilo do
+ * AlbumChevronBack do voltar. Tinta de 12dp x 12dp centrada (x e y de 6 a 18),
+ * então a borda esquerda da tinta fica 6dp dentro da caixa, como a do chevron.
+ */
+private val SelectionClose: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SelectionClose",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = addPathNodes("M6.7,6.7 L17.3,17.3 M17.3,6.7 L6.7,17.3"),
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+    }.build()
+}
+
 /**
  * Barra do topo em modo seleção: mesma altura e mesmos alvos da ArtworkTopBar,
  * X no lugar do voltar, "N selecionadas" centralizado e o ⋮ à direita, no
@@ -117,11 +153,12 @@ fun AlbumTrackSelectionTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = BAR_GUTTER)
+                    .offset(x = SELECTION_BACK_OFFSET)
                     .size(SELECTION_TOP_CONTROL_SIZE)
                     .iconCircle(color = circleColor, progress = circleProgress),
             ) {
                 Icon(
-                    imageVector = SfIcons.Close,
+                    imageVector = SelectionClose,
                     contentDescription = stringResource(R.string.album_selection_exit),
                     tint = contentColor,
                     modifier = Modifier.size(24.dp),
@@ -130,9 +167,10 @@ fun AlbumTrackSelectionTopBar(
             AnimatedContent(
                 targetState = count,
                 transitionSpec = {
-                    val duration = if (reduceMotion) 0 else 150
-                    (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 4 })
-                        .togetherWith(fadeOut(tween(duration)))
+                    val duration = if (reduceMotion) 0 else 200
+                    (fadeIn(tween(duration, easing = SELECTION_EASE)) +
+                        slideInVertically(tween(duration, easing = SELECTION_EASE)) { it / 8 })
+                        .togetherWith(fadeOut(tween(duration, easing = SELECTION_EASE)))
                 },
                 contentAlignment = Alignment.Center,
                 label = "album selection count",

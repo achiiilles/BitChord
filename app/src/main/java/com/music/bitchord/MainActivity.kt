@@ -25,7 +25,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -4845,26 +4844,21 @@ private fun BitChordApp(
                 val artworkTopBarRoute =
                     albumChrome || albumInfoDraft != null || trackEditOpen
                 if (artworkTopBarRoute) {
-                    // Troca da barra do álbum pela da seleção: mesma altura e
-                    // mesmos alvos, então o X e o ⋮ entram juntos, com fade e
-                    // uma subida curta; a saída é mais curta para o ⋮ que os
-                    // dois têm no mesmo ponto não piscar.
+                    // A barra do álbum e a da seleção ocupam o mesmo lugar: o
+                    // cruzamento é fade puro na curva do app, 200 ms entrando
+                    // e 160 ms saindo, para o X entrar exatamente onde o
+                    // voltar estava e o ⋮ (o mesmo glifo) não piscar.
                     AnimatedContent(
                         targetState = albumSelectionChrome,
                         transitionSpec = {
                             val enterMs = if (reducePlayerMotion) 0 else 200
-                            val exitMs = if (reducePlayerMotion) 0 else 140
-                            (fadeIn(
+                            val exitMs = if (reducePlayerMotion) 0 else 160
+                            fadeIn(
                                 androidx.compose.animation.core.tween<Float>(
                                     enterMs,
                                     easing = SELECTION_BAR_EASING,
                                 ),
-                            ) + slideInVertically(
-                                androidx.compose.animation.core.tween<Float>(
-                                    enterMs,
-                                    easing = SELECTION_BAR_EASING,
-                                ),
-                            ) { -it / 10 }).togetherWith(
+                            ).togetherWith(
                                 fadeOut(
                                     androidx.compose.animation.core.tween<Float>(
                                         exitMs,
