@@ -497,6 +497,7 @@ fun TrackEditorPage(
     var coverSheet by remember(draft.videoId) { mutableStateOf(false) }
     var confirmFill by remember(draft.videoId) { mutableStateOf(false) }
 
+    val barColors = rememberPageBarColors(palette = palette, active = true)
     val esquema = MaterialTheme.colorScheme
     MaterialTheme(
         colorScheme = esquema.copy(
@@ -511,7 +512,6 @@ fun TrackEditorPage(
             error = AccentRed,
         ),
     ) {
-        val barColors = rememberPageBarColors(palette = palette, active = true)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1618,30 +1618,55 @@ private fun ArtistsField(
             }
         }
         if (adding) {
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onBackground,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focus)
                     .padding(top = 6.dp, bottom = 2.dp),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.metadata_artist_search),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    inner()
-                },
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focus)
+                        .padding(vertical = 4.dp),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.metadata_artist_search),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        inner()
+                    },
+                )
+                Text(
+                    text = stringResource(R.string.cancel),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            query = ""
+                            results = emptyList()
+                            answered = false
+                            adding = false
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+            }
             val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
             if (searching) {
                 ArtistSearchNote(stringResource(R.string.metadata_artist_searching))
@@ -1656,30 +1681,6 @@ private fun ArtistsField(
                     answered = false
                     adding = false
                 }
-            }
-            if (query.isNotBlank()) {
-                TextButton(
-                    onClick = {
-                        onChange(artists + EditArtist(query.trim()))
-                        query = ""
-                        results = emptyList()
-                        answered = false
-                        adding = false
-                    },
-                ) {
-                    Text(stringResource(R.string.metadata_artist_free, query.trim()))
-                }
-                ArtistSearchNote(stringResource(R.string.metadata_artist_plain_hint))
-            }
-            TextButton(
-                onClick = {
-                    query = ""
-                    results = emptyList()
-                    answered = false
-                    adding = false
-                },
-            ) {
-                Text(stringResource(R.string.cancel))
             }
         } else {
             TextButton(
@@ -1971,16 +1972,18 @@ internal fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onPick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ArtistAvatar(name = item.title, photo = item.thumbnailUrl, side = 36.dp)
+        ArtistAvatar(name = item.title, photo = item.thumbnailUrl, side = 26.dp)
         Text(
             text = item.title,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                lineHeight = 20.sp,
+            ),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2022,7 +2025,7 @@ internal fun ArtistSearchNote(text: String) {
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = Modifier.padding(top = 2.dp),
     )
 }
 
