@@ -93,6 +93,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -121,8 +122,8 @@ import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
-import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuWidth
+import com.music.bitchord.ui.components.IosMenuColors
 import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumIosMenuColors
@@ -842,8 +843,8 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
 
 // O MENU DO TIPO ----------------------------------------------------------------
 
-/** Piso de largura do painel: o mesmo do menu de toque longo da capa. */
-private val TYPE_MENU_MIN_WIDTH = 200.dp
+/** Piso de largura do painel: só o bastante para "Compilação" com o check. */
+private val TYPE_MENU_MIN_WIDTH = 148.dp
 /** Folga entre o campo tocado e o painel: a do menu da capa. */
 private val TYPE_MENU_GAP = 10.dp
 /** Margem do painel às bordas da tela: a do menu da capa. */
@@ -927,14 +928,15 @@ private fun InfoTypeMenu(
                 Modifier
                     .pointerInput(Unit) {}
                     .iosMenuPanel(colors = colors)
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
             ) {
                 CompositionLocalProvider(LocalIosMenuColors provides colors) {
                     Column {
                         ReleaseTypes.all.forEach { option ->
-                            IosMenuRow(
+                            InfoTypeRow(
                                 label = releaseTypeLabel(option) ?: option,
-                                icon = if (option == current) SfIcons.Check else null,
+                                selected = option == current,
+                                colors = colors,
                                 onClick = { onPick(option) },
                             )
                         }
@@ -1003,6 +1005,58 @@ private suspend fun PointerInputScope.swallowAllTaps() {
     awaitPointerEventScope {
         while (true) {
             awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+}
+
+/** A linha do menu do tipo: nome à esquerda, check numa coluna fixa à direita. */
+@Composable
+private fun InfoTypeRow(
+    label: String,
+    selected: Boolean,
+    colors: IosMenuColors,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (pressed) colors.pressed else Color.Transparent)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .heightIn(min = 36.dp)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = colors.label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                letterSpacing = (-0.3).sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(1f),
+        )
+        Box(Modifier.width(26.dp), contentAlignment = Alignment.CenterEnd) {
+            if (selected) {
+                Icon(
+                    imageVector = SfIcons.Check,
+                    contentDescription = null,
+                    tint = colors.label,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
