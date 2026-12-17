@@ -457,6 +457,12 @@ fun SongRow(
     albumHidden: Boolean = false,
     /** O ⊖ desenhado na coluna do número (o SfIcons do app); null não desenha. */
     hiddenIcon: ImageVector? = null,
+    /**
+     * Cor do indicador de tocando (▶ e as barrinhas) na coluna do número.
+     * Null mantém a de hoje. A tracklist do álbum passa o subtitleColor
+     * (palette.onBackgroundVariant), a cor do artista, do ano e das faixas.
+     */
+    playingIndicatorColor: Color? = null,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -501,6 +507,7 @@ fun SongRow(
             selectionChecked = selectionChecked,
             albumHidden = albumHidden,
             hiddenIcon = hiddenIcon,
+            playingIndicatorColor = playingIndicatorColor,
         )
     }
 }
@@ -536,6 +543,7 @@ fun SongRowPreview(
     reserveAlbumTrackStarSpace: Boolean = false,
     trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
+    playingIndicatorColor: Color? = null,
 ) {
     SongRowContent(
         song = song,
@@ -570,6 +578,7 @@ fun SongRowPreview(
         reserveAlbumTrackStarSpace = reserveAlbumTrackStarSpace,
         trackLiked = trackLiked,
         trackTitleColor = trackTitleColor,
+        playingIndicatorColor = playingIndicatorColor,
         trailing = null,
         preview = true,
     )
@@ -793,6 +802,7 @@ private fun SongRowContent(
     reserveAlbumTrackStarSpace: Boolean = false,
     trackLiked: Boolean = false,
     trackTitleColor: Color? = null,
+    playingIndicatorColor: Color? = null,
     /** Toque no nome do artista dentro do subtítulo; null nas outras listas. */
     onArtistClick: ((browseId: String, name: String) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -1033,9 +1043,9 @@ private fun SongRowContent(
                     )
                     if (isCurrent || playingFade > 0f) {
                         if (searchPlayingStyle && isPlaying) {
-                            // A cor do título da linha: na página de álbum é
-                            // palette.onBackground - preto no tema claro, branco
-                            // no escuro.
+                            // Na tracklist do álbum as barrinhas usam a cor do
+                            // subtítulo (playingIndicatorColor); nas outras
+                            // listas, a cor do título, como antes.
                             SearchPlayingBars(
                                 Modifier
                                     .align(Alignment.Center)
@@ -1045,13 +1055,13 @@ private fun SongRowContent(
                                         scaleY = normalScale
                                     },
                                 showBackground = false,
-                                barColor = titleColor,
+                                barColor = playingIndicatorColor ?: titleColor,
                             )
                         } else {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
                                 contentDescription = stringResource(Res.string.now_playing),
-                                tint = activeTint,
+                                tint = playingIndicatorColor ?: activeTint,
                                 modifier = Modifier
                                     .align(Alignment.Center)
                                     .size(22.dp)

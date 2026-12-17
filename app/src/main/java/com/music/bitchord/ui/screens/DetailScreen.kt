@@ -4994,6 +4994,7 @@ internal fun AlbumTrackRow(
         isCurrent = isCurrent && !hidden,
         isPlaying = isPlaying && !hidden,
         activeTint = palette.accent,
+        playingIndicatorColor = palette.onBackgroundVariant.takeIf { numbered },
         trackTitleColor = palette.onBackground.takeIf { numbered },
         alignAlbumTrackTrailing = numbered,
         moreIcon = if (numbered && !inert) SfIcons.AlbumMoreHoriz else null,
