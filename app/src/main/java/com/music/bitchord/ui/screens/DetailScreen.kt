@@ -4796,8 +4796,8 @@ internal fun AlbumActionRow(
 
 /**
  * A descrição da página: 16dp, a divisória, o texto com o MAIS, a divisória. Sem
- * descrição, os mesmos 16dp e a divisória sozinha. É o que a página desenha
- * depois dos botões.
+ * descrição, os mesmos 16dp e a divisória sozinha — ou, com onEdit, a linha que
+ * abre a folha no lugar do texto, entre as mesmas duas divisórias.
  *
  * Na página de informações o mesmo bloco leva onEdit: o desenho é este, e o
  * toque abre a folha da descrição.
@@ -4819,6 +4819,32 @@ internal fun AlbumDescriptionBlock(
             descriptionFontWeight = FontWeight.Bold,
             moreFontWeight = FontWeight.Bold,
             editable = onEdit,
+        )
+    } else if (onEdit != null) {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable(onClick = onEdit)
+                .padding(horizontal = ABOUT_GUTTER),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = stringResource(R.string.album_info_add_description),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.accent,
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
         )
     } else {
         HorizontalDivider(
