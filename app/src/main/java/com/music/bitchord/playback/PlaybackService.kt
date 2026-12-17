@@ -111,6 +111,7 @@ import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueEntryIdentity
@@ -1130,6 +1131,20 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+
+            // Uma faixa oculta neste álbum não toca, mesmo vinda de uma
+            // fila montada antes de ela ser ocultada: pula para a próxima.
+            val transitioned = mediaItem?.toSong()
+            if (transitioned != null &&
+                transitioned.playbackSourceType == PlaybackSourceType.BROWSE &&
+                HiddenTracksStore.isHidden(transitioned.playbackSourceId, transitioned.videoId)
+            ) {
+                scope.launch {
+                    if (exoPlayer.hasNextMediaItem()) exoPlayer.seekToNextMediaItem()
+                    else exoPlayer.pause()
+                }
+                return
+            }
             // A quality swap replaces the playing item, which Media3
             // reports here as a playlist change — indistinguishable, from
             // this callback's point of view, from the queue moving on. It
@@ -3541,6 +3556,8 @@ class PlaybackService : MediaLibraryService() {
         val source = request.source
         val requestedSongs = request.songs
             .filterNot { it.isUnresolvedSpotify }
+            // Faixas ocultas neste álbum não entram em fila gerada a partir dele.
+            .filterNot { HiddenTracksStore.isHidden(source.id, it.videoId) }
             .map { it.copy(
                 queueTier = QueueTier.CONTEXT,
                 playbackSource = source.title,
@@ -3673,7 +3690,9 @@ class PlaybackService : MediaLibraryService() {
                 }
                 failures = 0
                 val source = boundedContextSource
-                val songs = page.songs.map { song ->
+                val songs = page.songs
+                    .filterNot { HiddenTracksStore.isHidden(source?.id, it.videoId) }
+                    .map { song ->
                     if (source == null) song else song.copy(
                         queueTier = QueueTier.CONTEXT,
                         playbackSource = source.title,

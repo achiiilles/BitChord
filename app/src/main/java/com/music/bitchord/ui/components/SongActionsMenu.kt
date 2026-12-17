@@ -235,6 +235,10 @@ fun SongActionsMenu(
     onReplaceLocalFile: (() -> Unit)? = null,
     /** Tira a linha do álbum. Null fora da página de álbum. */
     onRemoveLocalRow: (() -> Unit)? = null,
+    /** Ocultar/mostrar esta faixa neste álbum. Null fora da página de álbum. */
+    onToggleHiddenInAlbum: (() -> Unit)? = null,
+    /** True quando a faixa já está oculta neste álbum. */
+    hiddenInAlbum: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -280,6 +284,8 @@ fun SongActionsMenu(
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
                 onRemoveLocalRow = onRemoveLocalRow,
+                onToggleHiddenInAlbum = onToggleHiddenInAlbum,
+                hiddenInAlbum = hiddenInAlbum,
             )
             return@rows
         }
@@ -583,6 +589,10 @@ private fun AlbumTrackMenuRows(
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
     onRemoveLocalRow: (() -> Unit)? = null,
+    /** Ocultar/mostrar esta faixa neste álbum. Null fora da página de álbum. */
+    onToggleHiddenInAlbum: (() -> Unit)? = null,
+    /** True quando a faixa já está oculta neste álbum. */
+    hiddenInAlbum: Boolean = false,
 ) {
     // Uma colaboração tem duas respostas para "Abrir artista", então a linha
     // pergunta antes: a segunda página deste mesmo painel, como a do timer.
@@ -678,6 +688,8 @@ private fun AlbumTrackMenuRows(
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
                 onRemoveLocalRow = onRemoveLocalRow,
+                onToggleHiddenInAlbum = onToggleHiddenInAlbum,
+                hiddenInAlbum = hiddenInAlbum,
             )
         }
     }
@@ -721,6 +733,10 @@ private fun AlbumTrackMenuList(
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
     onRemoveLocalRow: (() -> Unit)? = null,
+    /** Ocultar/mostrar esta faixa neste álbum. Null fora da página de álbum. */
+    onToggleHiddenInAlbum: (() -> Unit)? = null,
+    /** True quando a faixa já está oculta neste álbum. */
+    hiddenInAlbum: Boolean = false,
 ) {
     var drawnAny = false
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
@@ -833,17 +849,29 @@ private fun AlbumTrackMenuList(
             ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
         }
 
-        // Last, alone, behind its own line: the one row here that rates the
-        // song down rather than queueing it.
-        if (showDislike) {
+        // Último grupo, isolado pelo divisor: "Ocultar neste álbum" (ou
+        // "Mostrar neste álbum") logo acima do "Não curtir", os dois juntos.
+        if (onToggleHiddenInAlbum != null || showDislike) {
             IosMenuSeparator()
-            ActionRow(
-                icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
-                label = stringResource(R.string.dislike),
-                tint = if (disliked) palette.accent else null,
-                accent = palette.accent,
-                onClick = onToggleDislike,
-            )
+            onToggleHiddenInAlbum?.let { toggle ->
+                ActionRow(
+                    icon = if (hiddenInAlbum) SfIcons.AlbumPlusCircle else SfIcons.AlbumMinusCircle,
+                    label = stringResource(
+                        if (hiddenInAlbum) R.string.show_in_this_album else R.string.hide_in_this_album,
+                    ),
+                    accent = palette.accent,
+                    onClick = toggle,
+                )
+            }
+            if (showDislike) {
+                ActionRow(
+                    icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
+                    label = stringResource(R.string.dislike),
+                    tint = if (disliked) palette.accent else null,
+                    accent = palette.accent,
+                    onClick = onToggleDislike,
+                )
+            }
         }
     }
 }

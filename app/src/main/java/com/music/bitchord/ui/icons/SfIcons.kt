@@ -219,6 +219,58 @@ object SfIcons {
     }
 
     /**
+     * O ⊖ de "Ocultar neste álbum" e da faixa oculta: 24dp, traço de 2dp
+     * com pontas arredondadas. Círculo de raio 8,5dp centrado (x e y de 3,5
+     * a 20,5) e o traço do meio de x = 8 a 16, em y = 12.
+     */
+    val AlbumMinusCircle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumMinusCircle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes(
+                    "M12,3.5 A8.5,8.5 0 1,0 12,20.5 A8.5,8.5 0 1,0 12,3.5 Z " +
+                        "M8,12 L16,12",
+                ),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    /**
+     * O ⊕ de "Mostrar neste álbum": o mesmo círculo de [AlbumMinusCircle]
+     * com o traço vertical no meio (x = 12, y de 8 a 16).
+     */
+    val AlbumPlusCircle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumPlusCircle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes(
+                    "M12,3.5 A8.5,8.5 0 1,0 12,20.5 A8.5,8.5 0 1,0 12,3.5 Z " +
+                        "M8,12 L16,12 M12,8 L12,16",
+                ),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+    /**
      * O lápis da barra: o símbolo "pencil" da família SF, sólido e diagonal,
      * com a ponta embaixo à esquerda e a borracha no topo à direita, sem
      * linha por baixo. 24dp, tinta de 15,8dp x 15,5dp centrada (x de 4,1 a

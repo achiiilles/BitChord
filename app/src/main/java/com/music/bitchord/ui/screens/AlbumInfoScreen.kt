@@ -105,6 +105,7 @@ import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.EditArtist
+import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
@@ -417,6 +418,8 @@ fun AlbumInfoScreen(
         }
     }
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val hiddenByAlbum by HiddenTracksStore.hidden.collectAsStateWithLifecycle()
+    val hiddenHere = hiddenByAlbum[page.browseId].orEmpty()
     val downloadedIds by Downloads.saved.collectAsStateWithLifecycle()
     val downloaded = songs.isNotEmpty() && songs.all { it.videoId in downloadedIds }
     // A linha que está tocando é a mesma linha destacada na página.
@@ -541,6 +544,7 @@ fun AlbumInfoScreen(
                     isPlaying = isCurrentRow(song) && isPlaying,
                     localRow = LocalTrackRows.row(song.videoId) != null,
                     missing = song.videoId in missingLocal,
+                    hidden = song.videoId in hiddenHere,
                     modifier = Modifier
                         .alpha(INERT_ALPHA)
                         .clearAndSetSemantics { },

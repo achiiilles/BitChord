@@ -1597,6 +1597,8 @@
     <string name="local_file_replace">Choose file again</string>
     <string name="local_file_remove">Remove from album</string>
     <string name="local_file_missing_skip">File not found, playing the next one</string>
+    <string name="hide_in_this_album">Hide in this album</string>
+    <string name="show_in_this_album">Show in this album</string>
     <string name="tags_write">Write tags to file</string>
     <string name="tags_written">Tags written to %1$s: %2$s</string>
     <string name="tags_write_folder">Choose the folder your music is in</string>

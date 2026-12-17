@@ -441,6 +441,13 @@ fun SongRow(
      * indicador de tocando discreto ao lado do título.
      */
     selectionChecked: Boolean? = null,
+    /**
+     * Faixa oculta neste álbum: linha cinza, ⊖ no lugar do número, sem
+     * indicador de tocando. Falso em todo o resto: nenhuma outra lista muda.
+     */
+    albumHidden: Boolean = false,
+    /** O ⊖ desenhado na coluna do número (o SfIcons do app); null não desenha. */
+    hiddenIcon: ImageVector? = null,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -483,6 +490,8 @@ fun SongRow(
             inert = inert,
             longPressSelects = longPressSelects,
             selectionChecked = selectionChecked,
+            albumHidden = albumHidden,
+            hiddenIcon = hiddenIcon,
         )
     }
 }
@@ -787,9 +796,12 @@ private fun SongRowContent(
     inert: Boolean = false,
     longPressSelects: Boolean = false,
     selectionChecked: Boolean? = null,
+    albumHidden: Boolean = false,
+    hiddenIcon: ImageVector? = null,
 ) {
     val titleColor by animateColorAsState(
-        targetValue = if (isCurrent && !searchPlayingStyle) activeTint
+        targetValue = if (albumHidden) subtitleColor
+            else if (isCurrent && !searchPlayingStyle) activeTint
             else trackTitleColor ?: MaterialTheme.colorScheme.onBackground,
         label = "song row title",
     )
@@ -846,7 +858,7 @@ private fun SongRowContent(
                 },
             )
             .fillMaxWidth()
-            .alpha(if (unavailable) 0.45f else 1f)
+            .alpha(if (unavailable) 0.45f else if (albumHidden) 0.5f else 1f)
             // No card levantado o realce e a propria placa, e a linha nao leva
             // gesto nenhum: o card e amostra, nao alvo.
             .background(if (preview) Color.Transparent else activeBackground)
@@ -893,7 +905,18 @@ private fun SongRowContent(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
                 ) {
-                    if (selectionChecked != null) {
+                    if (albumHidden) {
+                        hiddenIcon?.let { icon ->
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(ALBUM_TRACK_NUMBER_WIDTH),
+                            )
+                        }
+                    } else if (selectionChecked != null) {
                         // Modo seleção: o círculo de check ocupa a coluna do
                         // número; estrela, número e barrinhas saem, e o título
                         // não se move.

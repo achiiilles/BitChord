@@ -144,6 +144,7 @@ import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.FileTags
 import com.music.bitchord.data.metadata.FolderGrants
+import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.LocalTrack
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
@@ -4010,13 +4011,28 @@ private fun BitChordApp(
                                     refusedByHost()
                                     return
                                 }
+                                // Faixas ocultas neste álbum não entram na fila:
+                                // nem no toque numa faixa, nem no play em ordem,
+                                // nem no aleatório. LocalTrackRows.playable tira
+                                // as ocultas e remarca o índice para a tocada, ou
+                                // para a próxima visível.
+                                val hiddenIds = if (page.type == BrowseType.ALBUM) {
+                                    HiddenTracksStore.hiddenIn(page.browseId)
+                                } else {
+                                    emptySet()
+                                }
+                                val (shown, shownIndex) = if (hiddenIds.isEmpty()) {
+                                    songs to index
+                                } else {
+                                    LocalTrackRows.playable(songs, index, hiddenIds) ?: return
+                                }
                                 // A linha do celular cujo arquivo sumiu sai da
                                 // fila; o índice passa a apontar para a tocada,
                                 // ou para a próxima que existe.
                                 val (playable, at) = LocalTrackRows.playable(
-                                    songs, index, LocalTrackRows.missingSync(context, page.browseId),
+                                    shown, shownIndex, LocalTrackRows.missingSync(context, page.browseId),
                                 ) ?: return
-                                if (playable !== songs) {
+                                if (playable !== shown) {
                                     Toast.makeText(context, R.string.local_file_missing_skip, Toast.LENGTH_SHORT).show()
                                 }
                                 val source = QueueSource(
@@ -4041,6 +4057,7 @@ private fun BitChordApp(
                                 }
                                 val latestSongs = latestPage
                                     ?.let { (it.songs as? UiState.Success)?.data.orEmpty() }
+                                    ?.filterNot { it.videoId in hiddenIds }
                                     ?.map(withAlbum)
                                     ?.takeIf { it.isNotEmpty() }
                                 val queue = latestSongs ?: playable.map(withAlbum)
@@ -4101,8 +4118,18 @@ private fun BitChordApp(
                                         if (estaPaginaTocando) {
                                             controller?.toggleShuffle()
                                         } else {
-                                            QueueShuffle.enableForNextQueue()
-                                            playDetailSongs(songs, songs.indices.random())
+                                            // As ocultas não entram no sorteio:
+                                            // o aleatório só escolhe entre as visíveis.
+                                            val candidates = if (page.type == BrowseType.ALBUM) {
+                                                val hiddenIds = HiddenTracksStore.hiddenIn(page.browseId)
+                                                songs.filterNot { it.videoId in hiddenIds }
+                                            } else {
+                                                songs
+                                            }
+                                            if (candidates.isNotEmpty()) {
+                                                QueueShuffle.enableForNextQueue()
+                                                playDetailSongs(candidates, candidates.indices.random())
+                                            }
                                         }
                                     }
                                 },
@@ -5779,6 +5806,22 @@ private fun BitChordApp(
                 // order; the player's ⋯, a queue row or any other page's row
                 // keeps the generic menu.
                 albumPage = albumTrackMenu,
+                // "Ocultar neste álbum" / "Mostrar neste álbum": só no menu
+                // da faixa dentro de um álbum, e nunca para linha do celular.
+                hiddenInAlbum = albumTrackMenu &&
+                    HiddenTracksStore.isHidden(detail?.browseId, song.videoId),
+                onToggleHiddenInAlbum = if (
+                    albumTrackMenu && detail?.browseId != null && !LocalTrackRows.isLocal(song.videoId)
+                ) {
+                    {
+                        detail?.browseId?.let { albumId ->
+                            HiddenTracksStore.toggle(albumId, song.videoId)
+                        }
+                        songActions = null
+                    }
+                } else {
+                    null
+                },
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
                 onPlayNext = { playNext(song); songActions = null },

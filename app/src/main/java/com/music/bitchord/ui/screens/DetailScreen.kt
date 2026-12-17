@@ -6,6 +6,7 @@ import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.metadata.LocalTrackRows
@@ -663,6 +664,8 @@ fun DetailScreen(
     val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val hiddenByAlbum by HiddenTracksStore.hidden.collectAsStateWithLifecycle()
+    val hiddenHere = hiddenByAlbum[page.browseId].orEmpty()
     var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
     // Opened from a track, the title is the whole credit ("A, B & C") until the
     // page loads and swaps in the one artist's name. Searching a credit finds
@@ -1119,6 +1122,7 @@ fun DetailScreen(
                         val isCurrent = isCurrentRow(song)
                         val localRow = LocalTrackRows.row(song.videoId)
                         val missing = localRow != null && song.videoId in missingLocal
+                        val hidden = numbered && song.videoId in hiddenHere
                         // Numa linha do celular o destaque é só identidade: o
                         // mesmo nome e o mesmo artista do YouTube acenderiam a
                         // linha errada.
@@ -1141,11 +1145,12 @@ fun DetailScreen(
                             isPlaying = current && isPlaying,
                             localRow = localRow != null,
                             missing = missing,
+                            hidden = hidden,
                             onArtistClick = if (inSelection) null else onArtistClick,
                             onClick = {
                                 if (inSelection) {
                                     albumSelection?.toggle(song.videoId)
-                                } else {
+                                } else if (!hidden) {
                                     onSongClick(queue, position)
                                 }
                             },
@@ -1161,7 +1166,7 @@ fun DetailScreen(
                                 {
                                     // Só a tracklist de álbum entrega a ação de tocar:
                                     // o card levantado toca a faixa pelo caminho da linha.
-                                    if (numbered) {
+                                    if (numbered && !hidden) {
                                         onSongPlayReady?.invoke { onSongClick(queue, position) }
                                     }
                                     onSongLongPress(song)
@@ -1172,7 +1177,7 @@ fun DetailScreen(
                             } else {
                                 null
                             },
-                            onSwipe = if (inSelection) {
+                            onSwipe = if (inSelection || hidden) {
                                 null
                             } else {
                                 { onSongSwipe(song) }
@@ -4897,6 +4902,7 @@ internal fun AlbumTrackRow(
     isPlaying: Boolean,
     localRow: Boolean,
     missing: Boolean,
+    hidden: Boolean = false,
     onArtistClick: ((String, String) -> Unit)? = null,
     onClick: () -> Unit = {},
     onLongPress: (() -> Unit)? = null,
@@ -4949,12 +4955,14 @@ internal fun AlbumTrackRow(
         downloadedMarkIcon = SfIcons.DownloadFill,
         titleMarkIcon = if (localRow) SfIcons.Phone else null,
         trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
-        isCurrent = isCurrent,
-        isPlaying = isPlaying,
+        isCurrent = isCurrent && !hidden,
+        isPlaying = isPlaying && !hidden,
         activeTint = palette.accent,
         trackTitleColor = palette.onBackground.takeIf { numbered },
         alignAlbumTrackTrailing = numbered,
         moreIcon = if (numbered && !inert) SfIcons.AlbumMoreHoriz else null,
+        albumHidden = hidden,
+        hiddenIcon = if (hidden) SfIcons.AlbumMinusCircle else null,
         searchPlayingStyle = true,
         inert = inert,
         modifier = modifier,
