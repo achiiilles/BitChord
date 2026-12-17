@@ -1482,6 +1482,13 @@
     <string name="queue_undo_action">เลิกทำ</string>
     <string name="queue_cleared">ล้างคิวแล้ว</string>
     <string name="queue_selected_count">เลือก %1$d รายการ</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">เลือก %1$d รายการ</item>
+        <item quantity="other">เลือก %1$d รายการ</item>
+    </plurals>
+    <string name="album_selection_exit">ออกจากการเลือก</string>
+    <string name="hide_in_this_album">ซ่อนในอัลบั้มนี้</string>
+    <string name="show_in_this_album">แสดงในอัลบั้มนี้</string>
     <string name="queue_playlist_added">เพิ่มแล้ว %1$d จาก %2$d เพลง</string>
     <string name="queue_playlist_partial">%1$s (ใช้ไม่ได้ %2$d, มีอยู่แล้ว %3$d, ล้มเหลว %4$d)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->

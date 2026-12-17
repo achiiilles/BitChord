@@ -1352,6 +1352,13 @@
     <string name="queue_undo_action">실행취소</string>
     <string name="queue_cleared">대기열을 비웠습니다</string>
     <string name="queue_selected_count">%1$d개 선택됨</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">%1$d개 선택됨</item>
+        <item quantity="other">%1$d개 선택됨</item>
+    </plurals>
+    <string name="album_selection_exit">선택 해제</string>
+    <string name="hide_in_this_album">이 앨범에서 숨기기</string>
+    <string name="show_in_this_album">이 앨범에서 표시하기</string>
     <string name="queue_playlist_added">%2$d곡 중 %1$d곡 추가됨</string>
     <string name="queue_playlist_partial">%1$s (호환되지 않음 %2$d, 이미 있음 %3$d, 실패 %4$d)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->
