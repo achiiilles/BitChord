@@ -639,7 +639,6 @@ fun TrackEditorPage(
 /** A capa do topo: miniatura tocável e o texto ao lado. */
 @Composable
 private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
-    val measure = rememberCoverMeasure(cover)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -673,12 +672,6 @@ private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = coverSourceLine(cover = cover, measure = measure),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.metadata_cover_tap),
@@ -690,21 +683,6 @@ private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
             )
         }
     }
-}
-
-/**
- * De onde vem a capa de hoje: o YouTube, ou o arquivo do app com a medida dele.
- *
- * A medida só existe para uma capa que é arquivo (file://): de uma capa do
- * YouTube não se sabe o tamanho sem baixar, e escrever "1000 px" ali seria a
- * nossa resolução de importação passando por tamanho da imagem.
- */
-@Composable
-private fun coverSourceLine(cover: String?, measure: String?): String = when {
-    measure != null -> measure
-    cover?.startsWith("http") == true -> stringResource(R.string.metadata_cover_from_youtube)
-    cover != null -> stringResource(R.string.metadata_cover_source_file)
-    else -> stringResource(R.string.metadata_cover_source_none)
 }
 
 /** O cabeçalho de uma seção: o mesmo peso dos Ajustes, em Title Case. */
