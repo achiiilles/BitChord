@@ -938,7 +938,7 @@ private fun SongRowContent(
                                         width = 1.5.dp,
                                         color = subtitleColor.copy(alpha = 0.55f),
                                         shape = CircleShape,
-                                    ),
+                                    )
                                     .alpha(1f - hiddenAlpha),
                             )
                         }
