@@ -4700,11 +4700,18 @@ private fun BitChordApp(
                 // while still seeing every local it captured, in place.
                 @Composable
                 fun BoxScope.appChrome() {
+                // As telas de arte não têm o degradê chapado do topo: quando o
+                // blur progressivo não está disponível, ficam sem fade nenhum,
+                // como a página do álbum, em vez do scrim escuro por cima da capa.
+                val artworkTopRoute = route is AppRoute.AlbumInfo ||
+                    route is AppRoute.TrackInfo ||
+                    route is AppRoute.TrackEditor
                 if (
-                    route == null &&
-                    detailActiveShelf == null &&
-                    isDetailVisible &&
-                    detail?.type == BrowseType.ALBUM
+                    artworkTopRoute ||
+                    (route == null &&
+                        detailActiveShelf == null &&
+                        isDetailVisible &&
+                        detail?.type == BrowseType.ALBUM)
                 ) {
                     if (!reduceDynamicBlur && glassActive && progressiveBlur) {
                         TopFadeBlur(
