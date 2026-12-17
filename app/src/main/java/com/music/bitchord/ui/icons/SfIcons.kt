@@ -195,28 +195,14 @@ object SfIcons {
     }
 
     /**
-     * O lápis da barra: 24dp, traço de 2dp com pontas e junção arredondadas.
-     * Tinta de 16dp x 16dp centrada: x de 4 a 20, y de 4 a 20. A borda direita
-     * da tinta fica 4dp dentro da caixa.
+     * O lápis da barra: o símbolo "pencil" da família SF, sólido e diagonal,
+     * com a ponta embaixo à esquerda e a borracha no topo à direita, sem
+     * linha por baixo. 24dp, tinta de 15,8dp x 15,5dp centrada (x de 4,1 a
+     * 19,9, y de 4,3 a 19,7). Sem o traço extra do bold(): o corpo do
+     * símbolo já tem 2,2dp, o peso do traço de 2dp do resto da barra. A
+     * borda direita da tinta fica 4,1dp dentro da caixa.
      */
-    val AlbumPencil: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "AlbumPencil",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            addPath(
-                pathData = addPathNodes("M5,19 L9,18 L19,8 L16,5 L6,15 Z"),
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }.build()
-    }
+    val AlbumPencil: ImageVector by lazy { plain(SfSymbols.Monochrome.SFPencil) }
 
     /**
      * O check da barra: 24dp, traço de 2dp com pontas arredondadas. Tinta de
