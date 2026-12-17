@@ -21,10 +21,13 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -192,6 +195,7 @@ import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
+import com.music.bitchord.ui.navigation.RouteEntry
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -438,6 +442,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** A full first screen of a native YouTube Music radio before AutoPlay tops it up. */
 /** How much of an artist page's header scrolls away before the top fade begins. */
@@ -3469,13 +3474,30 @@ private fun BitChordApp(
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                val contentDestination = when {
+                    visibleEntry != null -> AppDestination.Route(visibleEntry)
+                    detail != null -> AppDestination.Release(detail.browseId)
+                    else -> AppDestination.Tab(selectedTab)
+                }
+                // #105: a direção da troca em curso (push = página nova por
+                // cima; pop = o contrário), para o véu da página de baixo.
+                val lastDestination = remember { mutableStateOf(contentDestination) }
+                val lastForward = remember { mutableStateOf(true) }
+                val pageForward = if (lastDestination.value == contentDestination) {
+                    lastForward.value
+                } else {
+                    albumRouteForward(navigator.entries, lastDestination.value, contentDestination)
+                }
+                androidx.compose.runtime.SideEffect {
+                    if (lastDestination.value != contentDestination) {
+                        lastDestination.value = contentDestination
+                        lastForward.value = pageForward
+                    }
+                }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
-                    targetState = when {
-                        visibleEntry != null -> AppDestination.Route(visibleEntry)
-                        detail != null -> AppDestination.Release(detail.browseId)
-                        else -> AppDestination.Tab(selectedTab)
-                    },
+                    targetState = contentDestination,
+
                     // A route's entry is copied when the release pages under it
                     // change, which is not a different page.
                     contentKey = { it.key },
@@ -3507,7 +3529,33 @@ private fun BitChordApp(
                             (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
                         val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
                             (target.isShowAll() && initial == libraryTab)
-                        if (tabSwap || libraryShowAllSwap) {
+                        // #105: as rotas abertas de dentro do álbum fazem o
+                        // push/pop do iOS; todo o resto continua como era.
+                        if (initial.isAlbumStackPage() || target.isAlbumStackPage()) {
+                            val spec = androidx.compose.animation.core.tween<IntOffset>(
+                                ROUTE_PUSH_MS,
+                                easing = ROUTE_PUSH_EASING,
+                            )
+                            val forward = albumRouteForward(navigator.entries, initial, target)
+                            val transform = if (forward) {
+                                // Push: a página nova entra pela direita; a de
+                                // baixo recua 30% e escurece de leve.
+                                slideInHorizontally(spec) { full -> full } togetherWith
+                                    slideOutHorizontally(spec) { full ->
+                                        -(full * ROUTE_BEHIND_FRACTION).roundToInt()
+                                    }
+                            } else {
+                                // Pop: a de cima sai pela direita; a de baixo
+                                // volta dos 30% à esquerda.
+                                slideInHorizontally(spec) { full ->
+                                    -(full * ROUTE_BEHIND_FRACTION).roundToInt()
+                                } togetherWith
+                                    slideOutHorizontally(spec) { full -> full }
+                            }
+                            transform.apply {
+                                targetContentZIndex = albumPageZIndex(target, navigator.entries)
+                            }
+                        } else if (tabSwap || libraryShowAllSwap) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
                             fadeIn(tween(180)) togetherWith fadeOut(tween(180))
@@ -4655,14 +4703,50 @@ private fun BitChordApp(
                     // the background, or this page on its way out: each frame of
                     // them redraws the page under the glass, for nobody.
                     val barsMotion = artworkMotion && transition.targetState == EnterExitState.Visible
-                    CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
-                        if (destination is AppDestination.Tab) {
-                            pageContent()
-                        } else {
-                            pageKeysSeen += key
-                            pageStates.SaveableStateProvider(key, pageContent)
+                    // #105: a página de baixo do push das rotas do álbum escurece
+                    // de leve (0 → 0,12) e clareia no voltar (0,12 → 0); as
+                    // outras trocas seguem sem véu.
+                    val albumFlow = destination.isAlbumStackPage() ||
+                        contentDestination.isAlbumStackPage()
+                    val leaving = key != contentDestination.key
+                    val veil = remember(key) {
+                        Animatable(
+                            if (albumFlow && !pageForward && !leaving) ROUTE_BEHIND_DIM else 0f,
+                        )
+                    }
+                    LaunchedEffect(key, albumFlow, pageForward, leaving) {
+                        val to = if (albumFlow && pageForward && leaving) ROUTE_BEHIND_DIM else 0f
+                        if (albumFlow) {
+                            veil.animateTo(
+                                to,
+                                androidx.compose.animation.core.tween<Float>(
+                                    ROUTE_PUSH_MS,
+                                    easing = ROUTE_PUSH_EASING,
+                                ),
+                            )
+                        } else if (veil.value != 0f) {
+                            veil.snapTo(0f)
                         }
                     }
+                    Box(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
+                            if (destination is AppDestination.Tab) {
+                                pageContent()
+                            } else {
+                                pageKeysSeen += key
+                                pageStates.SaveableStateProvider(key, pageContent)
+                            }
+                        }
+                        val veilAlpha = veil.value
+                        if (veilAlpha > 0f) {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .background(Color.Black.copy(alpha = veilAlpha)),
+                            )
+                        }
+                    }
+
                 }
 
                 // The top-bar footprint is transparent on every page so the
@@ -7773,6 +7857,48 @@ private val OnboardingDismissEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)
+
+// #105 - as trocas com smoothicidade
+
+/** Push/pop das páginas abertas de dentro do álbum: curva ease-out do iOS, 340 ms. */
+private const val ROUTE_PUSH_MS = 340
+private val ROUTE_PUSH_EASING = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+/** Quanto a página de baixo recua para a esquerda no push (30% da largura). */
+private const val ROUTE_BEHIND_FRACTION = 0.30f
+/** O escurecimento leve da página de baixo (preto a 12%). */
+private const val ROUTE_BEHIND_DIM = 0.12f
+
+/** Só as três rotas abertas de dentro da página de álbum. */
+private fun AppDestination.isAlbumStackPage(): Boolean {
+    val route = (this as? AppDestination.Route)?.entry?.route ?: return false
+    return route is AppRoute.AlbumInfo ||
+        route is AppRoute.TrackInfo ||
+        route is AppRoute.TrackEditor
+}
+
+/** A página nova é a de cima (push) ou a troca é um voltar (pop)? */
+private fun albumRouteForward(
+    entries: List<RouteEntry>,
+    from: AppDestination,
+    to: AppDestination,
+): Boolean {
+    val toEntry = (to as? AppDestination.Route)?.entry ?: return false
+    val fromEntry = (from as? AppDestination.Route)?.entry ?: return true
+    if (fromEntry.id == toEntry.id) return true
+    val fromIndex = entries.indexOfFirst { it.id == fromEntry.id }
+    val toIndex = entries.indexOfFirst { it.id == toEntry.id }
+    return fromIndex >= 0 && toIndex > fromIndex
+}
+
+/** zIndex pela profundidade na pilha: a página de cima fica sempre por cima. */
+private fun albumPageZIndex(
+    destination: AppDestination,
+    entries: List<RouteEntry>,
+): Float {
+    val entry = (destination as? AppDestination.Route)?.entry ?: return 0f
+    val index = entries.indexOfFirst { it.id == entry.id }
+    return if (index < 0) 1f else 1f + index
+}
 
 @Composable
 private fun LibrarySort.localizedLabel(): String = when (this) {

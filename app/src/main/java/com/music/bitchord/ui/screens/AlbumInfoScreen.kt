@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -80,6 +81,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +101,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
@@ -439,8 +442,6 @@ fun AlbumInfoScreen(
                     title = draft.title.ifBlank { draft.originalTitle },
                     credit = draft.artist.ifBlank { draft.originalArtist },
                     artists = draft.artists.map { ArtistRef(it.name, it.browseId) },
-                    type = draft.type,
-                    year = draft.shownYear,
                     explicit = draft.explicit,
                     cover = cover,
                 )
@@ -459,6 +460,8 @@ fun AlbumInfoScreen(
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
                         face = f,
+                        type = draft.type,
+                        year = draft.shownYear,
                         page = page,
                         artist = songs.firstOrNull(),
                         palette = palette,
@@ -656,12 +659,11 @@ fun AlbumInfoScreen(
 }
 
 /** O que o cabeçalho da página desenha, como dado: é o que o crossfade do Restaurar cruza. */
+/** O que o crossfade do Restaurar cruza. Tipo e ano ficam de fora: a linha os anima sozinha (AnimatedMetaLabel). */
 private data class InfoHeaderFace(
     val title: String,
     val credit: String,
     val artists: List<ArtistRef>,
-    val type: String,
-    val year: String,
     val explicit: Boolean,
     val cover: String?,
 )
@@ -673,6 +675,8 @@ private data class InfoHeaderFace(
 @Composable
 private fun InfoHeaderBlock(
     face: InfoHeaderFace,
+    type: String,
+    year: String,
     page: DetailPage,
     artist: Song?,
     palette: ArtworkPalette,
@@ -694,8 +698,8 @@ private fun InfoHeaderBlock(
         // vírgula entre eles, e o toque em qualquer um abre a folha do artista.
         artistChoices = face.artists,
         metaSegments = infoMetaSegments(
-            type = face.type,
-            year = face.year,
+            type = type,
+            year = year,
             palette = palette,
             trackCount = trackCount,
             playtime = playtime,
@@ -781,16 +785,37 @@ private fun infoMetaSegments(
     // O que se edita (tipo, ano, E) vai na cor principal; o que não se edita
     // (faixas e tempo) vai no apagado dos botões da página, 38%.
     val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
+    // O tipo e o ano vão como conteúdo próprio: a caixa anima a largura e o
+    // texto cruza; a linha usa o Row de pedaços do AlbumMetaLine e os vizinhos
+    // refluem a cada quadro. Os toques são os mesmos (onType(bounds) e onYear).
+    val typeLabel = releaseTypeLabel(type) ?: stringResource(R.string.release_type_album)
+    val typeContent: @Composable () -> Unit = {
+        AnimatedMetaLabel(
+            text = typeLabel,
+            color = palette.onBackground,
+            onTapAt = onType,
+        )
+    }
     segments += AlbumMetaSegment(
-        text = releaseTypeLabel(type) ?: stringResource(R.string.release_type_album),
-        onTapAt = onType,
+        text = typeLabel,
+        content = typeContent,
         color = palette.onBackground,
     )
     if (year.isNotEmpty()) {
+        val yearContent: @Composable () -> Unit = if (yearField != null) {
+            yearField
+        } else {
+            {
+                AnimatedMetaLabel(
+                    text = year,
+                    color = palette.onBackground,
+                    onTap = onYear,
+                )
+            }
+        }
         segments += AlbumMetaSegment(
             text = year,
-            onTap = onYear,
-            content = yearField,
+            content = yearContent,
             color = palette.onBackground,
         )
     }
@@ -843,6 +868,97 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
             .width(slotWidth)
             .focusRequester(yearFocus),
     )
+}
+
+/**
+ * Um pedaço da linha que muda de texto sem pular: a caixa anima a largura na
+ * mola do app (damping 0,85, stiffness 380 ≈ 0,32 s de resposta) e o texto que
+ * troca faz crossfade curto no mesmo lugar (200 ms, a curva do #73). No fim, a
+ * medida é exatamente a do texto sozinho no estilo da linha.
+ */
+@Composable
+private fun AnimatedMetaLabel(
+    text: String,
+    color: Color,
+    onTapAt: ((Rect) -> Unit)? = null,
+    onTap: (() -> Unit)? = null,
+) {
+    val style = albumMetaLineStyle()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    fun widthDpOf(value: String): Float = with(density) {
+        measurer.measure(
+            text = value,
+            style = style,
+            maxLines = 1,
+            softWrap = false,
+        ).size.width.toDp().value
+    }
+    var shown by remember { mutableStateOf(text) }
+    var outgoing by remember { mutableStateOf<String?>(null) }
+    val alpha = remember { Animatable(1f) }
+    val width = remember { Animatable(widthDpOf(text)) }
+    val slotBounds = remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(text) {
+        if (text != shown) {
+            outgoing = shown
+            shown = text
+            alpha.snapTo(0f)
+            val fade = launch {
+                alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
+            }
+            val reflow = launch {
+                width.animateTo(
+                    widthDpOf(text),
+                    spring(dampingRatio = 0.85f, stiffness = 380f),
+                )
+            }
+            fade.join()
+            reflow.join()
+            outgoing = null
+        }
+    }
+    Box(
+        modifier = Modifier
+            .width(width.value.dp)
+            .clipToBounds()
+            .onGloballyPositioned { slotBounds.value = it.boundsInWindow() }
+            .then(
+                if (onTapAt != null || onTap != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            if (onTapAt != null) onTapAt(slotBounds.value) else onTap?.invoke()
+                        },
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        outgoing?.let { old ->
+            Text(
+                text = old,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer { this.alpha = 1f - alpha.value },
+            )
+        }
+        Text(
+            text = shown,
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.graphicsLayer {
+                this.alpha = if (outgoing != null) alpha.value else 1f
+            },
+        )
+    }
 }
 
 // O MENU DO TIPO ----------------------------------------------------------------
