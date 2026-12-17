@@ -1,20 +1,19 @@
 package com.music.bitchord.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,37 +22,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
 import com.music.bitchord.ui.components.BAR_GUTTER
-import com.music.bitchord.ui.components.PageBarColors
+import com.music.bitchord.ui.components.IosMenuQuickAction
+import com.music.bitchord.ui.components.IosMenuQuickActions
+import com.music.bitchord.ui.components.IosMenuRow
+import com.music.bitchord.ui.components.IosMenuSeparator
+import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.iconCircle
-import com.music.bitchord.ui.components.optimizedHazeEffect
-import com.music.bitchord.ui.components.pageBarSurface
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.stableStatusBarInsets
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 
 /**
  * Seleção múltipla da tracklist da página de álbum, ligada pelo toque longo
@@ -89,19 +81,30 @@ class AlbumTrackSelection {
 /** Alvo dos ícones da barra do topo, o mesmo da ArtworkTopBar. */
 private val SELECTION_TOP_CONTROL_SIZE = 48.dp
 
+/** Margem óptica do ⋮: a mesma do ArtworkTopBar (ABOUT_GUTTER = PAGE_GUTTER + 6dp). */
+private val SELECTION_MORE_GUTTER = PAGE_GUTTER + 6.dp
+
+/** O mesmo avanço do alvo do ⋮ no ArtworkTopBar, para o traço direito encostar em 22dp. */
+private val SELECTION_MORE_OFFSET = 15.dp
+
 /**
  * Barra do topo em modo seleção: mesma altura e mesmos alvos da ArtworkTopBar,
- * X no lugar do voltar e "N selecionadas" centralizado.
+ * X no lugar do voltar, "N selecionadas" centralizado e o ⋮ à direita, no
+ * mesmo lugar do ⋮ da página do álbum (mesmo glifo, alvo de 48dp e margem
+ * óptica). O ⋮ abre o menu das ações da seleção.
  */
 @Composable
 fun AlbumTrackSelectionTopBar(
     count: Int,
     onExit: () -> Unit,
+    onActions: () -> Unit,
     contentColor: Color,
     circleColor: Color,
     circleProgress: () -> Float,
+    actionsModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -124,137 +127,127 @@ fun AlbumTrackSelectionTopBar(
                     modifier = Modifier.size(24.dp),
                 )
             }
-            Text(
-                text = pluralStringResource(R.plurals.album_selection_count, count, count),
-                style = MaterialTheme.typography.titleMedium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+            AnimatedContent(
+                targetState = count,
+                transitionSpec = {
+                    val duration = if (reduceMotion) 0 else 150
+                    (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 4 })
+                        .togetherWith(fadeOut(tween(duration)))
+                },
+                contentAlignment = Alignment.Center,
+                label = "album selection count",
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
                     .padding(horizontal = 54.dp),
-            )
+            ) { shown ->
+                Text(
+                    text = pluralStringResource(R.plurals.album_selection_count, shown, shown),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            IconButton(
+                onClick = onActions,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = SELECTION_MORE_GUTTER)
+                    .offset(x = SELECTION_MORE_OFFSET)
+                    .size(SELECTION_TOP_CONTROL_SIZE)
+                    .then(actionsModifier)
+                    .iconCircle(color = circleColor, progress = circleProgress),
+            ) {
+                Icon(
+                    imageVector = SfIcons.AlbumMoreHoriz,
+                    contentDescription = stringResource(R.string.more),
+                    tint = contentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
 
 /**
- * Barra de ações da seleção: ocupa, na base, o lugar do mini player (ou do
- * now playing da GlassNavBar) e usa a mesma superfície dele, com a cor e o fio
- * da página (pageBarSurface). Quatro ações, iguais, com rótulo em até 2 linhas.
+ * As ações da seleção, no formato do menu da faixa: três tiles em cima
+ * (Curtir, Baixar, Playlist), a fila em lista no meio (Tocar a seguir,
+ * Adicionar à fila) e o grupo final isolado (Ocultar neste álbum, Não curtir).
+ * Só o que vale para várias faixas; rádio, abrir álbum/artista, informações e
+ * compartilhar ficam de fora.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-fun AlbumTrackSelectionActionBar(
-    palette: ArtworkPalette,
-    pageBar: PageBarColors?,
-    hazeState: HazeState,
-    onAddToPlaylist: () -> Unit,
-    onAddToQueue: () -> Unit,
+fun AlbumTrackSelectionMenu(
+    onLike: () -> Unit,
     onDownload: () -> Unit,
-    onShare: () -> Unit,
-    modifier: Modifier = Modifier,
+    onAddToPlaylist: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onHideInAlbum: () -> Unit,
+    onDislike: () -> Unit,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = BAR_GUTTER)
-            .pageBarSurface(
-                shape = RoundedCornerShape(16.dp),
-                colors = pageBar,
-                behind = if (reduceDynamicBlur) {
-                    Modifier.background(MaterialTheme.colorScheme.surface)
-                } else {
-                    Modifier.optimizedHazeEffect(
-                        state = hazeState,
-                        style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
-                    )
-                },
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AlbumSelectionAction(
-                icon = SfIcons.AddToPlaylist,
-                label = stringResource(R.string.add_to_playlist),
-                tint = palette.onBackground,
-            ) {
+    IosMenuQuickActions {
+        IosMenuQuickAction(
+            icon = SfIcons.Star,
+            label = stringResource(R.string.like),
+            onClick = {
                 haptics.play(Haptic.Tap)
-                onAddToPlaylist()
-            }
-            AlbumSelectionAction(
-                icon = SfIcons.PlayLast,
-                label = stringResource(R.string.add_to_queue),
-                tint = palette.onBackground,
-            ) {
-                haptics.play(Haptic.Tap)
-                onAddToQueue()
-            }
-            AlbumSelectionAction(
-                icon = SfIcons.Download,
-                label = stringResource(R.string.download),
-                tint = palette.onBackground,
-            ) {
+                onLike()
+            },
+        )
+        IosMenuQuickAction(
+            icon = SfIcons.Download,
+            label = stringResource(R.string.download),
+            onClick = {
                 haptics.play(Haptic.Tap)
                 onDownload()
-            }
-            AlbumSelectionAction(
-                icon = SfIcons.Share,
-                label = stringResource(R.string.share),
-                tint = palette.onBackground,
-            ) {
+            },
+        )
+        IosMenuQuickAction(
+            icon = SfIcons.AddToPlaylist,
+            label = stringResource(R.string.playlist_action),
+            onClick = {
                 haptics.play(Haptic.Tap)
-                onShare()
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.AlbumSelectionAction(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                color = tint,
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
-            ),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+                onAddToPlaylist()
+            },
         )
     }
+    IosMenuSeparator()
+    IosMenuRow(
+        label = stringResource(R.string.play_next),
+        icon = SfIcons.PlayNext,
+        onClick = {
+            haptics.play(Haptic.Tap)
+            onPlayNext()
+        },
+    )
+    IosMenuRow(
+        label = stringResource(R.string.add_to_queue),
+        icon = SfIcons.PlayLast,
+        onClick = {
+            haptics.play(Haptic.Tap)
+            onAddToQueue()
+        },
+    )
+    IosMenuSeparator()
+    IosMenuRow(
+        label = stringResource(R.string.hide_in_this_album),
+        icon = SfIcons.AlbumMinusCircle,
+        onClick = {
+            haptics.play(Haptic.Tap)
+            onHideInAlbum()
+        },
+    )
+    IosMenuRow(
+        label = stringResource(R.string.dislike),
+        icon = SfIcons.ThumbsDown,
+        onClick = {
+            haptics.play(Haptic.Tap)
+            onDislike()
+        },
+    )
 }

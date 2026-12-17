@@ -25,6 +25,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -396,7 +397,7 @@ import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.AlbumTrackSelection
-import com.music.bitchord.ui.screens.AlbumTrackSelectionActionBar
+import com.music.bitchord.ui.screens.AlbumTrackSelectionMenu
 import com.music.bitchord.ui.screens.AlbumTrackSelectionTopBar
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
@@ -822,6 +823,9 @@ private fun BitChordApp(
     val pageBackdrop = rememberSnapshotBackdrop()
     /** Seleção múltipla da tracklist da página de álbum (toque longo). */
     val albumTrackSelection = remember { AlbumTrackSelection() }
+    /** O menu do ⋮ da seleção do álbum, e de qual ⋮ do topo ele pende. */
+    var albumSelectionMenuOpen by remember { mutableStateOf(false) }
+    var albumSelectionMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     /** Holding a row anywhere but the player — the menu without the player's rows. */
     val openSongMenu: (Song) -> Unit = { song ->
         menuFromPlayer = false
@@ -4254,16 +4258,7 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
-                                contentPadding = if (
-                                    albumTrackSelection.active && page.type == BrowseType.ALBUM
-                                ) {
-                                    PaddingValues(
-                                        bottom = listPadding.calculateBottomPadding() +
-                                            if (player.song != null) 24.dp else 88.dp,
-                                    )
-                                } else {
-                                    listPadding
-                                },
+                                contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
                                         ReorderPlaylistPage(
@@ -4849,16 +4844,54 @@ private fun BitChordApp(
                 val albumSelectionChrome = albumChrome && albumTrackSelection.active
                 val artworkTopBarRoute =
                     albumChrome || albumInfoDraft != null || trackEditOpen
-                if (albumSelectionChrome) {
-                    AlbumTrackSelectionTopBar(
-                        count = albumTrackSelection.count,
-                        onExit = { albumTrackSelection.clear() },
-                        contentColor = detailPalette.onBackground,
-                        circleColor = detailPalette.background,
-                        circleProgress = { albumCircleProgress },
+                if (artworkTopBarRoute) {
+                    // Troca da barra do álbum pela da seleção: mesma altura e
+                    // mesmos alvos, então o X e o ⋮ entram juntos, com fade e
+                    // uma subida curta; a saída é mais curta para o ⋮ que os
+                    // dois têm no mesmo ponto não piscar.
+                    AnimatedContent(
+                        targetState = albumSelectionChrome,
+                        transitionSpec = {
+                            val enterMs = if (reducePlayerMotion) 0 else 200
+                            val exitMs = if (reducePlayerMotion) 0 else 140
+                            (fadeIn(
+                                androidx.compose.animation.core.tween<Float>(
+                                    enterMs,
+                                    easing = SELECTION_BAR_EASING,
+                                ),
+                            ) + slideInVertically(
+                                androidx.compose.animation.core.tween<Float>(
+                                    enterMs,
+                                    easing = SELECTION_BAR_EASING,
+                                ),
+                            ) { -it / 10 }).togetherWith(
+                                fadeOut(
+                                    androidx.compose.animation.core.tween<Float>(
+                                        exitMs,
+                                        easing = SELECTION_BAR_EASING,
+                                    ),
+                                ),
+                            )
+                        },
+                        contentAlignment = Alignment.TopCenter,
+                        label = "album selection top bar",
                         modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
-                    )
-                } else if (artworkTopBarRoute) {
+                    ) { selecting ->
+                        if (selecting) {
+                            AlbumTrackSelectionTopBar(
+                                count = albumTrackSelection.count,
+                                onExit = { albumTrackSelection.clear() },
+                                onActions = {
+                                    albumSelectionMenuAnchor = MenuAnchor.consume()
+                                    albumSelectionMenuOpen = true
+                                },
+                                contentColor = detailPalette.onBackground,
+                                circleColor = detailPalette.background,
+                                circleProgress = { albumCircleProgress },
+                                actionsModifier = Modifier.menuAnchor(),
+                                modifier = Modifier,
+                            )
+                        } else {
                     val artworkAction: ArtworkTopBarAction? = when {
                         trackEditOpen ->
                             if (trackEditDraft != null) ArtworkTopBarAction.Save else null
@@ -4972,8 +5005,10 @@ private fun BitChordApp(
                             (detail != null && detailRefreshing),
                         pullFraction = { currentPull?.distanceFraction ?: detailPull.distanceFraction },
                         showRefreshPuck = !albumChrome,
-                        modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
+                        modifier = Modifier,
                     )
+                        }
+                    }
                 } else {
                     FrostedTopBar(
                     title = when (route) {
@@ -5425,63 +5460,6 @@ private fun BitChordApp(
                         )
                     }
                 }
-                val albumSelectionOn = albumTrackSelection.active
-                fun selectedAlbumSongs(): List<Song> {
-                    val album = detail?.takeIf { it.type == BrowseType.ALBUM } ?: return emptyList()
-                    return (album.songs as? UiState.Success)?.data.orEmpty()
-                        .sortedForDetail(songSort)
-                        .filter { albumTrackSelection.isSelected(it.videoId) }
-                        .map { song -> song.copy(albumName = song.albumName ?: album.title) }
-                }
-                val albumSelectionBar: @Composable () -> Unit = {
-                    AlbumTrackSelectionActionBar(
-                        palette = detailPalette,
-                        pageBar = pageBarColors,
-                        hazeState = hazeState,
-                        onAddToPlaylist = {
-                            val songs = selectedAlbumSongs()
-                            if (songs.isNotEmpty()) {
-                                scope.launch {
-                                    if (performQueueBulkAction(songs, QueueBulkAction.PLAYLIST)) {
-                                        albumTrackSelection.clear()
-                                    }
-                                }
-                            }
-                        },
-                        onAddToQueue = {
-                            val songs = selectedAlbumSongs()
-                            if (songs.isNotEmpty()) {
-                                addSongsToQueue(songs)
-                                albumTrackSelection.clear()
-                            }
-                        },
-                        onDownload = {
-                            val songs = selectedAlbumSongs()
-                            if (songs.isNotEmpty()) {
-                                scope.launch {
-                                    if (performQueueBulkAction(songs, QueueBulkAction.DOWNLOAD)) {
-                                        albumTrackSelection.clear()
-                                    }
-                                }
-                            }
-                        },
-                        onShare = {
-                            val songs = selectedAlbumSongs()
-                            val links = songs.mapNotNull { song ->
-                                song.videoId.takeIf { it.isNotBlank() }
-                                    ?.let { id -> "https://music.youtube.com/watch?v=$id" }
-                            }
-                            if (links.isNotEmpty()) {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, links.joinToString("\n"))
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.share)))
-                                albumTrackSelection.clear()
-                            }
-                        },
-                    )
-                }
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -5490,10 +5468,6 @@ private fun BitChordApp(
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                 ) {
                     QueueActionNoticeHost(queueNotice)
-                    if (albumSelectionOn) {
-                        albumSelectionBar()
-                        Spacer(Modifier.height(8.dp))
-                    }
                     // Liquid glass replaces the two stacked bars with the single
                     // component they are stacked to imitate: the now playing
                     // controls dock into the tab bar rather than riding above it,
@@ -5503,7 +5477,7 @@ private fun BitChordApp(
                         selectedIndex = selectedTab,
                         onTabSelected = onTabSelected,
                         scrollConnection = navBarScroll,
-                        song = if (albumSelectionOn) null else player.song,
+                        song = player.song,
                         isPlaying = player.isPlaying,
                         isLoading = playPauseBusy,
                         animationsActive = !showNowPlaying,
@@ -5541,11 +5515,7 @@ private fun BitChordApp(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     QueueActionNoticeHost(queueNotice)
-                    if (albumSelectionOn) {
-                        albumSelectionBar()
-                        Spacer(Modifier.height(8.dp))
-                    } else {
-                        player.song?.let { song ->
+                    player.song?.let { song ->
                             MiniPlayer(
                                 song = song,
                                 isPlaying = player.isPlaying,
@@ -5572,7 +5542,6 @@ private fun BitChordApp(
                             )
                             Spacer(Modifier.height(8.dp))
                         }
-                    }
                     FloatingBottomBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
@@ -6478,6 +6447,103 @@ private fun BitChordApp(
                     heldTrackPlay = null
                     menuFromQueue = false
                     menuFromHistory = false
+                }
+            }
+            // ---- Menu de ações da seleção do álbum (o ⋮ do topo) ----
+            fun selectedAlbumSongs(): List<Song> {
+                val album = detail?.takeIf { it.type == BrowseType.ALBUM } ?: return emptyList()
+                return (album.songs as? UiState.Success)?.data.orEmpty()
+                    .sortedForDetail(songSort)
+                    .filter { albumTrackSelection.isSelected(it.videoId) }
+                    .map { song -> song.copy(albumName = song.albumName ?: album.title) }
+            }
+            IosMenuPopover(
+                item = if (albumSelectionMenuOpen && albumTrackSelection.active) Unit else null,
+                anchor = albumSelectionMenuAnchor,
+                onDismiss = { albumSelectionMenuOpen = false },
+                backdrop = pageBackdrop,
+                hazeState = hazeState,
+                legacyAlbumBackground = albumLongPressBackground,
+                albumBackdrop = albumPageMenuBackdrop,
+            ) { _ ->
+                AlbumTrackSelectionMenu(
+                    onLike = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        songs.forEach { song ->
+                            if (song.localUri != null) {
+                                if (likeStatusOf(song) != LikeStatus.LIKE) OfflinePlaylists.toggleLike(song)
+                            } else if (signedIn && likeStatusOf(song) != LikeStatus.LIKE) {
+                                viewModel.setLike(song.videoId, LikeStatus.LIKE)
+                            }
+                        }
+                        albumTrackSelection.clear()
+                    },
+                    onDownload = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        if (songs.isNotEmpty()) {
+                            scope.launch { performQueueBulkAction(songs, QueueBulkAction.DOWNLOAD) }
+                        }
+                        albumTrackSelection.clear()
+                    },
+                    onAddToPlaylist = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        if (songs.isNotEmpty()) {
+                            scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
+                        }
+                        albumTrackSelection.clear()
+                    },
+                    onPlayNext = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        if (songs.isNotEmpty()) playSongsNext(songs)
+                        albumTrackSelection.clear()
+                    },
+                    onAddToQueue = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        if (songs.isNotEmpty()) addSongsToQueue(songs)
+                        albumTrackSelection.clear()
+                    },
+                    onHideInAlbum = {
+                        albumSelectionMenuOpen = false
+                        val albumId = detail?.browseId
+                        if (albumId != null) {
+                            selectedAlbumSongs()
+                                .filter { !LocalTrackRows.isLocal(it.videoId) && !HiddenTracksStore.isHidden(albumId, it.videoId) }
+                                .forEach { song -> HiddenTracksStore.toggle(albumId, song.videoId) }
+                        }
+                        albumTrackSelection.clear()
+                    },
+                    onDislike = {
+                        albumSelectionMenuOpen = false
+                        val songs = selectedAlbumSongs()
+                        val currentId = player.song?.videoId
+                        var skipCurrent = false
+                        if (signedIn) {
+                            songs.forEach { song ->
+                                if (song.localUri == null) {
+                                    val previous = likeStatusOf(song)
+                                    if (previous != LikeStatus.DISLIKE) {
+                                        viewModel.setLike(song.videoId, LikeStatus.DISLIKE)
+                                        if (shouldSkipAfterDislike(previous, song.videoId, currentId)) {
+                                            skipCurrent = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (skipCurrent) controller?.seekToNextMediaItem()
+                        albumTrackSelection.clear()
+                    },
+                )
+            }
+            LaunchedEffect(albumSelectionMenuOpen, albumTrackSelection.active) {
+                if (!albumSelectionMenuOpen || !albumTrackSelection.active) {
+                    albumSelectionMenuOpen = false
+                    albumSelectionMenuAnchor = null
                 }
             }
         }
@@ -7825,6 +7891,9 @@ private fun tween(durationMillis: Int) =
 /** Push/pop das páginas abertas de dentro do álbum: curva ease-out do iOS, 340 ms. */
 private const val ROUTE_PUSH_MS = 340
 private val ROUTE_PUSH_EASING = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
+/** Curva do app para a troca da barra do topo no modo seleção. */
+private val SELECTION_BAR_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** Quanto a página de baixo recua para a esquerda no push (30% da largura). */
 private const val ROUTE_BEHIND_FRACTION = 0.30f
 /** O escurecimento leve da página de baixo (preto a 12%). */

@@ -1190,7 +1190,15 @@ fun DetailScreen(
                             },
                         )
                         if (position < matches.lastIndex) {
-                            AlbumRowDivider(palette, numbered)
+                            val nextSong = matches[position + 1].value
+                            val joinSelection = inSelection &&
+                                albumSelection?.isSelected(song.videoId) == true &&
+                                albumSelection?.isSelected(nextSong.videoId) == true
+                            AlbumRowDivider(
+                                palette = palette,
+                                numbered = numbered,
+                                selectionJoin = joinSelection,
+                            )
                         }
                     }
                     if (numbered && matches.isNotEmpty()) {
@@ -4860,17 +4868,45 @@ internal fun AlbumDescriptionBlock(
     }
 }
 
-/** A divisória entre duas linhas da tracklist, na medida da página. */
+/**
+ * A divisória entre duas linhas da tracklist, na medida da página.
+ *
+ * Com as duas linhas vizinhas marcadas no modo seleção (selectionJoin), a
+ * divisória some e o 1dp entre elas recebe o mesmo lavado do destaque das
+ * linhas: o bloco marcado fica contínuo, sem faixa da cor da página no meio.
+ * O padrão é falso, e assim a divisória de todo o resto continua idêntica.
+ */
 @Composable
-internal fun AlbumRowDivider(palette: ArtworkPalette, numbered: Boolean = true) {
-    HorizontalDivider(
-        modifier = Modifier.padding(
-            start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
-            end = if (numbered) ABOUT_GUTTER else 0.dp,
-        ),
-        thickness = if (numbered) 1.dp else 0.5.dp,
-        color = palette.divider,
+internal fun AlbumRowDivider(
+    palette: ArtworkPalette,
+    numbered: Boolean = true,
+    selectionJoin: Boolean = false,
+) {
+    val join by animateFloatAsState(
+        targetValue = if (selectionJoin) 1f else 0f,
+        label = "album selection join",
     )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp),
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(palette.accent.copy(alpha = 0.10f * join)),
+        )
+        HorizontalDivider(
+            modifier = Modifier
+                .padding(
+                    start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
+                    end = if (numbered) ABOUT_GUTTER else 0.dp,
+                )
+                .alpha(1f - join),
+            thickness = if (numbered) 1.dp else 0.5.dp,
+            color = palette.divider,
+        )
+    }
 }
 
 /** A divisória que fecha a tracklist do álbum. */
