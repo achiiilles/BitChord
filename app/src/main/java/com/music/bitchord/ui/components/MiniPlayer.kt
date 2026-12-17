@@ -408,6 +408,7 @@ fun MiniPlayer(
             .pageBarSurface(
                 shape = shape,
                 colors = pageBar,
+                paint = pageBar?.paint,
                 behind = if (reduceDynamicBlur) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {

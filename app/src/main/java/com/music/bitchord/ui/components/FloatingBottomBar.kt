@@ -274,6 +274,7 @@ fun FloatingBottomBar(
             .pageBarSurface(
                 shape = pillShape,
                 colors = pageBar,
+                paint = pageBar?.paint,
                 behind = when {
                     reduceDynamicBlur -> Modifier.background(container)
                     useGlass -> Modifier.liquidGlass(shape = pillShape)

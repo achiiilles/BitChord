@@ -5005,6 +5005,7 @@ private fun BitChordApp(
                                 else -> albumCircleProgress
                             }
                         },
+                        hazeState = hazeState,
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {

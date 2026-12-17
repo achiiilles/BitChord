@@ -124,7 +124,9 @@ fun GlassNavBar(
     // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
     // lambda, which the tab bar sees as a changed argument and recomposes on.
     val pillShape = remember { RoundedCornerShape(percent = 50) }
-    val pageColors = pageBar?.takeIf { it.presence > 0f }
+    // No vidro líquido a pílula é só o vidro, como nas telas sem cor: na página
+    // de álbum também não entra cor nem fio da página (PageBarPaint.LiquidGlass).
+    val pageColors = pageBar?.takeIf { it.presence > 0f && it.paint != PageBarPaint.LiquidGlass }
     val contentColor = pageColors?.tab ?: glassContentColor()
     val selectedColor = pageColors?.selectedTab ?: contentColor
     val unselectedColor = pageColors?.tab ?: contentColor.copy(alpha = 0.65f)

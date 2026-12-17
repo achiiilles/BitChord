@@ -10,10 +10,12 @@
  * Fora da página de álbum nada muda: as duas peças ficam com o vidro (ou o
  * frost, ou a cor cheia) e as cores do tema, como hoje.
  *
- * A cor entra por cima do material em vez de o substituir: no fim da transição
- * a pílula é a base com o tom da página e o vidro não aparece; no meio, é o
- * vidro tingido. O mesmo desenho serve ao vidro, ao frost e à cor cheia, e a
- * volta ao normal acontece sozinha quando a página fecha.
+ * Como a cor entra depende do aparelho e do modo ligado (ver [PageBarPaint]):
+ * no Android 11 e abaixo, ou com "reduzir desfoque dinâmico" ligado, a cor
+ * fecha a pílula, alfa 1, como hoje; no 12+ só com o desfoque, o mesmo
+ * contêiner entra com alfa 0,60 por cima do frost; e no 12+ com o vidro
+ * líquido ligado não entra cor nenhuma. A volta ao normal acontece sozinha
+ * quando a página fecha.
  */
 package com.music.bitchord.ui.components
 
@@ -100,6 +102,29 @@ private val PAGE_BAR_EDGE_WIDTH = 1.dp
 private const val PAGE_BAR_FADE_MS = 300
 
 /**
+ * Como a cor da página entra na pílula da barra de baixo e do mini player:
+ * uma decisão só, pela capacidade do aparelho e pelo modo ligado.
+ */
+enum class PageBarPaint {
+    /** Android 11 e abaixo (ou "reduzir desfoque dinâmico"): cor fechada, como hoje. */
+    Solid,
+    /** Android 12+ sem vidro líquido: o desfoque (Haze) com o contêiner em alfa reduzido por cima. */
+    BlurTint,
+    /** Android 12+ com vidro líquido ligado: só o vidro, sem cor da página. */
+    LiquidGlass,
+}
+
+/**
+ * Quanto do contêiner entra sobre o desfoque no [PageBarPaint.BlurTint].
+ *
+ * 0,60: o contêiner continua mandando no tom (é o mesmo cálculo de hoje, base
+ * + 55% do tom da página), mas 40% do fundo desfocado passam através da
+ * pílula. Em 0,70 o desfoque quase some e a pílula fecha; em 0,50 o que passa
+ * por trás já briga com o texto.
+ */
+private const val PAGE_BAR_BLUR_TINT_ALPHA = 0.60f
+
+/**
  * As cores da barra e do mini player, já animadas: o que as duas desenham.
  *
  * [presence] é 0 fora da página de álbum e 1 nela — é ele que dissolve o fio e
@@ -107,7 +132,7 @@ private const val PAGE_BAR_FADE_MS = 300
  */
 @Immutable
 data class PageBarColors(
-    /** O preto com o tom da página, opaco. Desenhado com [presence] de alfa. */
+    /** O contêiner opaco da página: base + 55% do tom. Entra com alfa conforme [paint]. */
     val container: Color,
     /** Título e glifos: a cor do texto do tema, branca na página. */
     val title: Color,
@@ -123,6 +148,8 @@ data class PageBarColors(
     val edge: Color,
     val edgeWidth: Dp,
     val presence: Float,
+    /** Como o contêiner entra: pela capacidade do aparelho e pelo modo ligado. */
+    val paint: PageBarPaint = PageBarPaint.Solid,
 )
 
 /**
@@ -166,6 +193,8 @@ fun rememberPageBarColors(
         animationSpec = colorSpec,
         label = "pageBarTone",
     )
+
+    val paint = rememberPageBarPaint()
 
     return PageBarColors(
         container = lerp(
@@ -211,7 +240,34 @@ fun rememberPageBarColors(
         },
         edgeWidth = lerpDp(GLASS_EDGE_WIDTH, PAGE_BAR_EDGE_WIDTH, presence),
         presence = presence,
+        paint = paint,
     )
+}
+
+/**
+ * A decisão única de como a cor da página entra na pílula, pela capacidade do
+ * aparelho e pelo modo ligado:
+ *
+ * - Android 11 e abaixo não têm RenderEffect: o mesmo corte de
+ *   [isGlassSupported] (API 31, LiquidGlass.kt:60) que o vidro líquido usa, e
+ *   abaixo dele o Haze não borra. A pílula fica com a cor fechada de hoje.
+ * - Android 12+ com "reduzir desfoque dinâmico": não há desfoque para mostrar
+ *   (a base vira uma cor sólida), então também fica a cor fechada, como hoje.
+ * - Android 12+ com o vidro líquido ligado: quem desenha é a [GlassNavBar],
+ *   com o vidro puro do app; nenhuma cor entra por cima.
+ * - Android 12+ com o vidro líquido desligado: o Haze borra o fundo, e o
+ *   contêiner entra por cima com alfa reduzido ([PAGE_BAR_BLUR_TINT_ALPHA]).
+ */
+@Composable
+fun rememberPageBarPaint(): PageBarPaint {
+    val glassOn = LocalLiquidGlassEnabled.current
+    val reduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    return when {
+        !isGlassSupported() -> PageBarPaint.Solid
+        reduceBlur -> PageBarPaint.Solid
+        glassOn -> PageBarPaint.LiquidGlass
+        else -> PageBarPaint.BlurTint
+    }
 }
 
 /**
@@ -222,22 +278,47 @@ fun rememberPageBarColors(
  * O shape entra uma vez por peça porque cada uma tem a altura e o raio dela
  * (percent = 50, largura própria); o preenchimento e o fio, que são os mesmos
  * nas duas, moram só aqui.
+ *
+ * [paint] diz como o contêiner entra por cima de [behind]: [PageBarPaint.Solid]
+ * é o desenho de sempre (alfa 1, fio de 1dp), [PageBarPaint.BlurTint] usa o
+ * mesmo contêiner com [PAGE_BAR_BLUR_TINT_ALPHA] multiplicado pela presença, e
+ * [PageBarPaint.LiquidGlass] não desenha nem contêiner nem fio da página — o
+ * vidro já tem o seu. Null é [PageBarPaint.Solid], então quem não passa nada
+ * (a barra da seleção da tracklist, em AlbumTrackSelection.kt) continua
+ * idêntico.
  */
 internal fun Modifier.pageBarSurface(
     shape: RoundedCornerShape,
     colors: PageBarColors?,
     behind: Modifier,
-): Modifier = clip(shape)
-    .then(behind)
-    .then(
-        if (colors == null || colors.presence <= 0f) {
-            Modifier
-        } else {
-            Modifier.background(colors.container.copy(alpha = colors.presence))
-        },
-    )
-    .border(
-        colors?.edgeWidth ?: GLASS_EDGE_WIDTH,
-        colors?.edge ?: GLASS_EDGE_COLOR,
-        shape,
-    )
+    paint: PageBarPaint? = null,
+): Modifier {
+    val mode = paint ?: PageBarPaint.Solid
+    val shown = colors?.takeIf { it.presence > 0f }
+    val fillAlpha = when {
+        shown == null -> 0f
+        mode == PageBarPaint.Solid -> shown.presence
+        mode == PageBarPaint.BlurTint -> shown.presence * PAGE_BAR_BLUR_TINT_ALPHA
+        else -> 0f
+    }
+    return clip(shape)
+        .then(behind)
+        .then(
+            if (shown != null && fillAlpha > 0f) {
+                Modifier.background(shown.container.copy(alpha = fillAlpha))
+            } else {
+                Modifier
+            },
+        )
+        .then(
+            if (shown != null && mode == PageBarPaint.LiquidGlass) {
+                Modifier
+            } else {
+                Modifier.border(
+                    colors?.edgeWidth ?: GLASS_EDGE_WIDTH,
+                    colors?.edge ?: GLASS_EDGE_COLOR,
+                    shape,
+                )
+            },
+        )
+}

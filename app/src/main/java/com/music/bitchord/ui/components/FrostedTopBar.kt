@@ -392,8 +392,10 @@ enum class ArtworkTopBarAction { More, Edit, Save }
  * abaixo). Barra de 56dp, alvos de 48dp, glifos de 24dp com traço de 2dp, e o
  * traço desenhado — não a caixa — encostando na margem de 22dp do conteúdo.
  *
- * O círculo atrás dos ícones ao rolar é o mesmo [iconCircle] de 40dp, 40% de
- * alfa, na cor da página, centrado em cada alvo de 48dp.
+ * O círculo atrás dos ícones ao rolar é o [ArtworkTopBarCircle]: 40dp centrado
+ * em cada alvo de 48dp, e o material segue o [PageBarPaint] (o círculo liso de
+ * hoje no 11 e abaixo, desfoque com o tom da página no 12+ sem vidro líquido,
+ * e vidro líquido puro no 12+ com o vidro ligado).
  *
  * [action] null deixa só o voltar; [actionSaving] troca o glifo do check pelo
  * anel de 18dp; [actionEnabled] false apaga o check com [inactiveActionColor];
@@ -413,6 +415,7 @@ fun ArtworkTopBar(
     inactiveActionColor: Color = contentColor.copy(alpha = 0.38f),
     circleColor: Color = Color.Unspecified,
     circleProgress: () -> Float = { 0f },
+    hazeState: HazeState? = null,
     actionModifier: Modifier = Modifier,
     refreshing: Boolean = false,
     pullFraction: () -> Float = { 0f },
@@ -444,6 +447,7 @@ fun ArtworkTopBar(
                     .offset(x = ARTWORK_BACK_OFFSET),
                 circleColor = circleColor,
                 circleProgress = circleProgress,
+                hazeState = hazeState,
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -485,6 +489,7 @@ fun ArtworkTopBar(
                             buttonModifier = actionModifier,
                             circleColor = circleColor,
                             circleProgress = circleProgress,
+                            hazeState = hazeState,
                         )
                     }
                 }
@@ -508,15 +513,20 @@ private fun ArtworkTopBarButton(
     saving: Boolean = false,
     circleColor: Color = Color.Unspecified,
     circleProgress: () -> Float = { 0f },
+    hazeState: HazeState? = null,
 ) {
     IconButton(
         onClick = onClick,
         enabled = enabled && !saving,
         modifier = modifier
             .size(ARTWORK_TOP_CONTROL_SIZE)
-            .then(buttonModifier)
-            .iconCircle(color = circleColor, progress = circleProgress),
+            .then(buttonModifier),
     ) {
+        ArtworkTopBarCircle(
+            color = circleColor,
+            progress = circleProgress,
+            hazeState = hazeState,
+        )
         if (saving) {
             CircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
@@ -559,6 +569,64 @@ private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
 
 /** 40% de alfa. Se em capa muito clara o ícone sumir, suba para 0.45–0.50. */
 private val ICON_CIRCLE_ALPHA = 0.40f
+
+/**
+ * O círculo atrás dos botões do ArtworkTopBar (voltar, ⋮, lápis, check), pela
+ * mesma régua da barra de baixo e do mini player ([PageBarPaint]):
+ *
+ * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): o [iconCircle]
+ *   de hoje, 40dp, 40% da cor da página.
+ * - BlurTint (Android 12+ sem vidro líquido): o mesmo círculo de 40dp, agora
+ *   com o desfoque (Haze) por baixo e o mesmo tom de 40% da página por cima.
+ * - LiquidGlass (Android 12+ com vidro líquido): o vidro líquido puro, sem tom
+ *   da página, como o voltar das outras páginas.
+ *
+ * Aparece com [progress] nos três: no topo (0) nada é composto.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun ArtworkTopBarCircle(
+    color: Color,
+    progress: () -> Float,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+) {
+    if (color == Color.Unspecified) return
+    val visible by remember(progress) { derivedStateOf { progress() > 0f } }
+    if (!visible) return
+    val mode = rememberPageBarPaint()
+    when (mode) {
+        PageBarPaint.Solid -> Box(
+            modifier = modifier
+                .size(ICON_CIRCLE_DIAMETER)
+                .iconCircle(color = color, progress = progress),
+        )
+        PageBarPaint.BlurTint -> Box(
+            modifier = modifier
+                .size(ICON_CIRCLE_DIAMETER)
+                .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+                .clip(CircleShape)
+                .then(
+                    if (hazeState != null) {
+                        Modifier.optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .background(color.copy(alpha = ICON_CIRCLE_ALPHA)),
+        )
+        PageBarPaint.LiquidGlass -> Box(
+            modifier = modifier
+                .size(ICON_CIRCLE_DIAMETER)
+                .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+                .clip(CircleShape)
+                .liquidGlass(shape = CircleShape),
+        )
+    }
+}
 
 /** Circular floating back affordance, material-matched to the navbar. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
