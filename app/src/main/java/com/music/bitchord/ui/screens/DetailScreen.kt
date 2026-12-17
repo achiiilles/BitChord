@@ -2918,7 +2918,9 @@ private fun PlayCircle(
     // true, os efeitos ligados ao pressed não devolvem a gelatina nem
     // disparam o pulso da troca. O token invalida o finally de uma
     // sequência antiga quando um toque novo começa antes de ela terminar.
-    val jellyScope = rememberCoroutineScope()
+    // A sequência roda num LaunchedEffect: dentro do awaitPointerEventScope
+    // do pointerInput só se pode chamar suspensas do escopo restrito dele.
+    var tapJellyRequest by remember { mutableStateOf(0) }
     var tapJellyRun by remember { mutableStateOf(false) }
     var tapJellyToken by remember { mutableStateOf(0) }
     LaunchedEffect(pressed, pressJelly) {
@@ -2931,6 +2933,34 @@ private fun PlayCircle(
                 stiffness = PRESS_JELLY_STIFFNESS,
             ),
         )
+    }
+    // A sequência do toque rápido: cresce na mola do aperto, segura no pico por
+    // no máximo PRESS_TAP_HOLD_MS e volta. Cada toque novo reinicia o efeito e
+    // cancela o anterior; o token evita que o finally do cancelado zere o run
+    // do toque que acabou de começar.
+    LaunchedEffect(tapJellyRequest) {
+        if (tapJellyRequest == 0) return@LaunchedEffect
+        val token = tapJellyToken
+        try {
+            withTimeoutOrNull(PRESS_TAP_HOLD_MS) {
+                jelly.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = PRESS_JELLY_DAMPING,
+                        stiffness = PRESS_JELLY_STIFFNESS,
+                    ),
+                )
+            }
+            jelly.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = PRESS_JELLY_DAMPING,
+                    stiffness = PRESS_JELLY_STIFFNESS,
+                ),
+            )
+        } finally {
+            if (tapJellyToken == token) tapJellyRun = false
+        }
     }
     // O pulso da troca: no quadro em que o glifo troca, a mola sai do zero com
     // velocidade -2,2, então o círculo afunda uns 6,6% e volta passando uns
@@ -2994,30 +3024,8 @@ private fun PlayCircle(
                                 // de o solto cortar o crescimento.
                                 jellyDrag = Offset.Zero
                                 tapJellyToken += 1
-                                val token = tapJellyToken
                                 tapJellyRun = true
-                                jellyScope.launch {
-                                    try {
-                                        withTimeoutOrNull(PRESS_TAP_HOLD_MS) {
-                                            jelly.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = spring(
-                                                    dampingRatio = PRESS_JELLY_DAMPING,
-                                                    stiffness = PRESS_JELLY_STIFFNESS,
-                                                ),
-                                            )
-                                        }
-                                        jelly.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = PRESS_JELLY_DAMPING,
-                                                stiffness = PRESS_JELLY_STIFFNESS,
-                                            ),
-                                        )
-                                    } finally {
-                                        if (tapJellyToken == token) tapJellyRun = false
-                                    }
-                                }
+                                tapJellyRequest += 1
                             }
                         }
                     }
