@@ -968,17 +968,17 @@ private fun SongRowContent(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(ALBUM_TRACK_NUMBER_WIDTH)
-                            .border(
-                                width = 1.5.dp,
-                                color = subtitleColor.copy(alpha = 0.55f),
-                                shape = CircleShape,
-                            )
                             .graphicsLayer {
                                 alpha = selectionAmount * (1f - checkedAmount) * (1f - hiddenAlpha)
                                 val ringScale = 0.85f + 0.15f * selectionAmount
                                 scaleX = ringScale
                                 scaleY = ringScale
-                            },
+                            }
+                            .border(
+                                width = 1.5.dp,
+                                color = subtitleColor.copy(alpha = 0.55f),
+                                shape = CircleShape,
+                            ),
                     )
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
