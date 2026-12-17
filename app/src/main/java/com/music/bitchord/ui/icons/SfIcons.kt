@@ -195,6 +195,30 @@ object SfIcons {
     }
 
     /**
+     * Os três pontos deitados: raio 2,5dp, centros em x = 5,5, 12 e 18,5,
+     * y = 12 (espaçamento 6,5dp). Tinta de 18dp x 5dp centrada: x de 3 a 21,
+     * y de 9,5 a 14,5. A borda direita da tinta fica 3dp dentro da caixa.
+     */
+    val AlbumMoreHoriz: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AlbumMoreHoriz",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = addPathNodes(
+                    "M3,12 A2.5,2.5 0 1,1 8,12 A2.5,2.5 0 1,1 3,12 Z " +
+                        "M9.5,12 A2.5,2.5 0 1,1 14.5,12 A2.5,2.5 0 1,1 9.5,12 Z " +
+                        "M16,12 A2.5,2.5 0 1,1 21,12 A2.5,2.5 0 1,1 16,12 Z",
+                ),
+                fill = SolidColor(Color.Black),
+            )
+        }.build()
+    }
+
+    /**
      * O lápis da barra: o símbolo "pencil" da família SF, sólido e diagonal,
      * com a ponta embaixo à esquerda e a borracha no topo à direita, sem
      * linha por baixo. 24dp, tinta de 15,8dp x 15,5dp centrada (x de 4,1 a

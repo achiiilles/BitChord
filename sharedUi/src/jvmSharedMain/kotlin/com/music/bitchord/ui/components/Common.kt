@@ -402,6 +402,8 @@ fun SongRow(
      * Moves the album row's duration and trailing menu into alignment with its divider.
      */
     alignAlbumTrackTrailing: Boolean = false,
+    /** Glifo do ⋮ da tracklist do álbum; null mantém o MoreVert do Material. */
+    moreIcon: ImageVector? = null,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
     trackTitleFontWeight: FontWeight? = null,
@@ -467,6 +469,7 @@ fun SongRow(
             selected = selected,
             showSourceQuality = showSourceQuality,
             alignAlbumTrackTrailing = alignAlbumTrackTrailing,
+            moreIcon = moreIcon,
             compactAlbumTracklist = compactAlbumTracklist,
             artistMetadataChrome = artistMetadataChrome,
             trackTitleFontWeight = trackTitleFontWeight,
@@ -763,6 +766,7 @@ private fun SongRowContent(
     selected: Boolean = false,
     showSourceQuality: Boolean = false,
     alignAlbumTrackTrailing: Boolean = false,
+    moreIcon: ImageVector? = null,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
     trackTitleFontWeight: FontWeight? = null,
@@ -1277,6 +1281,9 @@ private fun SongRowContent(
                 } else {
                     Modifier
                 },
+                icon = moreIcon ?: Icons.Rounded.MoreVert,
+                iconSize = if (moreIcon != null) 24.dp else 20.dp,
+                outset = if (moreIcon != null) 15.dp else ROW_MORE_OUTSET,
                 tint = subtitleColor,
             )
         }
@@ -1294,6 +1301,7 @@ fun RowMoreButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    icon: ImageVector = Icons.Rounded.MoreVert,
     iconSize: Dp = 20.dp,
     /** Quanto o botão alcança para fora da borda da linha; acima do padrão só
      *  onde o glifo deixa muita caixa vazia à direita. */
@@ -1312,7 +1320,7 @@ fun RowMoreButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.MoreVert,
+            icon,
             contentDescription = stringResource(Res.string.more),
             tint = tint,
             modifier = Modifier.size(iconSize),

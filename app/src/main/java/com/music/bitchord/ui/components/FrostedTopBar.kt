@@ -461,7 +461,7 @@ fun ArtworkTopBar(
                     }
                     if (action != null) {
                         val icon = when (action) {
-                            ArtworkTopBarAction.More -> SfIcons.AlbumMoreVert
+                            ArtworkTopBarAction.More -> SfIcons.AlbumMoreHoriz
                             ArtworkTopBarAction.Edit -> SfIcons.AlbumPencil
                             ArtworkTopBarAction.Save -> SfIcons.AlbumCheck
                         }
@@ -905,7 +905,7 @@ private val ARTWORK_CONTENT_GUTTER = PAGE_GUTTER + 6.dp
 private val ARTWORK_BACK_OFFSET = (-12).dp
 
 /** Quanto o alvo da ação avança para o traço direito do glifo encostar em 22dp. */
-private val ARTWORK_MORE_OFFSET = 21.5.dp
+private val ARTWORK_MORE_OFFSET = 15.dp
 private val ARTWORK_PENCIL_OFFSET = 16.dp
 private val ARTWORK_CHECK_OFFSET = 15.5.dp
 
