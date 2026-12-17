@@ -1,89 +1,101 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.R
 import com.music.bitchord.data.SongCredit
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
-import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
-import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.ui.components.ExplicitBadge
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * "Sobre a faixa": a página de detalhe da música.
+ * "Sobre a música": a folha inferior aberta pelo ⋮ de uma faixa da tracklist
+ * do álbum (e, quando o item existir noutra lista, sobre a tela de onde veio).
  *
- * De cima para baixo: a capa quadrada (a mesma da página de álbum, no mesmo
- * lugar, do mesmo tamanho e com o mesmo raio), o cabeçalho com título, E,
- * artista e álbum, o cartão "Informações" (lançamento, duração, faixa) e os
- * créditos no desenho da folha "Ver créditos da música" do Spotify: seções
- * (Artista, Composição e letra, Produção e engenharia, Intérpretes, Outros,
- * Fontes), cada pessoa numa linha com o nome e o papel em texto menor embaixo,
- * sem bolinha, sem cartão e sem fio entre linhas, fechando com a linha da fonte.
+ * No desenho do vídeo do Spotify: puxador, cabeçalho CENTRADO com o nome da
+ * faixa em negrito e o artista embaixo em tamanho menor e apagado, fio fino, e
+ * o conteúdo rolando por baixo do cabeçalho fixo. Sem a capa grande (a capa do
+ * álbum está na página atrás).
  *
- * O artista do cabeçalho aparece de novo em "Artista" como "Artista principal",
- * como na folha do vídeo, que repete o artista do topo na primeira seção. Título
- * e álbum só no cabeçalho; "Explícito" é só o E ao lado do título; e a
- * procedência fica no rodapé, não nos créditos.
+ * O conteúdo é o de antes: o cartão "Informações" (lançamento, duração, faixa)
+ * e os créditos em seções (Artista, Composição e letra, Produção e engenharia,
+ * Intérpretes, Outros, Fontes), cada pessoa com o nome e o papel embaixo, sem
+ * bolinha e sem cartão - agora nos tamanhos do vídeo: cabeçalho de seção 20sp
+ * em negrito, nome 17sp, papel 13sp apagado, 28dp entre seções e 18dp entre
+ * pessoas. O fundo é o da página (paleta), não o preto do Spotify.
  *
- * É uma página de leitura. O que responde ao toque são três campos que levam a
- * outro lugar: cada nome de artista (quando o YouTube deu o id) e o nome do
- * álbum. Quem edita é o lápis da barra, e a barra é do host (MainActivity).
+ * A folha é a mesma casca das outras folhas do app (InfoSheet/TrackSheet):
+ * ModalBottomSheet, fundo na cor da página, fio de 1dp, canto 28dp, puxador
+ * próprio de 12dp e sem "Pronto" - fecha pelo puxador, pelo toque fora, pelo
+ * voltar do sistema ou pelo lápis (que abre o editor da faixa).
  *
- * Os rótulos estão em pt-BR, como a especificação pede. Os que ainda não existem
+ * Os rótulos estão em pt-BR, como as outras telas. Os que ainda não existem
  * em strings.xml, para quando ele quiser traduzir (chave → pt / en):
  *   track_info_information → Informações / Information
  *   track_info_track       → Faixa / Track
@@ -98,37 +110,63 @@ import java.util.Locale
  * "Lançamento" e "Duração" já existem (song_info_release e song_info_duration).
  */
 
-// AS FOLGAS DA ESPECIFICAÇÃO ----------------------------------------------------
+// A CASCA DA FOLHA --------------------------------------------------------------
 //
-// A margem lateral não está aqui de propósito: é a ABOUT_GUTTER da página de
-// álbum (22dp), para a capa e o texto caírem exatamente na coluna de lá.
+// A mesma das folhas que ele já aprovou (#72/#90/#99): barrinha própria,
+// fio de 1dp, canto de 28dp, inset de baixo depois do fio.
 
-/** Pé da capa → título. */
-private val COVER_TO_TITLE = 12.dp
+private val SHEET_DRAG_BAND = 12.dp
+private val SHEET_DRAG_BAR_WIDTH = 36.dp
+private val SHEET_DRAG_BAR_HEIGHT = 3.dp
+private const val SHEET_DRAG_BAR_ALPHA = 0.26f
 
-/** Título → artista. */
-private val TITLE_TO_ARTIST = 8.dp
+private val SHEET_EDGE_WIDTH = 1.dp
+private const val SHEET_EDGE_ALPHA_DARK = 0.14f
+private const val SHEET_EDGE_ALPHA_LIGHT = 0.10f
 
-/** Artista → álbum. */
-private val ARTIST_TO_ALBUM = 6.dp
+/** O canto da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
+private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-/** Álbum → o primeiro cabeçalho de seção. */
-private val ALBUM_TO_SECTION = 36.dp
+/** A folha ocupa quase a tela toda, como a do vídeo. */
+private const val SHEET_HEIGHT_FRACTION = 0.88f
 
-/** Cabeçalho da seção → o cartão dela. */
-private val HEADER_TO_GROUP = 10.dp
+// O CABEÇALHO -------------------------------------------------------------------
 
-/** O respiro de dentro do cartão: nas laterais e entre a linha e o fio. */
-private val GROUP_PADDING = 10.dp
+private const val HEADER_TITLE_SIZE = 21f
+private const val HEADER_TITLE_LINE = 26f
+private const val HEADER_ARTIST_SIZE = 15f
+private val HEADER_TITLE_TO_ARTIST = 3.dp
+private val HEADER_TOP = 2.dp
+private val HEADER_BOTTOM = 16.dp
+private val HEADER_TEXT_INSET = 56.dp
+private val HEADER_SIDE_PADDING = 28.dp
 
-/** O respiro de cada linha do cartão de informações; com o fio, dá 20dp entre linhas. */
-private val ROW_PADDING = 10.dp
+/** O lápis do canto: o glifo e o alvo da barra das telas de arte. */
+private val EDIT_TARGET = 44.dp
+private val EDIT_GLYPH = 24.dp
+
+// AS FOLGAS DO CONTEÚDO ---------------------------------------------------------
+//
+// A margem lateral é a ABOUT_GUTTER da página de álbum (22dp). Os espaços
+// seguem o vídeo: a primeira seção começa 24dp depois do fio, 28dp entre
+// seções e 18dp entre duas pessoas da mesma seção.
+
+private val FIRST_SECTION_TOP = 24.dp
+
+/** Cabeçalho da seção → o cartão ou a primeira pessoa. */
+private val HEADER_TO_GROUP = 12.dp
+
+/** O respiro de dentro do cartão de informações. */
+private val GROUP_PADDING = 12.dp
+
+/** O respiro de cada linha do cartão; com o fio, dá 25dp entre linhas. */
+private val ROW_PADDING = 12.dp
 
 /** O último bloco de uma seção → o cabeçalho da seguinte. */
-private val BETWEEN_SECTIONS = 32.dp
+private val BETWEEN_SECTIONS = 28.dp
 
 /** O respiro entre duas pessoas dentro de uma seção de créditos. */
-private val CREDIT_ENTRY_GAP = 20.dp
+private val CREDIT_ENTRY_GAP = 18.dp
 
 /** Nome → papel, um embaixo do outro. */
 private val CREDIT_NAME_TO_ROLE = 2.dp
@@ -136,8 +174,8 @@ private val CREDIT_NAME_TO_ROLE = 2.dp
 /** A última linha → a fonte. */
 private val BEFORE_SOURCE = 24.dp
 
-/** O pé da página, para o mini player e a barra de baixo não cobrirem nada. */
-private val BOTTOM_SPACE = 24.dp
+/** O pé da folha. */
+private val BOTTOM_SPACE = 28.dp
 
 /** O raio do cartão de informações. */
 private val GROUP_SHAPE = RoundedCornerShape(14.dp)
@@ -147,39 +185,29 @@ private const val LABEL_SHARE = 0.42f
 private const val VALUE_SHARE = 0.58f
 private val COLUMN_GAP = 16.dp
 
-// OS TAMANHOS -------------------------------------------------------------------
+// OS TAMANHOS DO VÍDEO ----------------------------------------------------------
 
-private const val SECTION_HEADER_SIZE = 14f
-private const val ROW_LABEL_SIZE = 13.5f
-private const val ROW_VALUE_SIZE = 13.5f
-private const val ALBUM_LINE_SIZE = 13.5f
-private const val FOOTER_SIZE = 10.5f
+/** Cabeçalho de seção: 20sp em negrito, como a referência. */
+private const val SECTION_HEADER_SIZE = 20f
 
-/** Nome e papel de uma pessoa creditada: o nome 16sp, o papel 12sp embaixo. */
-private const val CREDIT_NAME_SIZE = 16f
-private const val CREDIT_ROLE_SIZE = 12f
+/** Linha do cartão de informações. */
+private const val ROW_LABEL_SIZE = 15f
+private const val ROW_VALUE_SIZE = 15f
 
-/** Um degrau abaixo do secundário: é uma nota de rodapé, não um dado. */
+/** Nome e papel de uma pessoa creditada: o nome 17sp, o papel 13sp embaixo. */
+private const val CREDIT_NAME_SIZE = 17f
+private const val CREDIT_ROLE_SIZE = 13f
+
+/** A linha da fonte é nota de rodapé, não dado. */
+private const val FOOTER_SIZE = 12f
 private const val FOOTER_ALPHA = 0.72f
 
-/**
- * O E é o da tracklist do álbum, o mesmo ExplicitBadge: a folga é a mesma que
- * ExplicitSongTitle usa (6dp), e o que se reserva no medidor é essa folga mais
- * o selo, que mede ~12,9dp (letra de 9,5sp, altura de maiúscula 0,705 e o
- * quadrado ocupando 0,52 dela, em SongText.kt 186-214).
- */
-private const val BADGE_SCALE = 1.4f
-private val BADGE_RESERVE = 25.dp
-private val BADGE_GAP = 6.dp
+// AS ANIMAÇÕES ------------------------------------------------------------------
 
-/**
- * Onde o E encosta no alto da linha do título.
- *
- * O quadrado é baixo e o título é alto: alinhados pelo topo, o E fica pendurado
- * acima da linha. A folga é uma fração do próprio tamanho do título, então
- * acompanha o medidor sem número chutado.
- */
-private const val BADGE_TOP_SHARE = 0.34f
+/** A curva do app: easing padrão e ease-in-out do iOS. */
+private val APP_CURVE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+private const val FADE_MS = 200
+private const val CONTENT_MS = 220
 
 // OS RÓTULOS --------------------------------------------------------------------
 
@@ -195,8 +223,6 @@ private const val LABEL_RELEASE = "Lançamento"
 private const val LABEL_DURATION = "Duração"
 private const val LABEL_TRACK = "Faixa"
 private const val LABEL_COMPOSED = "Composição"
-private const val LABEL_OPEN_ARTIST = "Abrir artista"
-private const val LABEL_OPEN_ALBUM = "Abrir álbum"
 private const val SOURCE_PREFIX = "Metadados fornecidos por "
 private const val SOURCE_FILE_ONLY = "Metadados fornecidos pelo arquivo local"
 
@@ -204,9 +230,9 @@ private val DATE_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d 'de' MMM 'de' yyyy", Locale.forLanguageTag("pt-BR"))
 
 /**
- * A ordem das seções de crédito na página, a mesma da folha do Spotify: quem
- * canta, quem escreveu, quem produziu e gravou, quem tocou, o que sobrar e a
- * fonte. Uma seção sem ninguém não é desenhada.
+ * A ordem das seções de crédito na folha, a mesma do Spotify: quem canta, quem
+ * escreveu, quem produziu e gravou, quem tocou, o que sobrar e a fonte. Uma
+ * seção sem ninguém não é desenhada.
  */
 private val CREDIT_SECTION_ORDER = listOf(
     LABEL_SECTION_ARTIST,
@@ -329,29 +355,44 @@ private val ROLE_LABELS = listOf(
     "string" to "Cordas",
 )
 
-// A TELA ------------------------------------------------------------------------
+// A FOLHA -----------------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrackInfoScreen(
+fun TrackInfoSheet(
     song: Song,
     album: DetailPage?,
     palette: ArtworkPalette,
-    listState: LazyListState,
-    contentPadding: PaddingValues,
-    onOpenArtist: (String, String) -> Unit,
-    onOpenAlbum: () -> Unit,
+    canEdit: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+
+    // Fecha pelo caminho normal do ModalBottomSheet (a folha desce) e só então
+    // segue em frente e sai da composição - sem corte.
+    fun closeThen(next: () -> Unit) {
+        scope.launch {
+            runCatching { sheetState.hide() }
+            next()
+            onDismiss()
+        }
+    }
+
     var info by remember(song.videoId) {
         mutableStateOf<SongInfo?>(SongInfoRepository.cached(song.videoId))
     }
+    var loaded by remember(song.videoId) { mutableStateOf(info != null) }
     LaunchedEffect(song.videoId) {
         if (info == null) info = SongInfoRepository.cachedOrLoad(song)
+        loaded = true
     }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
     val extras = edit?.extras
     val albumId = album?.browseId ?: song.albumId
-    val albumTitle = song.albumName?.takeIf { it.isNotBlank() } ?: album?.title
     val albumEdit = remember(albumId) {
         albumId?.let { MetadataOverrides.albumEdit(it) }
     }
@@ -398,239 +439,161 @@ fun TrackInfoScreen(
         file = song.localUri != null,
         edited = extras?.composer != null || albumEdit?.year != null,
     )
+    val hasInfo = information.isNotEmpty()
+    val artistLine = headerArtists.joinToString(", ")
 
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().background(palette.background),
-    ) {
-        item(key = "track-info-head") {
-            TrackHeader(
-                song = song,
-                albumCover = album?.thumbnailUrl,
-                albumTitle = albumTitle,
-                explicit = song.isExplicit == true,
-                palette = palette,
-                onOpenArtist = onOpenArtist,
-                onOpenAlbum = onOpenAlbum,
-            )
-        }
-        item(key = "track-info-body") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-                val hasInfo = information.isNotEmpty()
-                if (hasInfo) {
-                    Spacer(Modifier.height(ALBUM_TO_SECTION))
-                    GroupTitle(LABEL_INFORMATION, palette)
-                    Spacer(Modifier.height(HEADER_TO_GROUP))
-                    InfoCard(information, palette)
-                }
-                sections.forEachIndexed { index, section ->
-                    Spacer(
-                        Modifier.height(
-                            if (hasInfo || index > 0) BETWEEN_SECTIONS else ALBUM_TO_SECTION,
-                        ),
-                    )
-                    GroupTitle(section.title, palette)
-                    Spacer(Modifier.height(HEADER_TO_GROUP))
-                    CreditSectionList(section.people, palette)
-                }
-                if (source != null) {
-                    Spacer(Modifier.height(BEFORE_SOURCE))
-                    Text(
-                        text = source,
-                        fontSize = FOOTER_SIZE.sp,
-                        color = palette.onBackgroundVariant.copy(alpha = FOOTER_ALPHA),
-                    )
-                }
-                Spacer(Modifier.height(BOTTOM_SPACE))
-            }
-        }
+    val dark = palette.background.luminance() < 0.5f
+    val edge = if (dark) {
+        Color.White.copy(alpha = SHEET_EDGE_ALPHA_DARK)
+    } else {
+        palette.onBackground.copy(alpha = SHEET_EDGE_ALPHA_LIGHT)
     }
-}
 
-// O CABEÇALHO -------------------------------------------------------------------
-
-@Composable
-private fun TrackHeader(
-    song: Song,
-    albumCover: String?,
-    albumTitle: String?,
-    explicit: Boolean,
-    palette: ArtworkPalette,
-    onOpenArtist: (String, String) -> Unit,
-    onOpenAlbum: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        // A MESMA capa da página de álbum, na mesma geometria: o topo já vem
-        // do contentPadding da rota (listPadding, MainActivity.kt 2806), que é
-        // o topBarContentPadding(); aqui não se reserva nada, senão o espaço da
-        // barra conta duas vezes. A margem é a ABOUT_GUTTER, o lado é a largura
-        // da janela menos as duas margens e o raio é o SLEEVE_SHAPE. É o
-        // desenho de AlbumArtworkBackground (DetailScreen.kt 2509-2516).
-        Box(
+    ModalBottomSheet(
+        onDismissRequest = {
+            scope.launch {
+                runCatching { sheetState.hide() }
+                onDismiss()
+            }
+        },
+        sheetState = sheetState,
+        shape = SHEET_SHAPE,
+        containerColor = palette.background,
+        // O inset de baixo entra depois do fio, no Column, para o fio
+        // fechar o contorno da folha até o pé da tela.
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        // Sem a barrinha do Material: ela desce para dentro do Column, e o
+        // fio passa a começar no topo da folha. Quem arrasta é a folha.
+        dragHandle = null,
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ABOUT_GUTTER)
-                .aspectRatio(1f)
-                .clip(SLEEVE_SHAPE)
-                .background(palette.elevated),
+                .fillMaxHeight(SHEET_HEIGHT_FRACTION)
+                .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
         ) {
-            // A capa do álbum, não a da faixa: a página de álbum desenha
-            // page.thumbnailUrl, e a capa editada do álbum vale para as faixas.
-            (albumCover ?: song.thumbnailUrl)?.let { cover ->
-                AsyncImage(
-                    model = cover.artworkAt(HEADER_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-        }
-        Spacer(Modifier.height(COVER_TO_TITLE))
-        TrackTitleLine(song.title, explicit, palette)
-        Spacer(Modifier.height(TITLE_TO_ARTIST))
-        Column(Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-            TrackArtistLine(song, palette, onOpenArtist)
-            if (!albumTitle.isNullOrBlank()) {
-                Spacer(Modifier.height(ARTIST_TO_ALBUM))
-                val interaction = remember { MutableInteractionSource() }
-                Text(
-                    text = albumTitle,
-                    fontSize = ALBUM_LINE_SIZE.sp,
-                    color = palette.onBackgroundVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClickLabel = LABEL_OPEN_ALBUM,
-                            role = Role.Button,
-                            onClick = onOpenAlbum,
+            // A barrinha: 12dp de faixa, a mesma das outras folhas.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(SHEET_DRAG_BAND),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = SHEET_DRAG_BAR_WIDTH, height = SHEET_DRAG_BAR_HEIGHT)
+                        .clip(CircleShape)
+                        .background(
+                            palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA),
                         ),
                 )
             }
-        }
-    }
-}
-
-/**
- * O título com o medidor da página de álbum — o maior tamanho em que o nome fecha
- * em no máximo duas linhas, com a última passando de metade da largura — e o E ao
- * lado direito do texto quando a faixa é explícita.
- *
- * O medidor recebe a largura já sem o que o E ocupa: sem isso um título de uma
- * linha quebraria ao ganhar o selo. Título longo quebra em duas linhas e nada é
- * cortado com reticências.
- */
-@Composable
-private fun TrackTitleLine(title: String, explicit: Boolean, palette: ArtworkPalette) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = ABOUT_GUTTER)) {
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val titleStyle = MaterialTheme.typography.headlineMedium.copy(
-            fontWeight = FontWeight.ExtraBold,
-            lineBreak = LineBreak.Heading,
-        )
-        val badgeReservePx = with(density) {
-            if (explicit) BADGE_RESERVE.roundToPx() else 0
-        }
-        val availableWidthPx = (with(density) { maxWidth.roundToPx() } - badgeReservePx)
-            .coerceAtLeast(1)
-        val size = remember(title, availableWidthPx, density, titleStyle) {
-            val minimumSp = 16f
-            val maximumSp = 36f
-            fun breaksWell(sizeSp: Float): Boolean {
-                val result = measurer.measure(
-                    text = title,
-                    style = titleStyle.copy(fontSize = sizeSp.sp),
-                    overflow = TextOverflow.Clip,
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = availableWidthPx),
-                )
-                if (result.lineCount > 2) return false
-                if (result.lineCount == 1) return true
-                val used = result.getLineRight(result.lineCount - 1)
-                return used >= availableWidthPx * 0.55f
-            }
-            var candidate = maximumSp
-            while (candidate >= minimumSp) {
-                if (breaksWell(candidate)) break
-                candidate -= 1f
-            }
-            candidate.coerceAtLeast(minimumSp).sp
-        }
-        Row(verticalAlignment = Alignment.Top) {
-            Text(
-                text = title,
-                style = titleStyle.copy(fontSize = size),
-                color = palette.onBackground,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (explicit) {
-                Spacer(Modifier.width(BADGE_GAP))
-                // O E do app, o mesmo da tracklist e do cabeçalho do álbum, na
-                // cor da linha secundária, que é como ExplicitSongTitle o
-                // desenha ao lado do nome da faixa.
-                ExplicitBadge(
-                    color = palette.onBackgroundVariant,
-                    modifier = Modifier.padding(top = (size.value * BADGE_TOP_SHARE).dp),
-                    scale = BADGE_SCALE,
-                )
-            }
-        }
-    }
-}
-
-/** O crédito: cada nome abre a página dele quando o YouTube deu o id. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TrackArtistLine(
-    song: Song,
-    palette: ArtworkPalette,
-    onOpenArtist: (String, String) -> Unit,
-) {
-    val artists = song.artists
-    if (artists.isEmpty()) {
-        if (song.artist.isBlank()) return
-        Text(
-            text = song.artist,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = palette.onBackground,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        return
-    }
-    FlowRow(modifier = Modifier.fillMaxWidth()) {
-        artists.forEachIndexed { index, artist ->
-            val id = artist.browseId?.takeIf { it.isNotBlank() }
-            val interaction = remember(artist.browseId) { MutableInteractionSource() }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = artist.name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.onBackground,
-                    modifier = if (id != null) {
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                onClickLabel = LABEL_OPEN_ARTIST,
-                                role = Role.Button,
-                            ) { onOpenArtist(id, artist.name) }
-                    } else {
-                        Modifier
-                    },
-                )
-                if (index < artists.lastIndex) {
+            // O cabeçalho fixo: título centrado em negrito, artista embaixo
+            // apagado, e o lápis no canto quando a faixa pode ser editada.
+            Box(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (canEdit) HEADER_TEXT_INSET else HEADER_SIDE_PADDING,
+                        )
+                        .padding(top = HEADER_TOP, bottom = HEADER_BOTTOM),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = ", ",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = song.title,
+                        fontSize = HEADER_TITLE_SIZE.sp,
+                        lineHeight = HEADER_TITLE_LINE.sp,
+                        fontWeight = FontWeight.Bold,
                         color = palette.onBackground,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(HEADER_TITLE_TO_ARTIST))
+                    Text(
+                        text = artistLine,
+                        fontSize = HEADER_ARTIST_SIZE.sp,
+                        color = palette.onBackgroundVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canEdit) {
+                    IconButton(
+                        onClick = { closeThen(onEdit) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 10.dp, top = 2.dp)
+                            .size(EDIT_TARGET),
+                    ) {
+                        Icon(
+                            imageVector = SfIcons.AlbumPencil,
+                            contentDescription = stringResource(R.string.edit_metadata),
+                            tint = palette.onBackground,
+                            modifier = Modifier.size(EDIT_GLYPH),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = palette.divider)
+
+            // O conteúdo rola por baixo do cabeçalho fixo.
+            AnimatedVisibility(
+                visible = loaded,
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(FADE_MS, easing = APP_CURVE)) +
+                        slideInVertically(tween(FADE_MS, easing = APP_CURVE)) { height ->
+                            height / 12
+                        }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
+                            .padding(horizontal = ABOUT_GUTTER),
+                    ) {
+                        if (hasInfo) {
+                            Spacer(Modifier.height(FIRST_SECTION_TOP))
+                            GroupTitle(LABEL_INFORMATION, palette)
+                            Spacer(Modifier.height(HEADER_TO_GROUP))
+                            InfoCard(information, palette)
+                        }
+                        sections.forEachIndexed { index, section ->
+                            Spacer(
+                                Modifier.height(
+                                    if (hasInfo || index > 0) {
+                                        BETWEEN_SECTIONS
+                                    } else {
+                                        FIRST_SECTION_TOP
+                                    },
+                                ),
+                            )
+                            GroupTitle(section.title, palette)
+                            Spacer(Modifier.height(HEADER_TO_GROUP))
+                            CreditSectionList(section.people, palette)
+                        }
+                        if (source != null) {
+                            Spacer(Modifier.height(BEFORE_SOURCE))
+                            Text(
+                                text = source,
+                                fontSize = FOOTER_SIZE.sp,
+                                color = palette.onBackgroundVariant.copy(alpha = FOOTER_ALPHA),
+                            )
+                        }
+                        Spacer(Modifier.height(BOTTOM_SPACE))
+                    }
                 }
             }
         }
@@ -658,9 +621,8 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
     Text(
         text = title,
         fontSize = SECTION_HEADER_SIZE.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         color = palette.onBackground,
-        modifier = Modifier.padding(start = 4.dp),
     )
 }
 
@@ -717,15 +679,15 @@ private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
 
 /**
  * As pessoas de uma seção de créditos, uma embaixo da outra, sem cartão e sem
- * fio: o nome em 16sp e o papel em 12sp embaixo, no mesmo x do cabeçalho.
- * "Fontes" vem sem papel e assim fica só o nome, como na folha do vídeo; em
+ * fio: o nome em 17sp e o papel em 13sp embaixo, no mesmo x do cabeçalho da
+ * seção. "Fontes" vem sem papel e assim fica só o nome, como no vídeo; em
  * "Outros" o papel é o nome que a fonte deu. Nomes e papéis longos quebram a
  * linha, sem reticências.
  */
 @Composable
 private fun CreditSectionList(people: List<CreditPerson>, palette: ArtworkPalette) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CREDIT_ENTRY_GAP),
     ) {
         people.forEach { person -> CreditEntry(person, palette) }
@@ -871,9 +833,6 @@ private fun roleLabel(role: String): String {
  * De onde veio o que está na tela: o YouTube Music (lançamento e créditos), o
  * arquivo local (título, artista e duração de uma faixa do celular) e as edições
  * dele. A fonte só aparece quando há alguma.
- *
- * O selo e a gravadora que o editor guarda são outra coisa: um dado do disco, não
- * quem forneceu o texto desta página. Ver a nota no arquivo entregue.
  */
 private fun sourceLine(youtube: Boolean, file: Boolean, edited: Boolean): String? {
     val parts = buildList {

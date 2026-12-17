@@ -292,7 +292,7 @@ import com.music.bitchord.ui.components.TrackEditDraft
 import com.music.bitchord.ui.components.TrackDiscardAlert
 import com.music.bitchord.ui.components.TrackEditorPage
 import com.music.bitchord.ui.components.trackEditDraftOf
-import com.music.bitchord.ui.screens.TrackInfoScreen
+import com.music.bitchord.ui.screens.TrackInfoSheet
 import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
 import com.music.bitchord.ui.components.captionTone
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
@@ -866,8 +866,8 @@ private fun BitChordApp(
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
     var albumInfoCircleProgress by remember { mutableStateOf(0f) }
-    var trackInfoListScrolled by remember { mutableStateOf(false) }
-    var trackInfoCircleProgress by remember { mutableStateOf(0f) }
+    /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
+    var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
     var trackEditCircleProgress by remember { mutableStateOf(0f) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
@@ -2853,7 +2853,7 @@ private fun BitChordApp(
         // A página de informações da faixa é a página de álbum continuada: a
         // mesma cor de fundo, tirada da mesma capa.
         albumPage = (
-            route == null || route is AppRoute.AlbumInfo || route is AppRoute.TrackInfo ||
+            route == null || route is AppRoute.AlbumInfo ||
                 route is AppRoute.TrackEditor
             ) &&
             detailActiveShelf == null &&
@@ -2874,11 +2874,11 @@ private fun BitChordApp(
         null
     }
 
-    // As duas rotas da faixa: a página de informações e o editor. As duas leem a
-    // faixa e o álbum da página que está embaixo delas, na mesma pilha.
+    // A rota do editor da faixa: lê a faixa e o álbum da página que está
+    // embaixo dela, na mesma pilha. A "Sobre a música" é folha (TrackInfoSheet),
+    // não rota.
     val trackRoute = navigator.visibleEntry()?.route
     val trackVideoId = when (trackRoute) {
-        is AppRoute.TrackInfo -> trackRoute.videoId
         is AppRoute.TrackEditor -> trackRoute.videoId
         else -> null
     }
@@ -2890,11 +2890,6 @@ private fun BitChordApp(
     val trackSong = trackVideoId?.let { id ->
         (trackAlbumPage?.songs as? UiState.Success)?.data?.firstOrNull { it.videoId == id }
     }
-    // O mesmo portão da página de álbum: sem o álbum na biblioteca, nada de lápis.
-    val trackCanEdit = trackAlbumPage?.let { page ->
-        page.library?.saved == true || LocalGroups.typeOf(page.browseId) == BrowseType.ALBUM
-    } == true
-    val trackInfoOpen = trackRoute is AppRoute.TrackInfo
     val trackEditOpen = trackRoute is AppRoute.TrackEditor
     val trackEditDraft = if (trackRoute is AppRoute.TrackEditor && trackSong != null) {
         trackEditDraftOf(trackSong)
@@ -3815,53 +3810,6 @@ private fun BitChordApp(
                                     isPlaying = player.isPlaying,
                                 )
                             }
-                        } else if (pageRoute is AppRoute.TrackInfo) {
-                            val song = trackSong
-                            if (song == null) {
-                                // Sem a faixa na página de baixo não há o que
-                                // mostrar: volta para o álbum.
-                                LaunchedEffect(pageRoute) {
-                                    if (navigator.visibleRoute() == pageRoute) navigator.pop()
-                                }
-                            } else {
-                                val infoState = remember(key) { LazyListState() }
-                                // O círculo atrás da seta: o mesmo número da
-                                // página de álbum, lendo a lista desta página.
-                                val density = LocalDensity.current
-                                val fadeStart = with(density) {
-                                    ALBUM_CIRCLE_FADE_START.toPx()
-                                }
-                                val fadeEnd = with(density) {
-                                    ALBUM_CIRCLE_FADE_END.toPx()
-                                }
-                                trackInfoListScrolled =
-                                    infoState.firstVisibleItemIndex > 0 ||
-                                        infoState.firstVisibleItemScrollOffset > 0
-                                trackInfoCircleProgress =
-                                    if (infoState.firstVisibleItemIndex > 0) {
-                                        1f
-                                    } else {
-                                        ((infoState.firstVisibleItemScrollOffset - fadeStart) /
-                                            (fadeEnd - fadeStart)).coerceIn(0f, 1f)
-                                    }
-                                TrackInfoScreen(
-                                    song = song,
-                                    album = trackAlbumPage,
-                                    palette = detailPalette,
-                                    listState = infoState,
-                                    contentPadding = artworkListPadding,
-                                    onOpenArtist = { id, name ->
-                                        viewModel.openDetail(
-                                            id,
-                                            name,
-                                            "Artist",
-                                            null,
-                                            BrowseType.ARTIST,
-                                        )
-                                    },
-                                    onOpenAlbum = { navigator.pop() },
-                                )
-                            }
                         } else if (pageRoute is AppRoute.TrackEditor) {
                             val draft = trackEditDraft
                             if (draft == null) {
@@ -4760,7 +4708,7 @@ private fun BitChordApp(
                 val albumInfoChrome = route is AppRoute.AlbumInfo &&
                     detailActiveShelf == null &&
                     topDetail?.type == BrowseType.ALBUM
-                val chromePageColor = if (isDetailVisible || trackEditOpen || albumInfoChrome || trackInfoOpen) {
+                val chromePageColor = if (isDetailVisible || trackEditOpen || albumInfoChrome) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -4772,7 +4720,7 @@ private fun BitChordApp(
                 // normal na mesma transição — ver [rememberPageBarColors].
                 val pageBarColors = rememberPageBarColors(
                     palette = detailPalette,
-                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen || trackInfoOpen,
+                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen,
                 )
                 // O círculo atrás dos ícones do topo da página de álbum: zero no
                 // topo, inteiro passada a faixa de rolagem. Lê o mesmo
@@ -4838,7 +4786,6 @@ private fun BitChordApp(
                 // blur progressivo não está disponível, ficam sem fade nenhum,
                 // como a página do álbum, em vez do scrim escuro por cima da capa.
                 val artworkTopRoute = route is AppRoute.AlbumInfo ||
-                    route is AppRoute.TrackInfo ||
                     route is AppRoute.TrackEditor
                 if (
                     artworkTopRoute ||
@@ -4901,7 +4848,7 @@ private fun BitChordApp(
 
                 val albumSelectionChrome = albumChrome && albumTrackSelection.active
                 val artworkTopBarRoute =
-                    albumChrome || albumInfoDraft != null || trackInfoOpen || trackEditOpen
+                    albumChrome || albumInfoDraft != null || trackEditOpen
                 if (albumSelectionChrome) {
                     AlbumTrackSelectionTopBar(
                         count = albumTrackSelection.count,
@@ -4915,8 +4862,6 @@ private fun BitChordApp(
                     val artworkAction: ArtworkTopBarAction? = when {
                         trackEditOpen ->
                             if (trackEditDraft != null) ArtworkTopBarAction.Save else null
-                        trackInfoOpen ->
-                            if (trackCanEdit) ArtworkTopBarAction.Edit else null
                         albumInfoDraft != null -> ArtworkTopBarAction.Save
                         albumChrome ->
                             if (route == null &&
@@ -4985,7 +4930,6 @@ private fun BitChordApp(
                         },
                         actionEnabled = when {
                             trackEditOpen -> trackEditDraft?.dirty == true
-                            trackInfoOpen -> true
                             albumInfoDraft != null -> albumInfoDraft.dirty
                             else -> true
                         },
@@ -5000,7 +4944,6 @@ private fun BitChordApp(
                         circleProgress = {
                             when {
                                 trackEditOpen -> trackEditCircleProgress
-                                trackInfoOpen -> trackInfoCircleProgress
                                 albumInfoDraft != null -> albumInfoCircleProgress
                                 else -> albumCircleProgress
                             }
@@ -5054,7 +4997,6 @@ private fun BitChordApp(
                         AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                         AppRoute.Replay -> stringResource(R.string.replay)
                         is AppRoute.AlbumInfo -> albumInfoPage?.title.orEmpty()
-                        is AppRoute.TrackInfo -> trackSong?.title.orEmpty()
                         is AppRoute.TrackEditor -> stringResource(R.string.edit_metadata)
                         null -> when {
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
@@ -5082,7 +5024,6 @@ private fun BitChordApp(
                             // stays out of the way until that has been scrolled off.
                             route == AppRoute.Replay -> replayScrolled
                             albumInfoDraft != null -> albumInfoListScrolled
-                            trackInfoOpen -> trackInfoListScrolled
                             route != null -> true
                             detail != null && detailActiveShelf != null -> true
                             detail != null -> detailScrolled
@@ -5393,7 +5334,7 @@ private fun BitChordApp(
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
                             // profile off its album pages too.
-                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo && route !is AppRoute.TrackInfo && route !is AppRoute.TrackEditor) TopBarAccountButton(
+                            if (!isReleaseDetail && route !is AppRoute.AlbumInfo && route !is AppRoute.TrackEditor) TopBarAccountButton(
                                 account = account,
                                 onClick = {
                                     if (signedIn) {
@@ -5411,7 +5352,7 @@ private fun BitChordApp(
                 // Drawn before the bars so their own glass reads on top of it.
                 if (!(route == null && detailActiveShelf == null &&
                         isDetailVisible && detail?.type == BrowseType.ALBUM) &&
-                    !albumInfoChrome && !trackEditOpen && !trackInfoOpen
+                    !albumInfoChrome && !trackEditOpen
                 ) {
                     BottomFadeScrim(
                         withMiniPlayer = player.song != null,
@@ -5674,6 +5615,25 @@ private fun BitChordApp(
             0.dp
         }
         val playerRaised = showNowPlaying && playerSong != null
+        // #109: a "Sobre a música" é folha inferior sobre a página que está
+        // atrás (hoje o álbum; se um dia abrir de outra lista, sobre aquela
+        // tela). Hospedada aqui para ficar por cima de tudo, sem rota.
+        trackInfoSheetSong?.let { sheetSong ->
+            val sheetAlbum = detailStack.lastOrNull()?.takeIf { page ->
+                (page.songs as? UiState.Success)?.data?.any { it.videoId == sheetSong.videoId } == true
+            } ?: detail
+            val sheetCanEdit = sheetAlbum?.let { page ->
+                page.library?.saved == true || LocalGroups.typeOf(page.browseId) == BrowseType.ALBUM
+            } == true
+            TrackInfoSheet(
+                song = sheetSong,
+                album = sheetAlbum,
+                palette = detailPalette,
+                canEdit = sheetCanEdit,
+                onDismiss = { trackInfoSheetSong = null },
+                onEdit = { navigator.push(AppRoute.TrackEditor(sheetSong.videoId)) },
+            )
+        }
 
 
         // ---- The page's still, for a menu hung over it ----
@@ -6083,11 +6043,12 @@ private fun BitChordApp(
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
                 // A mesma linha, agora abrindo a página em vez do cartão.
+                // A mesma linha, agora abrindo a folha "Sobre a música".
                 onOpenSongInfo = if (albumTrackMenu) {
                     {
                         songActions = null
                         scope.launch { SongInfoRepository.prefetch(song) }
-                        navigator.push(AppRoute.TrackInfo(song.videoId))
+                        trackInfoSheetSong = song
                     }
                 } else {
                     null
@@ -7869,11 +7830,10 @@ private const val ROUTE_BEHIND_FRACTION = 0.30f
 /** O escurecimento leve da página de baixo (preto a 12%). */
 private const val ROUTE_BEHIND_DIM = 0.12f
 
-/** Só as três rotas abertas de dentro da página de álbum. */
+/** As duas rotas abertas de dentro da página de álbum. */
 private fun AppDestination.isAlbumStackPage(): Boolean {
     val route = (this as? AppDestination.Route)?.entry?.route ?: return false
     return route is AppRoute.AlbumInfo ||
-        route is AppRoute.TrackInfo ||
         route is AppRoute.TrackEditor
 }
 

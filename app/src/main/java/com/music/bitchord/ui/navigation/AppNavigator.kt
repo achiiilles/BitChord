@@ -31,10 +31,7 @@ sealed interface AppRoute {
     /** A página espelhada da página de álbum: os dados editáveis, para editar no lugar. */
     data class AlbumInfo(val browseId: String) : AppRoute
 
-    /** A página de informações de uma faixa, aberta pelo ⋮ de uma linha do álbum. */
-    data class TrackInfo(val videoId: String) : AppRoute
-
-    /** O editor da faixa, aberto pelo lápis da página de informações dela. */
+    /** O editor da faixa, aberto pelo lápis da folha "Sobre a música". */
     data class TrackEditor(val videoId: String) : AppRoute
 
     /** Settings → Backup and Restore → Google Drive backup. */
