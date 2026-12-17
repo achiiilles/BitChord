@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
@@ -193,6 +195,12 @@ fun <T : Any> HeldContextMenu(
     // tem de estar FORA dela. Ali quem segura a origem fora do desenho é o menu
     // estar aberto, porque o progresso ainda está em 0 (ver heldCoverage).
     val hidesForCapture = captured != null && !reduceDynamicBlur
+    // A capa da página de álbum espera a foto: a origem continua no desenho
+    // durante a captura, e o card entra por cima dela no mesmo quadro em que
+    // ela sai, já opaco e no tamanho dela. Antes a origem saía primeiro e o
+    // card entrava transparente: alguns quadros sem uma nem outro - a
+    // piscada. Fora da capa (e com animação reduzida) fica como era.
+    val coverHandoff = coverOnly && hidesForCapture && !reduceMotion
     // A linha larga e baixa (a faixa da tracklist) sobe com placa justa. Fica
     // aqui, e não mais abaixo, porque a saída precisa saber se o item é linha.
     val isPillRow = with(LocalDensity.current) { heldItem.bounds.height < 76.dp.toPx() } &&
@@ -208,8 +216,9 @@ fun <T : Any> HeldContextMenu(
     // A vez passando da cópia para a origem: 1 é a cópia na tela com a origem
     // fora dela, 0 é o item já entregue à página. Separado do movimento de
     // propósito: a troca só pode acontecer com as duas no mesmo tamanho e no
-    // mesmo lugar, e o movimento é quem leva as duas até lá.
-    val handed = remember { Animatable(1f) }
+    // mesmo lugar, e o movimento é quem leva as duas até lá. Começa em 0
+    // porque a primeira abertura da capa só vira 1 depois da foto do fundo.
+    val handed = remember { Animatable(0f) }
 
     // A cor da legenda do card segue o fundo: o material que está na tela é o
     // alfa do fundo capturado; sem a foto (desfoque reduzido), é o progresso
@@ -237,7 +246,9 @@ fun <T : Any> HeldContextMenu(
 
     LaunchedEffect(open) {
         if (open) {
-            handed.snapTo(1f)
+            // Na capa que espera a foto, o handed só vira 1 quando a origem sai
+            // do desenho (logo abaixo); nas outras entradas ele já abre.
+            if (!coverHandoff) handed.snapTo(1f)
             if (captured != null) {
                 // Dois frames: o menu entra compondo tudo, e a captura
                 // precisa da janela já desenhada. Nesses dois frames nada
@@ -250,8 +261,10 @@ fun <T : Any> HeldContextMenu(
                 // fora é a cobertura em 1, não o progresso (que só sai de
                 // zero depois que a foto chega). Na saída ela volta INTEIRA,
                 // de uma vez, no quadro em que a cópia pousa
-                // (heldExitCoverage).
-                    if (hidesForCapture) {
+                // (heldExitCoverage). A capa é a exceção: ela fica no desenho
+                // até a foto chegar e sai junto com a entrada do card (ver
+                // coverHandoff).
+                    if (hidesForCapture && !coverHandoff) {
                         LongPressOrigin.cover(heldItem.bounds) {
                             if (isOpen.value) {
                                 1f
@@ -275,6 +288,21 @@ fun <T : Any> HeldContextMenu(
                 captureToken = captured.begin(localView, capture = !reduceDynamicBlur)
                 withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
                     snapshotFlow { captured.settled }.first { it }
+                }
+                if (coverHandoff) {
+                    // A foto está pronta: a origem sai do desenho agora, no
+                    // mesmo quadro em que o card aparece por cima dela, opaco
+                    // e do tamanho dela. A troca é entre dois desenhos iguais.
+                    LongPressOrigin.cover(heldItem.bounds) {
+                        if (isOpen.value) {
+                            1f
+                        } else if (albumExit) {
+                            heldExitCoverage(handed.value)
+                        } else {
+                            heldExitCoverage(landingCopyAlpha(progress.value))
+                        }
+                    }
+                    handed.snapTo(1f)
                 }
             }
             progress.animateTo(
@@ -767,16 +795,25 @@ fun <T : Any> HeldContextMenu(
                     scaleY = liftScale
                     alpha = p.coerceIn(0f, 1f)
                 } else if (open) {
-                    // A entrada não muda: o card da capa abre já na escala do
-                    // levantamento, como abria na placa de 177dp.
-                    val scale = if (coverOnly) HELD_COVER_GROWTH else lerp(1f, liftScale, p)
+                    // A capa da página de álbum entra do tamanho da origem e
+                    // cresce com o movimento, para a troca de quem aparece
+                    // ser entre dois desenhos iguais (ver coverHandoff). Todo
+                    // outro card abre já na escala do levantamento, como
+                    // abria na placa de 177dp.
+                    val scale = if (coverOnly && !coverHandoff) {
+                        HELD_COVER_GROWTH
+                    } else {
+                        lerp(1f, liftScale, p)
+                    }
                     scaleX = scale
                     scaleY = scale
                     translationX = lerp(fromDx, 0f, p)
                     translationY = lerp(fromDy, 0f, p)
                     // Quick, because it starts over the very item it copies:
-                    // only the plate and shadow arriving are new.
-                    alpha = (p * 3f).coerceIn(0f, 1f)
+                    // only the plate and shadow arriving are new. Na capa que
+                    // espera a foto, é o handed que abre o card: ele só vira
+                    // 1 depois que a origem sai do desenho.
+                    alpha = if (coverHandoff) handed.value else (p * 3f).coerceIn(0f, 1f)
                 } else if (albumExit) {
                     // Saída da página de álbum, o card da capa e a faixa da
                     // tracklist no mesmo ramo: um objeto só. A escala e a
@@ -951,9 +988,19 @@ internal fun AlbumCardCoverPreview(
     pageInk: Color = tone.ink,
     pageSubtitle: Color = tone.ink.copy(alpha = tone.subtitleAlpha),
 ) {
+    val context = LocalContext.current
+    // Sem crossfade: a capa já está no cache de memória, desenhada pela
+    // fileira, e o fade de 200 ms do loader aparecia como uma piscada entre
+    // o card vazio e a foto. Cortando, ela entra no primeiro quadro.
+    val art = remember(target.thumbnailUrl) {
+        ImageRequest.Builder(context)
+            .data(target.thumbnailUrl.artworkAt(CARD_ART_PX))
+            .crossfade(false)
+            .build()
+    }
     Column(horizontalAlignment = Alignment.Start) {
         AsyncImage(
-            model = target.thumbnailUrl.artworkAt(CARD_ART_PX),
+            model = art,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
