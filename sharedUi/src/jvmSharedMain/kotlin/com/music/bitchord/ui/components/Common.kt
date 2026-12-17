@@ -858,48 +858,62 @@ private fun SongRowContent(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
                 ) {
-                    if (searchPlayingStyle && isCurrent && isPlaying) {
-                        // A cor do título da linha: na página de álbum é
-                        // palette.onBackground - preto no tema claro, branco
-                        // no escuro.
-                        SearchPlayingBars(
-                            Modifier.align(Alignment.Center),
-                            showBackground = false,
-                            barColor = titleColor,
-                        )
-                    } else if (isCurrent) {
+                    // O número e o indicador de tocando se cruzam em vez de
+                    // trocar de um quadro para o outro: ao sair do destaque a
+                    // linha parecia travar antes de o número encaixar de volta.
+                    val playingFade by animateFloatAsState(
+                        targetValue = if (isCurrent) 1f else 0f,
+                        label = "track number playing",
+                    )
+                    if (trackLiked) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(Res.string.now_playing),
-                            tint = activeTint,
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = subtitleColor,
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(22.dp),
+                                .align(Alignment.CenterStart)
+                                .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
+                                .size(12.dp)
+                                .alpha(1f - playingFade),
                         )
-                    } else {
-                        if (trackLiked) {
+                    }
+                    // Centrado na coluna, como na referência: um e dois
+                    // dígitos dividem o mesmo centro, então a coluna de
+                    // números lê como uma coluna só. A largura da coluna
+                    // não muda, e o título não se move daqui.
+                    Text(
+                        text = "$trackNumber",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = trackNumberFontWeight,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .alpha(1f - playingFade),
+                    )
+                    if (isCurrent || playingFade > 0f) {
+                        if (searchPlayingStyle && isPlaying) {
+                            // A cor do título da linha: na página de álbum é
+                            // palette.onBackground - preto no tema claro, branco
+                            // no escuro.
+                            SearchPlayingBars(
+                                Modifier
+                                    .align(Alignment.Center)
+                                    .alpha(playingFade),
+                                showBackground = false,
+                                barColor = titleColor,
+                            )
+                        } else {
                             Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = subtitleColor,
+                                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(Res.string.now_playing),
+                                tint = activeTint,
                                 modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
-                                    .size(12.dp),
+                                    .align(Alignment.Center)
+                                    .size(22.dp)
+                                    .alpha(playingFade),
                             )
                         }
-                        // Centrado na coluna, como na referência: um e dois
-                        // dígitos dividem o mesmo centro, então a coluna de
-                        // números lê como uma coluna só. A largura da coluna
-                        // não muda, e o título não se move daqui.
-                        Text(
-                            text = "$trackNumber",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = trackNumberFontWeight,
-                            color = subtitleColor,
-                            maxLines = 1,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
                     }
                 }
             } else {

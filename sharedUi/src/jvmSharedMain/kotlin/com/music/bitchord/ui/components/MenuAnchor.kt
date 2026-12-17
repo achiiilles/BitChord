@@ -1,8 +1,11 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -13,6 +16,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import kotlin.math.roundToInt
 
 /**
  * Where the ⋮ or ⋯ that opened a menu sits, so the menu can hang off that
@@ -81,16 +85,28 @@ private class AnchorCoordinates {
 @Composable
 fun Modifier.leftOutOfHeldPicture(): Modifier {
     val position = remember { HeldPosition() }
+    // O ⋮ sai da foto enquanto o menu está aberto e volta quando ele fecha.
+    // O cruzamento da largura (e do alfa) faz o que estava ao lado dele — a
+    // minutagem — deslizar de volta para o lugar em vez de saltar.
+    val held = LongPressOrigin.capturing
+        ?.let { capturing -> position.center?.let(capturing::contains) } == true
+    val collapse by animateFloatAsState(
+        targetValue = if (held) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "held picture more button",
+    )
     return this
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            // Only read while a hold is being captured, and only the held
-            // row's own button is inside what it covers.
-            val capturing = LongPressOrigin.capturing
-            if (capturing != null && position.center?.let(capturing::contains) == true) {
-                layout(0, placeable.height) {}
-            } else {
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            val width = (placeable.width * (1f - collapse)).roundToInt().coerceAtLeast(0)
+            layout(width, placeable.height) {
+                if (width == placeable.width) {
+                    placeable.place(0, 0)
+                } else {
+                    placeable.placeWithLayer(0, 0) {
+                        alpha = 1f - collapse
+                    }
+                }
             }
         }
         // Kept from the last time it was placed: while collapsed it isn't.
