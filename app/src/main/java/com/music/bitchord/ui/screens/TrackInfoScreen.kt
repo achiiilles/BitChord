@@ -597,7 +597,7 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
 
 /** O cartão da seção: o fundo agrupado, com um fio entre as linhas. */
 @Composable
-private fun GroupCard(palette: ArtworkPalette, content: ColumnScope.() -> Unit) {
+private fun GroupCard(palette: ArtworkPalette, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
