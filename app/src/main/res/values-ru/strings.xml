@@ -1757,6 +1757,8 @@
     <string name="local_file_replace">Выбрать файл снова</string>
     <string name="local_file_remove">Удалить из альбома</string>
     <string name="local_file_missing_skip">Файл не найден, играет следующий</string>
+    <string name="hide_in_this_album">Скрыть в этом альбоме</string>
+    <string name="show_in_this_album">Показать в этом альбоме</string>
     <string name="tags_write">Записать теги в файл</string>
     <string name="tags_written">Теги записаны в %1$s: %2$s</string>
     <string name="tags_write_folder">Выберите папку с вашей музыкой</string>

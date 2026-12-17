@@ -1765,6 +1765,8 @@
     <string name="local_file_replace">Wybierz plik ponownie</string>
     <string name="local_file_remove">Usuń z albumu</string>
     <string name="local_file_missing_skip">Nie znaleziono pliku, odtwarzanie następnego</string>
+    <string name="hide_in_this_album">Ukryj w tym albumie</string>
+    <string name="show_in_this_album">Pokaż w tym albumie</string>
     <string name="tags_write">Zapisz tagi w pliku</string>
     <string name="tags_written">Zapisano tagi w %1$s: %2$s</string>
     <string name="tags_write_folder">Wybierz folder, w którym są twoje utwory</string>

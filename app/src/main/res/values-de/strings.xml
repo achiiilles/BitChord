@@ -1713,6 +1713,8 @@
     <string name="local_file_replace">Datei erneut wählen</string>
     <string name="local_file_remove">Aus dem Album entfernen</string>
     <string name="local_file_missing_skip">Datei nicht gefunden, das nächste wird abgespielt</string>
+    <string name="hide_in_this_album">In diesem Album ausblenden</string>
+    <string name="show_in_this_album">In diesem Album anzeigen</string>
     <string name="tags_write">Tags in die Datei schreiben</string>
     <string name="tags_written">Tags in %1$s geschrieben: %2$s</string>
     <string name="tags_write_folder">Ordner wählen, in dem deine Musik liegt</string>

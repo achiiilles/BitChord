@@ -1713,6 +1713,8 @@
     <string name="local_file_replace">फ़ाइल फिर से चुनें</string>
     <string name="local_file_remove">एल्बम से हटाएँ</string>
     <string name="local_file_missing_skip">फ़ाइल नहीं मिली, अगला चला रहे हैं</string>
+    <string name="hide_in_this_album">इस एल्बम में छिपाएं</string>
+    <string name="show_in_this_album">इस एल्बम में दिखाएं</string>
     <string name="tags_write">फ़ाइल में टैग लिखें</string>
     <string name="tags_written">%1$s में टैग लिखे गए: %2$s</string>
     <string name="tags_write_folder">वह फ़ोल्डर चुनें जिसमें आपका संगीत है</string>

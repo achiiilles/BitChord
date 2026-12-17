@@ -1690,6 +1690,8 @@
     <string name="local_file_replace">Elegir archivo de nuevo</string>
     <string name="local_file_remove">Quitar del álbum</string>
     <string name="local_file_missing_skip">Archivo no encontrado, reproduciendo el siguiente</string>
+    <string name="hide_in_this_album">Ocultar en este álbum</string>
+    <string name="show_in_this_album">Mostrar en este álbum</string>
     <string name="tags_write">Escribir etiquetas en el archivo</string>
     <string name="tags_written">Etiquetas escritas en %1$s: %2$s</string>
     <string name="tags_write_folder">Elige la carpeta donde está tu música</string>

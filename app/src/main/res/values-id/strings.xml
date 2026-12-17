@@ -1684,6 +1684,8 @@
     <string name="local_file_replace">Pilih file lagi</string>
     <string name="local_file_remove">Hapus dari album</string>
     <string name="local_file_missing_skip">File tidak ditemukan, memutar yang berikutnya</string>
+    <string name="hide_in_this_album">Sembunyikan di album ini</string>
+    <string name="show_in_this_album">Tampilkan di album ini</string>
     <string name="tags_write">Tulis tag ke file</string>
     <string name="tags_written">Tag ditulis ke %1$s: %2$s</string>
     <string name="tags_write_folder">Pilih folder tempat musik Anda</string>

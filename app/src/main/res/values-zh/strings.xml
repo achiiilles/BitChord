@@ -1684,6 +1684,8 @@
     <string name="local_file_replace">重新选择文件</string>
     <string name="local_file_remove">从专辑中移除</string>
     <string name="local_file_missing_skip">未找到文件，正在播放下一首</string>
+    <string name="hide_in_this_album">在此专辑中隐藏</string>
+    <string name="show_in_this_album">在此专辑中显示</string>
     <string name="tags_write">将标签写入文件</string>
     <string name="tags_written">标签已写入 %1$s：%2$s</string>
     <string name="tags_write_folder">选择你音乐所在的文件夹</string>
