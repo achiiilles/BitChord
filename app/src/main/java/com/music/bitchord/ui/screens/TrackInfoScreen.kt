@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -60,6 +62,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.ExplicitBadge
+import com.music.bitchord.ui.components.miniPlayerTone
 import com.music.bitchord.ui.theme.ArtworkPalette
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -73,11 +76,12 @@ import java.util.Locale
  * artista e álbum, o cartão "Informações" (lançamento, duração, faixa) e os
  * créditos agrupados como no Apple Music: "Interpretação", "Composição e letra"
  * e "Produção e engenharia", cada pessoa com a bolinha das iniciais, o nome e os
- * papéis embaixo, fechando com a linha da fonte.
+ * papéis embaixo. O cartão de uma pessoa só é uma pílula com fio; os de várias,
+ * um retângulo mais arredondado, os dois no tom do mini player.
  *
  * Nada se repete: título, artista e álbum só no cabeçalho — não existe mais o
- * bloco "METADADOS"; "Explícito" é só o E ao lado do título; e a procedência fica
- * no rodapé, não nos créditos.
+ * bloco "METADADOS"; "Explícito" é só o E ao lado do título; e o YouTube Music
+ * não é citado no rodapé, que só fala do arquivo local e das edições.
  *
  * É uma página de leitura. O que responde ao toque são três campos que levam a
  * outro lugar: cada nome de artista (quando o YouTube deu o id) e o nome do
@@ -131,6 +135,13 @@ private val BOTTOM_SPACE = 24.dp
 
 /** O raio dos cartões agrupados. */
 private val GROUP_SHAPE = RoundedCornerShape(14.dp)
+
+/** O raio dos cartões de pessoas: mais arredondado que o do cartão de informações. */
+private val PEOPLE_SHAPE = RoundedCornerShape(20.dp)
+
+/** Uma pessoa só: o cartão vira pílula, com o fio em volta. */
+private val PERSON_PILL_SHAPE = RoundedCornerShape(percent = 50)
+private const val PERSON_PILL_EDGE_ALPHA = 0.12f
 
 /** A bolinha das iniciais e o respiro dela até o nome. */
 private val AVATAR_SIZE = 36.dp
@@ -325,7 +336,6 @@ fun TrackInfoScreen(
         track?.let { add(InfoLine(LABEL_TRACK, it)) }
     }
     val source = sourceLine(
-        youtube = info?.let { it.releaseDate != null || it.credits.isNotEmpty() } == true,
         file = song.localUri != null,
         edited = extras?.composer != null || albumEdit?.year != null,
     )
@@ -597,19 +607,25 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
 
 /** O cartão da seção: o fundo agrupado, com um fio entre as linhas. */
 @Composable
-private fun GroupCard(palette: ArtworkPalette, content: @Composable ColumnScope.() -> Unit) {
+private fun GroupCard(
+    shape: RoundedCornerShape = GROUP_SHAPE,
+    fill: Color,
+    edge: Color? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(GROUP_SHAPE)
-            .background(palette.elevated),
+            .clip(shape)
+            .background(fill)
+            .then(if (edge != null) Modifier.border(1.dp, edge, shape) else Modifier),
         content = content,
     )
 }
 
 @Composable
 private fun InfoCard(rows: List<InfoLine>, palette: ArtworkPalette) {
-    GroupCard(palette) {
+    GroupCard(fill = palette.elevated) {
         rows.forEachIndexed { index, row ->
             if (index > 0) {
                 HorizontalDivider(thickness = 1.dp, color = palette.divider)
@@ -648,7 +664,14 @@ private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
 
 @Composable
 private fun PeopleCard(people: List<CreditPerson>, palette: ArtworkPalette) {
-    GroupCard(palette) {
+    // Uma pessoa só: o cartão é uma pílula com fio, do tom do mini player. Várias:
+    // o retângulo arredondado com o fio entre as linhas.
+    val single = people.size == 1
+    GroupCard(
+        shape = if (single) PERSON_PILL_SHAPE else PEOPLE_SHAPE,
+        fill = miniPlayerTone(palette),
+        edge = if (single) palette.onBackground.copy(alpha = PERSON_PILL_EDGE_ALPHA) else null,
+    ) {
         people.forEachIndexed { index, person ->
             if (index > 0) {
                 HorizontalDivider(
@@ -821,22 +844,21 @@ private fun initials(name: String): String {
 }
 
 /**
- * De onde veio o que está na tela: o YouTube Music (lançamento e créditos), o
- * arquivo local (título, artista e duração de uma faixa do celular) e as edições
- * dele. A fonte só aparece quando há alguma.
+ * De onde veio o que está na tela: o arquivo local (título, artista e duração de
+ * uma faixa do celular) e as edições dele. O YouTube Music não é mais citado no
+ * rodapé; a fonte só aparece quando há arquivo ou edição.
  *
  * O selo e a gravadora que o editor guarda são outra coisa: um dado do disco, não
  * quem forneceu o texto desta página. Ver a nota no arquivo entregue.
  */
-private fun sourceLine(youtube: Boolean, file: Boolean, edited: Boolean): String? {
+private fun sourceLine(file: Boolean, edited: Boolean): String? {
     val parts = buildList {
-        if (youtube) add("YouTube Music")
         if (file) add("arquivo local")
         if (edited) add("suas edições")
     }
     return when {
         parts.isEmpty() -> null
-        parts.size == 1 && file && !youtube && !edited -> SOURCE_FILE_ONLY
+        parts.size == 1 && file && !edited -> SOURCE_FILE_ONLY
         else -> SOURCE_PREFIX + parts.joinToString(" e ")
     }
 }

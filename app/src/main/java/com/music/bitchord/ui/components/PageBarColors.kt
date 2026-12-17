@@ -215,6 +215,23 @@ fun rememberPageBarColors(
 }
 
 /**
+ * O tom que tinge a pílula do mini player, por tema: a mesma receita de
+ * [rememberPageBarColors] no fim da transição (presence 1) — a base do vidro
+ * mais 55% do tom da página. Serve para uma tela pintar um cartão com a cor do
+ * mini player sem abrir a página de álbum.
+ */
+@Composable
+internal fun miniPlayerTone(palette: ArtworkPalette): Color {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    return lerp(
+        if (dark) PAGE_BAR_BASE_DARK else PAGE_BAR_BASE_LIGHT,
+        if (dark) palette.elevated else palette.background,
+        if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT,
+    )
+}
+
+/**
  * A superfície que a barra e o mini player dividem: o recorte na pílula, o
  * material que cada uma já montava (vem em [behind]), a cor da página por cima
  * e o fio em volta.
