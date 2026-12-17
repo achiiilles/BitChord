@@ -1508,6 +1508,11 @@
     <string name="queue_undo_action">Desfazer</string>
     <string name="queue_cleared">Fila limpa</string>
     <string name="queue_selected_count">Selecionadas: %1$d</string>
+    <plurals name="album_selection_count">
+        <item quantity="one">%1$d selecionada</item>
+        <item quantity="other">%1$d selecionadas</item>
+    </plurals>
+    <string name="album_selection_exit">Sair da seleção</string>
     <string name="queue_playlist_added">%1$d de %2$d músicas adicionadas</string>
     <string name="queue_playlist_partial">%1$s (%2$d incompatíveis, %3$d já presentes, %4$d com falha)</string>
     <!-- Google Drive backup (DriveBackupScreen) -->

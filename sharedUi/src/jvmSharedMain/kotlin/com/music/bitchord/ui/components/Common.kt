@@ -23,6 +23,7 @@ import com.music.bitchord.ui.player.cyclingMeshPalette
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.chromeWhite
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.compositionLocalOf
@@ -426,6 +427,18 @@ fun SongRow(
      * para mostrar a tracklist sem que ela seja uma lista de verdade.
      */
     inert: Boolean = false,
+    /**
+     * Só a tracklist da página de álbum: o toque longo na linha entra no modo
+     * de seleção, sem capturar a linha nem levantar o card do menu. Falso em
+     * todo o resto: o toque longo é o de hoje.
+     */
+    longPressSelects: Boolean = false,
+    /**
+     * Estado da linha no modo seleção (null fora dele): false desenha o círculo
+     * vazio no lugar do número; true desenha o check, o fundo leve e o
+     * indicador de tocando discreto ao lado do título.
+     */
+    selectionChecked: Boolean? = null,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -465,6 +478,8 @@ fun SongRow(
             onArtistClick = onArtistClick,
             trailing = trailing,
             inert = inert,
+            longPressSelects = longPressSelects,
+            selectionChecked = selectionChecked,
         )
     }
 }
@@ -766,6 +781,8 @@ private fun SongRowContent(
      */
     preview: Boolean = false,
     inert: Boolean = false,
+    longPressSelects: Boolean = false,
+    selectionChecked: Boolean? = null,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent && !searchPlayingStyle) activeTint
@@ -773,7 +790,11 @@ private fun SongRowContent(
         label = "song row title",
     )
     val activeBackground by animateColorAsState(
-        targetValue = if ((isCurrent && !searchPlayingStyle) || selected) activeTint.copy(alpha = 0.14f) else Color.Transparent,
+        targetValue = when {
+            selectionChecked == true -> activeTint.copy(alpha = 0.10f)
+            (isCurrent && !searchPlayingStyle) || selected -> activeTint.copy(alpha = 0.14f)
+            else -> Color.Transparent
+        },
         label = "song row background",
     )
     // A Spotify track still being matched to a YouTube Music song, or one that
@@ -828,6 +849,16 @@ private fun SongRowContent(
             .then(
                 if (preview || inert) {
                     Modifier
+                } else if (selectionChecked != null) {
+                    // Modo seleção: o toque alterna; sem captura e sem toque longo.
+                    Modifier.clickable(onClick = onClick)
+                } else if (longPressSelects) {
+                    // Tracklist do álbum: toque longo entra em seleção, sem
+                    // registrar HeldItem nem capturar a linha (nada levanta).
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongPress,
+                    )
                 } else {
                     Modifier
                         .longPressMenuClickable(
@@ -858,61 +889,88 @@ private fun SongRowContent(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
                 ) {
-                    // O número e o indicador de tocando se cruzam em vez de
-                    // trocar de um quadro para o outro: ao sair do destaque a
-                    // linha parecia travar antes de o número encaixar de volta.
-                    val playingFade by animateFloatAsState(
-                        targetValue = if (isCurrent) 1f else 0f,
-                        label = "track number playing",
-                    )
-                    if (trackLiked) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = subtitleColor,
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
-                                .size(12.dp)
-                                .alpha(1f - playingFade),
-                        )
-                    }
-                    // Centrado na coluna, como na referência: um e dois
-                    // dígitos dividem o mesmo centro, então a coluna de
-                    // números lê como uma coluna só. A largura da coluna
-                    // não muda, e o título não se move daqui.
-                    Text(
-                        text = "$trackNumber",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = trackNumberFontWeight,
-                        color = subtitleColor,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .alpha(1f - playingFade),
-                    )
-                    if (isCurrent || playingFade > 0f) {
-                        if (searchPlayingStyle && isPlaying) {
-                            // A cor do título da linha: na página de álbum é
-                            // palette.onBackground - preto no tema claro, branco
-                            // no escuro.
-                            SearchPlayingBars(
-                                Modifier
-                                    .align(Alignment.Center)
-                                    .alpha(playingFade),
-                                showBackground = false,
-                                barColor = titleColor,
-                            )
-                        } else {
+                    if (selectionChecked != null) {
+                        // Modo seleção: o círculo de check ocupa a coluna do
+                        // número; estrela, número e barrinhas saem, e o título
+                        // não se move.
+                        if (selectionChecked) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(Res.string.now_playing),
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = stringResource(Res.string.selected),
                                 tint = activeTint,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(22.dp)
-                                    .alpha(playingFade),
+                                    .size(ALBUM_TRACK_NUMBER_WIDTH),
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(ALBUM_TRACK_NUMBER_WIDTH)
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = subtitleColor.copy(alpha = 0.55f),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                    } else {
+                        // O número e o indicador de tocando se cruzam em vez de
+                        // trocar de um quadro para o outro: ao sair do destaque a
+                        // linha parecia travar antes de o número encaixar de volta.
+                        val playingFade by animateFloatAsState(
+                            targetValue = if (isCurrent) 1f else 0f,
+                            label = "track number playing",
+                        )
+                        if (trackLiked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = subtitleColor,
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
+                                    .size(12.dp)
+                                    .alpha(1f - playingFade),
+                            )
+                        }
+                        // Centrado na coluna, como na referência: um e dois
+                        // dígitos dividem o mesmo centro, então a coluna de
+                        // números lê como uma coluna só. A largura da coluna
+                        // não muda, e o título não se move daqui.
+                        Text(
+                            text = "$trackNumber",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = trackNumberFontWeight,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .alpha(1f - playingFade),
+                        )
+                        if (isCurrent || playingFade > 0f) {
+                            if (searchPlayingStyle && isPlaying) {
+                                // A cor do título da linha: na página de álbum é
+                                // palette.onBackground - preto no tema claro, branco
+                                // no escuro.
+                                SearchPlayingBars(
+                                    Modifier
+                                        .align(Alignment.Center)
+                                        .alpha(playingFade),
+                                    showBackground = false,
+                                    barColor = titleColor,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(Res.string.now_playing),
+                                    tint = activeTint,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .size(22.dp)
+                                        .alpha(playingFade),
+                                )
+                            }
                         }
                     }
                 }
@@ -1118,6 +1176,17 @@ private fun SongRowContent(
                     }
                 }
             }
+        }
+        if (selectionChecked != null && isCurrent) {
+            // Na seleção o indicador de tocando sai da coluna do check e vira
+            // esta marca discreta ao lado do título, na cor secundária.
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(Res.string.now_playing),
+                tint = subtitleColor,
+                modifier = Modifier.size(14.dp),
+            )
         }
         if (downloadedTint != null && !showDownloadedMarkAfterTitle) {
             DownloadedBadge(

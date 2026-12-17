@@ -495,6 +495,11 @@ fun DetailScreen(
      * filtro da busca) e a posição da faixa nela. Null em quem não a usa.
      */
     onSongPlayReady: ((() -> Unit) -> Unit)? = null,
+    /**
+     * Seleção múltipla da tracklist (toque longo) na página de álbum. Null em
+     * todas as outras páginas e em quem não usa: a tracklist fica como hoje.
+     */
+    albumSelection: AlbumTrackSelection? = null,
     onSongSwipe: (Song) -> Unit,
     onShuffle: (List<Song>) -> Unit,
     /** The Play button: the songs from the top, in order. */
@@ -729,6 +734,10 @@ fun DetailScreen(
         emptyList()
     }
     BackHandler(enabled = folderState?.selecting == true) { folderState?.clear() }
+    // Registrado depois dos de busca e pasta: o voltar do sistema sai da
+    // seleção antes de sair da página.
+    val albumSelectionHaptics = rememberHaptics()
+    BackHandler(enabled = albumSelection?.active == true) { albumSelection?.clear() }
 
     // What marks a row as already downloaded, tinted from the sleeve like the
     // rest of the page. Null on any page that is itself a reading of this
@@ -1096,6 +1105,7 @@ fun DetailScreen(
                     // numbers those rows instead, and so does this.
                     val numbered = page.type == BrowseType.ALBUM
                     val isCurrentRow = playingRowMatcher(matches.map { it.value }, currentSong)
+                    val selectionEnabled = numbered && albumSelection != null
                     if (matches.isEmpty() && state.data.isNotEmpty()) {
                         item(key = "no-matches") {
                             MessageState(stringResource(R.string.nothing_matches, query))
@@ -1117,6 +1127,7 @@ fun DetailScreen(
                         } else {
                             isCurrent
                         }
+                        val inSelection = selectionEnabled && albumSelection?.active == true
                         AlbumTrackRow(
                             song = song,
                             numbered = numbered,
@@ -1130,19 +1141,48 @@ fun DetailScreen(
                             isPlaying = current && isPlaying,
                             localRow = localRow != null,
                             missing = missing,
-                            onArtistClick = onArtistClick,
+                            onArtistClick = if (inSelection) null else onArtistClick,
                             onClick = {
-                                onSongClick(queue, position)
-                            },
-                            onLongPress = {
-                                // Só a tracklist de álbum entrega a ação de tocar:
-                                // o card levantado toca a faixa pelo caminho da linha.
-                                if (numbered) {
-                                    onSongPlayReady?.invoke { onSongClick(queue, position) }
+                                if (inSelection) {
+                                    albumSelection?.toggle(song.videoId)
+                                } else {
+                                    onSongClick(queue, position)
                                 }
-                                onSongLongPress(song)
                             },
-                            onSwipe = { onSongSwipe(song) },
+                            onLongPress = if (selectionEnabled) {
+                                {
+                                    // Toque longo na tracklist do álbum entra em
+                                    // seleção, sem levantar a linha nem abrir o
+                                    // menu; o ⋮ é a única porta do menu.
+                                    albumSelection?.start(song.videoId)
+                                    albumSelectionHaptics.play(Haptic.Select)
+                                }
+                            } else {
+                                {
+                                    // Só a tracklist de álbum entrega a ação de tocar:
+                                    // o card levantado toca a faixa pelo caminho da linha.
+                                    if (numbered) {
+                                        onSongPlayReady?.invoke { onSongClick(queue, position) }
+                                    }
+                                    onSongLongPress(song)
+                                }
+                            },
+                            onMore = if (selectionEnabled) {
+                                { onSongLongPress(song) }
+                            } else {
+                                null
+                            },
+                            onSwipe = if (inSelection) {
+                                null
+                            } else {
+                                { onSongSwipe(song) }
+                            },
+                            longPressSelects = selectionEnabled,
+                            selectionChecked = if (inSelection) {
+                                albumSelection?.isSelected(song.videoId) == true
+                            } else {
+                                null
+                            },
                         )
                         if (position < matches.lastIndex) {
                             AlbumRowDivider(palette, numbered)
@@ -4837,6 +4877,9 @@ internal fun AlbumTrackRow(
     onSwipe: (() -> Unit)? = null,
     inert: Boolean = false,
     modifier: Modifier = Modifier,
+    longPressSelects: Boolean = false,
+    selectionChecked: Boolean? = null,
+    onMore: (() -> Unit)? = null,
 ) {
     // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
     // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
@@ -4866,6 +4909,9 @@ internal fun AlbumTrackRow(
         onArtistClick = onArtistClick.takeIf { numbered },
         onClick = onClick,
         onLongPress = onLongPress,
+        longPressSelects = longPressSelects,
+        selectionChecked = selectionChecked,
+        onMore = onMore,
         onSwipeToQueue = onSwipe,
         queueSwipeGrows = numbered,
         queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
