@@ -1,9 +1,9 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -214,6 +215,9 @@ private const val ROLE_SEPARATOR = " • "
 private val APP_CURVE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 private const val FADE_MS = 200
 private const val CONTENT_MS = 220
+
+/** A saída da lista antiga na troca de fonte, antes da entrada da nova. */
+private const val SWAP_OUT_MS = 120
 
 // OS RÓTULOS --------------------------------------------------------------------
 
@@ -775,12 +779,19 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
 }
 
 /**
- * As seções de crédito com a cascata do #121. [sourceKey] muda quando os
- * créditos do MusicBrainz chegam e substituem os do YouTube: o bloco inteiro
- * troca em fade cruzado de 200 ms na curva do app, e as seções novas entram na
- * cascata (35 ms entre uma e outra, teto de 140 ms); a altura acompanha pelo
- * animateContentSize da coluna de cima. Com "Reduzir animação" ligado, troca
- * direto, sem animação.
+ * As seções de crédito, uma embaixo da outra, com a cascata do #121 e a troca
+ * do #122. [sourceKey] muda quando os créditos do MusicBrainz chegam e
+ * substituem os do YouTube.
+ *
+ * #127: as seções vão dentro de uma Column (no #122 eram filhas diretas do
+ * Box do Crossfade e ficavam todas empilhadas no mesmo canto). E a troca é
+ * sequencial, não em fade cruzado: a lista antiga sai sozinha em 120 ms na
+ * curva do app, e só depois de sumir a nova é adotada e entra na cascata do
+ * #121 (35 ms entre uma seção e a seguinte, teto de 140 ms, fade mais 1/16 de
+ * subida em 200 ms na mesma curva). Em nenhum quadro há dois textos legíveis:
+ * quem sai termina antes de quem entra. A altura acompanha pelo
+ * animateContentSize da coluna de cima (220 ms, mesma curva). Com "Reduzir
+ * animação" ligado, tudo aparece direto, sem animação.
  */
 @Composable
 private fun CreditSections(
@@ -790,17 +801,25 @@ private fun CreditSections(
     palette: ArtworkPalette,
 ) {
     if (reduceMotion) {
-        sections.forEachIndexed { index, section ->
-            CreditSectionBlock(section, index, palette)
+        Column {
+            sections.forEachIndexed { index, section ->
+                CreditSectionBlock(section, index, palette)
+            }
         }
         return
     }
-    Crossfade(
-        targetState = sourceKey to sections,
-        animationSpec = tween(FADE_MS, easing = APP_CURVE),
-    ) { pair ->
-        val shown = pair.second
-        shown.forEachIndexed { index, section ->
+    val target = sourceKey to sections
+    var shown by remember { mutableStateOf(target) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(target) {
+        if (target != shown) {
+            fade.animateTo(0f, tween(SWAP_OUT_MS, easing = APP_CURVE))
+            shown = target
+            fade.snapTo(1f)
+        }
+    }
+    Column(Modifier.graphicsLayer { alpha = fade.value }) {
+        shown.second.forEachIndexed { index, section ->
             val enter = remember(shown, section.title) {
                 MutableTransitionState(false).apply { targetState = true }
             }
