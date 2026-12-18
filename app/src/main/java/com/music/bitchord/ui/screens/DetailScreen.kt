@@ -1816,7 +1816,7 @@ Column {
                     style = if (albumScale) {
                         albumMetaLineStyle().copy(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     } else {
                         null
