@@ -47,12 +47,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,6 +128,22 @@ private const val SHEET_EDGE_ALPHA_LIGHT = 0.10f
 
 /** O canto da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
 private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+// O FECHAR POR ARRASTO ---------------------------------------------------------
+//
+// A folha não fecha mais por qualquer inércia: com o conteúdo no topo, o dedo
+// precisa andar uma zona morta antes de a folha começar a descer, e só um puxão
+// firme (arrasto longo ou velocidade alta) derruba a folha. O puxador e o
+// cabeçalho continuam arrastando a folha pelo gesto normal do M3.
+
+/** Quanto o dedo anda no topo antes de a folha começar a descer. */
+private val SHEET_PULL_DEAD_ZONE = 80.dp
+
+/** Fração do arrasto que a folha acompanha dentro da zona morta (resistência). */
+private const val SHEET_PULL_DEAD_FEEDBACK = 0.15f
+
+/** Velocidade (dp/s) de um puxão decidido; abaixo dela a inércia não fecha. */
+private val SHEET_DISMISS_FLING = 900.dp
 
 // O CABEÇALHO -------------------------------------------------------------------
 //
@@ -403,6 +425,75 @@ fun TrackInfoSheet(
     // referência. A barra de status fica por fora da folha.
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    // O conteúdo rola por baixo do cabeçalho fixo. O gate fica entre a lista e
+    // a folha do M3: vê o arrasto que sobra da lista antes de o sheetState ver.
+    // No topo, consome a zona morta (deixando passar só uma fração, para a folha
+    // responder de leve) e só depois entrega o arrasto à folha; na soltura,
+    // engole a velocidade leve que antes fechava a folha por qualquer toque.
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val pullDeadZone = with(density) { SHEET_PULL_DEAD_ZONE.toPx() }
+    val dismissFling = with(density) { SHEET_DISMISS_FLING.toPx() }
+    val sheetPullGate = remember(scrollState, pullDeadZone, dismissFling) {
+        object : NestedScrollConnection {
+            var travel = 0f
+            var engaged = false
+
+            override fun onPreScroll(
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    travel = 0f
+                    engaged = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val dy = available.y
+                if (dy <= 0f || scrollState.value != 0) return Offset.Zero
+                val before = travel
+                val after = before + dy
+                travel = after
+                val forwarded = when {
+                    before >= pullDeadZone -> dy
+                    after <= pullDeadZone -> dy * SHEET_PULL_DEAD_FEEDBACK
+                    else -> {
+                        val inDead = pullDeadZone - before
+                        inDead * SHEET_PULL_DEAD_FEEDBACK + (dy - inDead)
+                    }
+                }
+                if (after >= pullDeadZone) engaged = true
+                val consumedY = (dy - forwarded).coerceAtLeast(0f)
+                return Offset(0f, consumedY)
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity {
+                val wasEngaged = engaged
+                travel = 0f
+                engaged = false
+                // Velocidade para baixo só passa para a folha se o dedo já tinha
+                // vencido a zona morta e se foi um puxão de verdade (bem acima do
+                // limite de 125dp/s do M3). O resto é engolido: a folha só volta
+                // ao lugar pela posição, sem fechar por inércia leve.
+                return if (available.y > 0f && (!wasEngaged || available.y < dismissFling)) {
+                    available
+                } else {
+                    Velocity.Zero
+                }
+            }
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = {
             scope.launch {
@@ -511,28 +602,38 @@ fun TrackInfoSheet(
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
-                    Column(
+                    // O gate fica acima da lista e abaixo da folha do M3: vê o
+                    // arrasto que sobra da rolagem antes de o sheetState ver.
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .nestedScroll(sheetPullGate),
                     ) {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
-                                .padding(horizontal = CONTENT_GUTTER),
+                                .fillMaxSize()
+                                // Sem o overscroll da raiz nesta folha: no topo,
+                                // o arrasto para baixo desce a folha, não o texto.
+                                .verticalScroll(scrollState, overscrollEffect = null),
                         ) {
-                            sections.forEachIndexed { index, section ->
-                                Spacer(
-                                    Modifier.height(
-                                        if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
-                                    ),
-                                )
-                                GroupTitle(section.title, palette)
-                                Spacer(Modifier.height(HEADER_TO_GROUP))
-                                CreditSectionList(section.people, palette)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
+                                    .padding(horizontal = CONTENT_GUTTER),
+                            ) {
+                                sections.forEachIndexed { index, section ->
+                                    Spacer(
+                                        Modifier.height(
+                                            if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
+                                        ),
+                                    )
+                                    GroupTitle(section.title, palette)
+                                    Spacer(Modifier.height(HEADER_TO_GROUP))
+                                    CreditSectionList(section.people, palette)
+                                }
+                                Spacer(Modifier.height(BOTTOM_SPACE))
                             }
-                            Spacer(Modifier.height(BOTTOM_SPACE))
                         }
                     }
                 }
