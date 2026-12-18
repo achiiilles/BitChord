@@ -251,6 +251,7 @@ import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
+import com.music.bitchord.ui.components.DOWNLOAD_STATE_ERROR
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_LOADING
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_PROGRESS
 import com.music.bitchord.ui.components.DownloadGlyph
@@ -556,6 +557,17 @@ fun DetailScreen(
     albumDownloadProgress: Float? = null,
     /** True only when every track in the complete album listing is present on disk. */
     albumDownloaded: Boolean = false,
+    /**
+     * A fila do álbum terminou com ao menos uma faixa que falhou, e nada mais
+     * está baixando. Só o botão do cabeçalho e o selo das linhas usam.
+     */
+    albumDownloadFailed: Boolean = false,
+    /** Ids das faixas deste álbum que falharam (o selo de erro na linha). */
+    albumFailedTrackIds: Set<String> = emptySet(),
+    /** Toque no botão com erro: re-tenta só as faixas que falharam. */
+    onRetryAlbumDownload: (() -> Unit)? = null,
+    /** Toque no selo de erro da linha: re-tenta só aquela faixa. */
+    onRetryTrackDownload: ((Song) -> Unit)? = null,
     /**
      * Apaga o que este álbum foi baixado como, quando ele está no aparelho
      * inteiro. É o que o botão cheio do cabeçalho chama. Null esconde a ação.
@@ -953,7 +965,9 @@ fun DetailScreen(
                         albumDownloadInProgress = albumDownloadInProgress,
                         albumDownloadProgress = albumDownloadProgress,
                         albumDownloaded = albumDownloaded,
+                        albumDownloadFailed = albumDownloadFailed,
                         onRemoveAlbumDownload = onRemoveAlbumDownload,
+                        onRetryAlbumDownload = onRetryAlbumDownload,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -1152,6 +1166,15 @@ fun DetailScreen(
                             palette = palette,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
+                            downloadFailed = numbered && song.videoId in albumFailedTrackIds,
+                            downloadFailedIcon = SfIcons.ErrorOutline,
+                            onRetryDownload = onRetryTrackDownload?.let { retry ->
+                                if (numbered && song.videoId in albumFailedTrackIds) {
+                                    { retry(song) }
+                                } else {
+                                    null
+                                }
+                            },
                             liked = likeOverrides[song.videoId] == LikeStatus.LIKE,
                             isCurrent = current,
                             isPlaying = current && isPlaying,
@@ -1765,7 +1788,9 @@ private fun ReleaseHeader(
     albumDownloadInProgress: Boolean,
     albumDownloadProgress: Float?,
     albumDownloaded: Boolean,
+    albumDownloadFailed: Boolean = false,
     onRemoveAlbumDownload: (() -> Unit)? = null,
+    onRetryAlbumDownload: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
@@ -2034,6 +2059,7 @@ private fun ReleaseHeader(
                             DOWNLOAD_STATE_LOADING
                         albumDownloadInProgress -> DOWNLOAD_STATE_PROGRESS
                         albumDownloaded -> DOWNLOAD_STATE_DOWNLOADED
+                        albumDownloadFailed -> DOWNLOAD_STATE_ERROR
                         else -> DOWNLOAD_STATE_DOWNLOAD
                     },
                     downloadProgress = albumDownloadProgress,
@@ -2041,6 +2067,7 @@ private fun ReleaseHeader(
                     isPlaying = isPlaying,
                     onToggleLibrary = onToggleLibrary,
                     onDownload = onDownloadAlbum,
+                    onRetryDownload = onRetryAlbumDownload,
                     onCancelDownload = onCancelAlbumDownload,
                     onRemoveDownload = onRemoveAlbumDownload,
                     onShuffle = onShuffle,
@@ -4749,6 +4776,8 @@ internal fun AlbumActionRow(
     inert: Boolean = false,
     onToggleLibrary: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
+    /** Toque no botão quando ele está em erro: re-tenta só as que falharam. */
+    onRetryDownload: (() -> Unit)? = null,
     onCancelDownload: (() -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
@@ -4806,16 +4835,21 @@ internal fun AlbumActionRow(
             // Another album is another download: a trash armed on this one has
             // nothing to delete on the next.
             resetKey = resetKey,
-            onDownload = onDownload,
+            // Em erro o toque não baixa o álbum inteiro: re-tenta só as faixas
+            // que falharam (o callback que o MainActivity passa como
+            // onRetryAlbumDownload).
+            onDownload = if (downloadState == DOWNLOAD_STATE_ERROR) onRetryDownload else onDownload,
             onCancel = onCancelDownload,
             onRemove = onRemoveDownload,
         )
         AnimatedVisibility(
             // The downloaded state is part of what makes the button exist: an
             // album off the library whose files are on disk has to be able to
-            // take them off, and until now its button simply vanished.
+            // take them off, and until now its button simply vanished. O erro
+            // também: é ele que oferece o re-tentar.
             visible = savedToLibrary ||
                 downloadState == DOWNLOAD_STATE_PROGRESS ||
+                downloadState == DOWNLOAD_STATE_ERROR ||
                 downloadAction.state == DOWNLOAD_STATE_DOWNLOADED,
             enter = expandHorizontally(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
@@ -5029,6 +5063,9 @@ internal fun AlbumTrackRow(
     longPressSelects: Boolean = false,
     selectionChecked: Boolean? = null,
     onMore: (() -> Unit)? = null,
+    downloadFailed: Boolean = false,
+    downloadFailedIcon: ImageVector? = null,
+    onRetryDownload: (() -> Unit)? = null,
 ) {
     // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
     // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
@@ -5071,6 +5108,9 @@ internal fun AlbumTrackRow(
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,
         titleMarkIcon = if (localRow) SfIcons.Phone else null,
+        downloadFailed = downloadFailed,
+        downloadFailedIcon = downloadFailedIcon,
+        onRetryDownload = onRetryDownload,
         trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
         isCurrent = isCurrent && !hidden,
         isPlaying = isPlaying && !hidden,

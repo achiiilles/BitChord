@@ -14,6 +14,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -178,6 +182,9 @@ private const val ALBUM_SELECTION_FADE_MS = 200
 private val ALBUM_SELECTION_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 private const val ALBUM_SELECTION_SPRING_DAMPING = 0.85f
 private const val ALBUM_SELECTION_SPRING_STIFFNESS = 380f
+
+/** Curva das trocas do app: o fade curto do selo de baixada/erro. */
+private val DOWNLOAD_MARK_FADE_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /**
  * A coluna da minutagem na tracklist de álbum: largura mínima fixa, medida
@@ -387,6 +394,16 @@ fun SongRow(
     /** O selo depois do título, quando o de baixada não se aplica (linha do celular). */
     titleMarkIcon: ImageVector? = null,
     /**
+     * O download desta faixa falhou: o selo depois do título vira o glifo de
+     * erro no mesmo tamanho e lugar. Só a tracklist do álbum passa isto; falso
+     * em todo o resto.
+     */
+    downloadFailed: Boolean = false,
+    /** O desenho do erro (o app passa SfIcons.ErrorOutline); null não marca. */
+    downloadFailedIcon: ImageVector? = null,
+    /** Toque no selo de erro: tenta de novo só esta faixa. */
+    onRetryDownload: (() -> Unit)? = null,
+    /**
      * Ocupa o lugar da minutagem na tracklist de álbum, "Sem arquivo", para a
      * linha cujo arquivo sumiu. Null mantém a duração de hoje.
      */
@@ -483,6 +500,9 @@ fun SongRow(
             downloadedMarkIcon = downloadedMarkIcon,
             downloadedMarkSize = downloadedMarkSize,
             titleMarkIcon = titleMarkIcon,
+            downloadFailed = downloadFailed,
+            downloadFailedIcon = downloadFailedIcon,
+            onRetryDownload = onRetryDownload,
             trailingNote = trailingNote,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
@@ -785,6 +805,9 @@ private fun SongRowContent(
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     downloadedMarkSize: Dp? = null,
     titleMarkIcon: ImageVector? = null,
+    downloadFailed: Boolean = false,
+    downloadFailedIcon: ImageVector? = null,
+    onRetryDownload: (() -> Unit)? = null,
     trailingNote: String? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -1159,9 +1182,20 @@ private fun SongRowContent(
             val downloadedMark = showDownloadedMarkAfterTitle &&
                 downloadedTint != null &&
                 song.videoId in AppUi.host.downloadedIds()
-            val titleMark = if (downloadedMark) downloadedMarkIcon else titleMarkIcon
+            // A faixa que falhou troca o selo de baixada pelo mesmo desenho de
+            // erro, no mesmo tamanho e no mesmo lugar (só a tracklist do álbum
+            // passa downloadFailed; todo o resto fica com o de sempre).
+            val failedMark = showDownloadedMarkAfterTitle &&
+                downloadedTint != null &&
+                downloadFailed &&
+                downloadFailedIcon != null
+            val titleMark = when {
+                failedMark -> downloadFailedIcon
+                downloadedMark -> downloadedMarkIcon
+                else -> titleMarkIcon
+            }
 
-            if (downloadedMark || titleMark != null) {
+            if (downloadedMark || failedMark || titleMark != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1175,11 +1209,17 @@ private fun SongRowContent(
                         badgeAfterTitle = compactAlbumTracklist,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Spacer(Modifier.width(5.dp))
+                    // No erro o selo ganha uma caixa de 24dp para o toque, com
+                    // os mesmos 14dp de desenho centrados: os 5dp de vão
+                    // continuam iguais, então o glifo não sai do lugar.
+                    Spacer(Modifier.width(if (failedMark) 0.dp else 5.dp))
                     DownloadedTrackMark(
                         color = subtitleColor,
                         icon = titleMark ?: downloadedMarkIcon,
                         size = downloadedMarkSize ?: 14.dp,
+                        failed = failedMark,
+                        failedIcon = downloadFailedIcon,
+                        onRetry = if (failedMark) onRetryDownload else null,
                     )
                 }
             } else {
@@ -1636,13 +1676,46 @@ private fun DownloadedTrackMark(
     color: Color,
     icon: ImageVector = ArrowDownCircleFillVector,
     size: Dp = 14.dp,
+    failed: Boolean = false,
+    failedIcon: ImageVector? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
-    Icon(
-        imageVector = icon,
-        contentDescription = stringResource(Res.string.downloaded),
-        tint = color,
-        modifier = Modifier.size(size),
-    )
+    // O selo de baixada continua com a caixa do tamanho do desenho (14dp na
+    // linha do álbum). Só o de erro cresce para 24dp de alvo de toque, com o
+    // glifo de 14dp centrado — o mesmo tamanho do selo de baixada, sem escala.
+    Box(
+        modifier = Modifier
+            .size(if (failed) size + 10.dp else size)
+            .clip(CircleShape)
+            .then(
+                if (failed && onRetry != null) {
+                    Modifier.clickable(onClick = onRetry)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = failed,
+            transitionSpec = {
+                // Só troca de glifo, com um fade curto na curva do app: sem
+                // escala, sem mola, nada mudando de tamanho.
+                fadeIn(tween(160, easing = DOWNLOAD_MARK_FADE_EASING)) togetherWith
+                    fadeOut(tween(120, easing = DOWNLOAD_MARK_FADE_EASING))
+            },
+            label = "downloadedMark",
+        ) { isFailed ->
+            Icon(
+                imageVector = if (isFailed) (failedIcon ?: icon) else icon,
+                contentDescription = stringResource(
+                    if (isFailed) Res.string.retry else Res.string.downloaded,
+                ),
+                tint = color,
+                modifier = Modifier.size(size),
+            )
+        }
+    }
 }
 
 /**

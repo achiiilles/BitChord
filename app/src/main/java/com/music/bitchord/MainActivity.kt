@@ -3998,6 +3998,46 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 }
+                            // Faixas deste álbum cujo download falhou (a falha
+                            // mora em Downloads.active, como DownloadState.Failed).
+                            // Nada é guardado aqui: é leitura do estado real.
+                            val albumFailedTrackIds: Set<String> = if (
+                                page.type == BrowseType.ALBUM &&
+                                !page.browseId.startsWith("local:")
+                            ) {
+                                albumTrackIds.filterTo(HashSet()) { id ->
+                                    activeDownloads[id] is DownloadState.Failed
+                                }
+                            } else {
+                                emptySet()
+                            }
+                            // Alguma faixa deste álbum ainda animando? Inclui o
+                            // download de uma faixa só (pelo ⋮), que não está em
+                            // requestedAlbumIds; enquanto isso vale o progresso
+                            // normal e o erro não aparece.
+                            val albumAnyTrackActive = page.type == BrowseType.ALBUM &&
+                                albumTrackIds.any { id ->
+                                    when (activeDownloads[id]) {
+                                        DownloadState.Queued -> true
+                                        is DownloadState.Running -> true
+                                        else -> false
+                                    }
+                                }
+                            // Falhas da fila do álbum (ids pedidos pelo botão do
+                            // cabeçalho, em requestedDownloads[browseId]).
+                            val albumBatchFailed = requestedAlbumIds.filterTo(HashSet()) { id ->
+                                activeDownloads[id] is DownloadState.Failed
+                            }
+                            val albumDownloadFailed =
+                                albumBatchFailed.isNotEmpty() &&
+                                    !albumDownloadInProgress &&
+                                    !albumAnyTrackActive
+                            val albumFailedForRows: Set<String> =
+                                if (albumDownloadInProgress || albumAnyTrackActive) {
+                                    emptySet()
+                                } else {
+                                    albumFailedTrackIds
+                                }
                             // The visible list can be one render behind the page
                             // while fill-in is completing. For a local release
                             // handoff, cancel that fill and use the newest complete
@@ -4223,6 +4263,43 @@ private fun BitChordApp(
                                 albumDownloadInProgress = albumDownloadInProgress,
                                 albumDownloadProgress = albumDownloadProgress,
                                 albumDownloaded = albumDownloaded,
+                                albumDownloadFailed = albumDownloadFailed,
+                                albumFailedTrackIds = albumFailedForRows,
+                                onRetryAlbumDownload = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    {
+                                        // Só as faixas que falharam, no mesmo
+                                        // DownloadTarget do álbum: o startDownload
+                                        // filtra as já salvas e mantém o registro
+                                        // da coleção, então as baixadas não são
+                                        // mexidas.
+                                        val toRetry = albumSongs.filter { it.videoId in albumBatchFailed }
+                                        if (toRetry.isNotEmpty()) {
+                                            val target = DownloadTarget(
+                                                id = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                playlist = false,
+                                            )
+                                            startDownload(toRetry.map(withAlbum), target)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onRetryTrackDownload = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    // Só a faixa tocada, sem from: não mexe no
+                                    // registro do álbum nem nas outras faixas.
+                                    { song -> startDownload(listOf(withAlbum(song)), null) }
+                                } else {
+                                    null
+                                },
                                 // O botão cheio do cabeçalho, depois de perguntar e
                                 // receber sim: o mesmo delete que o menu ⋯ oferece.
                                 onRemoveAlbumDownload = if (
@@ -4981,15 +5058,17 @@ private fun BitChordApp(
                         } else {
                             Modifier
                         },
-                        extraActions = if (route != AppRoute.Downloads) {
+                        extraActions = if (
+                            route != AppRoute.Downloads &&
+                            !(route == null &&
+                                detailActiveShelf == null &&
+                                detail != null &&
+                                detail.type == BrowseType.ALBUM &&
+                                !detail.browseId.startsWith("local:"))
+                        ) {
                             {
                                 TopBarDownloadButton(
-                                    onClick = { navigator.push(AppRoute.Downloads) },
-                                    hideNonErrorStatus = route == null &&
-                                        detailActiveShelf == null &&
-                                        detail != null &&
-                                        detail.type == BrowseType.ALBUM &&
-                                        !detail.browseId.startsWith("local:"),
+                                    onClick = { navigator.push(AppRoute.Downloads) }
                                 )
                             }
                         } else {
@@ -5349,15 +5428,19 @@ private fun BitChordApp(
                             // there is a batch to report on — see
                             // [TopBarDownloadButton], which decides that for
                             // itself rather than being told. Not on the page it
-                            // opens, where it would only lead back to itself.
-                            if (route != AppRoute.Downloads) {
+                            // opens, where it would only lead back to itself,
+                            // and not on the album page: lá o erro e o progresso
+                            // moram no botão de baixar do cabeçalho.
+                            if (
+                                route != AppRoute.Downloads &&
+                                !(route == null &&
+                                    detailActiveShelf == null &&
+                                    detail != null &&
+                                    detail.type == BrowseType.ALBUM &&
+                                    !detail.browseId.startsWith("local:"))
+                            ) {
                                 TopBarDownloadButton(
-                                    onClick = { navigator.push(AppRoute.Downloads) },
-                                    hideNonErrorStatus = route == null &&
-                                        detailActiveShelf == null &&
-                                        detail != null &&
-                                        detail.type == BrowseType.ALBUM &&
-                                        !detail.browseId.startsWith("local:"),
+                                    onClick = { navigator.push(AppRoute.Downloads) }
                                 )
                             }
                             // Not on a release page, whose pill already carries

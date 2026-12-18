@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +46,13 @@ internal const val DOWNLOAD_STATE_PROGRESS = "progress"
 internal const val DOWNLOAD_STATE_DOWNLOADED = "downloaded"
 
 /**
+ * O álbum terminou a fila com ao menos uma faixa que falhou. Não é estado
+ * guardado: quem o calcula é a página, a partir de Downloads.active; aqui é
+ * só o glifo (o mesmo exclamationmark.circle do erro) e o toque que re-tenta.
+ */
+internal const val DOWNLOAD_STATE_ERROR = "error"
+
+/**
  * Nunca um estado do dado, só do glifo: o que um toque num download concluído
  * arma. Separado dos quatro acima para nada que leia o estado confundir a
  * lixeira armada com um estado real.
@@ -57,6 +65,9 @@ internal const val DOWNLOAD_STATE_REMOVE = "remove"
  * para o glifo nunca ficar parado num significado destrutivo.
  */
 internal const val DOWNLOAD_ARM_MILLIS: Long = 3_000L
+
+/** Curva das trocas do app: só o fade curto de entrada e saída do erro. */
+private val DOWNLOAD_ERROR_FADE_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /** O que o toque faz agora, e como ele se lê. */
 internal class DownloadAction(
@@ -116,6 +127,7 @@ internal fun rememberDownloadAction(
         armedNow -> stringResource(R.string.delete_confirm_short)
         state == DOWNLOAD_STATE_PROGRESS -> stringResource(R.string.downloading)
         state == DOWNLOAD_STATE_DOWNLOADED -> stringResource(R.string.downloaded)
+        state == DOWNLOAD_STATE_ERROR -> stringResource(R.string.retry)
         state == DOWNLOAD_STATE_LOADING -> ""
         else -> downloadLabel
     }
@@ -130,6 +142,7 @@ internal fun rememberDownloadAction(
         DOWNLOAD_STATE_DOWNLOAD -> onDownload != null
         DOWNLOAD_STATE_PROGRESS -> onCancel != null
         DOWNLOAD_STATE_DOWNLOADED -> onRemove != null
+        DOWNLOAD_STATE_ERROR -> onDownload != null
         else -> false
     }
 
@@ -148,6 +161,7 @@ internal fun rememberDownloadAction(
                 state == DOWNLOAD_STATE_DOWNLOADED -> armed = true
                 state == DOWNLOAD_STATE_DOWNLOAD -> onDownload?.invoke()
                 state == DOWNLOAD_STATE_PROGRESS -> onCancel?.invoke()
+                state == DOWNLOAD_STATE_ERROR -> onDownload?.invoke()
             }
         },
     )
@@ -180,19 +194,27 @@ internal fun DownloadGlyph(
         targetState = if (action.armed) DOWNLOAD_STATE_REMOVE else action.state,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(tween(120)) + scaleIn(
-                initialScale = 0.55f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            )) togetherWith (fadeOut(tween(100)) + scaleOut(
-                targetScale = 0.55f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            ))
+            if (initialState == DOWNLOAD_STATE_ERROR || targetState == DOWNLOAD_STATE_ERROR) {
+                // Entrar ou sair do erro é só troca de glifo: mesmos 24dp na
+                // mesma caixa, um fade curto na curva do app — sem escala,
+                // sem mola, nada crescendo nem diminuindo.
+                fadeIn(tween(160, easing = DOWNLOAD_ERROR_FADE_EASING)) togetherWith
+                    fadeOut(tween(120, easing = DOWNLOAD_ERROR_FADE_EASING))
+            } else {
+                (fadeIn(tween(120)) + scaleIn(
+                    initialScale = 0.55f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )) togetherWith (fadeOut(tween(100)) + scaleOut(
+                    targetScale = 0.55f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                ))
+            }
         },
         label = "downloadGlyph",
     ) { state ->
@@ -220,6 +242,16 @@ internal fun DownloadGlyph(
                     modifier = Modifier.size(size),
                 )
             }
+
+            // O mesmo exclamationmark.circle em círculo do SfIcons.ErrorOutline,
+            // no mesmo size do DownloadGlyph/Download: o mesmo enquadramento de
+            // 24dp no cabeçalho e o do selo da linha.
+            DOWNLOAD_STATE_ERROR -> Icon(
+                imageVector = SfIcons.ErrorOutline,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(size),
+            )
 
             DOWNLOAD_STATE_REMOVE -> Icon(
                 imageVector = SfIcons.Trash,
