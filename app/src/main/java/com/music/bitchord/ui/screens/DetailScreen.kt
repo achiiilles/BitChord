@@ -379,7 +379,7 @@ internal val GAP_CAPA_TITULO = 12.dp
  * A página de informações do álbum continua com os valores de sempre.
  */
 private const val ALBUM_SLEEVE_FRACTION = 0.66f
-private val ALBUM_GAP_CAPA_TITULO = 10.dp
+private val ALBUM_GAP_CAPA_TITULO = 18.dp
 private val ALBUM_TITLE_ARTIST_GAP = 10.dp
 private val ALBUM_ARTIST_META_GAP = 7.dp
 private val ALBUM_META_ACTIONS_GAP = 8.dp
