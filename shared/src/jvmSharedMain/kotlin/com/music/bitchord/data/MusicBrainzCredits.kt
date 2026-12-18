@@ -354,28 +354,28 @@ object MusicBrainzCredits {
         val wait = REQUEST_INTERVAL_MS - (MonotonicClock.nowMs() - lastRequestAt)
         if (lastRequestAt > 0L && wait > 0L) delay(wait)
         try {
+            suspend fun request() = client.get("$BASE_URL$path") {
+                header("User-Agent", USER_AGENT)
+                header("Accept", "application/json")
+                block()
+            }
             var attempt = 0
-            // do-while(true) e não while(true): o Kotlin tipa o primeiro como
-            // Nothing, e é o tipo que o JsonObject? do mbGet precisa.
-            do {
-                val response = client.get("$BASE_URL$path") {
-                    header("User-Agent", USER_AGENT)
-                    header("Accept", "application/json")
-                    block()
-                }
-                if (response.status.value == 200) {
-                    val body = response.bodyAsText()
-                    return@withLock runCatching {
-                        Json.parseToJsonElement(body) as? JsonObject
-                    }.getOrNull()
-                }
-                // 503 = servidor ocupado; acontece intermitente no MusicBrainz.
-                // Tenta mais duas vezes (1,5 s e 3 s) antes de desistir; outro
-                // código de erro desiste na hora.
-                if (response.status.value != 503 || attempt >= 2) return@withLock null
+            var response = request()
+            // 503 = servidor ocupado; acontece intermitente no MusicBrainz.
+            // Tenta mais duas vezes (1,5 s e 3 s) antes de desistir.
+            while (response.status.value == 503 && attempt < 2) {
                 attempt++
                 delay(1_500L * attempt)
-            } while (true)
+                response = request()
+            }
+            if (response.status.value == 200) {
+                val body = response.bodyAsText()
+                return@withLock runCatching {
+                    Json.parseToJsonElement(body) as? JsonObject
+                }.getOrNull()
+            }
+            // Outro código de erro desiste na hora.
+            return@withLock null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
