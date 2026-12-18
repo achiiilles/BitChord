@@ -354,14 +354,26 @@ object MusicBrainzCredits {
         val wait = REQUEST_INTERVAL_MS - (MonotonicClock.nowMs() - lastRequestAt)
         if (lastRequestAt > 0L && wait > 0L) delay(wait)
         try {
-            val response = client.get("$BASE_URL$path") {
-                header("User-Agent", USER_AGENT)
-                header("Accept", "application/json")
-                block()
+            var attempt = 0
+            while (true) {
+                val response = client.get("$BASE_URL$path") {
+                    header("User-Agent", USER_AGENT)
+                    header("Accept", "application/json")
+                    block()
+                }
+                if (response.status.value == 200) {
+                    val body = response.bodyAsText()
+                    return@withLock runCatching {
+                        Json.parseToJsonElement(body) as? JsonObject
+                    }.getOrNull()
+                }
+                // 503 = servidor ocupado; acontece intermitente no MusicBrainz.
+                // Tenta mais duas vezes (1,5 s e 3 s) antes de desistir; outro
+                // código de erro desiste na hora.
+                if (response.status.value != 503 || attempt >= 2) return@withLock null
+                attempt++
+                delay(1_500L * attempt)
             }
-            if (response.status.value != 200) return@withLock null
-            val body = response.bodyAsText()
-            runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -376,31 +388,25 @@ object MusicBrainzCredits {
      * resposta inesperada (não guarda); lista vazia = consultou e não achou.
      */
     private suspend fun fetch(song: Song): List<SongCredit>? {
-        val title = song.title.trim()
+        val rawTitle = song.title.trim()
+        // O título do YouTube vem com "(Official Video)", "Remastered 2011"...
+        // O MusicBrainz não acha nada com isso na frase da busca; tira o que a
+        // comparação também tira antes de consultar.
+        val title = rawTitle.replace(BRACKET_TAG, " ").replace(DASH_SUFFIX, " ").trim()
+            .ifEmpty { rawTitle }
         val artist = song.artists.firstOrNull()?.name?.trim()?.takeIf { it.isNotEmpty() }
             ?: song.artist.trim()
-        val query = buildString {
-            append("recording:\"")
-            append(sanitizeQuery(title))
-            append("\"")
-            if (artist.isNotEmpty()) {
-                append(" AND artist:\"")
-                append(sanitizeQuery(artist))
-                append("\"")
-            }
+        var search = searchRecordings(title, artist) ?: return null
+        if (search["error"] != null) return null
+        var match = bestMatch(song, search)
+        if (match == null && artist.isNotEmpty()) {
+            // O artista do YouTube pode não ser o nome do MusicBrainz:
+            // tenta de novo só pelo título antes de dizer que não achou.
+            search = searchRecordings(title, "") ?: return null
+            if (search["error"] != null) return null
+            match = bestMatch(song, search)
         }
-        val search = mbGet("/recording") {
-            parameter("query", query)
-            parameter("fmt", "json")
-            parameter("limit", 5)
-        } ?: return null
-        val recordings = search["recordings"] as? JsonArray ?: return emptyList()
-        val match = recordings
-            .mapNotNull { it as? JsonObject }
-            .filter { plausible(song, it) }
-            .maxByOrNull { it.int("score") ?: 0 }
-            ?: return emptyList()
-        val mbid = match.str("id") ?: return emptyList()
+        val mbid = match?.str("id") ?: return emptyList()
         val lookup = mbGet("/recording/$mbid") {
             parameter(
                 "inc",
@@ -446,6 +452,32 @@ object MusicBrainzCredits {
         releaseLabels(lookup, song.albumName).forEach { add("editora", it) }
 
         return byRole.map { (role, names) -> SongCredit(role, names.toList()) }
+    }
+
+    /** O melhor candidato da busca que parece a mesma música, ou null. */
+    private fun bestMatch(song: Song, search: JsonObject): JsonObject? =
+        (search["recordings"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filter { plausible(song, it) }
+            ?.maxByOrNull { it.int("score") ?: 0 }
+
+    /** A busca de gravações; [artist] vazio consulta só pelo título. */
+    private suspend fun searchRecordings(title: String, artist: String): JsonObject? {
+        val query = buildString {
+            append("recording:\"")
+            append(sanitizeQuery(title))
+            append("\"")
+            if (artist.isNotEmpty()) {
+                append(" AND artist:\"")
+                append(sanitizeQuery(artist))
+                append("\"")
+            }
+        }
+        return mbGet("/recording") {
+            parameter("query", query)
+            parameter("fmt", "json")
+            parameter("limit", 5)
+        }
     }
 
     /** O selo da release da faixa (preferindo a release do álbum que está tocando). */
