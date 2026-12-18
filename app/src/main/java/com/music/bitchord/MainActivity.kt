@@ -4983,6 +4983,7 @@ private fun BitChordApp(
                     ArtworkTopBar(
                         onBack = goBack,
                         action = artworkAction,
+                        albumOpticalBalance = artworkAction == ArtworkTopBarAction.More,
                         onAction = {
                             when (artworkAction) {
                                 ArtworkTopBarAction.More -> {

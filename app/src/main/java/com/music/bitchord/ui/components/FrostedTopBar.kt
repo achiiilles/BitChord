@@ -421,6 +421,12 @@ fun ArtworkTopBar(
     pullFraction: () -> Float = { 0f },
     showRefreshPuck: Boolean = true,
     extraActions: (@Composable () -> Unit)? = null,
+    /**
+     * Página do álbum (#118): chevron e ⋮ com a leitura óptica nivelada em
+     * torno da capa centrada (ver os três ARTWORK_*_ALBUM). Falso mantém as
+     * outras telas de arte idênticas.
+     */
+    albumOpticalBalance: Boolean = false,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -444,7 +450,13 @@ fun ArtworkTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = BAR_GUTTER)
-                    .offset(x = ARTWORK_BACK_OFFSET),
+                    .offset(
+                        x = if (albumOpticalBalance) {
+                            ARTWORK_BACK_OFFSET_ALBUM
+                        } else {
+                            ARTWORK_BACK_OFFSET
+                        },
+                    ),
                 circleColor = circleColor,
                 circleProgress = circleProgress,
                 hazeState = hazeState,
@@ -470,9 +482,20 @@ fun ArtworkTopBar(
                             ArtworkTopBarAction.Save -> SfIcons.AlbumCheck
                         }
                         val edgeOffset = when (action) {
-                            ArtworkTopBarAction.More -> ARTWORK_MORE_OFFSET
+                            ArtworkTopBarAction.More -> if (albumOpticalBalance) {
+                                ARTWORK_MORE_OFFSET_ALBUM
+                            } else {
+                                ARTWORK_MORE_OFFSET
+                            }
                             ArtworkTopBarAction.Edit -> ARTWORK_PENCIL_OFFSET
                             ArtworkTopBarAction.Save -> ARTWORK_CHECK_OFFSET
+                        }
+                        val edgeOffsetY = if (
+                            albumOpticalBalance && action == ArtworkTopBarAction.More
+                        ) {
+                            ARTWORK_MORE_OFFSET_Y_ALBUM
+                        } else {
+                            0.dp
                         }
                         ArtworkTopBarButton(
                             onClick = onAction,
@@ -485,7 +508,7 @@ fun ArtworkTopBar(
                             },
                             enabled = actionEnabled,
                             saving = actionSaving,
-                            modifier = Modifier.offset(x = edgeOffset),
+                            modifier = Modifier.offset(x = edgeOffset, y = edgeOffsetY),
                             buttonModifier = actionModifier,
                             circleColor = circleColor,
                             circleProgress = circleProgress,
@@ -976,6 +999,20 @@ private val ARTWORK_BACK_OFFSET = (-12).dp
 private val ARTWORK_MORE_OFFSET = 15.dp
 private val ARTWORK_PENCIL_OFFSET = 16.dp
 private val ARTWORK_CHECK_OFFSET = 15.5.dp
+
+/**
+ * Página do álbum (#118): o chevron e o ⋮ nivelados em torno da capa a 66%.
+ * Medido no print de 17/12 23:03 (720 px = 411dp): com os dois traços a 22dp
+ * da borda, o vão chevron→capa ficava 36,5dp e o vão capa→⋮ 29,7dp; os dois
+ * centros ópticos ficavam a 28,0dp e 31,6dp da borda. Cada um anda 1,5dp para
+ * a direita: chevron em 23,5dp (centro 29,5dp) e ⋮ com margem de 20,5dp
+ * (centro a 29,5dp da direita), média das margens de volta a 22dp.
+ * No vertical, o ⋮ sobe 1dp: o glifo deitado de 18×5 lê baixo ao lado do
+ * chevron de 12×18, ainda que os centros geométricos sejam o mesmo y.
+ */
+private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
+private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
+private val ARTWORK_MORE_OFFSET_Y_ALBUM = (-1).dp
 
 /**
  * Between two actions in the pill, and from each end to the action there,

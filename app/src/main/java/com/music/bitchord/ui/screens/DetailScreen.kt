@@ -273,6 +273,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
+import com.music.bitchord.ui.components.ArtworkTopBarContentGap
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -369,6 +370,18 @@ private val ALBUM_GAP_CAPA_TITULO = 10.dp
 private val ALBUM_TITLE_ARTIST_GAP = 6.dp
 private val ALBUM_ARTIST_META_GAP = 4.dp
 private val ALBUM_META_ACTIONS_GAP = 14.dp
+
+/**
+ * O #118: o respiro entre a barra e a capa da página do álbum desce de 16dp
+ * (ArtworkTopBarContentGap) para 8dp; capa, título, artista, linha e botões
+ * sobem os mesmos 8dp, porque tudo vive no mesmo Column.
+ */
+private val ALBUM_ARTWORK_TOP_GAP = 8.dp
+
+/** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
+@Composable
+private fun albumArtworkTopBarContentPadding(): Dp =
+    artworkTopBarContentPadding() - ArtworkTopBarContentGap + ALBUM_ARTWORK_TOP_GAP
 
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
@@ -1161,6 +1174,7 @@ fun DetailScreen(
                         AlbumTrackRow(
                             song = song,
                             numbered = numbered,
+                            mediumTrackTitle = numbered,
                             credit = credit,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
@@ -1450,8 +1464,9 @@ internal fun AlbumHeaderBlock(
     // Na cópia o toque no nome é o campo do artista, não abrir o artista.
     val artistClick = if (editing != null) null else onArtistClick
     val title = editing?.title ?: page.title
-    val artistFontSize = if (albumScale) 15.sp else 16.sp
-    val artistLineHeight = if (albumScale) 20.sp else TextUnit.Unspecified
+    val artistFontSize = if (albumScale) 14.sp else 16.sp
+    val artistLineHeight = if (albumScale) 18.sp else TextUnit.Unspecified
+    val artistFontWeight = if (albumScale) FontWeight.SemiBold else FontWeight.Bold
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -1466,8 +1481,13 @@ internal fun AlbumHeaderBlock(
             } else {
                 (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
+            val topoDaCapa = if (albumScale) {
+                albumArtworkTopBarContentPadding()
+            } else {
+                artworkTopBarContentPadding()
+            }
             val fimDaCapa = minOf(
-                artworkTopBarContentPadding() + capaAltura,
+                topoDaCapa + capaAltura,
                 alturaAntiga,
             )
             val gapCapaTitulo = if (albumScale) ALBUM_GAP_CAPA_TITULO else GAP_CAPA_TITULO
@@ -1677,7 +1697,7 @@ Column {
                             text = credit,
                             fontSize = artistFontSize,
                             lineHeight = artistLineHeight,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = artistFontWeight,
                             color = secondaryTextColor,
                             modifier = Modifier
                                 .weight(1f)
@@ -1709,7 +1729,7 @@ Column {
                                         text = choice.name,
                                         fontSize = artistFontSize,
                                         lineHeight = artistLineHeight,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = artistFontWeight,
                                         color = secondaryTextColor,
                                         modifier = when {
                                             editing != null ->
@@ -1729,7 +1749,7 @@ Column {
                                             text = ", ",
                                             fontSize = artistFontSize,
                                             lineHeight = artistLineHeight,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = artistFontWeight,
                                             color = secondaryTextColor,
                                         )
                                     }
@@ -1748,7 +1768,14 @@ Column {
                     secondaryTextColor = secondaryTextColor,
                     onExplicit = editing?.onExplicit,
                     separatorColor = metaSeparatorColor,
-                    style = if (albumScale) albumMetaLineStyle().copy(fontSize = 13.sp) else null,
+                    style = if (albumScale) {
+                        albumMetaLineStyle().copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Normal,
+                        )
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -2211,7 +2238,11 @@ private fun ReleaseHeader(
             }
 
             if (page.type == BrowseType.ALBUM) {
-                AlbumDescriptionBlock(text = visibleDescription, palette = palette)
+                AlbumDescriptionBlock(
+                    text = visibleDescription,
+                    palette = palette,
+                    albumTypography = true,
+                )
             }
     }
 }
@@ -2651,7 +2682,7 @@ internal fun AlbumArtworkBackground(
     // A página de álbum usa a barra de 56dp + 16dp; as outras páginas de
     // release continuam com a barra de 52dp + 12dp.
     val coverTopPadding = if (page.type == BrowseType.ALBUM) {
-        artworkTopBarContentPadding()
+        albumArtworkTopBarContentPadding()
     } else {
         topBarContentPadding()
     }
@@ -3542,6 +3573,8 @@ internal fun AlbumEditorialDescription(
     horizontalPadding: Dp,
     descriptionFontWeight: FontWeight?,
     moreFontWeight: FontWeight?,
+    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 14sp. */
+    descriptionStyle: TextStyle? = null,
     /** Com toque, o texto abre a edição em vez de abrir e recolher. */
     editable: (() -> Unit)? = null,
 ) {
@@ -3560,6 +3593,7 @@ internal fun AlbumEditorialDescription(
         (if (hasSource) text.removeSuffix(sourceSuffix) else text).albumEditorialParagraphs()
     }
     val collapsedText = remember(paragraphs) { paragraphs.joinToString("\n\n") }
+    val bodyStyle = descriptionStyle ?: MaterialTheme.typography.bodyLarge
 
     Column(
         modifier = Modifier
@@ -3575,7 +3609,7 @@ internal fun AlbumEditorialDescription(
                     // A Wikipedia lead paragraph runs long; the wider
                     // paragraph gap is what keeps it from reading as one
                     // unbroken wall.
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = bodyStyle,
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                     color = palette.onBackgroundVariant,
                     textAlign = TextAlign.Start,
@@ -3602,7 +3636,7 @@ internal fun AlbumEditorialDescription(
             ) {
                 Text(
                     text = collapsedText,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = bodyStyle,
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                     color = palette.onBackgroundVariant,
                     textAlign = TextAlign.Start,
@@ -3621,7 +3655,7 @@ internal fun AlbumEditorialDescription(
                     ) {
                         Text(
                             text = stringResource(R.string.more).uppercase(),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = bodyStyle,
                             fontWeight = moreFontWeight ?: FontWeight.Bold,
                             color = palette.onBackgroundVariant,
                             modifier = Modifier
@@ -3668,7 +3702,7 @@ internal fun AlbumEditorialDescription(
                     )
                     Text(
                         text = stringResource(R.string.less),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = bodyStyle,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
                         color = palette.onBackgroundVariant,
                         modifier = Modifier
@@ -3690,7 +3724,7 @@ internal fun AlbumEditorialDescription(
                         } else {
                             stringResource(R.string.more).uppercase()
                         },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = bodyStyle,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
                         color = palette.onBackgroundVariant,
                         modifier = Modifier
@@ -3712,6 +3746,8 @@ internal fun AboutSection(
     showTitle: Boolean = true,
     descriptionFontWeight: FontWeight? = null,
     moreFontWeight: FontWeight? = null,
+    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 14sp. */
+    descriptionStyle: TextStyle? = null,
     /**
      * O toque que edita o texto, no lugar do abrir e recolher. Null na página;
      * a página de informações passa o dela.
@@ -3749,6 +3785,7 @@ internal fun AboutSection(
                     horizontalPadding = horizontalPadding,
                     descriptionFontWeight = descriptionFontWeight,
                     moreFontWeight = moreFontWeight,
+                    descriptionStyle = descriptionStyle,
                     editable = editable,
                 )
                 HorizontalDivider(
@@ -4935,6 +4972,8 @@ internal fun AlbumDescriptionBlock(
     text: String?,
     palette: ArtworkPalette,
     onEdit: (() -> Unit)? = null,
+    /** Página do álbum: descrição 14sp Regular; a página de informações fica 16sp Bold. */
+    albumTypography: Boolean = false,
 ) {
     Spacer(Modifier.height(16.dp))
     if (!text.isNullOrBlank()) {
@@ -4944,7 +4983,15 @@ internal fun AlbumDescriptionBlock(
             palette = palette,
             horizontalPadding = ABOUT_GUTTER,
             showTitle = false,
-            descriptionFontWeight = FontWeight.Bold,
+            descriptionFontWeight = if (albumTypography) FontWeight.Normal else FontWeight.Bold,
+            descriptionStyle = if (albumTypography) {
+                MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 17.sp,
+                )
+            } else {
+                null
+            },
             moreFontWeight = FontWeight.Bold,
             editable = onEdit,
         )
@@ -5066,6 +5113,8 @@ internal fun AlbumTrackRow(
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
     onRetryDownload: (() -> Unit)? = null,
+    /** Página do álbum: título da faixa 16sp Medium; a página de informações fica SemiBold. */
+    mediumTrackTitle: Boolean = false,
 ) {
     // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
     // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
@@ -5087,7 +5136,11 @@ internal fun AlbumTrackRow(
         song = rowSong,
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
-        trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
+        trackTitleFontWeight = if (numbered) {
+            if (mediumTrackTitle) FontWeight.Medium else FontWeight.SemiBold
+        } else {
+            null
+        },
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
         reserveAlbumTrackStarSpace = numbered,
