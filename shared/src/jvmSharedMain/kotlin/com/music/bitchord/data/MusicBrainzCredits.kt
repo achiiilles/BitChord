@@ -355,7 +355,9 @@ object MusicBrainzCredits {
         if (lastRequestAt > 0L && wait > 0L) delay(wait)
         try {
             var attempt = 0
-            while (true) {
+            // do-while(true) e não while(true): o Kotlin tipa o primeiro como
+            // Nothing, e é o tipo que o JsonObject? do mbGet precisa.
+            do {
                 val response = client.get("$BASE_URL$path") {
                     header("User-Agent", USER_AGENT)
                     header("Accept", "application/json")
@@ -373,7 +375,7 @@ object MusicBrainzCredits {
                 if (response.status.value != 503 || attempt >= 2) return@withLock null
                 attempt++
                 delay(1_500L * attempt)
-            }
+            } while (true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
