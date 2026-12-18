@@ -67,7 +67,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
-import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,6 +118,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -643,7 +644,8 @@ fun SwipeToQueueBox(
             if (value != SwipeToDismissBoxValue.Settled && currentOnSwipeToQueue != null) {
                 val offset = try { swipeStateHolder.value?.requireOffset() ?: 0f } catch (e: Exception) { 0f }
                 // Only queue if the physical drag reached half the box width, ignoring short accidental flings.
-                if (abs(offset) >= boxWidth * 0.45f) {
+                // Só o arrasto para a esquerda (offset negativo) enfileira.
+                if (offset <= -boxWidth * 0.45f) {
                     haptics.play(Haptic.Select)
                     currentOnSwipeToQueue?.invoke()
                 }
@@ -689,7 +691,16 @@ fun SwipeToQueueBox(
         enableDismissFromEndToStart = true,
         backgroundContent = { QueueSwipeBackground(swipeState, growsWithDrag = growsWithDrag, plusTint = plusTint) },
     ) {
-        content()
+        // O lado desativado ainda recebe o resto do rubber-band (offset
+        // positivo). Cancela esse resto para a linha não andar um pixel.
+        Box(
+            modifier = Modifier.offset {
+                val dx = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
+                IntOffset(if (dx > 0f) -dx.roundToInt() else 0, 0)
+            },
+        ) {
+            content()
+        }
     }
 }
 
@@ -697,7 +708,7 @@ fun SwipeToQueueBox(
 private val QUEUE_PLUS_SIZE = 22.dp
 
 /** O "+" da tracklist de álbum, onde ele cresce: um passo acima dos 22dp. */
-private val QUEUE_PLUS_GROWN_SIZE = 26.dp
+private val QUEUE_PLUS_GROWN_SIZE = 32.dp
 
 /** De onde ele sai no primeiro pixel do arrasto: pequeno, não invisível. */
 private val QUEUE_PLUS_MIN_SIZE = 6.dp
@@ -740,11 +751,7 @@ private fun QueueSwipeBackground(
             .fillMaxSize()
             .drawWithContent {
                 val offset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
-                if (offset > 0f) {
-                    clipRect(left = 0f, top = 0f, right = offset, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
-                } else if (offset < 0f) {
+                if (offset < 0f) {
                     clipRect(left = size.width + offset, top = 0f, right = size.width, bottom = size.height) {
                         this@drawWithContent.drawContent()
                     }
