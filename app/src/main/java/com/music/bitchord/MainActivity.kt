@@ -157,7 +157,7 @@ import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
-import com.music.bitchord.data.SongInfoRepository
+import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseType
@@ -950,6 +950,16 @@ private fun BitChordApp(
     // Trocar de página, de álbum ou abrir uma rota encerra a seleção.
     LaunchedEffect(detail?.browseId, route) {
         albumTrackSelection.clear()
+    }
+
+    // #122: a tracklist do álbum na tela começa a carregar os créditos do
+    // MusicBrainz em segundo plano, na ordem da tracklist. A fila e o limite
+    // de uma consulta por segundo são do próprio MusicBrainzCredits; a folha
+    // "Sobre a música" lê esse cache e abre completa.
+    val albumCreditsSongs =
+        (detail?.takeIf { it.type == BrowseType.ALBUM }?.songs as? UiState.Success)?.data
+    LaunchedEffect(detail?.browseId, albumCreditsSongs) {
+        albumCreditsSongs?.let { MusicBrainzCredits.prefetch(it) }
     }
     /**
      * O editor de metadados só destrava com o álbum na biblioteca dele.
@@ -1905,6 +1915,12 @@ private fun BitChordApp(
             convertedVideoId = null
             switchingAudioVersion = false
         }
+    }
+
+    // #122: a faixa que começa a tocar já pede os créditos do MusicBrainz, à
+    // frente da fila, para a folha "Sobre a música" abrir completa.
+    LaunchedEffect(player.song?.videoId) {
+        player.song?.let { MusicBrainzCredits.prefetchFirst(it) }
     }
 
     /**
@@ -5880,17 +5896,6 @@ private fun BitChordApp(
             // o player, a fila e as outras listas mantêm o cartão de sempre.
             val albumTrackMenu =
                 !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM
-            // #88: a ficha da faixa (lançamento, créditos) já começa a carregar
-            // quando o menu da faixa abre, para "Sobre a música" abrir com ela
-            // pronta. Só no menu que oferece a página (albumTrackMenu); o do
-            // player, o da fila e o das outras listas ficam como estão. A busca
-            // roda no escopo do app, não no do menu: fechar o menu (o toque em
-            // "Sobre a música" fecha) não cancela o que está no ar.
-            LaunchedEffect(song.videoId, albumTrackMenu) {
-                if (albumTrackMenu && song.localUri == null) {
-                    scope.launch { SongInfoRepository.prefetch(song) }
-                }
-            }
             SongActionsMenu(
                 song = song,
                 fromQueue = fromQueue,
@@ -6094,7 +6099,6 @@ private fun BitChordApp(
                 onOpenSongInfo = if (albumTrackMenu) {
                     {
                         songActions = null
-                        scope.launch { SongInfoRepository.prefetch(song) }
                         trackInfoSheetSong = song
                     }
                 } else {

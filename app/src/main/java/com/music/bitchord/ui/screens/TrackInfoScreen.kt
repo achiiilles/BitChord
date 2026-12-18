@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
@@ -67,6 +68,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.SongCredit
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
+import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
@@ -443,25 +445,41 @@ fun TrackInfoSheet(
         }
     }
 
+    val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+    val mbCredits = remember(song.videoId, mbVersion) {
+        MusicBrainzCredits.cached(song.videoId)
+    }
     var info by remember(song.videoId) {
         mutableStateOf<SongInfo?>(SongInfoRepository.cached(song.videoId))
     }
-    var loaded by remember(song.videoId) { mutableStateOf(info != null) }
+    var loaded by remember(song.videoId) {
+        mutableStateOf(info != null || !mbCredits.isNullOrEmpty())
+    }
+    // #122: com os créditos do MusicBrainz já no cache, a folha abre completa
+    // sem esperar o YouTube. Sem eles, busca a ficha do YouTube como antes e,
+    // se o MusicBrainz chegar depois, troca sem fechar a folha.
     LaunchedEffect(song.videoId) {
-        if (info == null) info = SongInfoRepository.cachedOrLoad(song)
+        if (info == null && mbCredits.isNullOrEmpty()) {
+            info = SongInfoRepository.cachedOrLoad(song)
+        }
         loaded = true
     }
+    // Se a faixa não veio da fila do álbum nem do player, entra agora, na
+    // frente da fila.
+    LaunchedEffect(song.videoId) { MusicBrainzCredits.prefetchFirst(song) }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
     val extras = edit?.extras
 
-    // CRÉDITOS. O papel de cada nome vem do YouTube Music; a composição também
-    // pode vir da edição dele, e aí ela vence. Cada pessoa entra na seção do
-    // papel que tem (Artista, Composição e letra, Produção e engenharia,
-    // Intérpretes, Outros, Fontes), com o nome e o papel embaixo. O artista do
-    // cabeçalho entra em "Artista" como "Artista principal", como na referência,
-    // mesmo quando a fonte não repete isso.
-    val credits = info?.credits.orEmpty()
+    // CRÉDITOS. Quando o MusicBrainz tem créditos para a faixa, eles substituem
+    // os do YouTube Music; senão fica o do YouTube, como antes. A seção
+    // "Artista" continua vindo do cabeçalho (álbum/YouTube): o artista da
+    // página entra como "Artista principal", e o convidado que o MusicBrainz
+    // marcar como "guest" entra aqui como "Participação especial". A
+    // composição editada à mão continua vencendo a fonte.
+    val ytCredits = info?.credits.orEmpty()
+    val fromMusicBrainz = !mbCredits.isNullOrEmpty()
+    val credits = if (fromMusicBrainz) mbCredits.orEmpty() else ytCredits
     val headerArtists = song.artists.map { it.name }
         .ifEmpty { listOf(song.artist) }
         .filter { it.isNotBlank() }
@@ -646,7 +664,7 @@ fun TrackInfoSheet(
 
                 // O conteúdo rola por baixo do cabeçalho fixo.
                 AnimatedVisibility(
-                    visible = loaded,
+                    visible = loaded || fromMusicBrainz,
                     enter = if (reduceMotion) {
                         EnterTransition.None
                     } else {
@@ -677,35 +695,12 @@ fun TrackInfoSheet(
                                     .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
                                     .padding(horizontal = CONTENT_GUTTER),
                             ) {
-                                sections.forEachIndexed { index, section ->
-                                    val enter = remember(section.title) {
-                                        MutableTransitionState(false).apply { targetState = true }
-                                    }
-                                    AnimatedVisibility(
-                                        visibleState = enter,
-                                        enter = if (reduceMotion) {
-                                            EnterTransition.None
-                                        } else {
-                                            val delay = (index * 35).coerceAtMost(140)
-                                            fadeIn(
-                                                tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
-                                            ) + slideInVertically(
-                                                tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
-                                            ) { height -> height / 16 }
-                                        },
-                                    ) {
-                                        Column {
-                                            Spacer(
-                                                Modifier.height(
-                                                    if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
-                                                ),
-                                            )
-                                            GroupTitle(section.title, palette)
-                                            Spacer(Modifier.height(HEADER_TO_GROUP))
-                                            CreditSectionList(section.people, palette)
-                                        }
-                                    }
-                                }
+                                CreditSections(
+                                    sections = sections,
+                                    sourceKey = if (fromMusicBrainz) "mb" else "yt",
+                                    reduceMotion = reduceMotion,
+                                    palette = palette,
+                                )
                                 Spacer(Modifier.height(BOTTOM_SPACE))
                             }
                         }
@@ -776,6 +771,71 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
                 color = palette.onBackgroundVariant,
             )
         }
+    }
+}
+
+/**
+ * As seções de crédito com a cascata do #121. [sourceKey] muda quando os
+ * créditos do MusicBrainz chegam e substituem os do YouTube: o bloco inteiro
+ * troca em fade cruzado de 200 ms na curva do app, e as seções novas entram na
+ * cascata (35 ms entre uma e outra, teto de 140 ms); a altura acompanha pelo
+ * animateContentSize da coluna de cima. Com "Reduzir animação" ligado, troca
+ * direto, sem animação.
+ */
+@Composable
+private fun CreditSections(
+    sections: List<CreditSection>,
+    sourceKey: String,
+    reduceMotion: Boolean,
+    palette: ArtworkPalette,
+) {
+    if (reduceMotion) {
+        sections.forEachIndexed { index, section ->
+            CreditSectionBlock(section, index, palette)
+        }
+        return
+    }
+    Crossfade(
+        targetState = sourceKey to sections,
+        animationSpec = tween(FADE_MS, easing = APP_CURVE),
+    ) { pair ->
+        val shown = pair.second
+        shown.forEachIndexed { index, section ->
+            val enter = remember(shown, section.title) {
+                MutableTransitionState(false).apply { targetState = true }
+            }
+            AnimatedVisibility(
+                visibleState = enter,
+                enter = run {
+                    val delay = (index * 35).coerceAtMost(140)
+                    fadeIn(
+                        tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
+                    ) + slideInVertically(
+                        tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
+                    ) { height -> height / 16 }
+                },
+            ) {
+                CreditSectionBlock(section, index, palette)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditSectionBlock(
+    section: CreditSection,
+    index: Int,
+    palette: ArtworkPalette,
+) {
+    Column {
+        Spacer(
+            Modifier.height(
+                if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
+            ),
+        )
+        GroupTitle(section.title, palette)
+        Spacer(Modifier.height(HEADER_TO_GROUP))
+        CreditSectionList(section.people, palette)
     }
 }
 
