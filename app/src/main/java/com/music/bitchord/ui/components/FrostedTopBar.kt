@@ -433,6 +433,9 @@ fun ArtworkTopBar(
      * Não afeta BlurTint nem LiquidGlass.
      */
     solidCircleAlpha: Float? = null,
+    /** Fio em volta do círculo; Unspecified/0dp = sem fio (padrão das outras telas). */
+    circleEdgeColor: Color = Color.Unspecified,
+    circleEdgeWidth: Dp = 0.dp,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -468,6 +471,8 @@ fun ArtworkTopBar(
                 circleProgress = circleProgress,
                 hazeState = hazeState,
                 solidCircleAlpha = resolvedSolidAlpha,
+                circleEdgeColor = circleEdgeColor,
+                circleEdgeWidth = circleEdgeWidth,
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -522,6 +527,8 @@ fun ArtworkTopBar(
                             circleProgress = circleProgress,
                             hazeState = hazeState,
                             solidCircleAlpha = resolvedSolidAlpha,
+                            circleEdgeColor = circleEdgeColor,
+                            circleEdgeWidth = circleEdgeWidth,
                         )
                     }
                 }
@@ -547,6 +554,8 @@ private fun ArtworkTopBarButton(
     circleProgress: () -> Float = { 0f },
     hazeState: HazeState? = null,
     solidCircleAlpha: Float = ICON_CIRCLE_ALPHA,
+    circleEdgeColor: Color = Color.Unspecified,
+    circleEdgeWidth: Dp = 0.dp,
 ) {
     IconButton(
         onClick = onClick,
@@ -560,6 +569,8 @@ private fun ArtworkTopBarButton(
             progress = circleProgress,
             hazeState = hazeState,
             solidAlpha = solidCircleAlpha,
+            edgeColor = circleEdgeColor,
+            edgeWidth = circleEdgeWidth,
         )
         if (saving) {
             CircularProgressIndicator(
@@ -634,6 +645,8 @@ internal fun ArtworkTopBarCircle(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
     solidAlpha: Float = ICON_CIRCLE_ALPHA,
+    edgeColor: Color = Color.Unspecified,
+    edgeWidth: Dp = 0.dp,
 ) {
     ArtworkTopBarSurface(
         color = color,
@@ -642,8 +655,13 @@ internal fun ArtworkTopBarCircle(
         modifier = modifier.size(ICON_CIRCLE_DIAMETER),
         shape = CircleShape,
         solidAlpha = solidAlpha,
+        edgeColor = edgeColor,
+        edgeWidth = edgeWidth,
     )
 }
+
+private fun Modifier.circleEdge(width: Dp, color: Color, shape: CornerBasedShape): Modifier =
+    if (width > 0.dp && color != Color.Unspecified) border(width, color, shape) else this
 
 /**
  * O fundo dos controles soltos da barra do topo da página do álbum: o círculo
@@ -663,6 +681,8 @@ internal fun ArtworkTopBarSurface(
     modifier: Modifier = Modifier,
     shape: CornerBasedShape = CircleShape,
     solidAlpha: Float = ICON_CIRCLE_ALPHA,
+    edgeColor: Color = Color.Unspecified,
+    edgeWidth: Dp = 0.dp,
 ) {
     if (color == Color.Unspecified) return
     val visible by remember(progress) { derivedStateOf { progress() > 0f } }
@@ -673,7 +693,8 @@ internal fun ArtworkTopBarSurface(
             modifier = modifier
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
                 .clip(shape)
-                .background(color.copy(alpha = solidAlpha)),
+                .background(color.copy(alpha = solidAlpha))
+                .then(circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.BlurTint -> Box(
             modifier = modifier
@@ -689,7 +710,8 @@ internal fun ArtworkTopBarSurface(
                         Modifier
                     },
                 )
-                .background(color.copy(alpha = ICON_CIRCLE_ALPHA)),
+                .background(color.copy(alpha = ICON_CIRCLE_ALPHA))
+                .then(circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.LiquidGlass -> Box(
             modifier = modifier

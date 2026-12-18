@@ -4976,6 +4976,8 @@ private fun BitChordApp(
                                 contentColor = detailPalette.onBackground,
                                 circleColor = detailPalette.background,
                                 circleProgress = { albumCircleProgress },
+                                circleEdgeColor = pageBarColors.edge,
+                                circleEdgeWidth = pageBarColors.edgeWidth,
                                 hazeState = hazeState,
                                 actionsModifier = Modifier.menuAnchor(),
                                 modifier = Modifier,
@@ -5077,6 +5079,8 @@ private fun BitChordApp(
                         } else {
                             null
                         },
+                        circleEdgeColor = if (albumChrome) pageBarColors.edge else Color.Unspecified,
+                        circleEdgeWidth = if (albumChrome) pageBarColors.edgeWidth else 0.dp,
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {

@@ -34,6 +34,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
@@ -150,6 +151,8 @@ fun AlbumTrackSelectionTopBar(
     hazeState: HazeState? = null,
     actionsModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
+    circleEdgeColor: Color = Color.Unspecified,
+    circleEdgeWidth: Dp = 0.dp,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth()) {
@@ -172,6 +175,8 @@ fun AlbumTrackSelectionTopBar(
                     progress = circleProgress,
                     hazeState = hazeState,
                     solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                    edgeColor = circleEdgeColor,
+                    edgeWidth = circleEdgeWidth,
                 )
                 Icon(
                     imageVector = SelectionClose,
@@ -226,6 +231,8 @@ fun AlbumTrackSelectionTopBar(
                     progress = circleProgress,
                     hazeState = hazeState,
                     solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                    edgeColor = circleEdgeColor,
+                    edgeWidth = circleEdgeWidth,
                 )
                 Icon(
                     imageVector = SfIcons.AlbumMoreHoriz,
