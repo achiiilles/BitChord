@@ -1343,17 +1343,6 @@ private fun SongRowContent(
                 }
             }
         }
-        if (selectionChecked != null && isCurrent) {
-            // Na seleção o indicador de tocando sai da coluna do check e vira
-            // esta marca discreta ao lado do título, na cor secundária.
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(Res.string.now_playing),
-                tint = subtitleColor,
-                modifier = Modifier.size(14.dp),
-            )
-        }
         if (downloadedTint != null && !showDownloadedMarkAfterTitle) {
             DownloadedBadge(
                 song.videoId,
