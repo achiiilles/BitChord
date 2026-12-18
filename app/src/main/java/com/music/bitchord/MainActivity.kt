@@ -318,6 +318,7 @@ import com.music.bitchord.ui.components.PageBarColors
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
+import com.music.bitchord.ui.components.ALBUM_TOP_BAR_SOLID_ALPHA
 import com.music.bitchord.ui.components.ArtworkTopBar
 import com.music.bitchord.ui.components.ArtworkTopBarAction
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
@@ -4975,6 +4976,7 @@ private fun BitChordApp(
                                 contentColor = detailPalette.onBackground,
                                 circleColor = detailPalette.background,
                                 circleProgress = { albumCircleProgress },
+                                hazeState = hazeState,
                                 actionsModifier = Modifier.menuAnchor(),
                                 modifier = Modifier,
                             )
@@ -5070,6 +5072,11 @@ private fun BitChordApp(
                             }
                         },
                         hazeState = hazeState,
+                        solidCircleAlpha = if (albumChrome) {
+                            ALBUM_TOP_BAR_SOLID_ALPHA
+                        } else {
+                            null
+                        },
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {

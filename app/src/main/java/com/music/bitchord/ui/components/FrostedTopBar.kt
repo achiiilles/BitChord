@@ -427,6 +427,12 @@ fun ArtworkTopBar(
      * outras telas de arte idênticas.
      */
     albumOpticalBalance: Boolean = false,
+    /**
+     * Opacidade do tom no modo Solid. Null mantém o 0,40 das outras telas de
+     * arte; a página do álbum passa [ALBUM_TOP_BAR_SOLID_ALPHA] (0,56).
+     * Não afeta BlurTint nem LiquidGlass.
+     */
+    solidCircleAlpha: Float? = null,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -435,6 +441,7 @@ fun ArtworkTopBar(
     } else {
         contentColor
     }
+    val resolvedSolidAlpha = solidCircleAlpha ?: ICON_CIRCLE_ALPHA
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -460,6 +467,7 @@ fun ArtworkTopBar(
                 circleColor = circleColor,
                 circleProgress = circleProgress,
                 hazeState = hazeState,
+                solidCircleAlpha = resolvedSolidAlpha,
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -513,6 +521,7 @@ fun ArtworkTopBar(
                             circleColor = circleColor,
                             circleProgress = circleProgress,
                             hazeState = hazeState,
+                            solidCircleAlpha = resolvedSolidAlpha,
                         )
                     }
                 }
@@ -537,6 +546,7 @@ private fun ArtworkTopBarButton(
     circleColor: Color = Color.Unspecified,
     circleProgress: () -> Float = { 0f },
     hazeState: HazeState? = null,
+    solidCircleAlpha: Float = ICON_CIRCLE_ALPHA,
 ) {
     IconButton(
         onClick = onClick,
@@ -549,6 +559,7 @@ private fun ArtworkTopBarButton(
             color = circleColor,
             progress = circleProgress,
             hazeState = hazeState,
+            solidAlpha = solidCircleAlpha,
         )
         if (saving) {
             CircularProgressIndicator(
@@ -590,29 +601,68 @@ private val ICON_CIRCLE_DIAMETER = 40.dp
 /** Raio: metade do diâmetro. É o limite do círculo, sem borda suave. */
 private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
 
-/** 40% de alfa. Se em capa muito clara o ícone sumir, suba para 0.45–0.50. */
-private val ICON_CIRCLE_ALPHA = 0.40f
+/**
+ * 40% de alfa: o círculo liso das telas fora da página do álbum e o tom do
+ * modo BlurTint (que fica igual ao #106).
+ */
+internal const val ICON_CIRCLE_ALPHA = 0.40f
+
+/**
+ * Página do álbum (#126): no modo Solid (Android 11 e abaixo, ou "reduzir
+ * desfoque dinâmico") o círculo e a pílula sobem de 0,40 para 0,56. BlurTint e
+ * LiquidGlass não usam este valor.
+ */
+internal const val ALBUM_TOP_BAR_SOLID_ALPHA = 0.56f
 
 /**
  * O círculo atrás dos botões do ArtworkTopBar (voltar, ⋮, lápis, check), pela
  * mesma régua da barra de baixo e do mini player ([PageBarPaint]):
  *
- * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): o [iconCircle]
- *   de hoje, 40dp, 40% da cor da página.
- * - BlurTint (Android 12+ sem vidro líquido): o mesmo círculo de 40dp, agora
- *   com o desfoque (Haze) por baixo e o mesmo tom de 40% da página por cima.
- * - LiquidGlass (Android 12+ com vidro líquido): o vidro líquido puro, sem tom
- *   da página, como o voltar das outras páginas.
+ * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): 40dp, cor da
+ *   página com [solidAlpha] (0,40 nas outras telas de arte; 0,56 na página do
+ *   álbum pelo #126).
+ * - BlurTint (Android 12+ sem vidro líquido): 40dp, Haze por baixo e o tom de
+ *   0,40 da página por cima (sem mudança no #126).
+ * - LiquidGlass (Android 12+ com vidro líquido): vidro líquido puro, sem tom.
  *
  * Aparece com [progress] nos três: no topo (0) nada é composto.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-private fun ArtworkTopBarCircle(
+internal fun ArtworkTopBarCircle(
     color: Color,
     progress: () -> Float,
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
+    solidAlpha: Float = ICON_CIRCLE_ALPHA,
+) {
+    ArtworkTopBarSurface(
+        color = color,
+        progress = progress,
+        hazeState = hazeState,
+        modifier = modifier.size(ICON_CIRCLE_DIAMETER),
+        shape = CircleShape,
+        solidAlpha = solidAlpha,
+    )
+}
+
+/**
+ * O fundo dos controles soltos da barra do topo da página do álbum: o círculo
+ * dos botões e a pílula da contagem da seleção. Mesma forma por parâmetro
+ * ([shape]), mesmo tamanho por [modifier] e mesma régua de opacidade nos dois.
+ *
+ * - Solid: cor da página com [solidAlpha] x progresso.
+ * - BlurTint: Haze por baixo e o tom de [ICON_CIRCLE_ALPHA] (0,40) por cima.
+ * - LiquidGlass: o vidro líquido puro, sem tom.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+internal fun ArtworkTopBarSurface(
+    color: Color,
+    progress: () -> Float,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+    shape: CornerBasedShape = CircleShape,
+    solidAlpha: Float = ICON_CIRCLE_ALPHA,
 ) {
     if (color == Color.Unspecified) return
     val visible by remember(progress) { derivedStateOf { progress() > 0f } }
@@ -621,14 +671,14 @@ private fun ArtworkTopBarCircle(
     when (mode) {
         PageBarPaint.Solid -> Box(
             modifier = modifier
-                .size(ICON_CIRCLE_DIAMETER)
-                .iconCircle(color = color, progress = progress),
+                .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+                .clip(shape)
+                .background(color.copy(alpha = solidAlpha)),
         )
         PageBarPaint.BlurTint -> Box(
             modifier = modifier
-                .size(ICON_CIRCLE_DIAMETER)
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
-                .clip(CircleShape)
+                .clip(shape)
                 .then(
                     if (hazeState != null) {
                         Modifier.optimizedHazeEffect(
@@ -643,10 +693,9 @@ private fun ArtworkTopBarCircle(
         )
         PageBarPaint.LiquidGlass -> Box(
             modifier = modifier
-                .size(ICON_CIRCLE_DIAMETER)
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
-                .clip(CircleShape)
-                .liquidGlass(shape = CircleShape),
+                .clip(shape)
+                .liquidGlass(shape = shape),
         )
     }
 }

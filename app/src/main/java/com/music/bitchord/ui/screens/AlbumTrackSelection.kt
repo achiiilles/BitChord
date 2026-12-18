@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,11 +50,14 @@ import com.music.bitchord.ui.components.IosMenuQuickActions
 import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.PAGE_GUTTER
-import com.music.bitchord.ui.components.iconCircle
+import com.music.bitchord.ui.components.ALBUM_TOP_BAR_SOLID_ALPHA
+import com.music.bitchord.ui.components.ArtworkTopBarCircle
+import com.music.bitchord.ui.components.ArtworkTopBarSurface
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.stableStatusBarInsets
+import dev.chrisbanes.haze.HazeState
 
 /**
  * Seleção múltipla da tracklist da página de álbum, ligada pelo toque longo
@@ -96,6 +102,15 @@ private val SELECTION_MORE_OFFSET = 15.dp
 /** O mesmo recuo do alvo do voltar no ArtworkTopBar (ARTWORK_BACK_OFFSET), para a tinta cair em 22dp. */
 private val SELECTION_BACK_OFFSET = (-12).dp
 
+/** Altura da pílula da contagem: a mesma do círculo dos botões (40dp). */
+private val SELECTION_COUNT_PILL_HEIGHT = 40.dp
+
+/** Respiro horizontal do texto dentro da pílula. */
+private val SELECTION_COUNT_PILL_PADDING = 16.dp
+
+/** Folga lateral até os alvos do X e do ⋮ (o mesmo 54dp que o texto já tinha). */
+private val SELECTION_COUNT_SIDE_INSET = 54.dp
+
 /** Curva do app (#105) para o fade da coluna e da contagem. */
 private val SELECTION_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
@@ -137,6 +152,7 @@ fun AlbumTrackSelectionTopBar(
     contentColor: Color,
     circleColor: Color,
     circleProgress: () -> Float,
+    hazeState: HazeState? = null,
     actionsModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
 ) {
@@ -154,9 +170,14 @@ fun AlbumTrackSelectionTopBar(
                     .align(Alignment.CenterStart)
                     .padding(start = BAR_GUTTER)
                     .offset(x = SELECTION_BACK_OFFSET)
-                    .size(SELECTION_TOP_CONTROL_SIZE)
-                    .iconCircle(color = circleColor, progress = circleProgress),
+                    .size(SELECTION_TOP_CONTROL_SIZE),
             ) {
+                ArtworkTopBarCircle(
+                    color = circleColor,
+                    progress = circleProgress,
+                    hazeState = hazeState,
+                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                )
                 Icon(
                     imageVector = SelectionClose,
                     contentDescription = stringResource(R.string.album_selection_exit),
@@ -164,30 +185,49 @@ fun AlbumTrackSelectionTopBar(
                     modifier = Modifier.size(24.dp),
                 )
             }
-            AnimatedContent(
-                targetState = count,
-                transitionSpec = {
-                    val duration = if (reduceMotion) 0 else 200
-                    (fadeIn(tween(duration, easing = SELECTION_EASE)) +
-                        slideInVertically(tween(duration, easing = SELECTION_EASE)) { it / 8 })
-                        .togetherWith(fadeOut(tween(duration, easing = SELECTION_EASE)))
-                },
-                contentAlignment = Alignment.Center,
-                label = "album selection count",
+            Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 54.dp),
-            ) { shown ->
-                Text(
-                    text = pluralStringResource(R.plurals.album_selection_count, shown, shown),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                    .padding(horizontal = SELECTION_COUNT_SIDE_INSET)
+                    .height(SELECTION_COUNT_PILL_HEIGHT)
+                    .animateContentSize(
+                        animationSpec = tween(
+                            durationMillis = if (reduceMotion) 0 else 200,
+                            easing = SELECTION_EASE,
+                        ),
+                    )
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArtworkTopBarSurface(
+                    color = circleColor,
+                    progress = circleProgress,
+                    hazeState = hazeState,
+                    modifier = Modifier.matchParentSize(),
+                    shape = CircleShape,
+                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
                 )
+                AnimatedContent(
+                    targetState = count,
+                    transitionSpec = {
+                        val duration = if (reduceMotion) 0 else 200
+                        (fadeIn(tween(duration, easing = SELECTION_EASE)) +
+                            slideInVertically(tween(duration, easing = SELECTION_EASE)) { it / 8 })
+                            .togetherWith(fadeOut(tween(duration, easing = SELECTION_EASE)))
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "album selection count",
+                    modifier = Modifier.padding(horizontal = SELECTION_COUNT_PILL_PADDING),
+                ) { shown ->
+                    Text(
+                        text = pluralStringResource(R.plurals.album_selection_count, shown, shown),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
             IconButton(
                 onClick = onActions,
@@ -196,9 +236,14 @@ fun AlbumTrackSelectionTopBar(
                     .padding(end = SELECTION_MORE_GUTTER)
                     .offset(x = SELECTION_MORE_OFFSET)
                     .size(SELECTION_TOP_CONTROL_SIZE)
-                    .then(actionsModifier)
-                    .iconCircle(color = circleColor, progress = circleProgress),
+                    .then(actionsModifier),
             ) {
+                ArtworkTopBarCircle(
+                    color = circleColor,
+                    progress = circleProgress,
+                    hazeState = hazeState,
+                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                )
                 Icon(
                     imageVector = SfIcons.AlbumMoreHoriz,
                     contentDescription = stringResource(R.string.more),
