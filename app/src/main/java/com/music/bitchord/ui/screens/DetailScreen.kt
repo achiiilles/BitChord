@@ -300,7 +300,7 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import kotlin.math.pow
 import java.text.Normalizer
 import java.util.Locale
 
@@ -397,26 +397,30 @@ private val ALBUM_ARTWORK_TOP_GAP = 8.dp
  *
  * A luz é a própria capa: um bitmap de GLOW_PX px, desfocado com o gaussiano
  * do Android (RenderScriptBlur) e desenhado atrás da capa com GLOW_SCALE
- * vezes o lado dela. O alfa cai até zero antes da borda do bitmap, seguindo o
- * contorno arredondado da capa, então não sobra retângulo nem borda reta.
+ * vezes o lado dela. O alfa cai em superelipse (GLOW_POWER), de GLOW_START a
+ * GLOW_END, então chega a zero antes da borda e antes dos cantos.
  *
  * GLOW_ALPHA_DARK e GLOW_ALPHA_LIGHT são a força no tema escuro e no claro.
  */
 private const val GLOW_PX = 96
 private const val GLOW_BLUR_RADIUS = 25f
-private const val GLOW_SCALE = 1.80f
+private const val GLOW_SCALE = 1.95f
 
-/** O canto arredondado da capa (8dp) como fração da metade dela. */
-private const val GLOW_CORNER = 0.068f
-private const val GLOW_ALPHA_DARK = 0.20f
-private const val GLOW_ALPHA_LIGHT = 0.12f
+/** Superelipse do halo: 2 seria círculo, infinito seria quadrado. */
+private const val GLOW_POWER = 2.4f
+
+/** Onde a luz começa a cair e onde já é zero, em fração da meia largura do bitmap. */
+private const val GLOW_START = 0.42f
+private const val GLOW_END = 0.94f
+private const val GLOW_ALPHA_DARK = 0.16f
+private const val GLOW_ALPHA_LIGHT = 0.09f
 
 /** O brilho acende junto com a capa, não de estalo. */
 private const val GLOW_FADE_IN_MS = 320
 
 /** Sem o bitmap (RenderScript ausente ou desfoque reduzido): a luz vem da cor da capa. */
-private const val GLOW_FALLBACK_ALPHA = 0.22f
-private const val GLOW_FALLBACK_RADIUS = 0.95f
+private const val GLOW_FALLBACK_ALPHA = 0.18f
+private const val GLOW_FALLBACK_RADIUS = 1.05f
 
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
@@ -2993,11 +2997,10 @@ private suspend fun loadAlbumCoverGlow(context: Context, url: String): ImageBitm
 
 /**
  * Do bitmap baixado ao halo: recorta o quadrado, reduz a GLOW_PX, desfoca e
- * multiplica o alfa pela máscara. A máscara é a distância até o contorno
- * arredondado da capa (a capa ocupa o centro do bitmap dividido por
- * GLOW_SCALE); de lá até a borda do bitmap a força cai de 1 a 0 por
- * smootherStep, de inclinação zero nas duas pontas, então não há linha nem
- * degrau em volta do brilho.
+ * multiplica o alfa pela máscara. A máscara é uma superelipse centrada na
+ * capa (GLOW_POWER): força 1 até GLOW_START, e de lá até GLOW_END cai de 1 a
+ * 0 por smootherStep, de inclinação zero nas duas pontas, então não há linha,
+ * degrau nem canto em volta do brilho.
  */
 private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
     try {
@@ -3024,19 +3027,14 @@ private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
         blurred.getPixels(pixels, 0, w, 0, 0, w, h)
         val halfW = w / 2f
         val halfH = h / 2f
-        val coverHalf = minOf(halfW, halfH) / GLOW_SCALE
-        val corner = coverHalf * GLOW_CORNER
-        val band = (minOf(halfW, halfH) - coverHalf).coerceAtLeast(1f)
+        val shapeBand = (GLOW_END - GLOW_START).coerceAtLeast(0.01f)
         for (y in 0 until h) {
-            val py = abs(y + 0.5f - halfH)
+            val py = abs(y + 0.5f - halfH) / halfH
             for (x in 0 until w) {
-                val px = abs(x + 0.5f - halfW)
-                val qx = px - (coverHalf - corner)
-                val qy = py - (coverHalf - corner)
-                val ox = maxOf(qx, 0f)
-                val oy = maxOf(qy, 0f)
-                val outside = sqrt(ox * ox + oy * oy) + minOf(maxOf(qx, qy), 0f) - corner
-                val keep = 1f - smootherStep((outside / band).coerceIn(0f, 1f))
+                val px = abs(x + 0.5f - halfW) / halfW
+                val r = (px.pow(GLOW_POWER) + py.pow(GLOW_POWER))
+                    .pow(1f / GLOW_POWER)
+                val keep = 1f - smootherStep(((r - GLOW_START) / shapeBand).coerceIn(0f, 1f))
                 val i = y * w + x
                 if (keep <= 0f) {
                     pixels[i] = 0
