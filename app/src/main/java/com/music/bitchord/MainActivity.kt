@@ -870,14 +870,12 @@ private fun BitChordApp(
     /** A pergunta "quer descartar?" da página de informações, e se ela já rolou. */
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
-    var albumInfoCircleProgress by remember { mutableStateOf(0f) }
     /** #138: menu do tipo da página "Informações do álbum" (aberto e ancorado onde). */
     var albumInfoTypeOpen by remember { mutableStateOf(false) }
     var albumInfoTypeAnchor by remember { mutableStateOf<Rect?>(null) }
     /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
     var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
-    var trackEditCircleProgress by remember { mutableStateOf(0f) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
     var localTrackFile by remember { mutableStateOf<Uri?>(null) }
@@ -3812,15 +3810,8 @@ private fun BitChordApp(
                             val infoPage = albumInfoPage
                             if (infoDraft != null && infoPage != null) {
                                 val infoState = remember(key) { LazyListState() }
-                                val density = LocalDensity.current
-                                val fadeStart = with(density) { ALBUM_CIRCLE_FADE_START.toPx() }
-                                val fadeEnd = with(density) { ALBUM_CIRCLE_FADE_END.toPx() }
                                 albumInfoListScrolled = infoState.firstVisibleItemIndex > 0 ||
                                     infoState.firstVisibleItemScrollOffset > 0
-                                albumInfoCircleProgress =
-                                    if (infoState.firstVisibleItemIndex > 0) 1f
-                                    else ((infoState.firstVisibleItemScrollOffset - fadeStart) /
-                                        (fadeEnd - fadeStart)).coerceIn(0f, 1f)
                                 AlbumInfoScreen(
                                     page = infoPage,
                                     songs = (infoPage.songs as? UiState.Success)?.data.orEmpty(),
@@ -3846,11 +3837,6 @@ private fun BitChordApp(
                                 }
                             } else {
                                 val editState = rememberScrollState()
-                                val density = LocalDensity.current
-                                val fadeStart = with(density) { ALBUM_CIRCLE_FADE_START.toPx() }
-                                val fadeEnd = with(density) { ALBUM_CIRCLE_FADE_END.toPx() }
-                                trackEditCircleProgress =
-                                    ((editState.value - fadeStart) / (fadeEnd - fadeStart)).coerceIn(0f, 1f)
                                 TrackEditorPage(
                                     draft = draft,
                                     contentPadding = artworkListPadding,
@@ -5077,21 +5063,17 @@ private fun BitChordApp(
                         contentColor = detailPalette.onBackground,
                         inactiveActionColor = detailPalette.onBackgroundVariant,
                         circleColor = detailPalette.background,
-                        circleProgress = {
-                            when {
-                                trackEditOpen -> trackEditCircleProgress
-                                albumInfoDraft != null -> albumInfoCircleProgress
-                                else -> albumCircleProgress
-                            }
-                        },
+                        // #143: álbum, Informações do álbum e editor da faixa
+                        // entram com o círculo cheio desde o topo.
+                        circleProgress = { 1f },
                         hazeState = hazeState,
-                        solidCircleAlpha = if (albumChrome) {
+                        solidCircleAlpha = if (artworkTopBarRoute) {
                             ALBUM_TOP_BAR_SOLID_ALPHA
                         } else {
                             null
                         },
-                        circleEdgeColor = if (albumChrome) pageBarColors.edge else Color.Unspecified,
-                        circleEdgeWidth = if (albumChrome) pageBarColors.edgeWidth else 0.dp,
+                        circleEdgeColor = if (artworkTopBarRoute) pageBarColors.edge else Color.Unspecified,
+                        circleEdgeWidth = if (artworkTopBarRoute) pageBarColors.edgeWidth else 0.dp,
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {
