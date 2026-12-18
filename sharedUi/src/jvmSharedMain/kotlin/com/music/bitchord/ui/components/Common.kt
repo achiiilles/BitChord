@@ -1054,7 +1054,7 @@ private fun SongRowContent(
                                 .offset(x = -ALBUM_TRACK_STAR_COLUMN_WIDTH)
                                 .size(12.dp)
                                 .graphicsLayer {
-                                    alpha = (1f - playingFade) * (1f - hiddenAlpha) * normalFade
+                                    alpha = (1f - hiddenAlpha) * normalFade
                                     scaleX = normalScale
                                     scaleY = normalScale
                                 },
