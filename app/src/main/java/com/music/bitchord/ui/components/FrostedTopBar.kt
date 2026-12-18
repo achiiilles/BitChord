@@ -695,7 +695,7 @@ internal fun ArtworkTopBarSurface(
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
                 .clip(shape)
                 .background(color.copy(alpha = solidAlpha))
-                .then(circleEdge(edgeWidth, edgeColor, shape)),
+                .then(Modifier.circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.BlurTint -> Box(
             modifier = modifier
@@ -712,7 +712,7 @@ internal fun ArtworkTopBarSurface(
                     },
                 )
                 .background(color.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
-                .then(circleEdge(edgeWidth, edgeColor, shape)),
+                .then(Modifier.circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.LiquidGlass -> Box(
             modifier = modifier

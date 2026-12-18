@@ -5681,9 +5681,16 @@ private fun BitChordApp(
                 detail?.type == BrowseType.ALBUM &&
                 !menuFromPlayer
         }
-        // #136: o contêiner da barra da página de álbum, para os menus da
-        // página virarem vidro no modo BlurTint (quem decide é o iosMenuPanel).
-        val albumMenuGlassTint = pageBarColors.container.takeIf { albumLongPressBackground != null }
+        // #136/#138: o contêiner da barra da página de álbum (ou da página de
+        // informações dela), para os menus virarem o mesmo vidro. O
+        // pageBarColors vive no escopo do conteúdo, que não alcança este;
+        // como o container não depende da presença animada, recalculá-lo
+        // aqui dá o mesmo valor.
+        val albumMenuGlassTint = if (albumLongPressBackground != null || albumInfoDraft != null) {
+            rememberPageBarColors(palette = detailPalette, active = true).container
+        } else {
+            null
+        }
         // O fundo dos menus de toque longo da página de álbum: um só para a
         // página, então um menu abrindo sobre outro herda a mesma captura.
         val albumMenuBackdrop = rememberAlbumMenuBackdrop()
@@ -5740,7 +5747,7 @@ private fun BitChordApp(
                     albumInfoTypeOpen = false
                 },
                 hazeState = hazeState,
-                glassTint = pageBarColors.container,
+                glassTint = albumMenuGlassTint,
             )
         }
 
