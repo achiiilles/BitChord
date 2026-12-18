@@ -52,8 +52,6 @@ data class AlbumEdit(
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,
-    /** A capa editada deste álbum vale também nas faixas dele sem capa própria. */
-    val coverAllSongs: Boolean = false,
     /** O ano que a linha de informações mostra. */
     val year: Int? = null,
     /** "album", "single", "ep" ou "compilation"; null deixa o que o subtítulo diz. */
@@ -161,14 +159,14 @@ object MetadataOverrides {
         val e = snapshot.tracks[s.videoId]
         // [albumId] é o dono da página de onde a linha veio: a linha de uma
         // página de álbum não traz sempre o próprio álbum no crédito, e sem ele
-        // a caixa "todas as músicas" não teria a quem perguntar. O id que a
-        // linha já tiver continua vencendo.
+        // a capa editada do álbum não teria a quem perguntar. O id que a linha
+        // já tiver continua vencendo.
         val album = albumEdit(s.albumId ?: albumId)
         if (e == null && album == null) return s
         val edited = e?.artists
-        // Só a capa, e só com a caixa ligada e capa editada neste álbum: a capa
-        // da faixa, quando existe, vence a do álbum.
-        val albumCover = album?.takeIf { it.coverAllSongs }?.cover
+        // A capa editada do álbum vale para todas as faixas dele; a capa
+        // própria da faixa, quando existe, vence a do álbum.
+        val albumCover = album?.cover
         return s.copy(
             title = e?.title ?: e?.originalTitle ?: s.title,
             artist = edited?.joinToString(", ") { it.name } ?: e?.originalArtist ?: s.artist,
@@ -182,8 +180,8 @@ object MetadataOverrides {
             // faixa acende o E do álbum dela.
             isExplicit = e?.explicit ?: s.isExplicit,
             albumName = album?.let { it.title ?: it.originalTitle } ?: s.albumName,
-            // A capa da faixa, quando existe, ganha do que veio na linha. A do
-            // álbum não passa por aqui: ela vive no DetailPage e no AlbumEdit.
+            // A capa da faixa vence a do álbum; sem nenhuma das duas, fica a
+            // miniatura original da linha.
             thumbnailUrl = e?.cover ?: albumCover ?: s.thumbnailUrl,
         )
     }

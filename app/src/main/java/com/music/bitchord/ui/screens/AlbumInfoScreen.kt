@@ -211,7 +211,6 @@ class AlbumInfoDraft(
     /** A capa que já estava salva (a do YouTube não conta como edição). */
     var savedCover by mutableStateOf(initial?.cover)
         private set
-    private var coverAllSongs: Boolean = initial?.coverAllSongs == true
     private var extras = initial?.extras
 
     /** O pé mostra o "Restaurar" enquanto há edição salva; o Restaurar apaga. */
@@ -254,7 +253,6 @@ class AlbumInfoDraft(
             artist = credit.takeIf { artistChanged },
             artistId = if (artistChanged) artistId else null,
             cover = importedCover ?: savedCover,
-            coverAllSongs = coverAllSongs,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -282,7 +280,6 @@ class AlbumInfoDraft(
         description = originalDescription
         picked = null
         savedCover = null
-        coverAllSongs = false
         extras = null
         hasSavedEdit = false
     }

@@ -3332,7 +3332,7 @@ private fun BitChordApp(
                 }
                 val edit = draft.toEdit(imported)
                 val empty = edit.title == null && edit.artist == null && edit.cover == null &&
-                    !edit.coverAllSongs && edit.year == null && edit.releaseType == null &&
+                    edit.year == null && edit.releaseType == null &&
                     edit.explicit == null && edit.description == null && edit.extras == null
                 if (empty) {
                     MetadataEditStore.saveAlbum(draft.browseId, null)

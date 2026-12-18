@@ -158,7 +158,6 @@ fun AlbumMetadataEditor(
     var type by remember { mutableStateOf(initial?.releaseType ?: originalType) }
     var extras by remember { mutableStateOf(initial?.extras ?: MetadataExtras()) }
     var picked by remember { mutableStateOf<Uri?>(null) }
-    var coverAll by remember { mutableStateOf(initial?.coverAllSongs ?: false) }
     var saving by remember { mutableStateOf(false) }
     val cover = picked?.toString() ?: initial?.cover ?: originalCover
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
@@ -177,13 +176,12 @@ fun AlbumMetadataEditor(
             // edição para um álbum intocado. Com qualquer outro campo editado, eles
             // vão junto, porque o subtítulo que os trazia foi substituído.
             val anything = newTitle != null || newArtist != null || picked != null ||
-                initial?.cover != null || coverAll || extrasValue != null ||
+                initial?.cover != null || extrasValue != null ||
                 yearInt != originalYear || type != originalType
             val edit = AlbumEdit(
                 title = newTitle,
                 artist = newArtist,
                 cover = initial?.cover,
-                coverAllSongs = coverAll,
                 originalTitle = originalTitle,
                 originalArtist = originalArtist,
                 originalCover = originalCover,
@@ -216,8 +214,6 @@ fun AlbumMetadataEditor(
             },
             maxSide = maxSide,
             onMaxSide = { extras = extras.copy(coverMaxSide = it) },
-            coverAll = coverAll,
-            onCoverAll = { coverAll = it },
         )
         FillOriginalRow(
             onFill = {
@@ -1227,8 +1223,6 @@ private fun CoverSection(
     onPick: () -> Unit,
     maxSide: Int,
     onMaxSide: (Int) -> Unit,
-    coverAll: Boolean? = null,
-    onCoverAll: ((Boolean) -> Unit)? = null,
 ) {
     val measure = rememberCoverMeasure(cover)
     Column(
@@ -1281,15 +1275,6 @@ private fun CoverSection(
         last = true,
     )
     EditorNote(stringResource(R.string.metadata_cover_resolution_hint))
-    if (coverAll != null && onCoverAll != null) {
-        ToggleRow(
-            label = stringResource(R.string.metadata_cover_all),
-            subtitle = stringResource(R.string.metadata_cover_all_hint),
-            checked = coverAll,
-            onCheckedChange = onCoverAll,
-            last = true,
-        )
-    }
 }
 
 /** A linha recolhível do "Preencher com o original". Não salva nada. */
@@ -1511,39 +1496,6 @@ private fun PickerRow(
                 }
             }
         }
-    }
-    if (!last) EditorDivider()
-}
-
-/** Um interruptor com o rótulo à esquerda e a explicação em cinza embaixo. */
-@Composable
-private fun ToggleRow(
-    label: String,
-    subtitle: String?,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    last: Boolean = false,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
     if (!last) EditorDivider()
 }
