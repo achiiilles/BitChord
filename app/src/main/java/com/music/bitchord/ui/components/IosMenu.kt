@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -97,6 +98,9 @@ import kotlin.math.roundToInt
 private val MENU_PAGE_RIM_WIDTH = 1.dp
 private const val MENU_PAGE_RIM_ALPHA_DARK = 0.14f
 private const val MENU_PAGE_RIM_ALPHA_LIGHT = 0.10f
+
+/** #137: véu de legibilidade do menu no vidro líquido: 15% do contêiner da página. */
+private const val MENU_LIQUID_GLASS_VEIL_ALPHA = 0.15f
 
 /**
  * The colours of an iOS-style menu panel: a charcoal or frost slab with its
@@ -178,7 +182,7 @@ internal fun albumIosMenuColors(background: Color): IosMenuColors {
 }
 
 /** The panel's silhouette: a large, continuously curved corner. */
-val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
+val IosMenuShape: CornerBasedShape = RoundedCornerShape(30.dp).continuous()
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
 private val IosMenuShadowShape: Shape = RoundedCornerShape(30.dp)
@@ -222,9 +226,11 @@ fun Modifier.iosMenuPanel(
     val backdropFrost = blurs && backdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
     // #136: o menu da página de álbum no modo BlurTint vira o mesmo vidro da
-    // barra; no Solid, no LiquidGlass e com o desfoque reduzido, fica o legado.
+    // barra; no Solid e com o desfoque reduzido fica o legado.
+    // #137: no LiquidGlass o painel vira o vidro líquido da barra.
     val paint = rememberPageBarPaint()
     val pageGlass = glassTint?.takeIf { paint == PageBarPaint.BlurTint && hazeState != null }
+    val liquidGlassPanel = glassTint != null && paint == PageBarPaint.LiquidGlass
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
         // Thinner on a dark panel while its rows are blended, which takes them
         // further into the colour behind; plain rows want the denser slab back.
@@ -232,8 +238,16 @@ fun Modifier.iosMenuPanel(
     } else {
         colors.fill
     }
-    val shadowed = if (castsShadow) iosMenuShadow() else this
-    val surface = if (pageGlass != null) {
+    val shadowed = if (castsShadow && !liquidGlassPanel) iosMenuShadow() else this
+    val surface = if (liquidGlassPanel) {
+        // #137: vidro líquido puro (como a GlassNavBar), sem contêiner nem
+        // fio da página. O véu de 15% do contêiner vem depois do vidro e
+        // antes das linhas: o drawBackdrop desenha o fundo capturado opaco
+        // por cima de qualquer background colocado antes dele.
+        shadowed
+            .liquidGlass(shape = IosMenuShape)
+            .background(glassTint!!.copy(alpha = MENU_LIQUID_GLASS_VEIL_ALPHA))
+    } else if (pageGlass != null) {
         shadowed.clip(IosMenuShape)
             .optimizedHazeEffect(state = hazeState!!, style = pageGlassFrost(pageGlass))
             .background(pageGlass.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
@@ -258,9 +272,14 @@ fun Modifier.iosMenuPanel(
         shadowed.clip(IosMenuShape).background(fill)
     }
 
-    return surface
-        .clip(IosMenuShape)
-        .border(rimWidthOverride ?: colors.rimWidth, rimOverride ?: colors.rim, IosMenuShape)
+    // #137: no vidro líquido o rim é o do próprio vidro (sem o fio de 1dp).
+    return if (liquidGlassPanel) {
+        surface
+    } else {
+        surface
+            .clip(IosMenuShape)
+            .border(rimWidthOverride ?: colors.rimWidth, rimOverride ?: colors.rim, IosMenuShape)
+    }
 }
 
 /** The shadow the menu panel casts. */
