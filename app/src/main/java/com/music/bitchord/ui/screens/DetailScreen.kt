@@ -403,19 +403,19 @@ private val ALBUM_ARTWORK_TOP_GAP = 8.dp
  */
 private const val GLOW_PX = 96
 private const val GLOW_BLUR_RADIUS = 25f
-private const val GLOW_SCALE = 1.35f
+private const val GLOW_SCALE = 1.80f
 
 /** O canto arredondado da capa (10dp) como fração da metade dela. */
 private const val GLOW_CORNER = 0.085f
-private const val GLOW_ALPHA_DARK = 0.26f
-private const val GLOW_ALPHA_LIGHT = 0.16f
+private const val GLOW_ALPHA_DARK = 0.20f
+private const val GLOW_ALPHA_LIGHT = 0.12f
 
 /** O brilho acende junto com a capa, não de estalo. */
 private const val GLOW_FADE_IN_MS = 320
 
 /** Sem o bitmap (RenderScript ausente ou desfoque reduzido): a luz vem da cor da capa. */
-private const val GLOW_FALLBACK_ALPHA = 0.30f
-private const val GLOW_FALLBACK_RADIUS = 0.70f
+private const val GLOW_FALLBACK_ALPHA = 0.22f
+private const val GLOW_FALLBACK_RADIUS = 0.95f
 
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
