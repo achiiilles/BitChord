@@ -1,13 +1,8 @@
 package com.music.bitchord.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -207,27 +202,15 @@ fun AlbumTrackSelectionTopBar(
                     shape = CircleShape,
                     solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
                 )
-                AnimatedContent(
-                    targetState = count,
-                    transitionSpec = {
-                        val duration = if (reduceMotion) 0 else 200
-                        (fadeIn(tween(duration, easing = SELECTION_EASE)) +
-                            slideInVertically(tween(duration, easing = SELECTION_EASE)) { it / 8 })
-                            .togetherWith(fadeOut(tween(duration, easing = SELECTION_EASE)))
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "album selection count",
+                Text(
+                    text = pluralStringResource(R.plurals.album_selection_count, count, count),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = SELECTION_COUNT_PILL_PADDING),
-                ) { shown ->
-                    Text(
-                        text = pluralStringResource(R.plurals.album_selection_count, shown, shown),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                )
             }
             IconButton(
                 onClick = onActions,
