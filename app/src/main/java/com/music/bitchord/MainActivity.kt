@@ -4818,8 +4818,9 @@ private fun BitChordApp(
                     palette = detailPalette,
                     active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen,
                 )
-                // O círculo atrás dos ícones do topo da página de álbum: zero no
-                // topo, inteiro passada a faixa de rolagem. Lê o mesmo
+                // O círculo atrás dos ícones do topo da página de álbum: no topo
+                // da página do álbum já entra inteiro, sem esperar a rolagem;
+                // nas demais telas continua crescendo com a rolagem. Lê o mesmo
                 // LazyListState que a página usa.
                 val albumChrome = route == null &&
                     detailActiveShelf == null &&
@@ -4828,10 +4829,12 @@ private fun BitChordApp(
                 val albumCircleFadeEnd = with(LocalDensity.current) { ALBUM_CIRCLE_FADE_END.toPx() }
                 val albumCircleProgress by remember(
                     detailListState,
+                    albumChrome,
                     albumCircleFadeStart,
                     albumCircleFadeEnd,
                 ) {
                     derivedStateOf {
+                        if (albumChrome) return@derivedStateOf 1f
                         if (detailListState.firstVisibleItemIndex > 0) return@derivedStateOf 1f
                         ((detailListState.firstVisibleItemScrollOffset - albumCircleFadeStart) /
                             (albumCircleFadeEnd - albumCircleFadeStart)).coerceIn(0f, 1f)
