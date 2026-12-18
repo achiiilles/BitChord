@@ -190,13 +190,14 @@ fun AlbumTrackSelectionTopBar(
                     .align(Alignment.Center)
                     .padding(horizontal = SELECTION_COUNT_SIDE_INSET)
                     .height(SELECTION_COUNT_PILL_HEIGHT)
+                    .clip(CircleShape)
                     .animateContentSize(
                         animationSpec = tween(
                             durationMillis = if (reduceMotion) 0 else 200,
                             easing = SELECTION_EASE,
                         ),
-                    )
-                    .clip(CircleShape),
+                        alignment = Alignment.Center,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 ArtworkTopBarSurface(
