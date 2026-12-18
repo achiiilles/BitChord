@@ -367,9 +367,10 @@ internal val GAP_CAPA_TITULO = 12.dp
  */
 private const val ALBUM_SLEEVE_FRACTION = 0.66f
 private val ALBUM_GAP_CAPA_TITULO = 10.dp
-private val ALBUM_TITLE_ARTIST_GAP = 6.dp
-private val ALBUM_ARTIST_META_GAP = 4.dp
-private val ALBUM_META_ACTIONS_GAP = 14.dp
+private val ALBUM_TITLE_ARTIST_GAP = 10.dp
+private val ALBUM_ARTIST_META_GAP = 7.dp
+private val ALBUM_META_ACTIONS_GAP = 8.dp
+private val ALBUM_ACTIONS_DESCRIPTION_GAP = 8.dp
 
 /**
  * O #118: o respiro entre a barra e a capa da página do álbum desce de 16dp
@@ -2242,6 +2243,7 @@ private fun ReleaseHeader(
                     text = visibleDescription,
                     palette = palette,
                     albumTypography = true,
+                    actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
                 )
             }
     }
@@ -4974,8 +4976,9 @@ internal fun AlbumDescriptionBlock(
     onEdit: (() -> Unit)? = null,
     /** Página do álbum: descrição 14sp Regular; a página de informações fica 16sp Bold. */
     albumTypography: Boolean = false,
+    actionsGap: Dp = 16.dp,
 ) {
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(actionsGap))
     if (!text.isNullOrBlank()) {
         AboutSection(
             title = stringResource(R.string.about_album),
