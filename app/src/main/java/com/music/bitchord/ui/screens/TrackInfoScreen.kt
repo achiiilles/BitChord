@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -245,18 +246,20 @@ private val CREDIT_SECTION_ORDER = listOf(
  * fonte antes de composição. O que não cai em nenhuma delas vai para "Outros".
  */
 private val SOURCE_ROLES = listOf(
-    "gravadora", "label", "selo", "distribuid", "publisher", "editora", "copyright",
-    "direitos", "fonograf", "record company", "source", "fonte", "℗", "©",
+    "gravadora", "label", "selo", "distribuid", "publish", "editora", "copyright",
+    "direitos", "fonograf", "record company", "source", "fonte", "metadado",
+    "fornecedor", "fornecid", "provedor", "provided by", "℗", "©",
 )
 private val PRODUCTION_ROLES = listOf(
-    "produc", "produç", "produtor", "produtora", "producer", "mix", "remix", "master",
-    "engenheir", "engineer", "gravaç", "gravac", "record", "recording",
+    "produc", "produç", "produz", "produtor", "produtora", "producer", "mix", "remix", "master",
+    "engenheir", "engineer", "engenharia", "gravaç", "gravac", "record", "recording",
+    "ediç", "edicao", "edit",
 )
 private val COMPOSITION_ROLES = listOf(
     "compos", "composer", "songwriter", "song writer", "written", "writer", "letra",
-    "letrista", "lyric", "autor", "author", "escrit",
+    "letrista", "lyric", "autor", "author", "escrit", "arranj", "arrang",
 )
-private val ARTIST_ROLES = listOf("artista", "artist")
+private val ARTIST_ROLES = listOf("artista", "artist", "participa", "featured", "featuring")
 private val PERFORMER_ROLES = listOf(
     "perform", "interpret", "intérprete", "interprete", "voz", "voice", "vocal", "vocais",
     "sing", "singer", "cantor", "cantora", "backing", "coro", "choir", "instrument",
@@ -283,39 +286,85 @@ private val ROLE_LABELS = listOf(
     "artista principal" to "Artista principal",
     "main artist" to "Artista principal",
     "primary artist" to "Artista principal",
-    "artista convidado" to "Artista convidado",
-    "featured artist" to "Artista convidado",
-    "featuring" to "Artista convidado",
+    "artista convidado" to "Participação especial",
+    "participação especial" to "Participação especial",
+    "participacao especial" to "Participação especial",
+    "featured artist" to "Participação especial",
+    "featuring" to "Participação especial",
     "produtor executivo" to "Produção executiva",
+    "produtora executiva" to "Produção executiva",
     "produção executiva" to "Produção executiva",
+    "producao executiva" to "Produção executiva",
     "executive producer" to "Produção executiva",
     "produtor vocal" to "Produção vocal",
+    "produtora vocal" to "Produção vocal",
     "produção vocal" to "Produção vocal",
+    "producao vocal" to "Produção vocal",
     "vocal producer" to "Produção vocal",
+    "assistente de engenharia" to "Assistente de engenharia",
+    "assistente de mixagem" to "Assistente de engenharia",
+    "assistente de gravação" to "Assistente de engenharia",
+    "assistente de gravacao" to "Assistente de engenharia",
+    "assistente de masterização" to "Assistente de engenharia",
+    "assistente de masterizacao" to "Assistente de engenharia",
+    "engenheiro assistente" to "Assistente de engenharia",
+    "assistant mixing engineer" to "Assistente de engenharia",
+    "assistant mastering engineer" to "Assistente de engenharia",
+    "assistant recording engineer" to "Assistente de engenharia",
+    "assistant engineer" to "Assistente de engenharia",
+    "co-produção" to "Produção conjunta",
+    "co-producao" to "Produção conjunta",
+    "coprodução" to "Produção conjunta",
+    "coproducao" to "Produção conjunta",
+    "produção conjunta" to "Produção conjunta",
+    "producao conjunta" to "Produção conjunta",
+    "co-producer" to "Produção conjunta",
+    "co producer" to "Produção conjunta",
+    "coprodutor" to "Produção conjunta",
+    "coprodutora" to "Produção conjunta",
     "engenheiro de masterização" to "Engenharia de masterização",
     "engenheiro de masterizacao" to "Engenharia de masterização",
     "mastering engineer" to "Engenharia de masterização",
+    "engenharia de masterização" to "Engenharia de masterização",
+    "engenharia de masterizacao" to "Engenharia de masterização",
     "masterizaç" to "Engenharia de masterização",
     "masterizac" to "Engenharia de masterização",
     "master" to "Engenharia de masterização",
     "engenheiro de mixagem" to "Engenharia de mixagem",
     "mixing engineer" to "Engenharia de mixagem",
+    "mix engineer" to "Engenharia de mixagem",
+    "engenharia de mixagem" to "Engenharia de mixagem",
     "remix" to "Remix",
     "mix" to "Engenharia de mixagem",
     "engenheiro de gravação" to "Engenharia de gravação",
     "engenheiro de gravacao" to "Engenharia de gravação",
     "recording engineer" to "Engenharia de gravação",
+    "engenharia de gravação" to "Engenharia de gravação",
+    "engenharia de gravacao" to "Engenharia de gravação",
     "gravaç" to "Engenharia de gravação",
     "gravac" to "Engenharia de gravação",
     "recording" to "Engenharia de gravação",
+    "edição" to "Edição",
+    "edicao" to "Edição",
+    "edit" to "Edição",
+    "engenharia" to "Engenharia",
     "engenheir" to "Engenharia",
     "engineer" to "Engenharia",
+    "produzido" to "Produção",
+    "produzida" to "Produção",
+    "produzir" to "Produção",
+    "produz" to "Produção",
     "produc" to "Produção",
     "produç" to "Produção",
     "produtor" to "Produção",
     "produtora" to "Produção",
-    "compos" to "Autores",
-    "composer" to "Autores",
+    "compositor" to "Composição",
+    "compositora" to "Composição",
+    "composição" to "Composição",
+    "composicao" to "Composição",
+    "composition" to "Composição",
+    "composer" to "Composição",
+    "compos" to "Composição",
     "songwriter" to "Autores",
     "song writer" to "Autores",
     "written" to "Autores",
@@ -326,8 +375,13 @@ private val ROLE_LABELS = listOf(
     "letrista" to "Letrista",
     "letra" to "Letrista",
     "lyric" to "Letrista",
-    "vocais de apoio" to "Vocais de apoio",
-    "backing vocal" to "Vocais de apoio",
+    "arranj" to "Arranjos",
+    "arrang" to "Arranjos",
+    "vocais de apoio" to "Vocal de fundo",
+    "vocais de fundo" to "Vocal de fundo",
+    "vocal de fundo" to "Vocal de fundo",
+    "backing vocal" to "Vocal de fundo",
+    "backing vocals" to "Vocal de fundo",
     "vocais" to "Vocais",
     "vocal" to "Vocais",
     "voz" to "Vocais",
@@ -340,8 +394,9 @@ private val ROLE_LABELS = listOf(
     "intérprete" to "Interpretação",
     "artista" to "Artista",
     "artist" to "Artista",
-    "guitarra" to "Guitarra",
-    "guitar" to "Guitarra",
+    "guitarras" to "Guitarras",
+    "guitarra" to "Guitarras",
+    "guitar" to "Guitarras",
     "violão" to "Violão",
     "violao" to "Violão",
     "baixo" to "Baixo",
@@ -623,14 +678,33 @@ fun TrackInfoSheet(
                                     .padding(horizontal = CONTENT_GUTTER),
                             ) {
                                 sections.forEachIndexed { index, section ->
-                                    Spacer(
-                                        Modifier.height(
-                                            if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
-                                        ),
-                                    )
-                                    GroupTitle(section.title, palette)
-                                    Spacer(Modifier.height(HEADER_TO_GROUP))
-                                    CreditSectionList(section.people, palette)
+                                    val enter = remember(section.title) {
+                                        MutableTransitionState(false).apply { targetState = true }
+                                    }
+                                    AnimatedVisibility(
+                                        visibleState = enter,
+                                        enter = if (reduceMotion) {
+                                            EnterTransition.None
+                                        } else {
+                                            val delay = (index * 35).coerceAtMost(140)
+                                            fadeIn(
+                                                tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
+                                            ) + slideInVertically(
+                                                tween(FADE_MS, delayMillis = delay, easing = APP_CURVE),
+                                            ) { height -> height / 16 }
+                                        },
+                                    ) {
+                                        Column {
+                                            Spacer(
+                                                Modifier.height(
+                                                    if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
+                                                ),
+                                            )
+                                            GroupTitle(section.title, palette)
+                                            Spacer(Modifier.height(HEADER_TO_GROUP))
+                                            CreditSectionList(section.people, palette)
+                                        }
+                                    }
                                 }
                                 Spacer(Modifier.height(BOTTOM_SPACE))
                             }
