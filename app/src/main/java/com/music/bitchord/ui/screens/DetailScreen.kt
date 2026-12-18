@@ -323,6 +323,7 @@ private const val SLEEVE_MAX_HEIGHT = 0.5f
  * "Mais de" e "Lançamentos" passam a ter o mesmo canto.
  */
 internal val SLEEVE_SHAPE = RoundedCornerShape(10.dp)
+private val ALBUM_SLEEVE_SHAPE = RoundedCornerShape(8.dp)
 /**
  * Sombra da capa: curta e densa junto da borda. Os dezoito dp de antes abriam
  * um halo largo que some no fundo escuro e embaça o claro; dez com alfa
@@ -405,8 +406,8 @@ private const val GLOW_PX = 96
 private const val GLOW_BLUR_RADIUS = 25f
 private const val GLOW_SCALE = 1.80f
 
-/** O canto arredondado da capa (10dp) como fração da metade dela. */
-private const val GLOW_CORNER = 0.085f
+/** O canto arredondado da capa (8dp) como fração da metade dela. */
+private const val GLOW_CORNER = 0.068f
 private const val GLOW_ALPHA_DARK = 0.20f
 private const val GLOW_ALPHA_LIGHT = 0.12f
 
@@ -2798,7 +2799,13 @@ internal fun AlbumArtworkBackground(
                             },
                         )
                         .aspectRatio(1f)
-                        .clip(SLEEVE_SHAPE)
+                        .clip(
+                            if (page.type == BrowseType.ALBUM) {
+                                ALBUM_SLEEVE_SHAPE
+                            } else {
+                                SLEEVE_SHAPE
+                            },
+                        )
                         .background(palette.elevated),
                 ) {
                     // A capa do card, desenhada do cache de memória: é isto
