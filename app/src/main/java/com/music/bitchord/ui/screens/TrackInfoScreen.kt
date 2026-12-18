@@ -429,6 +429,59 @@ private val ROLE_LABELS = listOf(
     "string" to "Cordas",
 )
 
+/**
+ * #152: a ordem dos papéis dentro de cada seção, do trabalho mais principal
+ * ao de apoio. O que não estiver na lista vai para o fim, na ordem da fonte.
+ */
+private val CREDIT_ROLE_ORDER: Map<String, List<String>> = mapOf(
+    LABEL_SECTION_ARTIST to listOf(
+        "Artista principal",
+        "Artista",
+        "Participação especial",
+    ),
+    LABEL_SECTION_WRITTEN to listOf(
+        "Composição",
+        "Letrista",
+        "Autores",
+        "Arranjo de cordas",
+        "Arranjo vocal",
+        "Arranjos",
+    ),
+    LABEL_SECTION_PRODUCTION to listOf(
+        "Produção",
+        "Produção conjunta",
+        "Produção executiva",
+        "Produção vocal",
+        "Engenharia de gravação",
+        "Engenharia de mixagem",
+        "Engenharia de masterização",
+        "Edição",
+        "Engenharia",
+        "Assistente de engenharia",
+        "Remix",
+    ),
+    LABEL_SECTION_PERFORMERS to listOf(
+        "Vocais",
+        "Voz",
+        "Interpretação",
+        "Vocal de fundo",
+        "Guitarras",
+        "Violão",
+        "Baixo",
+        "Piano",
+        "Teclados",
+        "Sintetizador",
+        "Mellotron",
+        "Bateria",
+        "Percussão",
+        "Cordas",
+        "Viola",
+        "Violino",
+        "Programação de bateria eletrônica",
+        "Programação",
+    ),
+)
+
 // A FOLHA -----------------------------------------------------------------------
 
 @Suppress("UNUSED_PARAMETER")
@@ -924,7 +977,7 @@ private fun creditSections(
     }
 
     return CREDIT_SECTION_ORDER.map { title ->
-        CreditSection(title, buckets.getValue(title).toPeople())
+        CreditSection(title, buckets.getValue(title).toPeople(title))
     }.filter { it.people.isNotEmpty() }
 }
 
@@ -943,8 +996,22 @@ private fun sectionOf(role: String): String {
     }
 }
 
-private fun Map<String, CreditBucket>.toPeople(): List<CreditPerson> =
-    values.map { CreditPerson(it.name, it.roles.toList()) }
+private fun Map<String, CreditBucket>.toPeople(section: String): List<CreditPerson> =
+    values.map { bucket ->
+        CreditPerson(
+            bucket.name,
+            bucket.roles.sortedBy { roleRank(section, it) },
+        )
+    }.sortedBy { person ->
+        person.roles.minOfOrNull { roleRank(section, it) } ?: Int.MAX_VALUE
+    }
+
+/** #152: a posição do papel na hierarquia da seção; fora da lista vai para o fim. */
+private fun roleRank(section: String, role: String): Int {
+    val order = CREDIT_ROLE_ORDER[section] ?: return Int.MAX_VALUE
+    val index = order.indexOf(role)
+    return if (index >= 0) index else Int.MAX_VALUE
+}
 
 /**
  * Um papel pode vir composto ("Composição, Letra"): cada pedaço vale sozinho.
