@@ -955,14 +955,29 @@ private fun BitChordApp(
         albumTrackSelection.clear()
     }
 
-    // #122: a tracklist do álbum na tela começa a carregar os créditos do
-    // MusicBrainz em segundo plano, na ordem da tracklist. A fila e o limite
-    // de uma consulta por segundo são do próprio MusicBrainzCredits; a folha
-    // "Sobre a música" lê esse cache e abre completa.
-    val albumCreditsSongs =
-        (detail?.takeIf { it.type == BrowseType.ALBUM }?.songs as? UiState.Success)?.data
-    LaunchedEffect(detail?.browseId, albumCreditsSongs) {
-        albumCreditsSongs?.let { MusicBrainzCredits.prefetch(it) }
+    // #150: o album aberto pede os credito pelo lookup da release inteira:
+    // uma consulta para todas as faixas, ja com o selo. O pedido ja comecou
+    // no toque do card (MainViewModel.openDetail); aqui as faixas da
+    // tracklist entram nele, e se a release ja chegou elas recebem os
+    // creditos na hora, sem nenhum pedido novo.
+    val albumCreditsPage = detail?.takeIf { it.type == BrowseType.ALBUM }
+    val albumCreditsSongs = (albumCreditsPage?.songs as? UiState.Success)?.data
+    val albumCreditsTitle = albumCreditsPage?.let { it.originals?.title ?: it.title }.orEmpty()
+    val albumCreditsArtist = albumCreditsPage?.let { page ->
+        page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+            ?: page.subtitle
+    }.orEmpty()
+    LaunchedEffect(detail?.browseId, albumCreditsSongs, albumCreditsTitle, albumCreditsArtist) {
+        if (albumCreditsTitle.isNotBlank()) {
+            MusicBrainzCredits.prefetchAlbum(
+                albumCreditsTitle,
+                albumCreditsArtist,
+                albumCreditsSongs.orEmpty(),
+            )
+        } else if (!albumCreditsSongs.isNullOrEmpty()) {
+            MusicBrainzCredits.prefetch(albumCreditsSongs)
+        }
     }
     /**
      * O editor de metadados só destrava com o álbum na biblioteca dele.
@@ -1038,6 +1053,27 @@ private fun BitChordApp(
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
+    // #150: os albuns dos cards visiveis da Inicio e da biblioteca entram numa
+    // fila de fundo do MusicBrainz (2 consultas por album, no maximo 12): quando
+    // um deles abrir, os creditos ja podem estar prontos antes do toque.
+    val shelfAlbumCards = remember(visibleHomeState, libraryState) {
+        val albums = ArrayList<Pair<String, String>>()
+        fun addShelves(shelves: List<HomeShelf>) {
+            for (shelf in shelves) {
+                for (item in shelf.items) {
+                    if (item.browseId?.startsWith("MPRE") == true && item.title.isNotBlank()) {
+                        albums += item.title to item.subtitle
+                    }
+                }
+            }
+        }
+        (visibleHomeState as? UiState.Success)?.let { addShelves(it.data) }
+        (libraryState as? UiState.Success)?.let { addShelves(it.data.shelves) }
+        albums
+    }
+    LaunchedEffect(shelfAlbumCards) {
+        MusicBrainzCredits.prefetchAlbums(shelfAlbumCards)
+    }
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
@@ -5914,6 +5950,9 @@ private fun BitChordApp(
             // rating it comes back with is more authoritative than anything
             // the library feed knew — so the menu asks as it opens.
             LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+            // #150: abrir o menu da faixa ja a poe na frente da fila do
+            // MusicBrainz, antes de "Sobre a musica" ser tocado.
+            LaunchedEffect(song.videoId) { MusicBrainzCredits.prefetchFirst(song) }
             // "Remove from this playlist" is only a sentence on a playlist
             // page the account can actually edit, and only for a row that
             // carries the per-entry id a removal is expressed in.
@@ -6846,6 +6885,14 @@ private fun BitChordApp(
         // the whole release — the queue rows above all.
         // One body for every frame alike — see songMenuBody.
         val browseMenuBody: @Composable (BrowseTarget) -> Unit = { target ->
+            // #150: abrir o menu de um album (card, card da biblioteca ou o
+            // ⋮ do cabecalho) ja pede os creditos da release inteira, antes
+            // de a pagina ser aberta.
+            if (target.type == BrowseType.ALBUM && target.browseId?.startsWith("MPRE") == true) {
+                LaunchedEffect(target.browseId, target.title) {
+                    MusicBrainzCredits.prefetchAlbum(target.title, target.subtitle, target.songs)
+                }
+            }
             // Every row here closes the menu first: the tracks may still have to
             // be fetched, and leaving the sheet up over a request nothing on it
             // reports on reads as a tap that didn't land.

@@ -15,6 +15,7 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.TopPicks
@@ -2937,6 +2938,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             songs = UiState.Loading,
             type = resolved,
         )
+        if (resolved == BrowseType.ALBUM && !browseId.startsWith("local:")) {
+            // #150: o toque no card ja pede os creditos do album no MusicBrainz,
+            // antes de a pagina (faixas e tudo) chegar; a pagina depois so
+            // junta a tracklist ao mesmo pedido. Grupo do celular (local:)
+            // nao tem pagina no MusicBrainz e fica de fora.
+            MusicBrainzCredits.prefetchAlbum(title, subtitle)
+        }
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()
             // Callers that open an artist from a track — the player, the
