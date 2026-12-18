@@ -1447,6 +1447,8 @@ internal fun AlbumHeaderBlock(
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     metaSeparatorColor: Color? = null,
+    /** Cor do nome do artista; padrão secondaryTextColor (a página de informações não passa). */
+    artistColor: Color = secondaryTextColor,
     onArtistClick: ((String, String) -> Unit)? = null,
     editing: AlbumHeaderEditing? = null,
     /** A foto da capa dentro do próprio cabeçalho, no quadrado do editing.
@@ -1737,7 +1739,7 @@ Column {
                             fontSize = artistFontSize,
                             lineHeight = artistLineHeight,
                             fontWeight = artistFontWeight,
-                            color = secondaryTextColor,
+                            color = artistColor,
                             modifier = Modifier
                                 .weight(1f)
                                 .then(
@@ -1769,7 +1771,7 @@ Column {
                                         fontSize = artistFontSize,
                                         lineHeight = artistLineHeight,
                                         fontWeight = artistFontWeight,
-                                        color = secondaryTextColor,
+                                        color = artistColor,
                                         modifier = when {
                                             editing != null ->
                                                 Modifier.infoField(editing.onArtist)
@@ -1789,7 +1791,7 @@ Column {
                                             fontSize = artistFontSize,
                                             lineHeight = artistLineHeight,
                                             fontWeight = artistFontWeight,
-                                            color = secondaryTextColor,
+                                            color = artistColor,
                                         )
                                     }
                                 }
@@ -1861,7 +1863,11 @@ private fun ReleaseHeader(
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
 ) {
-    val (credit, meta) = page.headerLines(songs.size, songs.playtime())
+    val (credit, meta) = page.headerLines(
+        songs.size,
+        songs.playtime(),
+        showTrackCount = page.type != BrowseType.ALBUM,
+    )
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
@@ -1930,6 +1936,7 @@ private fun ReleaseHeader(
                     ?: songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
+                artistColor = palette.onBackground,
                 onArtistClick = onArtistClick,
                 albumScale = true,
             )
@@ -4680,7 +4687,11 @@ private fun ArtistShelfGridPage(
  * and a home card frequently knows neither.
  */
 @Composable
-internal fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
+internal fun DetailPage.headerLines(
+    trackCount: Int,
+    playtime: String? = null,
+    showTrackCount: Boolean = true,
+): Pair<String, String> {
     val edit = MetadataOverrides.albumEdit(browseId)
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     // O ano da edição vence o do subtítulo: salvar o artista troca o subtítulo
@@ -4702,7 +4713,7 @@ internal fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): 
     val meta = listOfNotNull(
         (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
         year,
-        trackCount.takeIf { it > 0 }?.let {
+        trackCount.takeIf { showTrackCount && it > 0 }?.let {
             pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
         },
         playtime,
