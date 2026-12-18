@@ -1462,10 +1462,18 @@ internal fun AlbumHeaderBlock(
     coverBackground: Color = Color.Transparent,
     /**
      * A página de álbum passa true: capa 66% centrada, título até 28sp,
-     * artista 15sp, linha de informações 13sp e vãos mais curtos. A página de
-     * informações do álbum não passa (false): fica idêntica à de antes.
+     * artista 15sp, linha de informações 13sp e vãos mais curtos. Desde o #142
+     * a página de informações também passa true (com [editing]); false mantém
+     * o cabeçalho antigo.
      */
     albumScale: Boolean = false,
+    /**
+     * #142: desenho atrás da capa da cópia (a página de informações passa o
+     * AlbumCoverGlow do #130/#140). Só entra com [editing] e [albumScale]; a
+     * página do álbum continua com o brilho de AlbumArtworkBackground.
+     * Padrão null: nada muda para quem não passa.
+     */
+    coverGlow: (@Composable (Modifier) -> Unit)? = null,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1519,8 +1527,8 @@ internal fun AlbumHeaderBlock(
 
             // A capa quadrada começa abaixo da barra. Na página de álbum tem
             // 66% da largura da tela, centrada (o mesmo quadrado desenhado em
-            // AlbumArtworkBackground). Na cópia (informações) continua de
-            // ABOUT_GUTTER a ABOUT_GUTTER, como sempre foi.
+            // AlbumArtworkBackground). Na cópia (informações) é o mesmo quadrado
+            // desde o #142.
             val capaAltura = if (albumScale) {
                 maxWidth * ALBUM_SLEEVE_FRACTION
             } else {
@@ -1550,17 +1558,56 @@ internal fun AlbumHeaderBlock(
                         .height(inicioDoTitulo),
                 ) {
                     if (editing != null) {
+                        // #142: o brilho atrás da capa, na mesma caixa e no
+                        // mesmo lugar da capa da página do álbum (o Canvas
+                        // desenha GLOW_SCALE vezes o lado, centrado, então
+                        // passa das bordas da caixa sem clip).
+                        if (coverGlow != null && albumScale) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                    .padding(top = topoDaCapa)
+                                    .aspectRatio(1f),
+                            ) {
+                                coverGlow(Modifier.matchParentSize())
+                            }
+                        }
+                        // Feedback de toque da capa: 0,97 na mola do app, sem
+                        // ripple (o app não usa ripple nos campos do cabeçalho).
+                        val coverInteraction = remember { MutableInteractionSource() }
+                        val coverPressed by coverInteraction.collectIsPressedAsState()
+                        val coverPressScale by animateFloatAsState(
+                            targetValue = if (coverPressed) 0.97f else 1f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            label = "album info cover press",
+                        )
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(horizontal = ABOUT_GUTTER)
-                                .padding(bottom = gapCapaTitulo)
+                                .align(
+                                    if (albumScale) Alignment.TopCenter else Alignment.BottomStart,
+                                )
+                                .then(
+                                    if (albumScale) {
+                                        Modifier
+                                            .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                            .padding(top = topoDaCapa)
+                                    } else {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = ABOUT_GUTTER)
+                                            .padding(bottom = gapCapaTitulo)
+                                    },
+                                )
                                 .aspectRatio(1f)
-                                .clip(SLEEVE_SHAPE)
+                                .graphicsLayer {
+                                    scaleX = coverPressScale
+                                    scaleY = coverPressScale
+                                }
+                                .clip(if (albumScale) ALBUM_SLEEVE_SHAPE else SLEEVE_SHAPE)
                                 .background(coverBackground)
                                 .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = coverInteraction,
                                     indication = null,
                                     onClick = editing.onCover,
                                 ),
@@ -2910,7 +2957,8 @@ internal fun AlbumArtworkBackground(
 }
 
 /**
- * #130, o brilho atrás da capa da página de álbum.
+ * #130, o brilho atrás da capa da página de álbum (e, desde o #142, da capa
+ * do cabeçalho da página de informações).
  *
  * O glow chega pronto de rememberAlbumCoverGlow e aqui só é desenhado; a
  * palette decide a força (escuro ou claro) e é o plano B quando não há bitmap.
@@ -2919,7 +2967,7 @@ internal fun AlbumArtworkBackground(
  * centrado, para além da borda.
  */
 @Composable
-private fun AlbumCoverGlow(
+internal fun AlbumCoverGlow(
     glow: ImageBitmap?,
     palette: ArtworkPalette,
     modifier: Modifier = Modifier,
@@ -2968,7 +3016,7 @@ private fun AlbumCoverGlow(
  * AlbumCoverGlow cai no gradiente da paleta.
  */
 @Composable
-private fun rememberAlbumCoverGlow(url: String?): ImageBitmap? {
+internal fun rememberAlbumCoverGlow(url: String?): ImageBitmap? {
     val context = LocalPlatformContext.current
     var glow by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) {

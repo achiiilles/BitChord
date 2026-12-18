@@ -86,7 +86,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +114,9 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ALERT_CORNER
@@ -147,6 +149,9 @@ import kotlin.math.roundToInt
 
 /** O mesmo alpha que a página usa num controle que não pode ser tocado. */
 private const val INERT_ALPHA = 0.38f
+
+private val INFO_META_ACTIONS_GAP = 8.dp
+private val INFO_ACTIONS_DESCRIPTION_GAP = 8.dp
 
 private val INFO_TEXT_FIELD_HEIGHT = 160.dp
 
@@ -378,12 +383,6 @@ private fun infoSubtitleType(subtitle: String): String {
     }
 }
 
-/** "10 faixas" → "10 Faixas", como a página desenha. */
-private fun String.capitalizeWords(): String =
-    split(' ').joinToString(" ") { word ->
-        word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
-    }
-
 // A TELA ------------------------------------------------------------------------
 
 private enum class InfoSheetKind { TITLE, ARTIST, DESCRIPTION }
@@ -465,7 +464,6 @@ fun AlbumInfoScreen(
                         page = page,
                         artist = songs.firstOrNull(),
                         palette = palette,
-                        trackCount = songs.size,
                         playtime = playtime,
                         yearField = yearField,
                         onTitle = { sheet = InfoSheetKind.TITLE },
@@ -491,10 +489,11 @@ fun AlbumInfoScreen(
                 }
             }
 
-            // Os botões da página, na ordem da página: 18dp depois do cabeçalho.
+            // Os botões da página, na ordem da página: 8dp depois do cabeçalho,
+            // como na página (#119).
             if (songs.isNotEmpty()) {
                 item(key = "info-controls") {
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(INFO_META_ACTIONS_GAP))
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -527,6 +526,7 @@ fun AlbumInfoScreen(
                     text = draft.description,
                     palette = palette,
                     onEdit = { sheet = InfoSheetKind.DESCRIPTION },
+                    actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
                 )
             }
 
@@ -665,7 +665,6 @@ private fun InfoHeaderBlock(
     page: DetailPage,
     artist: Song?,
     palette: ArtworkPalette,
-    trackCount: Int,
     playtime: String?,
     yearField: (@Composable () -> Unit)?,
     onTitle: () -> Unit,
@@ -675,6 +674,14 @@ private fun InfoHeaderBlock(
     onType: (Rect) -> Unit,
     onYear: () -> Unit,
 ) {
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
+        face.cover.artworkAt(HEADER_ART_PX)
+    } else {
+        null
+    }
+    val albumGlow = rememberAlbumCoverGlow(glowUrl)
+
     AlbumHeaderBlock(
         page = page,
         credit = face.credit,
@@ -686,7 +693,6 @@ private fun InfoHeaderBlock(
             type = type,
             year = year,
             palette = palette,
-            trackCount = trackCount,
             playtime = playtime,
             onType = onType,
             onYear = onYear,
@@ -695,6 +701,7 @@ private fun InfoHeaderBlock(
         isExplicit = face.explicit,
         textColor = palette.onBackground,
         secondaryTextColor = palette.onBackgroundVariant,
+        artistColor = palette.onBackground,
         metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
         onArtistClick = null,
         coverUrl = face.cover,
@@ -706,6 +713,14 @@ private fun InfoHeaderBlock(
             onCover = onCover,
             onExplicit = onExplicit,
         ),
+        albumScale = true,
+        coverGlow = { glowModifier ->
+            AlbumCoverGlow(
+                glow = albumGlow,
+                palette = palette,
+                modifier = glowModifier,
+            )
+        },
     )
 }
 
@@ -751,16 +766,15 @@ private fun InfoHeaderCrossfade(
 }
 
 /**
- * "Tipo · ano · 6 Faixas · 12 min", na ordem e nos textos da página, com o
- * toque de quem se edita. O número de faixas e a duração são o que as faixas
- * dizem, e não se tocam.
+ * "Tipo · ano · 12 min", na ordem e nos textos da página (sem o número de
+ * faixas, como no #134), com o toque de quem se edita. A duração é o que as
+ * faixas dizem, e não se toca.
  */
 @Composable
 private fun infoMetaSegments(
     type: String,
     year: String,
     palette: ArtworkPalette,
-    trackCount: Int,
     playtime: String?,
     onType: (Rect) -> Unit,
     onYear: () -> Unit,
@@ -768,7 +782,7 @@ private fun infoMetaSegments(
 ): List<AlbumMetaSegment> {
     val segments = mutableListOf<AlbumMetaSegment>()
     // O que se edita (tipo, ano, E) vai na cor principal; o que não se edita
-    // (faixas e tempo) vai no apagado dos botões da página, 38%.
+    // (o tempo) vai no apagado dos botões da página, 38%.
     val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
     // O tipo e o ano vão como conteúdo próprio: a caixa anima a largura e o
     // texto cruza; a linha usa o Row de pedaços do AlbumMetaLine e os vizinhos
@@ -804,13 +818,6 @@ private fun infoMetaSegments(
             color = palette.onBackground,
         )
     }
-    if (trackCount > 0) {
-        segments += AlbumMetaSegment(
-            text = pluralStringResource(R.plurals.track_count_plural, trackCount, trackCount)
-                .capitalizeWords(),
-            color = metaApagada,
-        )
-    }
     if (!playtime.isNullOrEmpty()) {
         segments += AlbumMetaSegment(text = playtime, color = metaApagada)
     }
@@ -824,7 +831,10 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
     // A caixa tem a largura exata do texto do ano que ela substitui: ocupa o
     // mesmo espaço e não empurra o "·" seguinte nem o resto da linha.
     val slotText = remember { draft.shownYear.ifEmpty { "0000" } }
-    val lineStyle = albumMetaLineStyle()
+    val lineStyle = albumMetaLineStyle().copy(
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val slotWidth = remember(slotText, lineStyle) {
@@ -868,7 +878,10 @@ private fun AnimatedMetaLabel(
     onTapAt: ((Rect) -> Unit)? = null,
     onTap: (() -> Unit)? = null,
 ) {
-    val style = albumMetaLineStyle()
+    val style = albumMetaLineStyle().copy(
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     fun widthDpOf(value: String): Float = with(density) {
