@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +72,7 @@ import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.sheetTopEdge
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.launch
@@ -577,9 +577,9 @@ fun TrackInfoSheet(
         sheetState = sheetState,
         shape = SHEET_SHAPE,
         containerColor = palette.background,
-        // O inset de baixo entra depois do fio, no Column, para o fio
-        // fechar o contorno da folha até o pé da tela. O topo é resolvido
-        // pela altura (statusTop), não por padding.
+        // O inset de baixo entra no Column, depois da altura. O fio fica só
+        // na volta de cima. O topo é resolvido pela altura (statusTop), não
+        // por padding.
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Sem a barrinha do Material: ela desce para dentro do Column, e o
         // fio passa a começar no topo da folha. Quem arrasta é a folha.
@@ -591,7 +591,7 @@ fun TrackInfoSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(sheetHeight)
-                    .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
+                    .sheetTopEdge(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             ) {
                 // A barrinha: a faixa de 24dp com a barra de 4dp no meio.

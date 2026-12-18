@@ -72,7 +72,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.artworkAt
-import androidx.compose.foundation.border
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -921,8 +920,7 @@ private fun TrackSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TRACK_SHEET_SHAPE,
         containerColor = MaterialTheme.colorScheme.background,
-        // O inset de baixo entra depois do fio, no Column, para o fio
-        // fechar o contorno da folha até o pé da tela.
+        // O inset de baixo entra no Column. O fio fica só na volta de cima.
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Sem a barrinha do Material: ela desce para dentro do Column, e o
         // fio passa a começar no topo da folha. Quem arrasta é a folha.
@@ -931,7 +929,7 @@ private fun TrackSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(TRACK_SHEET_EDGE_WIDTH, edge, TRACK_SHEET_SHAPE)
+                .sheetTopEdge(TRACK_SHEET_EDGE_WIDTH, edge, TRACK_SHEET_SHAPE)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .imePadding()
                 .padding(start = EDITOR_GUTTER, end = EDITOR_GUTTER, bottom = 22.dp),

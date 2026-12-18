@@ -14,7 +14,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -132,6 +131,7 @@ import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumIosMenuColors
 import com.music.bitchord.ui.components.iosMenuPanel
+import com.music.bitchord.ui.components.sheetTopEdge
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import java.util.Locale
@@ -1220,8 +1220,7 @@ private fun InfoSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = SHEET_SHAPE,
         containerColor = palette.background,
-        // O inset de baixo entra depois do fio, no Column, para o fio
-        // fechar o contorno da folha até o pé da tela.
+        // O inset de baixo entra no Column. O fio fica só na volta de cima.
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Sem a barrinha do Material: ela desce para dentro do Column, e o
         // fio passa a começar no topo da folha. Quem arrasta é a folha.
@@ -1230,7 +1229,7 @@ private fun InfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
+                .sheetTopEdge(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .imePadding()
                 .padding(start = 22.dp, end = 22.dp, bottom = 22.dp),
