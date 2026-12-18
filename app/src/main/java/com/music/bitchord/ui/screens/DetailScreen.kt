@@ -1175,7 +1175,6 @@ fun DetailScreen(
                         AlbumTrackRow(
                             song = song,
                             numbered = numbered,
-                            mediumTrackTitle = numbered,
                             credit = credit,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
@@ -1465,8 +1464,8 @@ internal fun AlbumHeaderBlock(
     // Na cópia o toque no nome é o campo do artista, não abrir o artista.
     val artistClick = if (editing != null) null else onArtistClick
     val title = editing?.title ?: page.title
-    val artistFontSize = if (albumScale) 14.sp else 16.sp
-    val artistLineHeight = if (albumScale) 18.sp else TextUnit.Unspecified
+    val artistFontSize = if (albumScale) 15.sp else 16.sp
+    val artistLineHeight = if (albumScale) 19.sp else TextUnit.Unspecified
     val artistFontWeight = if (albumScale) FontWeight.SemiBold else FontWeight.Bold
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -1771,7 +1770,7 @@ Column {
                     separatorColor = metaSeparatorColor,
                     style = if (albumScale) {
                         albumMetaLineStyle().copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Normal,
                         )
                     } else {
@@ -3575,7 +3574,7 @@ internal fun AlbumEditorialDescription(
     horizontalPadding: Dp,
     descriptionFontWeight: FontWeight?,
     moreFontWeight: FontWeight?,
-    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 14sp. */
+    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 15sp. */
     descriptionStyle: TextStyle? = null,
     /** Com toque, o texto abre a edição em vez de abrir e recolher. */
     editable: (() -> Unit)? = null,
@@ -3596,6 +3595,8 @@ internal fun AlbumEditorialDescription(
     }
     val collapsedText = remember(paragraphs) { paragraphs.joinToString("\n\n") }
     val bodyStyle = descriptionStyle ?: MaterialTheme.typography.bodyLarge
+    val bodyColor = descriptionStyle?.color?.takeIf { it != Color.Unspecified }
+        ?: palette.onBackgroundVariant
 
     Column(
         modifier = Modifier
@@ -3613,7 +3614,7 @@ internal fun AlbumEditorialDescription(
                     // unbroken wall.
                     style = bodyStyle,
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                    color = palette.onBackgroundVariant,
+                    color = bodyColor,
                     textAlign = TextAlign.Start,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3640,7 +3641,7 @@ internal fun AlbumEditorialDescription(
                     text = collapsedText,
                     style = bodyStyle,
                     fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                    color = palette.onBackgroundVariant,
+                    color = bodyColor,
                     textAlign = TextAlign.Start,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -3659,7 +3660,7 @@ internal fun AlbumEditorialDescription(
                             text = stringResource(R.string.more).uppercase(),
                             style = bodyStyle,
                             fontWeight = moreFontWeight ?: FontWeight.Bold,
-                            color = palette.onBackgroundVariant,
+                            color = bodyColor,
                             modifier = Modifier
                                 .drawWithContent {
                                     // O rótulo continua na segunda linha; pinta a
@@ -3706,7 +3707,7 @@ internal fun AlbumEditorialDescription(
                         text = stringResource(R.string.less),
                         style = bodyStyle,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
+                        color = bodyColor,
                         modifier = Modifier
                             .clickable { expanded = false }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -3728,7 +3729,7 @@ internal fun AlbumEditorialDescription(
                         },
                         style = bodyStyle,
                         fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = palette.onBackgroundVariant,
+                        color = bodyColor,
                         modifier = Modifier
                             .clickable { expanded = !expanded }
                             .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -3748,7 +3749,7 @@ internal fun AboutSection(
     showTitle: Boolean = true,
     descriptionFontWeight: FontWeight? = null,
     moreFontWeight: FontWeight? = null,
-    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 14sp. */
+    /** Estilo do corpo; null mantém bodyLarge (16sp). O álbum passa 15sp. */
     descriptionStyle: TextStyle? = null,
     /**
      * O toque que edita o texto, no lugar do abrir e recolher. Null na página;
@@ -4974,7 +4975,7 @@ internal fun AlbumDescriptionBlock(
     text: String?,
     palette: ArtworkPalette,
     onEdit: (() -> Unit)? = null,
-    /** Página do álbum: descrição 14sp Regular; a página de informações fica 16sp Bold. */
+    /** Página do álbum: descrição 15sp Regular; a página de informações fica 16sp Bold. */
     albumTypography: Boolean = false,
     actionsGap: Dp = 16.dp,
 ) {
@@ -4989,8 +4990,9 @@ internal fun AlbumDescriptionBlock(
             descriptionFontWeight = if (albumTypography) FontWeight.Normal else FontWeight.Bold,
             descriptionStyle = if (albumTypography) {
                 MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    color = palette.onBackground.copy(alpha = 0.85f),
                 )
             } else {
                 null
@@ -5116,8 +5118,6 @@ internal fun AlbumTrackRow(
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
     onRetryDownload: (() -> Unit)? = null,
-    /** Página do álbum: título da faixa 16sp Medium; a página de informações fica SemiBold. */
-    mediumTrackTitle: Boolean = false,
 ) {
     // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
     // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
@@ -5139,11 +5139,7 @@ internal fun AlbumTrackRow(
         song = rowSong,
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
-        trackTitleFontWeight = if (numbered) {
-            if (mediumTrackTitle) FontWeight.Medium else FontWeight.SemiBold
-        } else {
-            null
-        },
+        trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
         reserveAlbumTrackStarSpace = numbered,
