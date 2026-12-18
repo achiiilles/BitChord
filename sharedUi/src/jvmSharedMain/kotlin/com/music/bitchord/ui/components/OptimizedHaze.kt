@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeEffectScope
@@ -33,6 +34,33 @@ fun Modifier.optimizedHazeEffect(
     inputScale = HazeInputScale.Fixed(0.33f)
     block?.invoke(this)
 }
+
+/**
+ * O vidro das páginas coloridas no modo BlurTint (#136): o raio de desfoque
+ * mais largo que os materiais do Haze pedem, e um véu quase transparente por
+ * cima do blur — o tom de verdade quem dá é o contêiner da página, a 0,32
+ * (PAGE_BAR_BLUR_TINT_ALPHA, em PageBarColors.kt). Sem grão: o noiseFactor do
+ * Haze lia como sujeira sobre a cor da página.
+ *
+ * Um estilo só para a barra, o mini player, os círculos do topo e o painel dos
+ * menus da página, para os quatro lerem como o mesmo vidro.
+ */
+val PAGE_GLASS_BLUR_RADIUS = 28.dp
+
+/** Quanto do tema entra no próprio Haze, antes do contêiner da página. */
+const val PAGE_GLASS_TINT_ALPHA = 0.06f
+
+fun pageGlassFrost(
+    color: Color,
+    tintAlpha: Float = PAGE_GLASS_TINT_ALPHA,
+    blurRadius: Dp = PAGE_GLASS_BLUR_RADIUS,
+): HazeStyle = HazeStyle(
+    backgroundColor = color,
+    tints = listOf(HazeTint(color.copy(alpha = tintAlpha))),
+    blurRadius = blurRadius,
+    noiseFactor = 0f,
+    fallbackTint = HazeTint(color),
+)
 
 /**
  * The frost of the iOS menu panel: what is behind blurred well past legibility,

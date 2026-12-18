@@ -613,8 +613,8 @@ private val ICON_CIRCLE_DIAMETER = 40.dp
 private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
 
 /**
- * 40% de alfa: o círculo liso das telas fora da página do álbum e o tom do
- * modo BlurTint (que fica igual ao #106).
+ * 40% de alfa: o círculo liso das telas fora da página do álbum (Solid).
+ * O modo BlurTint usa PAGE_BAR_BLUR_TINT_ALPHA (0,32) desde o #136.
  */
 internal const val ICON_CIRCLE_ALPHA = 0.40f
 
@@ -632,8 +632,8 @@ internal const val ALBUM_TOP_BAR_SOLID_ALPHA = 0.56f
  * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): 40dp, cor da
  *   página com [solidAlpha] (0,40 nas outras telas de arte; 0,56 na página do
  *   álbum pelo #126).
- * - BlurTint (Android 12+ sem vidro líquido): 40dp, Haze por baixo e o tom de
- *   0,40 da página por cima (sem mudança no #126).
+ * - BlurTint (Android 12+ sem vidro líquido): 40dp, Haze (pageGlassFrost) por
+ *   baixo e o tom de 0,32 da página por cima (#136).
  * - LiquidGlass (Android 12+ com vidro líquido): vidro líquido puro, sem tom.
  *
  * Aparece com [progress] nos três: no topo (0) nada é composto.
@@ -669,7 +669,8 @@ private fun Modifier.circleEdge(width: Dp, color: Color, shape: CornerBasedShape
  * ([shape]), mesmo tamanho por [modifier] e mesma régua de opacidade nos dois.
  *
  * - Solid: cor da página com [solidAlpha] x progresso.
- * - BlurTint: Haze por baixo e o tom de [ICON_CIRCLE_ALPHA] (0,40) por cima.
+ * - BlurTint: Haze (pageGlassFrost, #136) por baixo e o tom de
+ *   [PAGE_BAR_BLUR_TINT_ALPHA] (0,32) por cima.
  * - LiquidGlass: o vidro líquido puro, sem tom.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
@@ -704,13 +705,13 @@ internal fun ArtworkTopBarSurface(
                     if (hazeState != null) {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = pageGlassFrost(MaterialTheme.colorScheme.surface),
                         )
                     } else {
                         Modifier
                     },
                 )
-                .background(color.copy(alpha = ICON_CIRCLE_ALPHA))
+                .background(color.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
                 .then(circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.LiquidGlass -> Box(

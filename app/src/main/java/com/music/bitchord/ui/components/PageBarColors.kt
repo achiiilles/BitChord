@@ -13,7 +13,7 @@
  * Como a cor entra depende do aparelho e do modo ligado (ver [PageBarPaint]):
  * no Android 11 e abaixo, ou com "reduzir desfoque dinâmico" ligado, a cor
  * fecha a pílula, alfa 1, como hoje; no 12+ só com o desfoque, o mesmo
- * contêiner entra com alfa 0,60 por cima do frost; e no 12+ com o vidro
+ * contêiner entra com alfa 0,32 por cima do frost; e no 12+ com o vidro
  * líquido ligado não entra cor nenhuma. A volta ao normal acontece sozinha
  * quando a página fecha.
  */
@@ -115,14 +115,15 @@ enum class PageBarPaint {
 }
 
 /**
- * Quanto do contêiner entra sobre o desfoque no [PageBarPaint.BlurTint].
+ * Quanto do contêiner entra sobre o desfoque no [PageBarPaint.BlurTint]:
+ * o mesmo número para a barra, o mini player, os círculos do topo e o painel
+ * dos menus da página do álbum (#136).
  *
- * 0,60: o contêiner continua mandando no tom (é o mesmo cálculo de hoje, base
- * + 55% do tom da página), mas 40% do fundo desfocado passam através da
- * pílula. Em 0,70 o desfoque quase some e a pílula fecha; em 0,50 o que passa
- * por trás já briga com o texto.
+ * 0,32: o contêiner continua mandando no tom (base + 55% do tom da página),
+ * e 68% do fundo desfocado passam através da pílula. Em 0,60 o desfoque quase
+ * sumia; acima de 0,40 o fundo já briga com o texto.
  */
-private const val PAGE_BAR_BLUR_TINT_ALPHA = 0.60f
+internal const val PAGE_BAR_BLUR_TINT_ALPHA = 0.32f
 
 /**
  * As cores da barra e do mini player, já animadas: o que as duas desenham.

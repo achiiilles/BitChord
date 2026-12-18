@@ -5673,6 +5673,9 @@ private fun BitChordApp(
                 detail?.type == BrowseType.ALBUM &&
                 !menuFromPlayer
         }
+        // #136: o contêiner da barra da página de álbum, para os menus da
+        // página virarem vidro no modo BlurTint (quem decide é o iosMenuPanel).
+        val albumMenuGlassTint = pageBarColors.container.takeIf { albumLongPressBackground != null }
         // O fundo dos menus de toque longo da página de álbum: um só para a
         // página, então um menu abrindo sobre outro herda a mesma captura.
         val albumMenuBackdrop = rememberAlbumMenuBackdrop()
@@ -6450,6 +6453,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 albumPageBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
+                albumGlassTint = albumMenuGlassTint,
                 bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { songActions = null },
                 preview = if (menuFromQueue) {
@@ -6528,6 +6532,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 legacyAlbumBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
+                albumGlassTint = albumMenuGlassTint,
             ) { song ->
                 songMenuBody(song)
             }
@@ -6558,6 +6563,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 legacyAlbumBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
+                albumGlassTint = albumMenuGlassTint,
             ) { _ ->
                 AlbumTrackSelectionMenu(
                     onLike = {
@@ -7199,6 +7205,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 albumPageBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
+                albumGlassTint = albumMenuGlassTint,
                 bottomClearance = albumLongPressBottomClearance,
                 // Card de uma das seções da página de álbum: sobe como capa
                 // sozinha, com o nome embaixo. Todo outro toque longo segue
@@ -7268,6 +7275,7 @@ private fun BitChordApp(
                 hazeState = hazeState,
                 legacyAlbumBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
+                albumGlassTint = albumMenuGlassTint,
             ) { target ->
                 browseMenuBody(target)
             }

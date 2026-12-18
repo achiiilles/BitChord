@@ -203,6 +203,8 @@ fun FloatingBottomBar(
 ) {
     val pillShape = RoundedCornerShape(percent = 50)
     val container = MaterialTheme.colorScheme.surface
+    // #136: só nas páginas coloridas no modo BlurTint o Haze fica mais forte.
+    val pageGlass = pageBar?.takeIf { it.presence > 0f }?.paint == PageBarPaint.BlurTint
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -280,7 +282,11 @@ fun FloatingBottomBar(
                     useGlass -> Modifier.liquidGlass(shape = pillShape)
                     else -> Modifier.optimizedHazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.regular(container),
+                        style = if (pageGlass) {
+                            pageGlassFrost(container)
+                        } else {
+                            HazeMaterials.regular(container)
+                        },
                     )
                 },
             )

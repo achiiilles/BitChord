@@ -388,6 +388,8 @@ fun MiniPlayer(
     // directly below it, so the two shapes are the same family.
     val shape = RoundedCornerShape(percent = 50)
     val pageColors = pageBar?.takeIf { it.presence > 0f }
+    // #136: só nas páginas coloridas no modo BlurTint o Haze fica mais forte.
+    val pageGlass = pageColors?.paint == PageBarPaint.BlurTint
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)
@@ -414,7 +416,11 @@ fun MiniPlayer(
                 } else {
                     Modifier.optimizedHazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        style = if (pageGlass) {
+                            pageGlassFrost(MaterialTheme.colorScheme.surface)
+                        } else {
+                            HazeMaterials.thin(MaterialTheme.colorScheme.surface)
+                        },
                     )
                 },
             )

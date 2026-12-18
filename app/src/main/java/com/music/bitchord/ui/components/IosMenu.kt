@@ -211,6 +211,8 @@ fun Modifier.iosMenuPanel(
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
     legacyAlbumBackground: Color? = null,
+    /** #136: contêiner da página de álbum; com ele o painel vira vidro no BlurTint. */
+    glassTint: Color? = null,
     /** Sobrepõe a largura do fio; null mantém a de `colors`. */
     rimWidthOverride: Dp? = null,
 ): Modifier {
@@ -219,6 +221,10 @@ fun Modifier.iosMenuPanel(
     val blurs = translucent && !reduceDynamicBlur
     val backdropFrost = blurs && backdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
+    // #136: o menu da página de álbum no modo BlurTint vira o mesmo vidro da
+    // barra; no Solid, no LiquidGlass e com o desfoque reduzido, fica o legado.
+    val paint = rememberPageBarPaint()
+    val pageGlass = glassTint?.takeIf { paint == PageBarPaint.BlurTint && hazeState != null }
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
         // Thinner on a dark panel while its rows are blended, which takes them
         // further into the colour behind; plain rows want the denser slab back.
@@ -227,7 +233,11 @@ fun Modifier.iosMenuPanel(
         colors.fill
     }
     val shadowed = if (castsShadow) iosMenuShadow() else this
-    val surface = if (legacyAlbumBackground != null) {
+    val surface = if (pageGlass != null) {
+        shadowed.clip(IosMenuShape)
+            .optimizedHazeEffect(state = hazeState!!, style = pageGlassFrost(pageGlass))
+            .background(pageGlass.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
+    } else if (legacyAlbumBackground != null) {
         val ink = if (legacyAlbumBackground.luminance() > 0.179f) Color.Black else Color.White
         val shade = if (ink == Color.White) Color.Black else Color.White
         shadowed.clip(IosMenuShape)
@@ -518,6 +528,12 @@ fun <T : Any> IosMenuPopover(
     hazeState: HazeState? = null,
     legacyAlbumBackground: Color? = null,
     /**
+     * #136: o contêiner da barra da página do álbum, repassado ao
+     * [iosMenuPanel] para o painel virar vidro no modo BlurTint. Null em todo
+     * o resto, que fica exatamente como está.
+     */
+    albumGlassTint: Color? = null,
+    /**
      * O fundo capturado da página de álbum, quando este ⋮ abre dentro dela.
      * Null em todo o resto: aí o menu fica com o véu e o vidro de sempre.
      */
@@ -670,6 +686,7 @@ fun <T : Any> IosMenuPopover(
                         rimWidthOverride = albumMenuColors?.rimWidth,
                         castsShadow = false,
                         legacyAlbumBackground = legacyAlbumBackground,
+                        glassTint = albumGlassTint,
                     ),
                 propagateMinConstraints = true,
             ) {

@@ -120,6 +120,12 @@ fun <T : Any> HeldContextMenu(
     /** Cor do fundo gerado para a página de álbum que originou o toque longo. */
     albumPageBackground: Color? = null,
     /**
+     * #136: o contêiner da barra da página do álbum. No modo BlurTint o painel
+     * do menu vira o mesmo vidro da barra; null nos menus das outras telas,
+     * que ficam como hoje.
+     */
+    albumGlassTint: Color? = null,
+    /**
      * O fundo capturado da página de álbum, quando este menu abre dentro
      * dela. Null em todo o resto: aí o menu fica com o Haze e o véu de
      * hoje, sem uma linha de diferença.
@@ -599,6 +605,8 @@ fun <T : Any> HeldContextMenu(
                         fillOverride = albumPageBackground ?: plate,
                         rimOverride = albumColors?.rim ?: hairline,
                         rimWidthOverride = albumColors?.rimWidth ?: GLASS_EDGE_WIDTH,
+                        hazeState = hazeState,
+                        glassTint = albumGlassTint,
                     )
                     .padding(vertical = 8.dp),
             ) {
