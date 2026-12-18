@@ -276,7 +276,11 @@ private val INSTRUMENT_ROLES = listOf(
     "guitar", "violão", "violao", "bass", "baixo", "drum", "bateria", "piano", "keyboard",
     "teclado", "synth", "sintetizador", "program", "string", "corda", "percuss", "sax",
     "trompete", "trumpet", "flauta", "flute", "cello", "violino", "violin", "viola",
-    "harpa", "harp", "harmônica", "harmonica",
+    "harpa", "harp", "harmônica", "harmonica", "mellotron", "órgão", "trombone", "tuba",
+    "clarinete", "clarinet", "oboé", "oboe", "fagote", "bassoon", "banjo", "sitar",
+    "ukulele", "cavaquinho", "bandolim", "mandolin", "acordeão", "accordion", "gaita",
+    "marimba", "xilofone", "vibrafone", "glockenspiel", "celesta", "cravo", "harpsichord",
+    "theremin", "tímpano", "timpani", "conga", "shaker", "pandeiro", "tamborim", "pratos",
 )
 
 /**
@@ -289,6 +293,10 @@ private val INSTRUMENT_ROLES = listOf(
  * O que não estiver aqui fica como veio, com a primeira letra maiúscula.
  */
 private val ROLE_LABELS = listOf(
+    "programação de bateria eletrônica" to "Programação de bateria eletrônica",
+    "programacao de bateria eletronica" to "Programação de bateria eletrônica",
+    "arranjo de cordas" to "Arranjo de cordas",
+    "arranjo vocal" to "Arranjo vocal",
     "artista principal" to "Artista principal",
     "main artist" to "Artista principal",
     "primary artist" to "Artista principal",

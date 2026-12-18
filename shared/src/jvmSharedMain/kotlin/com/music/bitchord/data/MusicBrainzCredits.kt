@@ -35,6 +35,20 @@ private const val MIN_SCORE = 80
 /** Relações de gravadora/selo/editora no MusicBrainz que vão para "Fontes". */
 private val SOURCE_LABEL_TYPES = setOf("phonographic copyright", "publishing", "copyright")
 
+/**
+ * Quantos candidatos a busca pede. Com 5 ficava de fora a própria gravação de
+ * estúdio de "drop dead": a busca devolve 19 resultados e as cinco primeiras
+ * eram cópias de coletânea, o clipe e o ao vivo; a oficial aparecia na 6ª.
+ */
+private const val SEARCH_LIMIT = 25
+
+/** Palavras na desambiguação que dizem "outra versão", não a gravação de estúdio. */
+private val VARIANT_WORDS = listOf(
+    "live", "ao vivo", "demo", "instrumental", "karaoke", "remix", "acoustic", "acústico",
+    "acustico", "atmos", "spatial", "cover", "medley", "rehearsal", "session", "mono",
+    "edit", "extended",
+)
+
 private val BRACKET_TAG = Regex("\\([^)]*\\)|\\[[^]]*]")
 private val DASH_SUFFIX = Regex("\\s+[-\\u2013\\u2014]\\s+.*$")
 private val DIACRITICS = Regex("\\p{M}+")
@@ -107,7 +121,10 @@ private val INSTRUMENT_WORDS = listOf(
     "guitar", "violão", "violao", "bass", "baixo", "drum", "bateria", "percussion",
     "percuss", "piano", "keyboard", "teclado", "synth", "organ", "órgão", "string",
     "corda", "violin", "violino", "viola", "cello", "sax", "trumpet", "trompete",
-    "flute", "flauta", "harp", "harpa", "harmonica", "harmônica", "program", "beat",
+    "flute", "flauta", "harp", "harpa", "harmonica", "harmônica", "mellotron",
+    "trombone", "tuba", "clarinete", "clarinet", "oboé", "oboe", "banjo", "ukulele",
+    "bandolim", "mandolin", "acordeão", "accordion", "marimba", "xilofone", "vibrafone",
+    "timpani", "tímpano", "conga", "pandeiro", "tamborim", "theremin", "program", "beat",
 )
 
 private fun isInstrumentAttribute(attribute: String): Boolean =
@@ -117,6 +134,7 @@ private fun isInstrumentAttribute(attribute: String): Boolean =
 private fun instrumentRole(attribute: String): String {
     val name = attribute.lowercase(Locale.ROOT)
     return when {
+        name.contains("mellotron") -> "Mellotron"
         name.contains("bass") -> "Baixo"
         name.contains("guitar") || name.contains("violão") || name.contains("violao") -> "Guitarras"
         name.contains("percussion") || name.contains("percuss") -> "Percussão"
@@ -139,6 +157,20 @@ private fun instrumentRole(attribute: String): String {
     }
 }
 
+/** Os attributes da relação, em minúsculas ("drum machine", "strings", "guest"...). */
+private fun attributesOf(relation: JsonObject): List<String> =
+    (relation["attributes"] as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) }
+        .orEmpty()
+
+/** "instrument arranger" com "strings" vira "Arranjo de cordas"; o resto, "Arranjos". */
+private fun arrangerRole(attributes: List<String>): String =
+    if (attributes.any { it.contains("string") || it.contains("corda") }) {
+        "Arranjo de cordas"
+    } else {
+        "Arranjos"
+    }
+
 /** As relações da obra (compositor, letrista, escritor, arranjador). */
 private fun addWorkCredits(work: JsonObject, add: (String, String) -> Unit) {
     val relations = work["relations"] as? JsonArray ?: return
@@ -151,7 +183,10 @@ private fun addWorkCredits(work: JsonObject, add: (String, String) -> Unit) {
             "composer" -> add("Composição", name)
             "lyricist", "librettist" -> add("Letrista", name)
             "writer" -> add("Autores", name)
-            "arranger", "instrument arranger", "orchestrator", "vocal arranger" -> add("Arranjos", name)
+            "arranger" -> add("Arranjos", name)
+            "instrument arranger" -> add(arrangerRole(attributesOf(relation)), name)
+            "vocal arranger" -> add("Arranjo vocal", name)
+            "orchestrator" -> add("Arranjos", name)
             "publishing", "publisher" -> add("editora", name)
             else -> Unit
         }
@@ -166,7 +201,8 @@ private fun addRecordingCredit(
     add: (String, String) -> Unit,
 ) {
     val attrs = attributes.map { it.lowercase(Locale.ROOT) }
-    val guest = attrs.any { it == "guest" }
+    val guest = attrs.any { it == "guest" || it == "convidado" }
+    val assistant = attrs.any { it.contains("assistant") || it.contains("assistente") }
     when (type) {
         "producer" -> add(
             when {
@@ -178,14 +214,33 @@ private fun addRecordingCredit(
         )
         "co-producer" -> add("Produção conjunta", name)
         "executive producer" -> add("Produção executiva", name)
-        "engineer", "audio" -> add("Engenharia", name)
-        "mastering" -> add("Engenharia de masterização", name)
-        "mix", "mixing", "balance" -> add("Engenharia de mixagem", name)
+        "engineer", "audio" -> add(
+            when {
+                assistant -> "Assistente de engenharia"
+                attrs.any { it == "mastering" || it == "master" } -> "Engenharia de masterização"
+                attrs.any { it == "mix" || it == "mixing" || it == "balance" } -> "Engenharia de mixagem"
+                attrs.any { it == "recording" || it == "record" } -> "Engenharia de gravação"
+                else -> "Engenharia"
+            },
+            name,
+        )
+        "mastering" -> add(if (assistant) "Assistente de engenharia" else "Engenharia de masterização", name)
+        "mix", "mixing", "balance" -> add(
+            if (assistant) "Assistente de engenharia" else "Engenharia de mixagem",
+            name,
+        )
         "recording", "field recordist" -> add("Engenharia de gravação", name)
         "editor" -> add("Edição", name)
         "remixer" -> add("Remix", name)
-        "programming" -> add("Programação", name)
-        "publishing", "phonographic copyright" -> add("editora", name)
+        "programming" -> add(
+            if (attrs.any { it.contains("drum machine") || it.contains("caixa de ritmos") || it.contains("bateria") }) {
+                "Programação de bateria eletrônica"
+            } else {
+                "Programação"
+            },
+            name,
+        )
+        "publishing", "phonographic copyright", "copyright" -> add("editora", name)
         "vocal" -> {
             if (guest) {
                 add("Participação especial", name)
@@ -194,7 +249,23 @@ private fun addRecordingCredit(
                 add(if (backing) "Vocal de fundo" else "Vocais", name)
             }
         }
-        "instrument", "performer" -> {
+        "instrument" -> {
+            // Todo "instrument" do MusicBrainz traz o nome do instrumento nos
+            // attributes ("bass guitar", "mellotron", "drums (drum set)"...).
+            // Vale cada um, conhecido ou não: era o filtro por palavra-chave
+            // (isInstrumentAttribute) que fazia o mellotron virar "Interpretação".
+            if (guest) {
+                add("Participação especial", name)
+            } else {
+                val instruments = attrs.filter { it != "guest" && it != "convidado" }
+                if (instruments.isEmpty()) {
+                    add("Interpretação", name)
+                } else {
+                    instruments.forEach { attribute -> add(instrumentRole(attribute), name) }
+                }
+            }
+        }
+        "performer" -> {
             if (guest) {
                 add("Participação especial", name)
             } else {
@@ -208,7 +279,10 @@ private fun addRecordingCredit(
         }
         "conductor" -> add("Regência", name)
         "performing orchestra", "chorus master", "concertmaster" -> add("Interpretação", name)
-        "arranger", "instrument arranger", "orchestrator", "vocal arranger" -> add("Arranjos", name)
+        "arranger" -> add("Arranjos", name)
+        "instrument arranger" -> add(arrangerRole(attrs), name)
+        "vocal arranger" -> add("Arranjo vocal", name)
+        "orchestrator" -> add("Arranjos", name)
         else -> Unit
     }
 }
@@ -461,7 +535,50 @@ object MusicBrainzCredits {
         (search["recordings"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
             ?.filter { plausible(song, it) }
-            ?.maxByOrNull { it.int("score") ?: 0 }
+            ?.maxByOrNull { candidateRank(song, it) }
+
+    /** A release é álbum, single ou EP oficial: não coletânea, ao vivo ou DJ mix. */
+    private fun releaseIsMain(release: JsonObject): Boolean {
+        if (!isOfficial(release)) return false
+        val group = release["release-group"] as? JsonObject
+        val primary = group?.str("primary-type").orEmpty().lowercase(Locale.ROOT)
+        if (primary != "album" && primary != "single" && primary != "ep") return false
+        val secondaries = (group?.get("secondary-types") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) }
+            .orEmpty()
+        return secondaries.none { it == "compilation" || it == "live" || it == "dj-mix" }
+    }
+
+    /**
+     * A nota do candidato para escolher a gravação: a nota do MusicBrainz mais o
+     * que diz que é a gravação de estúdio da faixa e do álbum que está tocando.
+     * Na busca tudo empata em 100 (coletâneas, clipe, ao vivo, mix Atmos), e a
+     * gravação oficial de "drop dead" vem até com 99; é esta soma que põe na
+     * frente a gravação que tem os créditos completos.
+     */
+    private fun candidateRank(song: Song, candidate: JsonObject): Int {
+        var rank = candidate.int("score") ?: 0
+        if (normalizeTitle(candidate.str("title").orEmpty()) == normalizeTitle(song.title)) rank += 20
+        val releases = (candidate["releases"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            .orEmpty()
+        val album = song.albumName?.let(::fold)?.takeIf { it.length >= 4 }.orEmpty()
+        if (album.isNotEmpty() && releases.any { release ->
+                releaseIsMain(release) &&
+                    fold(release.str("title").orEmpty()).let { title ->
+                        title.isNotEmpty() &&
+                            (title == album || title.contains(album) || album.contains(title))
+                    }
+            }
+        ) {
+            rank += 80
+        }
+        if (releases.any(::releaseIsMain)) rank += 30
+        if (candidate.str("video").equals("true", ignoreCase = true)) rank -= 50
+        val disambiguation = fold(candidate.str("disambiguation").orEmpty())
+        if (VARIANT_WORDS.any { disambiguation.contains(it) }) rank -= 30
+        return rank
+    }
 
     /** A busca de gravações; [artist] vazio consulta só pelo título. */
     private suspend fun searchRecordings(title: String, artist: String): JsonObject? {
@@ -478,7 +595,7 @@ object MusicBrainzCredits {
         return mbGet("/recording") {
             parameter("query", query)
             parameter("fmt", "json")
-            parameter("limit", 5)
+            parameter("limit", SEARCH_LIMIT)
         }
     }
 
