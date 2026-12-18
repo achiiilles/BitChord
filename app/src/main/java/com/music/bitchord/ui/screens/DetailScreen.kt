@@ -6,6 +6,7 @@ import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
@@ -1914,11 +1915,23 @@ private fun ReleaseHeader(
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
 ) {
-    val (credit, meta) = page.headerLines(
-        songs.size,
-        songs.playtime(),
-        showTrackCount = page.type != BrowseType.ALBUM,
-    )
+        // #151: o genero do album sai do mesmo pedido de creditos do #150;
+        // quando a release chega, o updates muda e a linha se refaz.
+        val mbUpdates by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+        val genreAlbumTitle = if (page.type == BrowseType.ALBUM) {
+            page.originals?.title ?: page.title
+        } else {
+            ""
+        }
+        val albumGenre = remember(mbUpdates, genreAlbumTitle) {
+            if (genreAlbumTitle.isBlank()) null else MusicBrainzCredits.albumGenre(genreAlbumTitle)
+        }
+        val (credit, meta) = page.headerLines(
+            songs.size,
+            songs.playtime(),
+            showTrackCount = page.type != BrowseType.ALBUM,
+            genre = albumGenre,
+        )
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
@@ -4737,6 +4750,7 @@ internal fun DetailPage.headerLines(
     trackCount: Int,
     playtime: String? = null,
     showTrackCount: Boolean = true,
+    genre: String? = null,
 ): Pair<String, String> {
     val edit = MetadataOverrides.albumEdit(browseId)
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
@@ -4758,6 +4772,7 @@ internal fun DetailPage.headerLines(
     }
     val meta = listOfNotNull(
         (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+        genre?.takeIf { it.isNotBlank() },
         year,
         trackCount.takeIf { showTrackCount && it > 0 }?.let {
             pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()

@@ -343,6 +343,20 @@ private fun labelsOf(release: JsonObject): List<String> =
         .orEmpty()
         .distinctBy { it.lowercase(Locale.ROOT) }
 
+/** #151: o genero principal da release-group — o de maior count (empate: o primeiro). */
+private fun genreOf(release: JsonObject): String? {
+    val group = release["release-group"] as? JsonObject ?: return null
+    val genres = (group["genres"] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        .orEmpty()
+    return genres
+        .filter { !it.str("name").isNullOrBlank() }
+        .maxByOrNull { it.int("count") ?: 0 }
+        ?.str("name")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+}
+
 /**
  * Os créditos das faixas pelo MusicBrainz (#122, #150).
  *
@@ -414,7 +428,7 @@ object MusicBrainzCredits {
     private class AlbumTrack(val title: String, val artist: String, val credits: List<SongCredit>)
 
     /** Os créditos de um álbum inteiro, para casar com as faixas por título. */
-    private class AlbumCredits(val artist: String, val tracks: List<AlbumTrack>)
+    private class AlbumCredits(val artist: String, val tracks: List<AlbumTrack>, val genre: String? = null)
 
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
     private class AlbumRequest(val key: String, val title: String, var artist: String) {
@@ -459,6 +473,13 @@ object MusicBrainzCredits {
 
     /** Os créditos já consultados desta faixa; null = ainda não consultado. */
     fun cached(videoId: String): List<SongCredit>? = synchronized(cache) { cache[videoId] }
+
+    /** #151: genero do album consultado (o principal da release-group); null se nao chegou ou nao tem. */
+    fun albumGenre(albumTitle: String): String? {
+        val key = albumKey(albumTitle.trim())
+        if (key.isEmpty()) return null
+        return synchronized(albumCache) { albumCache[key]?.genre }
+    }
 
     private fun bump() {
         _updates.value = _updates.value + 1
@@ -874,7 +895,7 @@ object MusicBrainzCredits {
             parameter(
                 "inc",
                 "recordings+artist-credits+recording-level-rels+work-rels+work-level-rels" +
-                    "+artist-rels+label-rels+labels",
+                    "+artist-rels+label-rels+labels+release-groups+genres",
             )
             parameter("fmt", "json")
         } ?: return false
@@ -894,7 +915,8 @@ object MusicBrainzCredits {
             }
         }
         if (tracks.isEmpty()) return false
-        synchronized(albumCache) { albumCache[request.key] = AlbumCredits(albumArtist, tracks) }
+        synchronized(albumCache) { albumCache[request.key] = AlbumCredits(albumArtist, tracks, genreOf(detail)) }
+        bump()
         return true
     }
 
