@@ -211,6 +211,7 @@ import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.AlbumInfoDraft
 import com.music.bitchord.ui.screens.AlbumInfoScreen
+import com.music.bitchord.ui.screens.InfoTypeMenu
 import com.music.bitchord.ui.screens.albumInfoDraftOf
 import com.music.bitchord.ui.screens.DiscardEditsAlert
 import com.music.bitchord.ui.screens.HistoryScreen
@@ -870,6 +871,9 @@ private fun BitChordApp(
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
     var albumInfoCircleProgress by remember { mutableStateOf(0f) }
+    /** #138: menu do tipo da página "Informações do álbum" (aberto e ancorado onde). */
+    var albumInfoTypeOpen by remember { mutableStateOf(false) }
+    var albumInfoTypeAnchor by remember { mutableStateOf<Rect?>(null) }
     /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
     var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
@@ -3825,6 +3829,10 @@ private fun BitChordApp(
                                     listState = infoState,
                                     contentPadding = artworkListPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
+                                    onTypeClick = { rect ->
+                                        albumInfoTypeAnchor = rect
+                                        albumInfoTypeOpen = true
+                                    },
                                     // A mesma linha destacada da página de trás.
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
@@ -5712,6 +5720,29 @@ private fun BitChordApp(
             )
         }
 
+        // #138: o menu do tipo da página "Informações do álbum" no mesmo vidro
+        // dos menus da página do álbum. Fica aqui, fora do conteúdo, porque o
+        // painel precisa de uma fonte de Haze/backdrop que não seja ancestral
+        // dele (o estado da tela e a camada do app embrulham a página inteira).
+        val albumInfoMenuDraft = albumInfoDraft
+        LaunchedEffect(albumInfoMenuDraft == null) {
+            if (albumInfoMenuDraft == null) albumInfoTypeOpen = false
+        }
+        if (albumInfoMenuDraft != null) {
+            InfoTypeMenu(
+                open = albumInfoTypeOpen,
+                anchor = albumInfoTypeAnchor,
+                current = albumInfoMenuDraft.type,
+                palette = detailPalette,
+                onDismiss = { albumInfoTypeOpen = false },
+                onPick = { picked ->
+                    albumInfoMenuDraft.type = picked
+                    albumInfoTypeOpen = false
+                },
+                hazeState = hazeState,
+                glassTint = pageBarColors.container,
+            )
+        }
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played

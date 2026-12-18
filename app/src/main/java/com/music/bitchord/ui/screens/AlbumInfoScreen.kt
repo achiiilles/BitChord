@@ -134,6 +134,7 @@ import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.sheetTopEdge
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
+import dev.chrisbanes.haze.HazeState
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -396,6 +397,7 @@ fun AlbumInfoScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
+    onTypeClick: (Rect) -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
 ) {
@@ -403,8 +405,6 @@ fun AlbumInfoScreen(
         if (it != null) draft.picked = it
     }
     var sheet by remember { mutableStateOf<InfoSheetKind?>(null) }
-    var typeOpen by remember { mutableStateOf(false) }
-    var typeAnchor by remember { mutableStateOf<Rect?>(null) }
     var editingYear by remember { mutableStateOf(false) }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
 
@@ -478,10 +478,7 @@ fun AlbumInfoScreen(
                             )
                         },
                         onExplicit = { draft.explicit = !draft.explicit },
-                        onType = { rect ->
-                            typeAnchor = rect
-                            typeOpen = true
-                        },
+                        onType = onTypeClick,
                         onYear = { editingYear = true },
                     )
                 }
@@ -579,18 +576,6 @@ fun AlbumInfoScreen(
                 }
             }
         }
-
-        InfoTypeMenu(
-            open = typeOpen,
-            anchor = typeAnchor,
-            current = draft.type,
-            palette = palette,
-            onDismiss = { typeOpen = false },
-            onPick = { picked ->
-                draft.type = picked
-                typeOpen = false
-            },
-        )
     }
 
     when (sheet) {
@@ -974,15 +959,20 @@ private val TYPE_MENU_MARGIN = 12.dp
  * O tipo de mídia aberto no menu pequeno da capa (HeldContextMenu): mesmo fio
  * de 1dp, mesma cor do fundo da página, mesmo canto, mesma abertura em mola,
  * ancorado logo abaixo do campo tocado sem empurrar a página.
+ * #138: com [hazeState] e [glassTint] o painel vira o mesmo vidro dos menus
+ * da página do álbum no BlurTint e no LiquidGlass; no Solid fica como era.
+ * É internal porque o MainActivity o desenha fora do conteúdo da página.
  */
 @Composable
-private fun InfoTypeMenu(
+internal fun InfoTypeMenu(
     open: Boolean,
     anchor: Rect?,
     current: String,
     palette: ArtworkPalette,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
+    hazeState: HazeState? = null,
+    glassTint: Color? = null,
 ) {
     var lastAnchor by remember { mutableStateOf<Rect?>(null) }
     if (open && anchor != null) {
@@ -1047,7 +1037,7 @@ private fun InfoTypeMenu(
             Box(
                 Modifier
                     .pointerInput(Unit) {}
-                    .iosMenuPanel(colors = colors)
+                    .iosMenuPanel(colors = colors, hazeState = hazeState, glassTint = glassTint)
                     .padding(vertical = 6.dp),
             ) {
                 CompositionLocalProvider(LocalIosMenuColors provides colors) {
