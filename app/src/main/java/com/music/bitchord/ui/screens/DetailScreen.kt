@@ -178,6 +178,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -356,6 +357,17 @@ internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
 internal val GAP_CAPA_TITULO = 12.dp
+
+/**
+ * O experimento do #116: a escala da página de álbum, só onde AlbumHeaderBlock
+ * recebe albumScale = true e no AlbumArtworkBackground da página de álbum.
+ * A página de informações do álbum continua com os valores de sempre.
+ */
+private const val ALBUM_SLEEVE_FRACTION = 0.66f
+private val ALBUM_GAP_CAPA_TITULO = 10.dp
+private val ALBUM_TITLE_ARTIST_GAP = 6.dp
+private val ALBUM_ARTIST_META_GAP = 4.dp
+private val ALBUM_META_ACTIONS_GAP = 14.dp
 
 /** The artist bio and everything below it: the page edge every page shares. */
 private val ARTIST_CONTENT_GUTTER = PAGE_GUTTER
@@ -1366,6 +1378,12 @@ internal fun AlbumHeaderBlock(
     coverUrl: String? = null,
     /** O fundo do quadrado da capa enquanto a foto não chega. */
     coverBackground: Color = Color.Transparent,
+    /**
+     * A página de álbum passa true: capa 66% centrada, título até 28sp,
+     * artista 15sp, linha de informações 13sp e vãos mais curtos. A página de
+     * informações do álbum não passa (false): fica idêntica à de antes.
+     */
+    albumScale: Boolean = false,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1409,20 +1427,30 @@ internal fun AlbumHeaderBlock(
     // Na cópia o toque no nome é o campo do artista, não abrir o artista.
     val artistClick = if (editing != null) null else onArtistClick
     val title = editing?.title ?: page.title
+    val artistFontSize = if (albumScale) 15.sp else 16.sp
+    val artistLineHeight = if (albumScale) 20.sp else TextUnit.Unspecified
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
             val alturaAntiga = maxWidth * (4f / 3f)
 
-            // A capa quadrada começa abaixo da barra e respeita ABOUT_GUTTER,
-            // a mesma margem do texto embaixo dela.
+            // A capa quadrada começa abaixo da barra. Na página de álbum tem
+            // 66% da largura da tela, centrada (o mesmo quadrado desenhado em
+            // AlbumArtworkBackground). Na cópia (informações) continua de
+            // ABOUT_GUTTER a ABOUT_GUTTER, como sempre foi.
+            val capaAltura = if (albumScale) {
+                maxWidth * ALBUM_SLEEVE_FRACTION
+            } else {
+                (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
+            }
             val fimDaCapa = minOf(
-                artworkTopBarContentPadding() + (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp),
+                artworkTopBarContentPadding() + capaAltura,
                 alturaAntiga,
             )
+            val gapCapaTitulo = if (albumScale) ALBUM_GAP_CAPA_TITULO else GAP_CAPA_TITULO
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
             // dois ou três versos, e sem depender da posição do cabeçalho antigo.
-            val inicioDoTitulo = fimDaCapa + GAP_CAPA_TITULO
+            val inicioDoTitulo = fimDaCapa + gapCapaTitulo
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 // O espaço da capa. Na página é só espaço: a capa é a camada
@@ -1439,7 +1467,7 @@ internal fun AlbumHeaderBlock(
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .padding(horizontal = ABOUT_GUTTER)
-                                .padding(bottom = GAP_CAPA_TITULO)
+                                .padding(bottom = gapCapaTitulo)
                                 .aspectRatio(1f)
                                 .clip(SLEEVE_SHAPE)
                                 .background(coverBackground)
@@ -1463,7 +1491,16 @@ internal fun AlbumHeaderBlock(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = ABOUT_GUTTER),
+                        .padding(horizontal = ABOUT_GUTTER)
+                        .then(
+                            if (albumScale) {
+                                Modifier.animateContentSize(
+                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                     contentAlignment = Alignment.BottomStart,
                 ) {
                 val textMeasurer = rememberTextMeasurer()
@@ -1474,14 +1511,17 @@ internal fun AlbumHeaderBlock(
                     lineBreak = LineBreak.Heading,
                 )
 
-                val titleFontSize = remember(
+                val titleTargetSp = remember(
                     title,
                     availableWidthPx,
                     density,
                     titleStyle,
+                    albumScale,
                 ) {
                     val minimumSp = 16f
-                    val maximumSp = 36f
+                    // Na página de álbum o teto é 28sp (a escala da referência);
+                    // a cópia (informações) continua medindo de 36 a 16.
+                    val maximumSp = if (albumScale) 28f else 36f
 
                     // "Quebra bem": no máximo duas linhas, e a última ocupando
                     // ao menos 55% da largura — sem palavra sozinha embaixo nem
@@ -1506,12 +1546,26 @@ internal fun AlbumHeaderBlock(
                         if (breaksWell(size)) break
                         size -= 1f
                     }
-                    size.coerceAtLeast(minimumSp).sp
+                    size.coerceAtLeast(minimumSp)
+                }
+                // A troca de tamanho do título (título novo, giro da tela)
+                // anda na mola do app, a mesma do #105 (damping 0,85,
+                // stiffness 380). A cópia (albumScale false) continua no pulo
+                // de antes. O texto mede a cada quadro e o bloco embaixo
+                // acompanha, sem "pá".
+                val titleSizeSp = if (albumScale) {
+                    animateFloatAsState(
+                        targetValue = titleTargetSp,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        label = "album title size",
+                    ).value
+                } else {
+                    titleTargetSp
                 }
 
                 Text(
                     text = title,
-                    style = titleStyle.copy(fontSize = titleFontSize),
+                    style = titleStyle.copy(fontSize = titleSizeSp.sp),
                     color = textColor,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1526,7 +1580,12 @@ internal fun AlbumHeaderBlock(
             }
 }
 }
-Column(modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(horizontal = ABOUT_GUTTER)) {
+Column(
+    modifier = Modifier
+        .fillMaxWidth()
+        .offset(y = if (albumScale) ALBUM_TITLE_ARTIST_GAP else 8.dp)
+        .padding(horizontal = ABOUT_GUTTER),
+) {
 Spacer(Modifier.height(0.dp))
 
 Column {
@@ -1593,7 +1652,8 @@ Column {
                     if (artistChoices.isEmpty()) {
                         Text(
                             text = credit,
-                            fontSize = 16.sp,
+                            fontSize = artistFontSize,
+                            lineHeight = artistLineHeight,
                             fontWeight = FontWeight.Bold,
                             color = secondaryTextColor,
                             modifier = Modifier
@@ -1624,7 +1684,8 @@ Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = choice.name,
-                                        fontSize = 16.sp,
+                                        fontSize = artistFontSize,
+                                        lineHeight = artistLineHeight,
                                         fontWeight = FontWeight.Bold,
                                         color = secondaryTextColor,
                                         modifier = when {
@@ -1643,7 +1704,8 @@ Column {
                                     if (index < artistChoices.lastIndex) {
                                         Text(
                                             text = ", ",
-                                            fontSize = 16.sp,
+                                            fontSize = artistFontSize,
+                                            lineHeight = artistLineHeight,
                                             fontWeight = FontWeight.Bold,
                                             color = secondaryTextColor,
                                         )
@@ -1654,7 +1716,7 @@ Column {
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (albumScale) ALBUM_ARTIST_META_GAP else 6.dp))
 
                 AlbumMetaLine(
                     segments = metaSegments,
@@ -1663,6 +1725,7 @@ Column {
                     secondaryTextColor = secondaryTextColor,
                     onExplicit = editing?.onExplicit,
                     separatorColor = metaSeparatorColor,
+                    style = if (albumScale) albumMetaLineStyle().copy(fontSize = 13.sp) else null,
                 )
             }
         }
@@ -1777,6 +1840,7 @@ private fun ReleaseHeader(
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundVariant,
                 onArtistClick = onArtistClick,
+                albumScale = true,
             )
 } else {
         if (bleed) {
@@ -1948,7 +2012,11 @@ private fun ReleaseHeader(
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write — see [onToggleLibrary].
             val library = page.library?.takeIf { onToggleLibrary != null }
-            Spacer(Modifier.height(18.dp))
+            Spacer(
+                Modifier.height(
+                    if (page.type == BrowseType.ALBUM) ALBUM_META_ACTIONS_GAP else 18.dp,
+                ),
+            )
             // A fileira do álbum, na função que a página de informações também
             // chama. As outras páginas seguem com a fileira de sempre.
             if (page.type == BrowseType.ALBUM && !page.browseId.startsWith("local:")) {
@@ -2595,9 +2663,20 @@ internal fun AlbumArtworkBackground(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = ABOUT_GUTTER)
-                        .padding(top = coverTopPadding)
+                        .then(
+                            if (page.type == BrowseType.ALBUM) {
+                                // A capa da página de álbum: 66% da largura da
+                                // tela, centrada (o mesmo quadrado do cabeçalho).
+                                Modifier
+                                    .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                    .padding(top = coverTopPadding)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = ABOUT_GUTTER)
+                                    .padding(top = coverTopPadding)
+                            },
+                        )
                         .aspectRatio(1f)
                         .clip(SLEEVE_SHAPE)
                         .background(palette.elevated),
@@ -4466,6 +4545,8 @@ internal fun AlbumMetaLine(
     secondaryTextColor: Color,
     onExplicit: (() -> Unit)? = null,
     separatorColor: Color? = null,
+    /** Estilo dos textos da linha; null mantém albumMetaLineStyle() (14sp). */
+    style: TextStyle? = null,
 ) {
     val usaTextoBranco = textColor == Color.White
     // Só a página de informações passa onExplicit: lá o E ligado é campo e vai
@@ -4483,7 +4564,7 @@ internal fun AlbumMetaLine(
     } else {
         Modifier
     }
-    val segmentStyle = albumMetaLineStyle()
+    val segmentStyle = style ?: albumMetaLineStyle()
     Row(verticalAlignment = Alignment.CenterVertically) {
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
             val badge: @Composable () -> Unit = {
