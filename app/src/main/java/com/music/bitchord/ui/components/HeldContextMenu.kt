@@ -291,7 +291,14 @@ fun <T : Any> HeldContextMenu(
                 // Fecha a abertura anterior, se a saída dela foi interrompida,
                 // e abre esta.
                 captureToken?.let { token -> captured.end(token) }
-                captureToken = captured.begin(localView, capture = !reduceDynamicBlur)
+                captureToken = captured.begin(
+                    localView,
+                    capture = !reduceDynamicBlur,
+                    // A capa da página de álbum fica no desenho durante a foto
+                    // (coverHandoff): o retângulo dela sai da foto antes do
+                    // desfoque, para não reaparecer borrado atrás do card.
+                    exclude = if (coverHandoff) heldItem.bounds else null,
+                )
                 withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
                     snapshotFlow { captured.settled }.first { it }
                 }

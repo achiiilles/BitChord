@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -104,8 +105,13 @@ class AlbumMenuBackdrop internal constructor(
      *
      * [capture] false (desfoque reduzido nas opções) deixa a foto de fora e
      * sobra só o véu.
+     *
+     * [exclude] é o retângulo, em pixels da janela, de um item que fica
+     * desenhado durante a foto e tem de sair dela antes do desfoque (o card
+     * segurado: ver coverHandoff em HeldContextMenu.kt). Null mantém tudo
+     * como era.
      */
-    fun begin(view: View, capture: Boolean = true): Int {
+    fun begin(view: View, capture: Boolean = true, exclude: Rect? = null): Int {
         val token = nextToken++
         // Um end que não veio não pode encher o conjunto para sempre.
         if (live.size > 8) live.clear()
@@ -123,7 +129,7 @@ class AlbumMenuBackdrop internal constructor(
         }
         settled = false
         scope.launch {
-            val captured = captureWindow(view, REDUCTION, this@AlbumMenuBackdrop)
+            val captured = captureWindow(view, REDUCTION, this@AlbumMenuBackdrop, exclude)
             // Esta abertura ainda está de pé? Se já fechou, a foto não tem
             // para quem aparecer.
             if (!live.contains(token)) return@launch
@@ -249,7 +255,12 @@ fun AlbumMenuBackdropSurface(
     }
 }
 
-private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBackdrop): Bitmap? {
+private suspend fun captureWindow(
+    view: View,
+    divisor: Int,
+    state: AlbumMenuBackdrop,
+    exclude: Rect? = null,
+): Bitmap? {
     if (!view.isAttachedToWindow) return null
     val width = view.width
     val height = view.height
@@ -285,6 +296,21 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
         // a parte cara: recusar aqui também poupa o desfoque.
         if (!looksLikePage(small)) return@withContext null
 
+        // O card segurado fica no desenho durante a foto (coverHandoff em
+        // HeldContextMenu.kt): o retângulo dele sai da foto antes do
+        // desfoque, para não reaparecer borrado atrás do card levantado.
+        exclude?.let { rect ->
+            val sx = small.width / full.width.toFloat()
+            val sy = small.height / full.height.toFloat()
+            blankRect(
+                bitmap = small,
+                left = (rect.left * sx).roundToInt() - 2,
+                top = (rect.top * sy).roundToInt() - 2,
+                right = (rect.right * sx).roundToInt() + 2,
+                bottom = (rect.bottom * sy).roundToInt() + 2,
+            )
+        }
+
         // Plano A: o gaussiano do Android. Plano B: reescala em dois passos.
         // Plano C: null — nenhuma imagem, só o véu, que é exatamente o que o
         // AlbumMenuBackdropSurface desenha quando a imagem não chegou.
@@ -299,6 +325,48 @@ private suspend fun captureWindow(view: View, divisor: Int, state: AlbumMenuBack
             small.recycle()
             blurred
         }
+    }
+}
+
+/**
+ * Apaga da foto o retângulo de um item — o card que está sendo levantado.
+ * Cada linha do retângulo é preenchida com a cor do fundo logo à esquerda e
+ * logo à direita dela, misturadas na horizontal: atrás de uma fileira o fundo
+ * da página é liso na horizontal, então o preenchimento não se distingue do
+ * resto, e o desfoque logo em seguida dissolve a emenda. Se um dos lados não
+ * existe (card cortado pela borda da tela), a linha inteira fica com a cor do
+ * lado que existe.
+ */
+private fun blankRect(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int) {
+    val w = bitmap.width
+    val h = bitmap.height
+    val l = left.coerceIn(0, w)
+    val t = top.coerceIn(0, h)
+    val r = right.coerceIn(0, w)
+    val b = bottom.coerceIn(0, h)
+    if (r <= l || b <= t) return
+    val hasLeft = l > 0
+    val hasRight = r < w
+    if (!hasLeft && !hasRight) return
+    val row = IntArray(r - l)
+    val span = (r - l + 1).toFloat()
+    for (y in t until b) {
+        val leftColor = if (hasLeft) bitmap.getPixel(l - 1, y) else bitmap.getPixel(r, y)
+        val rightColor = if (hasRight) bitmap.getPixel(r, y) else leftColor
+        val ar = (leftColor shr 16) and 0xFF
+        val ag = (leftColor shr 8) and 0xFF
+        val ab = leftColor and 0xFF
+        val br = (rightColor shr 16) and 0xFF
+        val bg = (rightColor shr 8) and 0xFF
+        val bb = rightColor and 0xFF
+        for (x in row.indices) {
+            val k = (x + 1) / span
+            val cr = (ar + (br - ar) * k).roundToInt()
+            val cg = (ag + (bg - ag) * k).roundToInt()
+            val cb = (ab + (bb - ab) * k).roundToInt()
+            row[x] = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
+        }
+        bitmap.setPixels(row, 0, row.size, l, y, row.size, 1)
     }
 }
 
