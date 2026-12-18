@@ -11,13 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +24,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,44 +60,41 @@ import com.music.bitchord.R
 import com.music.bitchord.data.SongCredit
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
-import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * "Sobre a música": a folha inferior aberta pelo ⋮ de uma faixa da tracklist
- * do álbum (e, quando o item existir noutra lista, sobre a tela de onde veio).
+ * "Sobre a música": a folha aberta pelo ⋮ de uma faixa da tracklist do álbum
+ * (e, quando o item existir noutra lista, sobre a tela de onde veio).
  *
- * No desenho do vídeo do Spotify: puxador, cabeçalho CENTRADO com o nome da
- * faixa em negrito e o artista embaixo em tamanho menor e apagado, fio fino, e
- * o conteúdo rolando por baixo do cabeçalho fixo. Sem a capa grande (a capa do
- * álbum está na página atrás).
+ * #114: a folha inteira, do topo da tela (logo abaixo da barra de status) até
+ * o pé, como a referência do Spotify. Sobe até o topo de uma vez (sem parada
+ * parcial: `skipPartiallyExpanded = true` e a altura é a tela menos a barra de
+ * status), puxar para baixo acompanha o dedo e ou volta ao topo ou fecha -
+ * nunca descansa na metade. O fundo é o da página do álbum (`palette.background`),
+ * a única diferença em relação à referência, que é preta.
  *
- * O conteúdo é o de antes: o cartão "Informações" (lançamento, duração, faixa)
- * e os créditos em seções (Artista, Composição e letra, Produção e engenharia,
- * Intérpretes, Outros, Fontes), cada pessoa com o nome e o papel embaixo, sem
- * bolinha e sem cartão - agora nos tamanhos do vídeo: cabeçalho de seção 20sp
- * em negrito, nome 17sp, papel 13sp apagado, 28dp entre seções e 18dp entre
- * pessoas. O fundo é o da página (paleta), não o preto do Spotify.
+ * O desenho é o da referência: puxador no topo, cabeçalho CENTRADO com o nome
+ * da faixa em negrito (16sp) e o artista embaixo em tamanho menor e apagado
+ * (13sp), fio fino, e direto as seções de crédito - Artista, Composição e
+ * letra, Produção e engenharia, Intérpretes, Outros, Fontes - na ordem da
+ * referência: cabeçalho de seção 20sp em negrito, nome da pessoa 17sp Medium,
+ * papel 13sp apagado embaixo, papéis unidos por " • ". O bloco "Informações"
+ * (lançamento, duração, faixa) e o cartão tonal saíram: não há cartão nenhum
+ * na folha. A fonte fica só na seção "Fontes", como na referência; a linha de
+ * "Metadados fornecidos por..." saiu junto.
  *
- * A folha é a mesma casca das outras folhas do app (InfoSheet/TrackSheet):
- * ModalBottomSheet, fundo na cor da página, fio de 1dp, canto 28dp, puxador
- * próprio de 12dp e sem "Pronto" - fecha pelo puxador, pelo toque fora, pelo
- * voltar do sistema ou pelo lápis (que abre o editor da faixa).
+ * O lápis do canto (quando a faixa pode ser editada) continua, no mesmo alvo
+ * de 44dp: fecha a folha e abre o editor da faixa.
  *
  * Os rótulos estão em pt-BR, como as outras telas. Os que ainda não existem
  * em strings.xml, para quando ele quiser traduzir (chave → pt / en):
- *   track_info_information → Informações / Information
- *   track_info_track       → Faixa / Track
  *   track_info_group_artist     → Artista / Artist
  *   track_info_group_written    → Composição e letra / Written by
  *   track_info_group_produced   → Produção e engenharia / Produced by
@@ -106,19 +102,19 @@ import java.util.Locale
  *   track_info_group_other      → Outros / Other
  *   track_info_group_sources    → Fontes / Sources
  *   track_info_main_artist      → Artista principal / Main artist
- *   track_info_source      → Metadados fornecidos por %1$s / Metadata provided by %1$s
- * "Lançamento" e "Duração" já existem (song_info_release e song_info_duration).
+ *   track_info_follow           → Seguir / Follow (sem uso hoje: falta o estado de inscrição)
  */
 
 // A CASCA DA FOLHA --------------------------------------------------------------
 //
-// A mesma das folhas que ele já aprovou (#72/#90/#99): barrinha própria,
-// fio de 1dp, canto de 28dp, inset de baixo depois do fio.
+// A mesma das folhas que ele já aprovou (#72/#90/#99): barrinha própria, fio
+// de 1dp, canto de 28dp, inset de baixo depois do fio. A altura agora é a tela
+// toda, respeitando a barra de status no topo (ver `sheetHeight`).
 
-private val SHEET_DRAG_BAND = 12.dp
+private val SHEET_DRAG_BAND = 24.dp
 private val SHEET_DRAG_BAR_WIDTH = 36.dp
-private val SHEET_DRAG_BAR_HEIGHT = 3.dp
-private const val SHEET_DRAG_BAR_ALPHA = 0.26f
+private val SHEET_DRAG_BAR_HEIGHT = 4.dp
+private const val SHEET_DRAG_BAR_ALPHA = 0.30f
 
 private val SHEET_EDGE_WIDTH = 1.dp
 private const val SHEET_EDGE_ALPHA_DARK = 0.14f
@@ -127,19 +123,20 @@ private const val SHEET_EDGE_ALPHA_LIGHT = 0.10f
 /** O canto da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
 private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-/** A folha ocupa quase a tela toda, como a do vídeo. */
-private const val SHEET_HEIGHT_FRACTION = 0.88f
-
 // O CABEÇALHO -------------------------------------------------------------------
+//
+// Medido na referência: barra a 12dp do topo; título 16sp Bold (linha 20sp); o
+// artista 13sp apagado 5dp abaixo; 12dp até o fio.
 
-private const val HEADER_TITLE_SIZE = 21f
-private const val HEADER_TITLE_LINE = 26f
-private const val HEADER_ARTIST_SIZE = 15f
-private val HEADER_TITLE_TO_ARTIST = 3.dp
-private val HEADER_TOP = 2.dp
-private val HEADER_BOTTOM = 16.dp
+private const val HEADER_TITLE_SIZE = 16f
+private const val HEADER_TITLE_LINE = 20f
+private const val HEADER_ARTIST_SIZE = 13f
+private const val HEADER_ARTIST_LINE = 17f
+private val HEADER_TITLE_TO_ARTIST = 5.dp
+private val HEADER_TOP = 5.dp
+private val HEADER_BOTTOM = 12.dp
 private val HEADER_TEXT_INSET = 56.dp
-private val HEADER_SIDE_PADDING = 28.dp
+private val HEADER_SIDE_PADDING = 16.dp
 
 /** O lápis do canto: o glifo e o alvo da barra das telas de arte. */
 private val EDIT_TARGET = 44.dp
@@ -147,60 +144,44 @@ private val EDIT_GLYPH = 24.dp
 
 // AS FOLGAS DO CONTEÚDO ---------------------------------------------------------
 //
-// A margem lateral é a ABOUT_GUTTER da página de álbum (22dp). Os espaços
-// seguem o vídeo: a primeira seção começa 24dp depois do fio, 28dp entre
-// seções e 18dp entre duas pessoas da mesma seção.
+// A margem lateral é 16dp, a da referência. Os espaços também saem dela: 15dp
+// do fio até o primeiro cabeçalho, 24dp do cabeçalho até a primeira pessoa,
+// 7dp do nome para o papel, 16dp entre duas pessoas e 23dp entre seções.
 
-private val FIRST_SECTION_TOP = 24.dp
+private val CONTENT_GUTTER = 16.dp
 
-/** Cabeçalho da seção → o cartão ou a primeira pessoa. */
-private val HEADER_TO_GROUP = 12.dp
+/** Do fio até o primeiro cabeçalho de seção. */
+private val FIRST_SECTION_TOP = 15.dp
 
-/** O respiro de dentro do cartão de informações. */
-private val GROUP_PADDING = 12.dp
+/** Cabeçalho da seção → a primeira pessoa. */
+private val HEADER_TO_GROUP = 24.dp
 
-/** O respiro de cada linha do cartão; com o fio, dá 25dp entre linhas. */
-private val ROW_PADDING = 12.dp
-
-/** O último bloco de uma seção → o cabeçalho da seguinte. */
-private val BETWEEN_SECTIONS = 28.dp
+/** O último papel de uma seção → o cabeçalho da seguinte. */
+private val BETWEEN_SECTIONS = 23.dp
 
 /** O respiro entre duas pessoas dentro de uma seção de créditos. */
-private val CREDIT_ENTRY_GAP = 18.dp
+private val CREDIT_ENTRY_GAP = 16.dp
 
 /** Nome → papel, um embaixo do outro. */
-private val CREDIT_NAME_TO_ROLE = 2.dp
-
-/** A última linha → a fonte. */
-private val BEFORE_SOURCE = 24.dp
+private val CREDIT_NAME_TO_ROLE = 7.dp
 
 /** O pé da folha. */
 private val BOTTOM_SPACE = 28.dp
 
-/** O raio do cartão de informações. */
-private val GROUP_SHAPE = RoundedCornerShape(14.dp)
-
-/** As duas colunas da linha de informação: o rótulo respira, o valor pode quebrar. */
-private const val LABEL_SHARE = 0.42f
-private const val VALUE_SHARE = 0.58f
-private val COLUMN_GAP = 16.dp
-
-// OS TAMANHOS DO VÍDEO ----------------------------------------------------------
+// OS TAMANHOS DA REFERÊNCIA ----------------------------------------------------
 
 /** Cabeçalho de seção: 20sp em negrito, como a referência. */
 private const val SECTION_HEADER_SIZE = 20f
-
-/** Linha do cartão de informações. */
-private const val ROW_LABEL_SIZE = 15f
-private const val ROW_VALUE_SIZE = 15f
+private const val SECTION_HEADER_LINE = 25f
 
 /** Nome e papel de uma pessoa creditada: o nome 17sp, o papel 13sp embaixo. */
 private const val CREDIT_NAME_SIZE = 17f
+private const val CREDIT_NAME_LINE = 22f
 private const val CREDIT_ROLE_SIZE = 13f
+private const val CREDIT_ROLE_LINE = 17f
 
-/** A linha da fonte é nota de rodapé, não dado. */
-private const val FOOTER_SIZE = 12f
-private const val FOOTER_ALPHA = 0.72f
+/** Os papéis de uma mesma pessoa vêm unidos pelo ponto da referência. */
+private const val ROLE_SEPARATOR = " • "
 
 // AS ANIMAÇÕES ------------------------------------------------------------------
 
@@ -211,7 +192,6 @@ private const val CONTENT_MS = 220
 
 // OS RÓTULOS --------------------------------------------------------------------
 
-private const val LABEL_INFORMATION = "Informações"
 private const val LABEL_SECTION_ARTIST = "Artista"
 private const val LABEL_SECTION_WRITTEN = "Composição e letra"
 private const val LABEL_SECTION_PRODUCTION = "Produção e engenharia"
@@ -219,15 +199,7 @@ private const val LABEL_SECTION_PERFORMERS = "Intérpretes"
 private const val LABEL_SECTION_OTHER = "Outros"
 private const val LABEL_SECTION_SOURCES = "Fontes"
 private const val LABEL_MAIN_ARTIST = "Artista principal"
-private const val LABEL_RELEASE = "Lançamento"
-private const val LABEL_DURATION = "Duração"
-private const val LABEL_TRACK = "Faixa"
-private const val LABEL_COMPOSED = "Composição"
-private const val SOURCE_PREFIX = "Metadados fornecidos por "
-private const val SOURCE_FILE_ONLY = "Metadados fornecidos pelo arquivo local"
-
-private val DATE_FORMAT: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d 'de' MMM 'de' yyyy", Locale.forLanguageTag("pt-BR"))
+private const val LABEL_COMPOSED = "Autores"
 
 /**
  * A ordem das seções de crédito na folha, a mesma do Spotify: quem canta, quem
@@ -277,12 +249,13 @@ private val INSTRUMENT_ROLES = listOf(
 )
 
 /**
- * O papel escrito pela fonte → o nome que a tela usa. A fonte escreve em inglês
- * ou português; a chave é o pedaço em minúsculas que basta para reconhecer o
- * papel, e a ordem importa: o mais específico primeiro ("artista principal"
- * antes de "artista", "produção vocal" antes de "produção" e de "vocal",
- * "remix" antes de "mix", "master" e "mix" antes de "engineer"). O que não
- * estiver aqui fica como veio, com a primeira letra maiúscula.
+ * O papel escrito pela fonte → o nome que a tela usa, com as palavras da
+ * referência ("Autores", "Letrista", "Engenharia de gravação", "Engenharia de
+ * mixagem", "Engenharia de masterização"). A chave é o pedaço em minúsculas que
+ * basta para reconhecer o papel, e a ordem importa: o mais específico primeiro
+ * ("artista principal" antes de "artista", "produção vocal" antes de "produção"
+ * e de "vocal", "remix" antes de "mix", "engenheiro de mixagem" antes de "mix").
+ * O que não estiver aqui fica como veio, com a primeira letra maiúscula.
  */
 private val ROLE_LABELS = listOf(
     "artista principal" to "Artista principal",
@@ -297,30 +270,40 @@ private val ROLE_LABELS = listOf(
     "produtor vocal" to "Produção vocal",
     "produção vocal" to "Produção vocal",
     "vocal producer" to "Produção vocal",
-    "master" to "Masterização",
+    "engenheiro de masterização" to "Engenharia de masterização",
+    "engenheiro de masterizacao" to "Engenharia de masterização",
+    "mastering engineer" to "Engenharia de masterização",
+    "masterizaç" to "Engenharia de masterização",
+    "masterizac" to "Engenharia de masterização",
+    "master" to "Engenharia de masterização",
+    "engenheiro de mixagem" to "Engenharia de mixagem",
+    "mixing engineer" to "Engenharia de mixagem",
     "remix" to "Remix",
-    "mix" to "Mixagem",
-    "gravaç" to "Gravação",
-    "gravac" to "Gravação",
-    "recording" to "Gravação",
+    "mix" to "Engenharia de mixagem",
+    "engenheiro de gravação" to "Engenharia de gravação",
+    "engenheiro de gravacao" to "Engenharia de gravação",
+    "recording engineer" to "Engenharia de gravação",
+    "gravaç" to "Engenharia de gravação",
+    "gravac" to "Engenharia de gravação",
+    "recording" to "Engenharia de gravação",
     "engenheir" to "Engenharia",
     "engineer" to "Engenharia",
     "produc" to "Produção",
     "produç" to "Produção",
     "produtor" to "Produção",
     "produtora" to "Produção",
-    "compos" to "Composição",
-    "composer" to "Composição",
-    "songwriter" to "Composição",
-    "song writer" to "Composição",
-    "written" to "Composição",
-    "writer" to "Composição",
-    "autor" to "Composição",
-    "author" to "Composição",
-    "escrit" to "Composição",
-    "letrista" to "Letra",
-    "letra" to "Letra",
-    "lyric" to "Letra",
+    "compos" to "Autores",
+    "composer" to "Autores",
+    "songwriter" to "Autores",
+    "song writer" to "Autores",
+    "written" to "Autores",
+    "writer" to "Autores",
+    "autor" to "Autores",
+    "author" to "Autores",
+    "escrit" to "Autores",
+    "letrista" to "Letrista",
+    "letra" to "Letrista",
+    "lyric" to "Letrista",
     "vocais de apoio" to "Vocais de apoio",
     "backing vocal" to "Vocais de apoio",
     "vocais" to "Vocais",
@@ -357,6 +340,7 @@ private val ROLE_LABELS = listOf(
 
 // A FOLHA -----------------------------------------------------------------------
 
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackInfoSheet(
@@ -367,6 +351,7 @@ fun TrackInfoSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
 ) {
+    // Só dois estados (Hidden e Expanded): a folha nunca para na metade.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -392,54 +377,18 @@ fun TrackInfoSheet(
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
     val extras = edit?.extras
-    val albumId = album?.browseId ?: song.albumId
-    val albumEdit = remember(albumId) {
-        albumId?.let { MetadataOverrides.albumEdit(it) }
-    }
-
-    // A posição e o total são os da tracklist: o número da edição, o da linha do
-    // celular, ou o lugar da faixa na lista do álbum.
-    val songs = (album?.songs as? UiState.Success)?.data.orEmpty()
-    val number = song.trackNumber
-        ?: LocalTrackRows.row(song.videoId)?.number
-        ?: songs.indexOfFirst { it.videoId == song.videoId }
-            .takeIf { it >= 0 }
-            ?.plus(1)
-    val total = songs.size.takeIf { it > 0 }
-
-    val release = releaseText(
-        date = info?.releaseDate,
-        year = info?.releaseYear,
-        editedYear = albumEdit?.year?.toString(),
-    )
-    val duration = song.durationText?.trim()?.takeIf { it.isNotEmpty() }
-    val track = number?.let { position ->
-        total?.let { "$position de $it" } ?: position.toString()
-    }
 
     // CRÉDITOS. O papel de cada nome vem do YouTube Music; a composição também
     // pode vir da edição dele, e aí ela vence. Cada pessoa entra na seção do
     // papel que tem (Artista, Composição e letra, Produção e engenharia,
     // Intérpretes, Outros, Fontes), com o nome e o papel embaixo. O artista do
-    // cabeçalho entra em "Artista" como "Artista principal", como na folha do
-    // vídeo, mesmo quando a fonte não repete isso.
+    // cabeçalho entra em "Artista" como "Artista principal", como na referência,
+    // mesmo quando a fonte não repete isso.
     val credits = info?.credits.orEmpty()
     val headerArtists = song.artists.map { it.name }
         .ifEmpty { listOf(song.artist) }
         .filter { it.isNotBlank() }
     val sections = creditSections(credits, extras?.composer, headerArtists)
-
-    val information = buildList {
-        release?.let { add(InfoLine(LABEL_RELEASE, it)) }
-        duration?.let { add(InfoLine(LABEL_DURATION, it)) }
-        track?.let { add(InfoLine(LABEL_TRACK, it)) }
-    }
-    val source = sourceLine(
-        youtube = info?.let { it.releaseDate != null || it.credits.isNotEmpty() } == true,
-        file = song.localUri != null,
-        edited = extras?.composer != null || albumEdit?.year != null,
-    )
-    val hasInfo = information.isNotEmpty()
     val artistLine = headerArtists.joinToString(", ")
 
     val dark = palette.background.luminance() < 0.5f
@@ -448,6 +397,11 @@ fun TrackInfoSheet(
     } else {
         palette.onBackground.copy(alpha = SHEET_EDGE_ALPHA_LIGHT)
     }
+
+    // A altura da folha é a tela menos a barra de status: a folha encosta no
+    // topo (logo abaixo da barra) e o canto arredondado fica visível, como na
+    // referência. A barra de status fica por fora da folha.
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -460,139 +414,126 @@ fun TrackInfoSheet(
         shape = SHEET_SHAPE,
         containerColor = palette.background,
         // O inset de baixo entra depois do fio, no Column, para o fio
-        // fechar o contorno da folha até o pé da tela.
+        // fechar o contorno da folha até o pé da tela. O topo é resolvido
+        // pela altura (statusTop), não por padding.
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Sem a barrinha do Material: ela desce para dentro do Column, e o
         // fio passa a começar no topo da folha. Quem arrasta é a folha.
         dragHandle = null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(SHEET_HEIGHT_FRACTION)
-                .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-        ) {
-            // A barrinha: 12dp de faixa, a mesma das outras folhas.
-            Box(
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val sheetHeight = (maxHeight - statusTop).coerceAtLeast(0.dp)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(SHEET_DRAG_BAND),
-                contentAlignment = Alignment.Center,
+                    .height(sheetHeight)
+                    .border(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             ) {
+                // A barrinha: a faixa de 24dp com a barra de 4dp no meio.
                 Box(
-                    Modifier
-                        .size(width = SHEET_DRAG_BAR_WIDTH, height = SHEET_DRAG_BAR_HEIGHT)
-                        .clip(CircleShape)
-                        .background(
-                            palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA),
-                        ),
-                )
-            }
-            // O cabeçalho fixo: título centrado em negrito, artista embaixo
-            // apagado, e o lápis no canto quando a faixa pode ser editada.
-            Box(Modifier.fillMaxWidth()) {
-                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            horizontal = if (canEdit) HEADER_TEXT_INSET else HEADER_SIDE_PADDING,
-                        )
-                        .padding(top = HEADER_TOP, bottom = HEADER_BOTTOM),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .height(SHEET_DRAG_BAND),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = song.title,
-                        fontSize = HEADER_TITLE_SIZE.sp,
-                        lineHeight = HEADER_TITLE_LINE.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.onBackground,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(HEADER_TITLE_TO_ARTIST))
-                    Text(
-                        text = artistLine,
-                        fontSize = HEADER_ARTIST_SIZE.sp,
-                        color = palette.onBackgroundVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Box(
+                        Modifier
+                            .size(width = SHEET_DRAG_BAR_WIDTH, height = SHEET_DRAG_BAR_HEIGHT)
+                            .clip(CircleShape)
+                            .background(
+                                palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA),
+                            ),
                     )
                 }
-                if (canEdit) {
-                    IconButton(
-                        onClick = { closeThen(onEdit) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = 10.dp, top = 2.dp)
-                            .size(EDIT_TARGET),
-                    ) {
-                        Icon(
-                            imageVector = SfIcons.AlbumPencil,
-                            contentDescription = stringResource(R.string.edit_metadata),
-                            tint = palette.onBackground,
-                            modifier = Modifier.size(EDIT_GLYPH),
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(thickness = 1.dp, color = palette.divider)
-
-            // O conteúdo rola por baixo do cabeçalho fixo.
-            AnimatedVisibility(
-                visible = loaded,
-                enter = if (reduceMotion) {
-                    EnterTransition.None
-                } else {
-                    fadeIn(tween(FADE_MS, easing = APP_CURVE)) +
-                        slideInVertically(tween(FADE_MS, easing = APP_CURVE)) { height ->
-                            height / 12
-                        }
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                // O cabeçalho fixo: título centrado em negrito, artista embaixo
+                // apagado, e o lápis no canto quando a faixa pode ser editada.
+                Box(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
-                            .padding(horizontal = ABOUT_GUTTER),
+                            .padding(
+                                horizontal = if (canEdit) HEADER_TEXT_INSET else HEADER_SIDE_PADDING,
+                            )
+                            .padding(top = HEADER_TOP, bottom = HEADER_BOTTOM),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (hasInfo) {
-                            Spacer(Modifier.height(FIRST_SECTION_TOP))
-                            GroupTitle(LABEL_INFORMATION, palette)
-                            Spacer(Modifier.height(HEADER_TO_GROUP))
-                            InfoCard(information, palette)
-                        }
-                        sections.forEachIndexed { index, section ->
-                            Spacer(
-                                Modifier.height(
-                                    if (hasInfo || index > 0) {
-                                        BETWEEN_SECTIONS
-                                    } else {
-                                        FIRST_SECTION_TOP
-                                    },
-                                ),
+                        Text(
+                            text = song.title,
+                            fontSize = HEADER_TITLE_SIZE.sp,
+                            lineHeight = HEADER_TITLE_LINE.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.onBackground,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(HEADER_TITLE_TO_ARTIST))
+                        Text(
+                            text = artistLine,
+                            fontSize = HEADER_ARTIST_SIZE.sp,
+                            lineHeight = HEADER_ARTIST_LINE.sp,
+                            color = palette.onBackgroundVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (canEdit) {
+                        IconButton(
+                            onClick = { closeThen(onEdit) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 10.dp, top = 4.dp)
+                                .size(EDIT_TARGET),
+                        ) {
+                            Icon(
+                                imageVector = SfIcons.AlbumPencil,
+                                contentDescription = stringResource(R.string.edit_metadata),
+                                tint = palette.onBackground,
+                                modifier = Modifier.size(EDIT_GLYPH),
                             )
-                            GroupTitle(section.title, palette)
-                            Spacer(Modifier.height(HEADER_TO_GROUP))
-                            CreditSectionList(section.people, palette)
                         }
-                        if (source != null) {
-                            Spacer(Modifier.height(BEFORE_SOURCE))
-                            Text(
-                                text = source,
-                                fontSize = FOOTER_SIZE.sp,
-                                color = palette.onBackgroundVariant.copy(alpha = FOOTER_ALPHA),
-                            )
+                    }
+                }
+                HorizontalDivider(thickness = 1.dp, color = palette.divider)
+
+                // O conteúdo rola por baixo do cabeçalho fixo.
+                AnimatedVisibility(
+                    visible = loaded,
+                    enter = if (reduceMotion) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(tween(FADE_MS, easing = APP_CURVE)) +
+                            slideInVertically(tween(FADE_MS, easing = APP_CURVE)) { height ->
+                                height / 12
+                            }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
+                                .padding(horizontal = CONTENT_GUTTER),
+                        ) {
+                            sections.forEachIndexed { index, section ->
+                                Spacer(
+                                    Modifier.height(
+                                        if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
+                                    ),
+                                )
+                                GroupTitle(section.title, palette)
+                                Spacer(Modifier.height(HEADER_TO_GROUP))
+                                CreditSectionList(section.people, palette)
+                            }
+                            Spacer(Modifier.height(BOTTOM_SPACE))
                         }
-                        Spacer(Modifier.height(BOTTOM_SPACE))
                     }
                 }
             }
@@ -601,9 +542,6 @@ fun TrackInfoSheet(
 }
 
 // AS SEÇÕES ---------------------------------------------------------------------
-
-/** Uma linha do cartão de informações, na ordem em que aparece. */
-private data class InfoLine(val label: String, val value: String)
 
 /** Uma pessoa creditada e os papéis dela dentro da seção. */
 private data class CreditPerson(val name: String, val roles: List<String>)
@@ -621,66 +559,16 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
     Text(
         text = title,
         fontSize = SECTION_HEADER_SIZE.sp,
+        lineHeight = SECTION_HEADER_LINE.sp,
         fontWeight = FontWeight.Bold,
         color = palette.onBackground,
     )
 }
 
-/** O cartão da seção de informações: o fundo agrupado, com um fio entre as linhas. */
-@Composable
-private fun GroupCard(palette: ArtworkPalette, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(GROUP_SHAPE)
-            .background(palette.elevated),
-        content = content,
-    )
-}
-
-@Composable
-private fun InfoCard(rows: List<InfoLine>, palette: ArtworkPalette) {
-    GroupCard(palette) {
-        rows.forEachIndexed { index, row ->
-            if (index > 0) {
-                HorizontalDivider(thickness = 1.dp, color = palette.divider)
-            }
-            InfoRow(row, palette)
-        }
-    }
-}
-
-/** Label à esquerda, valor à direita, os dois podendo quebrar. */
-@Composable
-private fun InfoRow(row: InfoLine, palette: ArtworkPalette) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GROUP_PADDING, vertical = ROW_PADDING),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.Start,
-    ) {
-        Text(
-            text = row.label,
-            fontSize = ROW_LABEL_SIZE.sp,
-            color = palette.onBackgroundVariant,
-            modifier = Modifier.weight(LABEL_SHARE),
-        )
-        Spacer(Modifier.width(COLUMN_GAP))
-        Text(
-            text = row.value,
-            fontSize = ROW_VALUE_SIZE.sp,
-            color = palette.onBackground,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(VALUE_SHARE),
-        )
-    }
-}
-
 /**
  * As pessoas de uma seção de créditos, uma embaixo da outra, sem cartão e sem
  * fio: o nome em 17sp e o papel em 13sp embaixo, no mesmo x do cabeçalho da
- * seção. "Fontes" vem sem papel e assim fica só o nome, como no vídeo; em
+ * seção. "Fontes" vem sem papel e assim fica só o nome, como na referência; em
  * "Outros" o papel é o nome que a fonte deu. Nomes e papéis longos quebram a
  * linha, sem reticências.
  */
@@ -700,14 +588,16 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
         Text(
             text = person.name,
             fontSize = CREDIT_NAME_SIZE.sp,
+            lineHeight = CREDIT_NAME_LINE.sp,
             fontWeight = FontWeight.Medium,
             color = palette.onBackground,
         )
         if (person.roles.isNotEmpty()) {
             Spacer(Modifier.height(CREDIT_NAME_TO_ROLE))
             Text(
-                text = person.roles.joinToString(", "),
+                text = person.roles.joinToString(ROLE_SEPARATOR),
                 fontSize = CREDIT_ROLE_SIZE.sp,
+                lineHeight = CREDIT_ROLE_LINE.sp,
                 color = palette.onBackgroundVariant,
             )
         }
@@ -717,31 +607,17 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
 // OS DADOS ----------------------------------------------------------------------
 
 /**
- * O lançamento: a data completa em pt-BR quando o YouTube diz o dia ("4 de dez.
- * de 2026", nunca ISO), o ano quando só o ano existe, e nada quando não há nem um
- * nem outro. O ano da edição do álbum entra por último, que é o único caso em que
- * ele é o que o app sabe.
- */
-private fun releaseText(date: String?, year: String?, editedYear: String?): String? {
-    date?.takeIf { it.isNotBlank() }?.let { iso ->
-        runCatching { LocalDate.parse(iso) }.getOrNull()
-            ?.let { return it.format(DATE_FORMAT) }
-    }
-    return year?.takeIf { it.isNotBlank() }
-        ?: editedYear?.takeIf { it.isNotBlank() }
-}
-
-/**
  * Os créditos da fonte nas seis seções da folha "Ver créditos da música" do
  * Spotify, na ordem de [CREDIT_SECTION_ORDER]. Cada pessoa aparece uma vez por
- * seção, com todos os papéis que ela tem ali, na ordem em que a fonte deu;
- * nomes múltiplos de um mesmo crédito viram uma linha cada, porque o parser já
- * os separa em [SongCredit.names]. Uma seção sem gente não aparece.
+ * seção, com todos os papéis que ela tem ali, na ordem em que a fonte deu,
+ * unidos por " • " na tela; nomes múltiplos de um mesmo crédito viram uma linha
+ * cada, porque o parser já os separa em [SongCredit.names]. Uma seção sem gente
+ * não aparece.
  *
  * [editedComposer], quando existe, vence a composição da fonte, como antes.
  * [headerArtists] entram em "Artista" como "Artista principal" mesmo sem a
  * fonte repetir: eles são os intérpretes da faixa. Em "Fontes" fica só o nome
- * (a gravadora, o selo, a editora), sem papel embaixo, como na folha do vídeo.
+ * (a gravadora, o selo, a editora), sem papel embaixo, como na referência.
  */
 private fun creditSections(
     credits: List<SongCredit>,
@@ -811,10 +687,10 @@ private fun Map<String, CreditBucket>.toPeople(): List<CreditPerson> =
 /**
  * Um papel pode vir composto ("Composição, Letra"): cada pedaço vale sozinho.
  * O "&" só separa quando tem espaço dos dois lados, para "A&R" e "R&B" ficarem
- * inteiros.
+ * inteiros; o ponto "•" também separa, caso uma fonte já mande os papéis assim.
  */
 private fun roleParts(role: String): List<String> =
-    role.split(',', '/').flatMap { it.split(" & ") }.map { it.trim() }.filter { it.isNotEmpty() }
+    role.split(',', '/', '•').flatMap { it.split(" & ") }.map { it.trim() }.filter { it.isNotEmpty() }
 
 private fun matchesRole(part: String, roles: List<String>): Boolean {
     val lower = part.lowercase(Locale.ROOT)
@@ -827,22 +703,4 @@ private fun roleLabel(role: String): String {
     val lower = trimmed.lowercase(Locale.ROOT)
     ROLE_LABELS.firstOrNull { lower.contains(it.first) }?.let { return it.second }
     return trimmed.replaceFirstChar { it.uppercaseChar().toString() }
-}
-
-/**
- * De onde veio o que está na tela: o YouTube Music (lançamento e créditos), o
- * arquivo local (título, artista e duração de uma faixa do celular) e as edições
- * dele. A fonte só aparece quando há alguma.
- */
-private fun sourceLine(youtube: Boolean, file: Boolean, edited: Boolean): String? {
-    val parts = buildList {
-        if (youtube) add("YouTube Music")
-        if (file) add("arquivo local")
-        if (edited) add("suas edições")
-    }
-    return when {
-        parts.isEmpty() -> null
-        parts.size == 1 && file && !youtube && !edited -> SOURCE_FILE_ONLY
-        else -> SOURCE_PREFIX + parts.joinToString(" e ")
-    }
 }
