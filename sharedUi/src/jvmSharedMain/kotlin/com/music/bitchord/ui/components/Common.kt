@@ -167,6 +167,13 @@ val TRACK_NUMBER_WIDTH = 24.dp
 private val ALBUM_TRACK_NUMBER_WIDTH = 20.dp
 
 /**
+ * Diâmetro externo do anel vazio da seleção: o mesmo do círculo cheio do
+ * Icons.Rounded.CheckCircle, que ocupa 20 das 24 unidades do ícone —
+ * em 20dp, 16,67dp. O anel não pode ler maior que o check.
+ */
+private val ALBUM_SELECTION_RING_SIZE = ALBUM_TRACK_NUMBER_WIDTH * (20f / 24f)
+
+/**
  * The star column, to the left of the number: on a favourite row the mini
  * star sits in it, in the page gutter the way the album header's library
  * star does. Fixed width, and drawn outside the row's flow, so neither the
@@ -990,7 +997,7 @@ private fun SongRowContent(
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(ALBUM_TRACK_NUMBER_WIDTH)
+                            .size(ALBUM_SELECTION_RING_SIZE)
                             .graphicsLayer {
                                 alpha = selectionAmount * (1f - checkedAmount) * (1f - hiddenAlpha)
                                 val ringScale = 0.85f + 0.15f * selectionAmount
