@@ -108,7 +108,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Switch
 import androidx.compose.ui.draw.rotate
 import com.music.bitchord.data.metadata.MetadataExtras
 import com.music.bitchord.data.metadata.MetadataOverrides
@@ -808,7 +807,11 @@ private fun TrackToggleRow(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        IosSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            checkedColor = SELECTED_TAB_BLUE,
+        )
     }
     if (!last) EditorDivider()
 }
