@@ -155,6 +155,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -180,6 +183,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -197,12 +201,18 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.transformations
 import android.graphics.Bitmap
+import android.content.Context
 import coil3.size.Size
 import coil3.transform.Transformation
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -263,6 +273,7 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.NUMBERED_ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.RowMoreButton
+import com.music.bitchord.ui.components.RenderScriptBlur
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SongRow
@@ -289,6 +300,7 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import java.text.Normalizer
 import java.util.Locale
 
@@ -378,6 +390,32 @@ private val ALBUM_ACTIONS_DESCRIPTION_GAP = 8.dp
  * sobem os mesmos 8dp, porque tudo vive no mesmo Column.
  */
 private val ALBUM_ARTWORK_TOP_GAP = 8.dp
+
+/**
+ * #130, o brilho atrás da capa da página de álbum.
+ *
+ * A luz é a própria capa: um bitmap de GLOW_PX px, desfocado com o gaussiano
+ * do Android (RenderScriptBlur) e desenhado atrás da capa com GLOW_SCALE
+ * vezes o lado dela. O alfa cai até zero antes da borda do bitmap, seguindo o
+ * contorno arredondado da capa, então não sobra retângulo nem borda reta.
+ *
+ * GLOW_ALPHA_DARK e GLOW_ALPHA_LIGHT são a força no tema escuro e no claro.
+ */
+private const val GLOW_PX = 96
+private const val GLOW_BLUR_RADIUS = 25f
+private const val GLOW_SCALE = 1.35f
+
+/** O canto arredondado da capa (10dp) como fração da metade dela. */
+private const val GLOW_CORNER = 0.085f
+private const val GLOW_ALPHA_DARK = 0.26f
+private const val GLOW_ALPHA_LIGHT = 0.16f
+
+/** O brilho acende junto com a capa, não de estalo. */
+private const val GLOW_FADE_IN_MS = 320
+
+/** Sem o bitmap (RenderScript ausente ou desfoque reduzido): a luz vem da cor da capa. */
+private const val GLOW_FALLBACK_ALPHA = 0.30f
+private const val GLOW_FALLBACK_RADIUS = 0.70f
 
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
@@ -2680,6 +2718,15 @@ internal fun AlbumArtworkBackground(
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
     val cover = coverUrl ?: page.thumbnailUrl
+    // #130: o brilho atrás da capa, só na página de álbum. É a própria capa
+    // desfocada (RenderScriptBlur), gerada uma vez por capa; com "reduzir
+    // desfoque" ligado, fica só o gradiente da paleta.
+    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
+        cover.artworkAt(HEADER_ART_PX)
+    } else {
+        null
+    }
+    val albumGlow = rememberAlbumCoverGlow(glowUrl)
     // A página de álbum usa a barra de 56dp + 16dp; as outras páginas de
     // release continuam com a barra de 52dp + 12dp.
     val coverTopPadding = if (page.type == BrowseType.ALBUM) {
@@ -2719,6 +2766,20 @@ internal fun AlbumArtworkBackground(
                 },
         ) {
             if (showSquareArtwork) {
+                // #130: o brilho entra antes da capa na mesma Box (mesmo
+                // alinhamento, mesma largura e mesmo topo), então fica atrás
+                // dela e anda junto no rolar e na mola do puxão.
+                if (page.type == BrowseType.ALBUM) {
+                    AlbumCoverGlow(
+                        glow = albumGlow,
+                        palette = palette,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                            .padding(top = coverTopPadding)
+                            .aspectRatio(1f),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -2827,6 +2888,161 @@ internal fun AlbumArtworkBackground(
                     }
             }
         }
+    }
+}
+
+/**
+ * #130, o brilho atrás da capa da página de álbum.
+ *
+ * O glow chega pronto de rememberAlbumCoverGlow e aqui só é desenhado; a
+ * palette decide a força (escuro ou claro) e é o plano B quando não há bitmap.
+ * Desenhar fora dos limites do próprio Canvas é de propósito: a capa continua
+ * do tamanho de sempre e o brilho se estende GLOW_SCALE vezes o lado dela,
+ * centrado, para além da borda.
+ */
+@Composable
+private fun AlbumCoverGlow(
+    glow: ImageBitmap?,
+    palette: ArtworkPalette,
+    modifier: Modifier = Modifier,
+) {
+    val fade by animateFloatAsState(
+        targetValue = if (glow != null) 1f else 0f,
+        animationSpec = tween(GLOW_FADE_IN_MS),
+        label = "album cover glow",
+    )
+    val baseAlpha = if (palette.onBackground == Color.White) GLOW_ALPHA_DARK else GLOW_ALPHA_LIGHT
+    Canvas(modifier = modifier) {
+        if (glow != null) {
+            val side = size.width * GLOW_SCALE
+            val inset = (side - size.width) / 2f
+            drawImage(
+                image = glow,
+                srcSize = IntSize(glow.width, glow.height),
+                dstOffset = IntOffset(-inset.roundToInt(), -inset.roundToInt()),
+                dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                alpha = baseAlpha * fade,
+                filterQuality = FilterQuality.Low,
+            )
+        } else {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.width * GLOW_FALLBACK_RADIUS
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+    }
+}
+
+/**
+ * Gera o brilho da capa uma vez por URL, fora do quadro da interface: pede a
+ * capa já pequena ao Coil, encolhe para GLOW_PX, desfoca com o RenderScript e
+ * desvanece o alfa. Devolve null enquanto carrega ou se algo falhar, e aí o
+ * AlbumCoverGlow cai no gradiente da paleta.
+ */
+@Composable
+private fun rememberAlbumCoverGlow(url: String?): ImageBitmap? {
+    val context = LocalPlatformContext.current
+    var glow by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) {
+        glow = null
+        if (url != null) glow = loadAlbumCoverGlow(context, url)
+    }
+    return glow
+}
+
+private suspend fun loadAlbumCoverGlow(context: Context, url: String): ImageBitmap? {
+    return try {
+        val request = ImageRequest.Builder(context)
+            .data(url)
+            .size(GLOW_PX)
+            .allowHardware(false)
+            .build()
+        val source = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)
+            ?.image
+            ?.toBitmap()
+            ?: return null
+        withContext(Dispatchers.Default) { featherCoverGlow(context, source) }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/**
+ * Do bitmap baixado ao halo: recorta o quadrado, reduz a GLOW_PX, desfoca e
+ * multiplica o alfa pela máscara. A máscara é a distância até o contorno
+ * arredondado da capa (a capa ocupa o centro do bitmap dividido por
+ * GLOW_SCALE); de lá até a borda do bitmap a força cai de 1 a 0 por
+ * smootherStep, de inclinação zero nas duas pontas, então não há linha nem
+ * degrau em volta do brilho.
+ */
+private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
+    try {
+        val side = minOf(source.width, source.height)
+        if (side <= 0) return null
+        val square = if (source.width == side && source.height == side) {
+            source
+        } else {
+            Bitmap.createBitmap(
+                source,
+                (source.width - side) / 2,
+                (source.height - side) / 2,
+                side,
+                side,
+            )
+        }
+        val small = Bitmap.createScaledBitmap(square, GLOW_PX, GLOW_PX, true)
+        val blurred = RenderScriptBlur.blur(context, small, GLOW_BLUR_RADIUS) ?: return null
+        val w = blurred.width
+        val h = blurred.height
+        if (w <= 0 || h <= 0) return null
+
+        val pixels = IntArray(w * h)
+        blurred.getPixels(pixels, 0, w, 0, 0, w, h)
+        val halfW = w / 2f
+        val halfH = h / 2f
+        val coverHalf = minOf(halfW, halfH) / GLOW_SCALE
+        val corner = coverHalf * GLOW_CORNER
+        val band = (minOf(halfW, halfH) - coverHalf).coerceAtLeast(1f)
+        for (y in 0 until h) {
+            val py = abs(y + 0.5f - halfH)
+            for (x in 0 until w) {
+                val px = abs(x + 0.5f - halfW)
+                val qx = px - (coverHalf - corner)
+                val qy = py - (coverHalf - corner)
+                val ox = maxOf(qx, 0f)
+                val oy = maxOf(qy, 0f)
+                val outside = sqrt(ox * ox + oy * oy) + minOf(maxOf(qx, qy), 0f) - corner
+                val keep = 1f - smootherStep((outside / band).coerceIn(0f, 1f))
+                val i = y * w + x
+                if (keep <= 0f) {
+                    pixels[i] = 0
+                } else {
+                    val p = pixels[i]
+                    val a = (((p ushr 24) and 0xFF) * keep).roundToInt().coerceIn(0, 255)
+                    val r = (((p shr 16) and 0xFF) * keep).roundToInt().coerceIn(0, 255)
+                    val g = (((p shr 8) and 0xFF) * keep).roundToInt().coerceIn(0, 255)
+                    val b = ((p and 0xFF) * keep).roundToInt().coerceIn(0, 255)
+                    // Alfa premultiplicado: o bitmap desenha assim, então as
+                    // beiradas saem limpas, sem franja clara.
+                    pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out.asImageBitmap()
+    } catch (_: Throwable) {
+        return null
     }
 }
 
