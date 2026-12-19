@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
@@ -143,6 +144,13 @@ fun SongActionsMenu(
      * não chega e a página abre como abria antes.
      */
     onOpenArtistNamed: ((String, String) -> Unit)? = null,
+    /**
+     * #176: abre o artista pelo nome quando o crédito não tem canal próprio
+     * (o segundo de "Ariana Grande, Ty Dolla $ign", onde o YouTube ligou só a
+     * primeira). O host procura pelo nome exato. Só o menu do álbum usa; null
+     * mantém todos os outros chamadores idênticos.
+     */
+    onOpenArtistByName: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**
@@ -276,6 +284,7 @@ fun SongActionsMenu(
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
                 onOpenArtistNamed = onOpenArtistNamed,
+                onOpenArtistByName = onOpenArtistByName,
                 onShowSongInfo = onOpenSongInfo ?: { showingSongInfo = true },
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
@@ -581,6 +590,7 @@ private fun AlbumTrackMenuRows(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenArtistNamed: ((String, String) -> Unit)? = null,
+    onOpenArtistByName: ((String) -> Unit)? = null,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
@@ -597,14 +607,16 @@ private fun AlbumTrackMenuRows(
     // Uma colaboração tem duas respostas para "Abrir artista", então a linha
     // pergunta antes: a segunda página deste mesmo painel, como a do timer.
     var choosingArtist by remember(song.videoId) { mutableStateOf(false) }
-    // Só os artistas que têm página. Um nome que o YouTube não ligou, e que
-    // nenhuma linha anterior completou, não tem para onde ir.
-    val artistPages = song.artists.filter { !it.browseId.isNullOrBlank() }
+    // #176: a lista é a linha inteira do crédito, não só os artistas que o
+    // YouTube ligou a um canal — "Ariana Grande, Ty Dolla $ign" tem dois, e o
+    // segundo continua sendo creditado mesmo sem canal (a página dele é
+    // procurada pelo nome exato na hora do toque).
+    val artistChoices = creditedArtistsOf(song)
     // Com uma linha só, é o caminho de sempre.
     val openArtist: (String, String) -> Unit = { id, name ->
         onOpenArtistNamed?.invoke(id, name) ?: onOpenArtist(id)
     }
-    val secondPage = choosingArtist && artistPages.size > 1
+    val secondPage = choosingArtist && artistChoices.size > 1
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     // A troca entre a lista e a segunda página. As duas NUNCA são desenhadas
@@ -650,13 +662,16 @@ private fun AlbumTrackMenuRows(
         if (onSecondPage) {
             ArtistChoicePage(
                 song = song,
-                artists = artistPages,
+                artists = artistChoices,
                 palette = palette,
                 onBack = { choosingArtist = false },
                 onOpen = { artist ->
-                    artist.browseId?.let { id ->
-                        choosingArtist = false
+                    choosingArtist = false
+                    val id = artist.browseId?.takeIf { it.isNotBlank() }
+                    if (id != null) {
                         openArtist(id, artist.name)
+                    } else {
+                        onOpenArtistByName?.invoke(artist.name)
                     }
                 },
             )
@@ -669,7 +684,7 @@ private fun AlbumTrackMenuRows(
                 canRate = canRate,
                 showDislike = showDislike,
                 isOffline = isOffline,
-                artistPages = artistPages,
+                artistChoices = artistChoices,
                 onChooseArtist = { choosingArtist = true },
                 onToggleLike = onToggleLike,
                 onToggleDislike = onToggleDislike,
@@ -717,7 +732,7 @@ private fun AlbumTrackMenuList(
     canRate: Boolean,
     showDislike: Boolean,
     isOffline: Boolean,
-    artistPages: List<ArtistRef>,
+    artistChoices: List<ArtistRef>,
     onChooseArtist: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
@@ -828,21 +843,26 @@ private fun AlbumTrackMenuList(
             ) { onOpenAlbum(id) }
         }
         when {
-            artistPages.size > 1 -> ActionRow(
+            artistChoices.size > 1 -> ActionRow(
                 SfIcons.Artist,
                 stringResource(R.string.open_artist),
                 accent = palette.accent,
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onChooseArtist() }
-            else -> when (val id = song.artistId) {
-                null -> if (resolvingLinks) {
-                    LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
-                } else -> ActionRow(
-                    SfIcons.Artist,
-                    stringResource(R.string.open_artist),
-                    accent = palette.accent,
-                    description = song.artist.takeIf { it.isNotBlank() },
-                ) { onOpenArtist(id) }
+            else -> {
+                val soloId = song.artistId?.takeIf { it.isNotBlank() }
+                    ?: artistChoices.singleOrNull()?.browseId?.takeIf { it.isNotBlank() }
+                when (soloId) {
+                    null -> if (resolvingLinks) {
+                        LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+                    }
+                    else -> ActionRow(
+                        SfIcons.Artist,
+                        stringResource(R.string.open_artist),
+                        accent = palette.accent,
+                        description = song.artist.takeIf { it.isNotBlank() },
+                    ) { onOpenArtist(soloId) }
+                }
             }
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
@@ -893,7 +913,7 @@ private fun AlbumTrackMenuList(
  * mais de um. O cabeçalho é o mesmo das outras páginas de dentro do painel, para
  * o menu não ganhar um segundo desenho de cabeçalho.
  *
- * Só aparece com dois ou mais artistas abríveis: com um, a linha "Abrir artista"
+ * Só aparece com dois ou mais artistas creditados: com um, a linha "Abrir artista"
  * abre a página direto, como sempre abriu.
  */
 @Composable

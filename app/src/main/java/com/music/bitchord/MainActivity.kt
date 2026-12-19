@@ -6174,6 +6174,26 @@ private fun BitChordApp(
                 onOpenArtistNamed = { id, name ->
                     openPage(id, name, context.getString(R.string.artist), BrowseType.ARTIST)
                 },
+                // #176: um artista creditado sem canal ("Ty Dolla $ign" em
+                // "Ariana Grande, Ty Dolla $ign", onde o YouTube só ligou a
+                // primeira) vai pelo nome exato, como o toque no artista do
+                // player já faz (3259-3297). Sem canal e sem página exata,
+                // avisa em vez de abrir outra pessoa.
+                onOpenArtistByName = { name ->
+                    songActions = null
+                    scope.launch {
+                        val found = YtMusicRepository.findArtistPageId(name).getOrNull()
+                        if (found != null) {
+                            openPage(found, name, context.getString(R.string.artist), BrowseType.ARTIST)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.couldnt_find, name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
                 // The player backfills its own track; any other row is
                 // looked up as the menu opens — see `needsLinks` above.
                 resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,

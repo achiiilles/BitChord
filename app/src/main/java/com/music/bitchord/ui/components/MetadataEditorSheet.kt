@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Stable
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.model.durationMillis
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -286,13 +287,7 @@ fun trackEditDraftOf(
         originalTitle = initial?.originalTitle ?: song.title,
         originalArtist = initial?.originalArtist ?: song.artist,
         originalArtists = initial?.originalArtists
-            ?: song.artists
-                .map { EditArtist(it.name, it.browseId) }
-                .takeIf { it.isNotEmpty() }
-            ?: song.artist
-                .split(",")
-                .map { EditArtist(it.trim()) }
-                .filter { it.name.isNotEmpty() },
+            ?: creditedArtistsOf(song).map { EditArtist(it.name, it.browseId) },
         originalNumber = initial?.originalNumber ?: song.trackNumber,
         originalCover = initial?.originalCover ?: inheritedCover,
         originalExplicit = song.isExplicit,

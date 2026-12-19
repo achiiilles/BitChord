@@ -371,3 +371,93 @@ val CreditJoiner = JOINER
  * seeing it twice says which.
  */
 private const val JOINER_WORD_SIGHTINGS = 2
+
+/**
+ * #176: todos os artistas que a faixa credita, na ordem em que a linha do
+ * crédito os escreve, cada um com o canal que [Song.artists] conhece.
+ *
+ * [Song.artists] só guarda os nomes que o parser conseguiu ligar a um canal:
+ * [completeArtistCredits] deixa de fora o nome que o YouTube não ligou naquela
+ * linha e que nenhuma outra linha já tinha ligado. [Song.artist], porém, guarda
+ * a linha inteira ("Ariana Grande, Ty Dolla $ign"). Por isso a tracklist, o
+ * editor e "Abrir artista" — que liam só [Song.artists] — viam apenas a Ariana,
+ * enquanto o menu, que mostra [Song.artist], mostrava os dois.
+ *
+ * Esta é a lista única dos três: a linha do crédito cortada pelos mesmos
+ * joiners do parser ([CreditJoiner]), com o [ArtistRef.browseId] de
+ * [Song.artists] para quem o tem; o nome que só a linha traz entra sem canal
+ * (a página dele é procurada pelo nome exato na hora do toque). Os créditos
+ * que só [Song.artists] traz continuam no fim, como já eram.
+ */
+fun creditedArtistsOf(song: Song): List<ArtistRef> {
+    val stated = song.artists.filter { it.name.isNotBlank() }
+    val line = song.artist.trim()
+    if (line.isEmpty()) return stated
+
+    val out = mutableListOf<ArtistRef>()
+    val placed = mutableSetOf<String>()
+    fun place(ref: ArtistRef) {
+        val key = normalizedArtistName(ref.name)
+        if (key.isNotEmpty() && placed.add(key)) out += ref
+    }
+
+    if (stated.isEmpty()) {
+        line.split(CreditJoiner)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEachIndexed { index, name ->
+                place(
+                    ArtistRef(
+                        name = name,
+                        // O id da faixa é do principal, e de mais ninguém.
+                        browseId = if (index == 0) {
+                            song.artistId?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+        return out
+    }
+
+    val segments = creditSegments(line, stated.map { ArtistCredit(it.name, it.browseId) })
+    segments.forEach { segment ->
+        val credit = segment.credit
+        if (credit != null) {
+            val ref = stated.firstOrNull {
+                normalizedArtistName(it.name) == normalizedArtistName(credit.name)
+            } ?: ArtistRef(credit.name, credit.browseId)
+            place(ref)
+            return@forEach
+        }
+        leftoverNames(segment.text).forEach { name ->
+            place(ArtistRef(name = name, browseId = null))
+        }
+    }
+    stated.forEach { ref -> place(ref) }
+    return out
+}
+
+/**
+ * Os nomes que sobram num pedaço da linha que não é um crédito conhecido:
+ * cortados nos joiners de sempre e sem as palavras que ligam artistas
+ * ("feat.", "ft.", "and", "with", "x"), que não são nome de ninguém.
+ */
+private fun leftoverNames(text: String): List<String> =
+    text.split(CreditJoiner)
+        .map { part ->
+            part.replace(LEADING_CREDIT_CONNECTOR, "")
+                .replace(TRAILING_CREDIT_CONNECTOR, "")
+                .trim()
+        }
+        .filter { it.isNotEmpty() && !CREDIT_CONNECTOR_WORD.matches(it) }
+
+private val LEADING_CREDIT_CONNECTOR =
+    Regex("""^\s*(?:feat\.?|ft\.?|featuring|with|and|x)\s+""", RegexOption.IGNORE_CASE)
+
+private val TRAILING_CREDIT_CONNECTOR =
+    Regex("""\s+(?:feat\.?|ft\.?|featuring|with|and|x)\s*$""", RegexOption.IGNORE_CASE)
+
+private val CREDIT_CONNECTOR_WORD =
+    Regex("""(?:feat\.?|ft\.?|featuring|with|and|x|&)""", RegexOption.IGNORE_CASE)

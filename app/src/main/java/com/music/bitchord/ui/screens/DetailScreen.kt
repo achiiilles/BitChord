@@ -262,6 +262,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
@@ -5918,6 +5919,11 @@ internal fun AlbumTrackRow(
                     (releaseArtist.isNotBlank() &&
                         it.equals(releaseArtist, ignoreCase = true))
             }.orEmpty(),
+            // #176: a linha desenha song.artists (os nomes tocáveis), e essa
+            // lista só trazia os artistas que o YouTube ligou a um canal. A
+            // lista completa vem da linha do crédito, com o canal de cada um
+            // quando existe: "Ariana Grande, Ty Dolla $ign" volta inteira.
+            artists = creditedArtistsOf(song),
         )
     } else {
         song.copy(thumbnailUrl = song.thumbnailUrl ?: releaseCover)
