@@ -428,11 +428,17 @@ fun ArtworkTopBar(
      */
     albumOpticalBalance: Boolean = false,
     /**
-     * Opacidade do tom no modo Solid. Null mantém o 0,40 das outras telas de
-     * arte; a página do álbum passa [ALBUM_TOP_BAR_SOLID_ALPHA] (0,56).
-     * Não afeta BlurTint nem LiquidGlass.
+     * Opacidade do tom no modo Solid quando não vem [solidCircleColor]. Null
+     * mantém o 0,40. Não afeta BlurTint nem LiquidGlass.
      */
     solidCircleAlpha: Float? = null,
+    /**
+     * Página do álbum (#161): preenchimento do círculo no modo Solid, a mesma
+     * cor do mini player e da barra de baixo ([PageBarColors.container], opaca).
+     * Null mantém a cor da página com [solidCircleAlpha]. Não afeta BlurTint
+     * nem LiquidGlass.
+     */
+    solidCircleColor: Color? = null,
     /** Fio em volta do círculo; Unspecified/0dp = sem fio (padrão das outras telas). */
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
@@ -471,6 +477,7 @@ fun ArtworkTopBar(
                 circleProgress = circleProgress,
                 hazeState = hazeState,
                 solidCircleAlpha = resolvedSolidAlpha,
+                solidCircleColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
             )
@@ -527,6 +534,7 @@ fun ArtworkTopBar(
                             circleProgress = circleProgress,
                             hazeState = hazeState,
                             solidCircleAlpha = resolvedSolidAlpha,
+                            solidCircleColor = solidCircleColor,
                             circleEdgeColor = circleEdgeColor,
                             circleEdgeWidth = circleEdgeWidth,
                         )
@@ -554,6 +562,7 @@ private fun ArtworkTopBarButton(
     circleProgress: () -> Float = { 0f },
     hazeState: HazeState? = null,
     solidCircleAlpha: Float = ICON_CIRCLE_ALPHA,
+    solidColor: Color? = null,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
 ) {
@@ -569,6 +578,7 @@ private fun ArtworkTopBarButton(
             progress = circleProgress,
             hazeState = hazeState,
             solidAlpha = solidCircleAlpha,
+            solidColor = solidColor,
             edgeColor = circleEdgeColor,
             edgeWidth = circleEdgeWidth,
         )
@@ -619,19 +629,12 @@ private val ICON_CIRCLE_RADIUS = ICON_CIRCLE_DIAMETER / 2
 internal const val ICON_CIRCLE_ALPHA = 0.40f
 
 /**
- * Página do álbum (#126): no modo Solid (Android 11 e abaixo, ou "reduzir
- * desfoque dinâmico") o círculo e a pílula sobem de 0,40 para 0,56. BlurTint e
- * LiquidGlass não usam este valor.
- */
-internal const val ALBUM_TOP_BAR_SOLID_ALPHA = 0.56f
-
-/**
  * O círculo atrás dos botões do ArtworkTopBar (voltar, ⋮, lápis, check), pela
  * mesma régua da barra de baixo e do mini player ([PageBarPaint]):
  *
- * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): 40dp, cor da
- *   página com [solidAlpha] (0,40 nas outras telas de arte; 0,56 na página do
- *   álbum pelo #126).
+ * - Solid (Android 11 e abaixo, ou "reduzir desfoque dinâmico"): 40dp, a cor
+ *   do mini player quando vem em [solidColor] (#161); senão a cor da página
+ *   com [solidAlpha] (0,40).
  * - BlurTint (Android 12+ sem vidro líquido): 40dp, Haze (pageGlassFrost) por
  *   baixo e o tom de 0,32 da página por cima (#136).
  * - LiquidGlass (Android 12+ com vidro líquido): vidro líquido puro, sem tom.
@@ -645,6 +648,7 @@ internal fun ArtworkTopBarCircle(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
     solidAlpha: Float = ICON_CIRCLE_ALPHA,
+    solidColor: Color? = null,
     edgeColor: Color = Color.Unspecified,
     edgeWidth: Dp = 0.dp,
 ) {
@@ -655,6 +659,7 @@ internal fun ArtworkTopBarCircle(
         modifier = modifier.size(ICON_CIRCLE_DIAMETER),
         shape = CircleShape,
         solidAlpha = solidAlpha,
+        solidColor = solidColor,
         edgeColor = edgeColor,
         edgeWidth = edgeWidth,
     )
@@ -668,7 +673,8 @@ private fun Modifier.circleEdge(width: Dp, color: Color, shape: CornerBasedShape
  * dos botões e a pílula da contagem da seleção. Mesma forma por parâmetro
  * ([shape]), mesmo tamanho por [modifier] e mesma régua de opacidade nos dois.
  *
- * - Solid: cor da página com [solidAlpha] x progresso.
+ * - Solid: [solidColor] quando vier (a cor do mini player, opaca, #161);
+ *   senão a cor da página com [solidAlpha], sempre x progresso.
  * - BlurTint: Haze (pageGlassFrost, #136) por baixo e o tom de
  *   [PAGE_BAR_BLUR_TINT_ALPHA] (0,32) por cima.
  * - LiquidGlass: o vidro líquido puro, sem tom.
@@ -682,6 +688,7 @@ internal fun ArtworkTopBarSurface(
     modifier: Modifier = Modifier,
     shape: CornerBasedShape = CircleShape,
     solidAlpha: Float = ICON_CIRCLE_ALPHA,
+    solidColor: Color? = null,
     edgeColor: Color = Color.Unspecified,
     edgeWidth: Dp = 0.dp,
 ) {
@@ -694,7 +701,7 @@ internal fun ArtworkTopBarSurface(
             modifier = modifier
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
                 .clip(shape)
-                .background(color.copy(alpha = solidAlpha))
+                .background(solidColor ?: color.copy(alpha = solidAlpha))
                 .then(Modifier.circleEdge(edgeWidth, edgeColor, shape)),
         )
         PageBarPaint.BlurTint -> Box(

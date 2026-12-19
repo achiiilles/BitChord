@@ -46,9 +46,10 @@ import com.music.bitchord.ui.components.IosMenuQuickActions
 import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.PAGE_GUTTER
-import com.music.bitchord.ui.components.ALBUM_TOP_BAR_SOLID_ALPHA
 import com.music.bitchord.ui.components.ArtworkTopBarCircle
 import com.music.bitchord.ui.components.ArtworkTopBarSurface
+import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.rememberPageBarPaint
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
@@ -159,8 +160,11 @@ fun AlbumTrackSelectionTopBar(
     modifier: Modifier = Modifier,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
+    solidCircleColor: Color? = null,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // #161: o fio da pílula só no Solid; o BlurTint segue sem fio, como hoje.
+    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
     Column(modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -180,7 +184,7 @@ fun AlbumTrackSelectionTopBar(
                     color = circleColor,
                     progress = circleProgress,
                     hazeState = hazeState,
-                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                    solidColor = solidCircleColor,
                     edgeColor = circleEdgeColor,
                     edgeWidth = circleEdgeWidth,
                 )
@@ -212,7 +216,9 @@ fun AlbumTrackSelectionTopBar(
                     hazeState = hazeState,
                     modifier = Modifier.matchParentSize(),
                     shape = CircleShape,
-                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                    solidColor = solidCircleColor,
+                    edgeColor = if (solidPaint) circleEdgeColor else Color.Unspecified,
+                    edgeWidth = if (solidPaint) circleEdgeWidth else 0.dp,
                 )
                 Text(
                     text = pluralStringResource(R.plurals.album_selection_count, count, count),
@@ -237,7 +243,7 @@ fun AlbumTrackSelectionTopBar(
                     color = circleColor,
                     progress = circleProgress,
                     hazeState = hazeState,
-                    solidAlpha = ALBUM_TOP_BAR_SOLID_ALPHA,
+                    solidColor = solidCircleColor,
                     edgeColor = circleEdgeColor,
                     edgeWidth = circleEdgeWidth,
                 )

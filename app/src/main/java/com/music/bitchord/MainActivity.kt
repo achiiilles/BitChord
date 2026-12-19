@@ -319,7 +319,6 @@ import com.music.bitchord.ui.components.PageBarColors
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
-import com.music.bitchord.ui.components.ALBUM_TOP_BAR_SOLID_ALPHA
 import com.music.bitchord.ui.components.ArtworkTopBar
 import com.music.bitchord.ui.components.ArtworkTopBarAction
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
@@ -5014,6 +5013,7 @@ private fun BitChordApp(
                                 circleProgress = { albumCircleProgress },
                                 circleEdgeColor = pageBarColors.edge,
                                 circleEdgeWidth = pageBarColors.edgeWidth,
+                                solidCircleColor = pageBarColors.container,
                                 hazeState = hazeState,
                                 actionsModifier = Modifier.menuAnchor(),
                                 modifier = Modifier,
@@ -5106,11 +5106,7 @@ private fun BitChordApp(
                         // entram com o círculo cheio desde o topo.
                         circleProgress = { 1f },
                         hazeState = hazeState,
-                        solidCircleAlpha = if (artworkTopBarRoute) {
-                            ALBUM_TOP_BAR_SOLID_ALPHA
-                        } else {
-                            null
-                        },
+                        solidCircleColor = pageBarColors.container,
                         circleEdgeColor = if (artworkTopBarRoute) pageBarColors.edge else Color.Unspecified,
                         circleEdgeWidth = if (artworkTopBarRoute) pageBarColors.edgeWidth else 0.dp,
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
