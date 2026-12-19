@@ -422,16 +422,27 @@ private val ALBUM_ACTIONS_DESCRIPTION_GAP = 8.dp
 private val ALBUM_ARTWORK_TOP_GAP = 8.dp
 
 /**
- * #130/#154/#157, o brilho atrás da capa da página de álbum.
+ * #130/#154/#157/#169, o brilho atrás da capa da página de álbum.
  *
- * A luz é a própria capa: um bitmap de GLOW_PX px, desfocado com o gaussiano
- * do Android (RenderScriptBlur) e desenhado atrás da capa com GLOW_SCALE
- * vezes o lado dela. O alfa cai em círculo a partir do centro da capa: o raio
- * (em fração do lado da capa) cai de 1 a 0 por smootherStep de GLOW_START a
- * GLOW_END. Na borda da capa a luz já está difusa (~55%) e nas quinas mais
- * fraca (~17%), então não há aro na borda nem contorno quadrado.
+ * São duas camadas de luz, na mesma Canvas, e nesta ordem:
  *
- * GLOW_ALPHA_DARK e GLOW_ALPHA_LIGHT são a força no tema escuro e no claro.
+ * 1) A luz da cor: um gradiente radial na cor de destaque da página, do centro
+ *    da capa até GLOW_FALLBACK_RADIUS vezes o lado dela. É a luz que aparece
+ *    enquanto a capa carrega e continua acesa depois também, com a mesma força:
+ *    é ela que dá presença ao halo e é o que impede o brilho de sumir quando a
+ *    capa chega.
+ * 2) A própria capa: um bitmap de GLOW_PX px, desfocado com o gaussiano do
+ *    Android (RenderScriptBlur), desenhado com GLOW_SCALE vezes o lado dela e
+ *    somado por cima (BlendMode.Plus) com GLOW_ART_WEIGHT. Ela põe as cores
+ *    dela dentro da luz e nunca escurece o que já estava aceso.
+ *
+ * A máscara da capa é a do #157: um círculo centrado na capa, com o raio (em
+ * fração do lado da capa) caindo de 1 a 0 por smootherStep de GLOW_START a
+ * GLOW_END. Na borda da capa a luz da capa entra em ~55% e nas quinas em ~17%,
+ * então não há aro na borda nem contorno quadrado.
+ *
+ * GLOW_ALPHA_DARK e GLOW_ALPHA_LIGHT são a força da camada da capa no tema
+ * escuro e no claro; a luz da cor usa GLOW_FALLBACK_ALPHA nos dois.
  */
 private const val GLOW_PX = 96
 private const val GLOW_BLUR_RADIUS = 25f
@@ -443,18 +454,29 @@ private const val GLOW_BLUR_RADIUS = 25f
  */
 private const val GLOW_SCALE = 2.4f
 
-/** Onde a luz começa a cair e onde zera, em raio = fração do lado da capa. */
+/** Onde a luz da capa começa a cair e onde zera, em raio = fração do lado da capa. */
 private const val GLOW_START = 0.05f
 private const val GLOW_END = 1.0f
 private const val GLOW_ALPHA_DARK = 0.18f
 private const val GLOW_ALPHA_LIGHT = 0.10f
 
-/** O brilho acende junto com a capa, não de estalo. */
+/** A capa entra em crossfade, não de estalo; a luz da cor não pisca. */
 private const val GLOW_FADE_IN_MS = 320
 
-/** Sem o bitmap (RenderScript ausente ou desfoque reduzido): a luz vem da cor da capa. */
+/**
+ * A luz da cor: sempre acesa, com a força e o alcance do carregamento. O raio
+ * 1,05 deixa ela apagar no mesmo lugar em que a máscara da capa zera (1,0), de
+ * modo que o halo tem uma borda só, sem degrau entre as duas camadas.
+ */
 private const val GLOW_FALLBACK_ALPHA = 0.18f
 private const val GLOW_FALLBACK_RADIUS = 1.05f
+
+/**
+ * Quanto da própria capa entra somando por cima da luz da cor, de 0 a 1. Em
+ * 0,35 ela colore a luz sem estourar; 0,50 deixa a capa bem mais presente e
+ * 0,20 deixa quase só a luz da cor.
+ */
+private const val GLOW_ART_WEIGHT = 0.35f
 
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
@@ -3154,8 +3176,11 @@ internal fun AlbumArtworkBackground(
  * #130, o brilho atrás da capa da página de álbum (e, desde o #142, da capa
  * do cabeçalho da página de informações).
  *
- * O glow chega pronto de rememberAlbumCoverGlow e aqui só é desenhado; a
- * palette decide a força (escuro ou claro) e é o plano B quando não há bitmap.
+ * Duas camadas, nesta ordem: a luz da cor (o gradiente radial da paleta) fica
+ * acesa sempre, com a mesma força no carregamento e depois dele; a capa chega
+ * pronta de rememberAlbumCoverGlow e entra somando as cores dela por cima
+ * (BlendMode.Plus), sem escurecer o que já estava aceso. A palette decide a
+ * força da capa (escuro ou claro).
  * Desenhar fora dos limites do próprio Canvas é de propósito: a capa continua
  * do tamanho de sempre e o brilho se estende GLOW_SCALE vezes o lado dela,
  * centrado, para além da borda.
@@ -3173,25 +3198,26 @@ internal fun AlbumCoverGlow(
     )
     val baseAlpha = if (palette.onBackground == Color.White) GLOW_ALPHA_DARK else GLOW_ALPHA_LIGHT
     Canvas(modifier = modifier) {
-        // #163 (item 4): o gradiente do plano B fica desenhado embaixo até o
-        // bitmap entrar em crossfade — antes ele sumia e o brilho renascia.
-        val fallbackAlpha = 1f - fade
-        if (fallbackAlpha > 0.001f) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.width * GLOW_FALLBACK_RADIUS
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA * fallbackAlpha),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = radius,
+        // #169: a luz da cor fica acesa sempre, igualzinha ao carregamento. É ela
+        // que segura a presença do brilho depois que a capa chega; antes ela saía de
+        // cena no crossfade e sobrava só a luz da própria capa, que nesta capa é
+        // mais escura que a página.
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.width * GLOW_FALLBACK_RADIUS
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA),
+                    Color.Transparent,
                 ),
-                radius = radius,
                 center = center,
-            )
-        }
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+        // A capa entra somando luz (Plus): põe as cores dela dentro da luz sem
+        // escurecer nada do que já estava aceso, e por isso o halo nunca apaga.
         if (glow != null && fade > 0.001f) {
             val side = size.width * GLOW_SCALE
             val inset = (side - size.width) / 2f
@@ -3200,8 +3226,9 @@ internal fun AlbumCoverGlow(
                 srcSize = IntSize(glow.width, glow.height),
                 dstOffset = IntOffset(-inset.roundToInt(), -inset.roundToInt()),
                 dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-                alpha = baseAlpha * fade,
+                alpha = baseAlpha * GLOW_ART_WEIGHT * fade,
                 filterQuality = FilterQuality.Low,
+                blendMode = BlendMode.Plus,
             )
         }
     }
