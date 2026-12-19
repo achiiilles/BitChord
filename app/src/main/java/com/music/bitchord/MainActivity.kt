@@ -488,6 +488,9 @@ class MainActivity : AppCompatActivity() {
         JamInviteLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
+        // #157: o cache do MusicBrainz sobrevive ao app, então gênero e
+        // créditos já consultados abrem na hora.
+        MusicBrainzCredits.installCacheDir { cacheDir }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()

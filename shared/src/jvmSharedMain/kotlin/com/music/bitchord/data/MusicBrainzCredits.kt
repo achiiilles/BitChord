@@ -12,6 +12,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -23,9 +24,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.io.File
 import java.text.Normalizer
 import java.util.Locale
 
@@ -427,7 +435,9 @@ private fun genreOf(release: JsonObject): String? {
  * prioridade é interrompida entre dois pedidos quando chega uma de cima (o
  * que ela já publicou no cache fica).
  *
- * O cache é por videoId, em memória, com teto como o do #88. Um resultado
+ * O cache é por videoId, em memória, com teto como o do #88, e desde o #157
+ * também em disco (installCacheDir): o que já foi consultado abre na hora nas
+ * próximas aberturas do app. Um resultado
  * vazio quer dizer "consultei e não achei" e também fica guardado (para não
  * repetir a consulta); uma falha de rede não é guardada, então a próxima
  * tentativa busca de novo.
@@ -442,6 +452,11 @@ object MusicBrainzCredits {
     private const val ALBUM_CACHE_LIMIT = 24
     private const val MAX_QUEUE = 80
     private const val MAX_BACKGROUND_ALBUMS = 12
+
+    /** O cache em disco (#157): o arquivo e a versão do formato. */
+    private const val DISK_FILE = "musicbrainz-credits.json"
+    private const val DISK_VERSION = 1
+    private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
     private const val TIER_ALBUM = 0
@@ -510,6 +525,11 @@ object MusicBrainzCredits {
     private val requestMutex = Mutex()
     private var lastRequestAt = 0L
 
+    /** Onde o cache em disco mora (#157); null até [installCacheDir]. */
+    @Volatile private var diskDirOf: (() -> File)? = null
+    @Volatile private var diskFile: File? = null
+    private var saveJob: Job? = null
+
     private class Job(val tier: Int, val song: Song?, val album: AlbumRequest?)
 
     /** Pedido interrompido entre dois pedidos por outro de prioridade maior. */
@@ -531,7 +551,117 @@ object MusicBrainzCredits {
 
     private fun bump() {
         _updates.value = _updates.value + 1
+        scheduleDiskSave()
     }
+
+    // ---- O cache em disco (#157) ----------------------------------------------
+
+    /**
+     * O cache sobrevive ao app: chamar uma vez com o cacheDir. Na abertura
+     * seguinte, o gênero do álbum e os créditos da faixa já consultados
+     * aparecem na hora, sem repetir a consulta ao MusicBrainz.
+     */
+    fun installCacheDir(directoryOf: () -> File) {
+        if (diskDirOf != null) return
+        diskDirOf = directoryOf
+        scope.launch { loadDisk() }
+    }
+
+    private fun loadDisk() {
+        val directory = runCatching { diskDirOf?.invoke() }.getOrNull() ?: return
+        val file = File(directory, DISK_FILE)
+        diskFile = file
+        if (!file.exists()) return
+        val root = runCatching {
+            Json.parseToJsonElement(file.readText()) as? JsonObject
+        }.getOrNull() ?: return
+        if (root.int("version") != DISK_VERSION) return
+        (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
+            if (value is JsonArray) synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+        }
+        (root["albums"] as? JsonObject)?.forEach { (key, value) ->
+            val album = value as? JsonObject ?: return@forEach
+            val tracks = (album["tracks"] as? JsonArray)?.mapNotNull { entry ->
+                val track = entry as? JsonObject ?: return@mapNotNull null
+                AlbumTrack(
+                    title = track.str("title").orEmpty(),
+                    artist = track.str("artist").orEmpty(),
+                    credits = songCreditsOf(track["credits"]),
+                )
+            }.orEmpty()
+            synchronized(albumCache) {
+                albumCache[key] = AlbumCredits(album.str("artist").orEmpty(), tracks, album.str("genre"))
+            }
+        }
+        // Avisa quem já está na tela sem agendar outra gravação do mesmo arquivo.
+        _updates.value = _updates.value + 1
+    }
+
+    private fun scheduleDiskSave() {
+        if (diskFile == null) return
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(DISK_SAVE_DELAY_MS)
+            saveDisk()
+        }
+    }
+
+    private fun saveDisk() {
+        val file = diskFile ?: return
+        val tracks = synchronized(cache) { cache.toMap() }
+        val albums = synchronized(albumCache) { albumCache.toMap() }
+        runCatching {
+            val root = buildJsonObject {
+                put("version", DISK_VERSION)
+                putJsonObject("tracks") {
+                    tracks.forEach { (videoId, credits) -> put(videoId, songCreditsJson(credits)) }
+                }
+                putJsonObject("albums") {
+                    albums.forEach { (key, album) ->
+                        putJsonObject(key) {
+                            put("artist", album.artist)
+                            album.genre?.let { put("genre", it) }
+                            putJsonArray("tracks") {
+                                album.tracks.forEach { track ->
+                                    add(buildJsonObject {
+                                        put("title", track.title)
+                                        put("artist", track.artist)
+                                        put("credits", songCreditsJson(track.credits))
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            file.parentFile?.mkdirs()
+            val temporary = File(file.parentFile, file.name + ".tmp")
+            temporary.writeText(root.toString())
+            if (!temporary.renameTo(file)) {
+                file.writeText(root.toString())
+                temporary.delete()
+            }
+        }
+    }
+
+    private fun songCreditsJson(credits: List<SongCredit>): JsonArray = buildJsonArray {
+        credits.forEach { credit ->
+            add(buildJsonObject {
+                put("role", credit.role)
+                putJsonArray("names") { credit.names.forEach { add(it) } }
+            })
+        }
+    }
+
+    private fun songCreditsOf(element: JsonElement?): List<SongCredit> =
+        (element as? JsonArray)?.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val role = obj.str("role") ?: return@mapNotNull null
+            val names = (obj["names"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                .orEmpty()
+            SongCredit(role, names)
+        }.orEmpty()
 
     private fun cachedContains(videoId: String): Boolean = synchronized(cache) { cache.containsKey(videoId) }
 
