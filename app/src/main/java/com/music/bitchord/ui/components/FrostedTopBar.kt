@@ -520,13 +520,6 @@ fun ArtworkTopBar(
                                 ARTWORK_CHECK_OFFSET
                             }
                         }
-                        val edgeOffsetY = if (
-                            albumOpticalBalance && action == ArtworkTopBarAction.More
-                        ) {
-                            ARTWORK_MORE_OFFSET_Y_ALBUM
-                        } else {
-                            0.dp
-                        }
                         ArtworkTopBarButton(
                             onClick = onAction,
                             contentDescription = actionDescription,
@@ -538,7 +531,7 @@ fun ArtworkTopBar(
                             },
                             enabled = actionEnabled,
                             saving = actionSaving,
-                            modifier = Modifier.offset(x = edgeOffset, y = edgeOffsetY),
+                            modifier = Modifier.offset(x = edgeOffset),
                             buttonModifier = actionModifier,
                             circleColor = circleColor,
                             circleProgress = circleProgress,
@@ -1111,12 +1104,11 @@ private val ARTWORK_CHECK_OFFSET = 15.5.dp
  * centros ópticos ficavam a 28,0dp e 31,6dp da borda. Cada um anda 1,5dp para
  * a direita: chevron em 23,5dp (centro 29,5dp) e ⋮ com margem de 20,5dp
  * (centro a 29,5dp da direita), média das margens de volta a 22dp.
- * No vertical, o ⋮ sobe 1dp: o glifo deitado de 18×5 lê baixo ao lado do
- * chevron de 12×18, ainda que os centros geométricos sejam o mesmo y.
+ * No vertical os dois círculos ficam no mesmo centro da barra (#166): o
+ * -1dp que subia o ⋮ inteiro deixava o círculo dele 1dp acima do voltar.
  */
 private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
 private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
-private val ARTWORK_MORE_OFFSET_Y_ALBUM = (-1).dp
 
 /**
  * Between two actions in the pill, and from each end to the action there,
