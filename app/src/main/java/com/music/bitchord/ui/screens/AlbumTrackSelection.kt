@@ -92,11 +92,17 @@ private val SELECTION_TOP_CONTROL_SIZE = 48.dp
 /** Margem óptica do ⋮: a mesma do ArtworkTopBar (ABOUT_GUTTER = PAGE_GUTTER + 6dp). */
 private val SELECTION_MORE_GUTTER = PAGE_GUTTER + 6.dp
 
-/** O mesmo avanço do alvo do ⋮ no ArtworkTopBar, para o traço direito encostar em 22dp. */
-private val SELECTION_MORE_OFFSET = 15.dp
-
-/** O mesmo recuo do alvo do voltar no ArtworkTopBar (ARTWORK_BACK_OFFSET), para a tinta cair em 22dp. */
-private val SELECTION_BACK_OFFSET = (-12).dp
+/**
+ * #159: os recuos da barra normal da página do álbum (#118), não os genéricos
+ * das outras telas de arte. Em FrostedTopBar.kt: ARTWORK_MORE_OFFSET_ALBUM =
+ * 16,5dp, ARTWORK_MORE_OFFSET_Y_ALBUM = -1dp e ARTWORK_BACK_OFFSET_ALBUM =
+ * -10,5dp; a margem do ⋮ é a mesma SELECTION_MORE_GUTTER acima (PAGE_GUTTER +
+ * 6dp, a ARTWORK_CONTENT_GUTTER). Com 15dp e -12dp o X caía 1,5dp à esquerda do
+ * voltar e o ⋮ 1,5dp à esquerda e 1dp mais baixo.
+ */
+private val SELECTION_MORE_OFFSET = 16.5.dp
+private val SELECTION_MORE_OFFSET_Y = (-1).dp
+private val SELECTION_BACK_OFFSET = (-10.5).dp
 
 /** Altura da pílula da contagem: a mesma do círculo dos botões (40dp). */
 private val SELECTION_COUNT_PILL_HEIGHT = 40.dp
@@ -223,7 +229,7 @@ fun AlbumTrackSelectionTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = SELECTION_MORE_GUTTER)
-                    .offset(x = SELECTION_MORE_OFFSET)
+                    .offset(x = SELECTION_MORE_OFFSET, y = SELECTION_MORE_OFFSET_Y)
                     .size(SELECTION_TOP_CONTROL_SIZE)
                     .then(actionsModifier),
             ) {
