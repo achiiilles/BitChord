@@ -216,6 +216,8 @@ private const val ROLE_SEPARATOR = " • "
 /** #158: marca do phonographic copyright e o quanto o símbolo cresce (1,4 × 17sp = 23,8sp). */
 private const val PHONOGRAPHIC_PREFIX = "℗ "
 private const val PHONOGRAPHIC_SCALE = 1.4f
+/** #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das maiúsculas. */
+private const val PHONOGRAPHIC_DROP = 4.5f
 
 // AS ANIMAÇÕES ------------------------------------------------------------------
 
@@ -925,7 +927,12 @@ private fun creditNameText(name: String): AnnotatedString {
     if (!name.startsWith(PHONOGRAPHIC_PREFIX)) return AnnotatedString(name)
     val markEnd = PHONOGRAPHIC_PREFIX.length - 1
     return buildAnnotatedString {
-        withStyle(SpanStyle(fontSize = (CREDIT_NAME_SIZE * PHONOGRAPHIC_SCALE).sp)) {
+        withStyle(
+            SpanStyle(
+                fontSize = (CREDIT_NAME_SIZE * PHONOGRAPHIC_SCALE).sp,
+                baselineShift = (-PHONOGRAPHIC_DROP).sp,
+            )
+        ) {
             append(name.substring(0, markEnd))
         }
         append(name.substring(markEnd))

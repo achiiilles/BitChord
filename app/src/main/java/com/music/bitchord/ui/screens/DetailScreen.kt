@@ -380,12 +380,19 @@ internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 private const val COPYRIGHT_LINE_SIZE = 13f
 private const val COPYRIGHT_MARK_PREFIX = "℗ "
 private const val COPYRIGHT_MARK_SCALE = 1.4f
+/** #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das maiúsculas. */
+private const val COPYRIGHT_MARK_DROP = 3.5f
 
 private fun albumCopyrightText(line: String): AnnotatedString {
     if (!line.startsWith(COPYRIGHT_MARK_PREFIX)) return AnnotatedString(line)
     val markEnd = COPYRIGHT_MARK_PREFIX.length - 1
     return buildAnnotatedString {
-        withStyle(SpanStyle(fontSize = (COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE).sp)) {
+        withStyle(
+            SpanStyle(
+                fontSize = (COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE).sp,
+                baselineShift = (-COPYRIGHT_MARK_DROP).sp,
+            )
+        ) {
             append(line.substring(0, markEnd))
         }
         append(line.substring(markEnd))
