@@ -5731,7 +5731,15 @@ private fun BitChordApp(
                             exit = slideOutVertically(tween(180)) { height -> height / 6 } +
                                 fadeOut(tween(180)),
                         ) {
-                            lastMiniSong?.let { song -> miniPlayerFor(song, true) }
+                            // #164: um layout só por dentro. O AnimatedVisibility
+                            // mede o conteúdo como uma caixa — os filhos todos
+                            // empilhados em (0,0), altura = a do maior —, então o
+                            // Spacer de 8dp que o miniPlayerFor emite ao lado do
+                            // MiniPlayer não somava altura e o vão para a barra
+                            // sumia. A Column devolve os 8dp (mini player + vão).
+                            Column {
+                                lastMiniSong?.let { song -> miniPlayerFor(song, true) }
+                            }
                         }
                     } else {
                         player.song?.let { song -> miniPlayerFor(song, false) }

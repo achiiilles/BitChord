@@ -373,6 +373,25 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 /** Extra breathing room for the editorial copy on album and artist pages. */
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
+/**
+ * #164: na linha "℗ ano Selo" do pé da tracklist, só o ℗ cresce (1,4× = 18,2sp),
+ * como o #158 fez em Fontes; o ano e o selo ficam no tamanho do texto.
+ */
+private const val COPYRIGHT_LINE_SIZE = 13f
+private const val COPYRIGHT_MARK_PREFIX = "℗ "
+private const val COPYRIGHT_MARK_SCALE = 1.4f
+
+private fun albumCopyrightText(line: String): AnnotatedString {
+    if (!line.startsWith(COPYRIGHT_MARK_PREFIX)) return AnnotatedString(line)
+    val markEnd = COPYRIGHT_MARK_PREFIX.length - 1
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontSize = (COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE).sp)) {
+            append(line.substring(0, markEnd))
+        }
+        append(line.substring(markEnd))
+    }
+}
+
 /** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
 internal val GAP_CAPA_TITULO = 12.dp
 
@@ -1339,6 +1358,28 @@ fun DetailScreen(
                             AlbumTracklistEnd(palette)
                         }
                     }
+                    // #164: a linha "℗ ano Selo" fecha a tracklist (como no
+                    // Apple Music), antes das sugestões e das prateleiras. O
+                    // respiro depois dela é o de cada seção, que já o traz.
+                    val copyrightLine = albumCopyright
+                    if (numbered && copyrightLine != null) {
+                        item(key = "album-copyright") {
+                            Text(
+                                text = albumCopyrightText(copyrightLine),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = COPYRIGHT_LINE_SIZE.sp,
+                                ),
+                                color = palette.onBackgroundVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = ABOUT_GUTTER,
+                                        end = ABOUT_GUTTER,
+                                        top = 14.dp,
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1459,24 +1500,6 @@ fun DetailScreen(
                         }
                         }
                     }
-                }
-            }
-            val copyrightLine = albumCopyright
-            if (!isArtist && page.type == BrowseType.ALBUM && copyrightLine != null) {
-                item(key = "album-copyright") {
-                    Text(
-                        text = copyrightLine,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                        color = palette.onBackgroundVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = ABOUT_GUTTER,
-                                end = ABOUT_GUTTER,
-                                top = 18.dp,
-                                bottom = 26.dp,
-                            ),
-                    )
                 }
             }
             if (isArtist) aboutItem()
