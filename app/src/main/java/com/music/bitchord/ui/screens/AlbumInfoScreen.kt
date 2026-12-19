@@ -133,7 +133,7 @@ import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.ui.components.ALERT_CORNER
+import com.music.bitchord.ui.components.ALERT_DISCARD_SHAPE
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
@@ -146,6 +146,8 @@ import com.music.bitchord.ui.components.IosMenuColors
 import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumIosMenuColors
+import com.music.bitchord.ui.components.albumAlertPanel
+import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
@@ -1592,11 +1594,17 @@ private fun InfoDescriptionField(
  * Fica no MainActivity, no Box de sobreposição, para o véu cobrir a tela toda.
  */
 @Composable
-fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
+fun DiscardEditsAlert(
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    onDiscard: () -> Unit,
+    onKeep: () -> Unit,
+) {
     val cardScale = remember { Animatable(0.92f) }
     LaunchedEffect(Unit) {
         cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
     }
+    val colors = rememberPageBarColors(palette = palette, active = true)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1608,45 +1616,54 @@ fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .width(ALERT_WIDTH)
-                .graphicsLayer {
-                    scaleX = cardScale.value
-                    scaleY = cardScale.value
-                }
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // #172: mesmo canto, fio e material do alerta do editor de faixa.
+        // "Descartar" no vermelho fixo; "Cancelar", o botão de destaque,
+        // na cor de destaque da página.
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+            ),
         ) {
-            Text(
-                text = stringResource(R.string.album_info_discard),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.W600,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.album_info_discard_action),
-                emphasised = false,
-                destructive = true,
-                onClick = onDiscard,
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.cancel),
-                emphasised = true,
-                onClick = onKeep,
-            )
+            Column(
+                modifier = Modifier
+                    .width(ALERT_WIDTH)
+                    .graphicsLayer {
+                        scaleX = cardScale.value
+                        scaleY = cardScale.value
+                    }
+                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.album_info_discard),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.W600,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.album_info_discard_action),
+                    emphasised = false,
+                    destructive = true,
+                    onClick = onDiscard,
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.cancel),
+                    emphasised = true,
+                    onClick = onKeep,
+                )
+            }
         }
     }
 }

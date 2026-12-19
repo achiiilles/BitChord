@@ -7552,6 +7552,8 @@ private fun BitChordApp(
             exit = fadeOut(tween(160)),
         ) {
             DiscardEditsAlert(
+                palette = detailPalette,
+                hazeState = hazeState,
                 onDiscard = {
                     val draft = albumInfoDraft
                     albumInfoDiscardAsk = false
@@ -7570,6 +7572,8 @@ private fun BitChordApp(
         ) {
             val draft = trackEditDraft
             TrackDiscardAlert(
+                palette = detailPalette,
+                hazeState = hazeState,
                 onDiscard = {
                     draft?.picked = null
                     trackEditDiscardAsk = false

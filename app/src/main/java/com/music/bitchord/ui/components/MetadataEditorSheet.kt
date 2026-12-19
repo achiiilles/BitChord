@@ -135,6 +135,9 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CornerBasedShape
+import dev.chrisbanes.haze.HazeState
 
 // A TELA ---------------------------------------------------------------------
 
@@ -984,13 +987,80 @@ private fun TrackSheetCheck(label: String, selected: Boolean, onClick: () -> Uni
     }
 }
 
+// #172: O ALERTA DE DESCARTAR COM O MATERIAL DA PÁGINA ------------------------
+
+/**
+ * O raio do alerta de descartar: 22dp contínuos. Proporcional à folha (28dp
+ * numa tela de 360dp: 22/270 ≈ 28/360), acima dos 14dp de antes e abaixo dos
+ * 28dp da folha e dos 30dp dos menus (IosMenuShape); contínuo como os menus,
+ * para o canto ter a mesma curva. Não vira pílula.
+ */
+internal val ALERT_DISCARD_SHAPE: CornerBasedShape = RoundedCornerShape(22.dp).continuous()
+
+/** O vermelho fixo da ação destrutiva (o do iOS): #FF453A no escuro, #FF3B30 no claro. */
+private val ALERT_DESTRUCTIVE_RED_DARK = Color(0xFFFF453A)
+private val ALERT_DESTRUCTIVE_RED_LIGHT = Color(0xFFFF3B30)
+
+/** O véu do vidro líquido no alerta: o mesmo 15% do painel dos menus (#137). */
+private const val ALERT_LIQUID_GLASS_VEIL_ALPHA = 0.15f
+
+/** O vermelho da ação destrutiva, pelo tema em vigor. */
+@Composable
+internal fun alertDestructiveRed(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        ALERT_DESTRUCTIVE_RED_DARK
+    } else {
+        ALERT_DESTRUCTIVE_RED_LIGHT
+    }
+
+/**
+ * O material do alerta de descartar, o mesmo do mini player, da barra, dos
+ * botões do topo e dos menus, conforme o aparelho e o modo ligado:
+ * - Solid (Android 11 ou desfoque reduzido): o contêiner da página, sólido,
+ *   e o fio de 1dp.
+ * - BlurTint (Android 12+ com o desfoque): o frost da página (pageGlassFrost),
+ *   o contêiner a 0,32 por cima (PAGE_BAR_BLUR_TINT_ALPHA) e o mesmo fio.
+ * - LiquidGlass (Android 12+ com o vidro líquido): o vidro puro, sem contêiner
+ *   nem fio da página, com o véu de 15% do contêiner para o texto legível.
+ */
+@Composable
+internal fun Modifier.albumAlertPanel(
+    shape: CornerBasedShape,
+    colors: PageBarColors,
+    hazeState: HazeState?,
+): Modifier {
+    val paint = rememberPageBarPaint()
+    val haze = hazeState
+    return when {
+        paint == PageBarPaint.LiquidGlass -> this
+            .liquidGlass(shape = shape)
+            .background(colors.container.copy(alpha = ALERT_LIQUID_GLASS_VEIL_ALPHA), shape)
+            .clip(shape)
+        paint == PageBarPaint.BlurTint && haze != null -> this
+            .clip(shape)
+            .optimizedHazeEffect(state = haze, style = pageGlassFrost(colors.container))
+            .background(colors.container.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA), shape)
+            .border(colors.edgeWidth, colors.edge, shape)
+        else -> this
+            .clip(shape)
+            .background(colors.container, shape)
+            .border(colors.edgeWidth, colors.edge, shape)
+    }
+}
+
 /** "Descartar alterações?" do editor da faixa: Descartar ou Salvar. */
 @Composable
-fun TrackDiscardAlert(onDiscard: () -> Unit, onSave: () -> Unit) {
+fun TrackDiscardAlert(
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+) {
     val cardScale = remember { Animatable(0.92f) }
     LaunchedEffect(Unit) {
         cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
     }
+    val colors = rememberPageBarColors(palette = palette, active = true)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1002,45 +1072,54 @@ fun TrackDiscardAlert(onDiscard: () -> Unit, onSave: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .width(ALERT_WIDTH)
-                .graphicsLayer {
-                    scaleX = cardScale.value
-                    scaleY = cardScale.value
-                }
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // #172: "Descartar" no vermelho fixo do tema (não puxa a capa) e
+        // "Salvar" na cor de destaque da página, a do texto do mini player e
+        // dos botões (#170). O esquema vale só para o conteúdo deste alerta.
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+            ),
         ) {
-            Text(
-                text = stringResource(R.string.metadata_discard_title),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.W600,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.metadata_discard_action),
-                emphasised = false,
-                destructive = true,
-                onClick = onDiscard,
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.metadata_save),
-                emphasised = true,
-                onClick = onSave,
-            )
+            Column(
+                modifier = Modifier
+                    .width(ALERT_WIDTH)
+                    .graphicsLayer {
+                        scaleX = cardScale.value
+                        scaleY = cardScale.value
+                    }
+                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.metadata_discard_title),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.W600,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.metadata_discard_action),
+                    emphasised = false,
+                    destructive = true,
+                    onClick = onDiscard,
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.metadata_save),
+                    emphasised = true,
+                    onClick = onSave,
+                )
+            }
         }
     }
 }
