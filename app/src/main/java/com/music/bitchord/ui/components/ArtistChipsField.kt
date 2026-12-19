@@ -151,6 +151,10 @@ fun ArtistChipsField(
     /** #170: quantos artistas do comeco ficam na linha normal (foto + nome), sem capsula. */
     pinnedCount: Int = 0,
     modifier: Modifier = Modifier,
+    /** #178: a foto ja carregada do primeiro artista (a da pagina), para a capsula dele nao buscar outra nem piscar. */
+    leadPhoto: String? = null,
+    /** #178: o minimo de artistas; quando a lista esta nesse numero, o x some porque nao teria efeito. */
+    minArtists: Int = 0,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -161,16 +165,19 @@ fun ArtistChipsField(
     // "Usar … sem pagina" sair desbotando com o nome ainda escrito, em vez de
     // esvaziar no mesmo quadro em que o campo e apagado.
     var freeName by remember { mutableStateOf("") }
-    // #170: o artista principal (o primeiro, que ja esta na linha com a foto)
-    // nao vira capsula; as capsulas com x sao so para os adicionais.
+    // #178: com pinnedCount = 0 (a pagina de informacoes) todos os artistas,
+    // inclusive o primeiro, sao capsulas na mesma FlowRow; o modo antigo do
+    // #170 (principal na linha normal) continua valendo para quem passa > 0.
     val pinned = pinnedCount.coerceIn(0, artists.size)
     val extraArtists = artists.drop(pinned)
     // A foto de quem esta na lista: a do resultado escolhido veio junto; a de
     // uma edicao antiga (so com o nome) e buscada uma vez, so para desenhar.
     // #170: o principal nao e buscado, porque a foto dele e a da propria pagina.
-    LaunchedEffect(artists.map { it.name }, pinned) {
-        extraArtists.forEach { artist ->
-            if (artist.photo != null || photos[artist.name] != null) return@forEach
+    LaunchedEffect(artists.map { it.name }, pinned, leadPhoto) {
+        extraArtists.forEachIndexed { index, artist ->
+            if (artist.photo != null || photos[artist.name] != null) return@forEachIndexed
+            // #178: o primeiro ja chega com a foto da pagina (leadPhoto).
+            if (index == 0 && leadPhoto != null) return@forEachIndexed
             val url = YtMusicRepository.searchArtists(artist.name).getOrNull().orEmpty()
                 .firstOrNull { it.title.equals(artist.name, ignoreCase = true) }
                 ?.thumbnailUrl
@@ -224,14 +231,24 @@ fun ArtistChipsField(
                         ) {
                             ArtistPill(
                                 artist = artist,
-                                photo = artist.photo ?: photos[artist.name],
+                                // #178: no primeiro artista a foto da pagina vem pronta.
+                                photo = artist.photo
+                                    ?: if (index == 0 && leadPhoto != null) {
+                                        leadPhoto
+                                    } else {
+                                        photos[artist.name]
+                                    },
                                 colors = colors,
-                                // #170: o x tira o artista da lista inteira, no
-                                // indice dele (o principal fica sempre no comeco).
-                                onRemove = {
-                                    onChange(
-                                        artists.filterIndexed { i, _ -> i != index + pinned },
-                                    )
+                                // #178: o x tira o artista da lista inteira, no
+                                // indice dele; com o minimo atingido ele some.
+                                onRemove = if (artists.size > minArtists) {
+                                    {
+                                        onChange(
+                                            artists.filterIndexed { i, _ -> i != index + pinned },
+                                        )
+                                    }
+                                } else {
+                                    null
                                 },
                             )
                         }
@@ -346,7 +363,7 @@ private fun ArtistPill(
     artist: EditArtist,
     photo: String?,
     colors: ArtistFieldColors,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -365,19 +382,24 @@ private fun ArtistPill(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 160.dp),
         )
-        Box(
-            Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                SfIcons.Close,
-                contentDescription = stringResource(R.string.metadata_artist_remove, artist.name),
-                tint = colors.secondary,
-                modifier = Modifier.size(13.dp),
-            )
+        if (onRemove != null) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    SfIcons.Close,
+                    contentDescription = stringResource(
+                        R.string.metadata_artist_remove,
+                        artist.name,
+                    ),
+                    tint = colors.secondary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
         }
     }
 }

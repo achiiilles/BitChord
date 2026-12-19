@@ -570,47 +570,52 @@ fun AlbumInfoScreen(
                         } else {
                             null
                         },
-                        artistEditor = if (field == InfoField.ARTIST) {
-                            { modifier ->
-                                ArtistChipsField(
-                                    artists = draft.artists,
-                                    // O álbum não fica sem artista: o crédito é o
-                                    // nome que a página mostra, então tirar a
-                                    // última cápsula não faz nada.
-                                    onChange = { next ->
-                                        if (next.isNotEmpty()) draft.artists = next
-                                    },
-                                    colors = ArtistFieldColors(
-                                        ink = palette.onBackground,
-                                        secondary = palette.onBackgroundVariant,
-                                        // #170: o preenchimento e o fio de 1dp do mini
-                                        // player e dos botões redondos do topo.
-                                        chip = pageBar.container,
-                                        // #170: cursor e fio de foco na cor do texto do
-                                        // mini player/botões (branco no escuro, preto no claro).
-                                        accent = palette.onBackground,
-                                        chipEdge = pageBar.edge,
-                                        chipEdgeWidth = pageBar.edgeWidth,
-                                    ),
-                                    // #170: o primeiro artista fica na linha normal
-                                    // (foto + nome); as cápsulas são só os adicionais.
-                                    pinnedCount = 1,
-                                    modifier = modifier,
-                                )
-                            }
-                        } else {
-                            null
+                        // #178: o editor fica sempre passado (quem o mostra e o
+                        // esconde é o AlbumHeaderBlock, com a animação), para o
+                        // "Buscar artista" entrar e sair expandindo, não num quadro.
+                        artistEditor = { modifier, leadPhoto ->
+                            ArtistChipsField(
+                                artists = draft.artists,
+                                // O álbum não fica sem artista: o crédito é o
+                                // nome que a página mostra, então tirar a
+                                // última cápsula não faz nada.
+                                onChange = { next ->
+                                    if (next.isNotEmpty()) draft.artists = next
+                                },
+                                colors = ArtistFieldColors(
+                                    ink = palette.onBackground,
+                                    secondary = palette.onBackgroundVariant,
+                                    // #170: o preenchimento e o fio de 1dp do mini
+                                    // player e dos botões redondos do topo.
+                                    chip = pageBar.container,
+                                    // #170: cursor e fio de foco na cor do texto do
+                                    // mini player/botões (branco no escuro, preto no claro).
+                                    accent = palette.onBackground,
+                                    chipEdge = pageBar.edge,
+                                    chipEdgeWidth = pageBar.edgeWidth,
+                                ),
+                                // #178: todos são cápsulas; a primeira fica na mesma
+                                // FlowRow das outras e usa a foto que já está na página.
+                                pinnedCount = 0,
+                                modifier = modifier,
+                                leadPhoto = leadPhoto,
+                                minArtists = 1,
+                            )
                         },
+                        artistEditing = field == InfoField.ARTIST,
                     )
                 }
-                // Com um campo do cabeçalho aberto (ou o ano), o desenho é ao
-                // vivo: cada tecla muda o rosto do cabeçalho e o crossfade
-                // recomeçaria a cada letra.
-                if (editingYear || field == InfoField.TITLE || field == InfoField.ARTIST) {
-                    draw(face)
-                } else {
-                    InfoHeaderCrossfade(face = face, content = draw)
-                }
+                // #178: o mesmo caminho nos dois estados — fora da edição, o
+                // crossfade do Restaurar; com um campo aberto, o desenho ao vivo
+                // (cada tecla muda o rosto, e cruzar recomeçaria a cada letra).
+                // Antes eram dois ramos, e trocar de ramo descartava o
+                // InfoHeaderBlock inteiro: a capa e o brilho eram recriados e
+                // piscavam ao tocar no título.
+                InfoHeaderCrossfade(
+                    face = face,
+                    live = editingYear || field == InfoField.TITLE || field == InfoField.ARTIST,
+                    content = draw,
+                )
             }
 
             // Os botões da página, na ordem da página: 8dp depois do cabeçalho,
@@ -749,8 +754,10 @@ private fun InfoHeaderBlock(
     onYear: () -> Unit,
     /** #155: o título aberto para edição, no lugar do Text; null fora da edição. */
     titleField: (@Composable (TextStyle, Color, Modifier) -> Unit)?,
-    /** #155: os chips e a busca do artista no lugar dos nomes; null fora da edição. */
-    artistEditor: (@Composable (Modifier) -> Unit)?,
+    /** #178: o editor do artista (cápsulas + busca); sempre passado pela página de informações. */
+    artistEditor: (@Composable (Modifier, String?) -> Unit)?,
+    /** #178: o editor do artista está aberto agora; false desenha os nomes em repouso. */
+    artistEditing: Boolean,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
@@ -812,6 +819,7 @@ private fun InfoHeaderBlock(
         // #155: os campos abertos desenham no próprio lugar do texto.
         titleField = titleField,
         artistEditor = artistEditor,
+        artistEditing = artistEditing,
     )
 }
 
@@ -828,13 +836,23 @@ private val INFO_SWAP_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 @Composable
 private fun InfoHeaderCrossfade(
     face: InfoHeaderFace,
+    /** #178: com um campo aberto, desenha o rosto de agora sem cruzar. */
+    live: Boolean,
     content: @Composable (InfoHeaderFace) -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     var shown by remember { mutableStateOf(face) }
     var outgoing by remember { mutableStateOf<InfoHeaderFace?>(null) }
     val alpha = remember { Animatable(1f) }
-    LaunchedEffect(face, reduceMotion) {
+    LaunchedEffect(face, live, reduceMotion) {
+        if (live) {
+            // #178: ao vivo, o rosto é o de agora e não há crossfade; o slot
+            // continua o mesmo, então a capa e o brilho não são recriados.
+            shown = face
+            outgoing = null
+            alpha.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (face != shown) {
             if (reduceMotion) {
                 shown = face
@@ -858,7 +876,7 @@ private fun InfoHeaderCrossfade(
                 this.alpha = if (outgoing != null) alpha.value else 1f
             },
         ) {
-            content(shown)
+            content(if (live) face else shown)
         }
     }
 }

@@ -30,11 +30,13 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -1638,10 +1640,15 @@ internal fun AlbumHeaderBlock(
      * artistChoices) e este bloco entra logo abaixo: as cápsulas dos artistas
      * adicionais e a busca do ArtistChipsField (#170). Null na página do álbum.
      */
-    artistEditor: (@Composable (Modifier) -> Unit)? = null,
+    artistEditor: (@Composable (Modifier, String?) -> Unit)? = null,
+    /** #178: o editor do artista está aberto; false mantém os nomes em repouso. */
+    artistEditing: Boolean = artistEditor != null,
     /** #163 (item 1): a linha de informações cruza o texto que chega depois. */
     animateMetaLine: Boolean = false,
 ) {
+    // #178: o editor do artista entra e sai com a mola do app; com Reduzir
+    // movimento ligado, nada anima (tween 0).
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
     // namesake shares this catalogue (the proof reads release names as
@@ -1903,7 +1910,7 @@ Spacer(Modifier.height(0.dp))
 Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = if (artistEditor != null) {
+                    verticalAlignment = if (artistEditor != null && artistEditing) {
                         Alignment.Top
                     } else {
                         Alignment.CenterVertically
@@ -1942,7 +1949,8 @@ Column {
                     // um fade, sem empurrar o nome num quadro; sem foto o
                     // crédito continua começando na margem.
                     AnimatedVisibility(
-                        visible = artistPhotoUrl != null,
+                        visible = artistPhotoUrl != null &&
+                            !(artistEditor != null && artistEditing),
                         enter = expandHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             expandFrom = Alignment.Start,
@@ -1976,99 +1984,94 @@ Column {
                             modifier = imageModifier,
                         )
                     }
-                    if (artistPhotoUrl != null) Spacer(Modifier.width(8.dp))
+                    if (artistPhotoUrl != null && !(artistEditor != null && artistEditing)) {
+                        Spacer(Modifier.width(8.dp))
+                    }
 
                     val artistEditorBlock = artistEditor
                     if (artistEditorBlock != null) {
-                        // #170: o artista principal continua na linha normal, com a
-                        // foto que ja esta a esquerda (DetailScreen 1936-1963), e o
-                        // bloco de edicao fica embaixo: as capsulas dos adicionais e
-                        // a busca. A caixa de 24dp tem a altura da foto, entao foto e
-                        // nome ficam centrados um no outro como na linha sem edicao.
+                        // #178: numa página que edita (a de informações), em
+                        // repouso são os nomes na FlowRow e, com o editor aberto,
+                        // as cápsulas (o primeiro artista também é uma cápsula, na
+                        // mesma FlowRow, então a nova entra na mesma linha e só
+                        // desce quando não cabe) mais a busca. Um entra com a mola
+                        // e o fade do app enquanto o outro sai.
                         Column(Modifier.weight(1f)) {
-                            val leadArtist = artistChoices.firstOrNull()
-                            Box(
-                                modifier = Modifier.heightIn(min = 24.dp),
-                                contentAlignment = Alignment.CenterStart,
+                            val namesEnter = fadeIn(tween(if (reduceMotion) 0 else 180)) +
+                                expandVertically(
+                                    animationSpec = if (reduceMotion) {
+                                        tween(0)
+                                    } else {
+                                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                                    },
+                                    expandFrom = Alignment.Top,
+                                )
+                            val namesExit = fadeOut(tween(if (reduceMotion) 0 else 120)) +
+                                shrinkVertically(
+                                    animationSpec = if (reduceMotion) {
+                                        tween(0)
+                                    } else {
+                                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                                    },
+                                    shrinkTowards = Alignment.Top,
+                                )
+                            AnimatedVisibility(
+                                visible = !artistEditing,
+                                enter = namesEnter,
+                                exit = namesExit,
                             ) {
-                                Text(
-                                    text = leadArtist?.name ?: credit,
-                                    fontSize = artistFontSize,
-                                    lineHeight = artistLineHeight,
-                                    fontWeight = artistFontWeight,
-                                    color = artistColor,
+                                ArtistNamesFlow(
+                                    credit = credit,
+                                    artistChoices = artistChoices,
+                                    artist = artist,
+                                    editing = editing,
+                                    artistClick = artistClick,
+                                    artistFontSize = artistFontSize,
+                                    artistLineHeight = artistLineHeight,
+                                    artistFontWeight = artistFontWeight,
+                                    artistColor = artistColor,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            artistEditorBlock(Modifier.fillMaxWidth())
-                        }
-                    } else if (artistChoices.isEmpty()) {
-                        Text(
-                            text = credit,
-                            fontSize = artistFontSize,
-                            lineHeight = artistLineHeight,
-                            fontWeight = artistFontWeight,
-                            color = artistColor,
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(
-                                    if (editing != null) {
-                                        Modifier
-                                            .infoField(editing.onArtist)
-                                            .infoFieldMark(artistColor)
+                            val editorEnter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
+                                expandVertically(
+                                    animationSpec = if (reduceMotion) {
+                                        tween(0)
                                     } else {
-                                        Modifier
+                                        spring(dampingRatio = 0.85f, stiffness = 380f)
                                     },
-                                ),
-                        )
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            artistChoices.forEachIndexed { index, choice ->
-                                val matchingLeadId = artist?.takeIf { selectedArtist ->
-                                    selectedArtist.artist == choice.name &&
-                                        artistChoices.count {
-                                            it.name == choice.name
-                                        } == 1
-                                }?.artistId?.takeIf { it.isNotBlank() }
-                                val browseId = choice.browseId
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: matchingLeadId
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = choice.name,
-                                        fontSize = artistFontSize,
-                                        lineHeight = artistLineHeight,
-                                        fontWeight = artistFontWeight,
-                                        color = artistColor,
-                                        modifier = when {
-                                            editing != null ->
-                                                Modifier
-                                                    .infoField(editing.onArtist)
-                                                    .infoFieldMark(artistColor)
-                                            browseId != null && artistClick != null ->
-                                                Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable {
-                                                        artistClick(browseId, choice.name)
-                                                    }
-                                            else -> Modifier
-                                        },
-                                    )
-
-                                    if (index < artistChoices.lastIndex) {
-                                        Text(
-                                            text = ", ",
-                                            fontSize = artistFontSize,
-                                            lineHeight = artistLineHeight,
-                                            fontWeight = artistFontWeight,
-                                            color = artistColor,
-                                        )
-                                    }
-                                }
+                                    expandFrom = Alignment.Top,
+                                )
+                            val editorExit = fadeOut(tween(if (reduceMotion) 0 else 140)) +
+                                shrinkVertically(
+                                    animationSpec = if (reduceMotion) {
+                                        tween(0)
+                                    } else {
+                                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                                    },
+                                    shrinkTowards = Alignment.Top,
+                                )
+                            AnimatedVisibility(
+                                visible = artistEditing,
+                                enter = editorEnter,
+                                exit = editorExit,
+                            ) {
+                                artistEditorBlock(Modifier.fillMaxWidth(), artistPhotoUrl)
                             }
                         }
+                    } else {
+                        ArtistNamesFlow(
+                            credit = credit,
+                            artistChoices = artistChoices,
+                            artist = artist,
+                            editing = editing,
+                            artistClick = artistClick,
+                            artistFontSize = artistFontSize,
+                            artistLineHeight = artistLineHeight,
+                            artistFontWeight = artistFontWeight,
+                            artistColor = artistColor,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
@@ -2091,6 +2094,92 @@ Column {
                         null
                     },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * #178: os nomes dos artistas em repouso ("A, B") numa FlowRow que quebra só
+ * quando não cabe; com o crédito vazio, cai no texto do crédito. Serve à página
+ * do álbum, à página de informações em repouso e ao fundo do editor do artista.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ArtistNamesFlow(
+    credit: String,
+    artistChoices: List<ArtistRef>,
+    artist: Song?,
+    editing: AlbumHeaderEditing?,
+    artistClick: ((String, String) -> Unit)?,
+    artistFontSize: TextUnit,
+    artistLineHeight: TextUnit,
+    artistFontWeight: FontWeight,
+    artistColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (artistChoices.isEmpty()) {
+        Text(
+            text = credit,
+            fontSize = artistFontSize,
+            lineHeight = artistLineHeight,
+            fontWeight = artistFontWeight,
+            color = artistColor,
+            modifier = modifier.then(
+                if (editing != null) {
+                    Modifier
+                        .infoField(editing.onArtist)
+                        .infoFieldMark(artistColor)
+                } else {
+                    Modifier
+                },
+            ),
+        )
+        return
+    }
+    FlowRow(modifier = modifier) {
+        artistChoices.forEachIndexed { index, choice ->
+            val matchingLeadId = artist?.takeIf { selectedArtist ->
+                selectedArtist.artist == choice.name &&
+                    artistChoices.count {
+                        it.name == choice.name
+                    } == 1
+            }?.artistId?.takeIf { it.isNotBlank() }
+            val browseId = choice.browseId
+                ?.takeIf { it.isNotBlank() }
+                ?: matchingLeadId
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = choice.name,
+                    fontSize = artistFontSize,
+                    lineHeight = artistLineHeight,
+                    fontWeight = artistFontWeight,
+                    color = artistColor,
+                    modifier = when {
+                        editing != null ->
+                            Modifier
+                                .infoField(editing.onArtist)
+                                .infoFieldMark(artistColor)
+                        browseId != null && artistClick != null ->
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    artistClick(browseId, choice.name)
+                                }
+                        else -> Modifier
+                    },
+                )
+
+                if (index < artistChoices.lastIndex) {
+                    Text(
+                        text = ", ",
+                        fontSize = artistFontSize,
+                        lineHeight = artistLineHeight,
+                        fontWeight = artistFontWeight,
+                        color = artistColor,
+                    )
+                }
             }
         }
     }
