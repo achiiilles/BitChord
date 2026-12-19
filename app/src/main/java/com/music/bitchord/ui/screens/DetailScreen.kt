@@ -1476,6 +1476,20 @@ internal fun AlbumHeaderBlock(
      * Padrão null: nada muda para quem não passa.
      */
     coverGlow: (@Composable (Modifier) -> Unit)? = null,
+    /**
+     * #155: a edição do título escrita na própria página. Quando não é null, o
+     * lugar do título desenha este campo no lugar do Text, com o mesmo estilo
+     * medido para este nome (tamanho, quebra e cor), nada anda de lugar. A
+     * página do álbum não passa: null, e o desenho é o de sempre.
+     */
+    titleField: (@Composable (TextStyle, Color, Modifier) -> Unit)? = null,
+    /**
+     * #155: a edição do artista sem folha. Quando não é null, a linha do crédito
+     * desenha este bloco no lugar dos nomes (as cápsulas e a busca do
+     * ArtistChipsField), com a foto do artista ainda à esquerda. Null na página
+     * do álbum.
+     */
+    artistEditor: (@Composable (Modifier) -> Unit)? = null,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1700,20 +1714,26 @@ internal fun AlbumHeaderBlock(
                     titleTargetSp
                 }
 
-                Text(
-                    text = title,
-                    style = titleStyle.copy(fontSize = titleSizeSp.sp),
-                    color = textColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (editing != null) {
-                                Modifier.infoField(editing.onTitle)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
+                val tituloDesenhado = titleStyle.copy(fontSize = titleSizeSp.sp)
+                if (titleField != null) {
+                    // #155: o mesmo lugar e o mesmo estilo; só o desenho vira campo.
+                    titleField(tituloDesenhado, textColor, Modifier.fillMaxWidth())
+                } else {
+                    Text(
+                        text = title,
+                        style = tituloDesenhado,
+                        color = textColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (editing != null) {
+                                    Modifier.infoField(editing.onTitle)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
             }
 }
 }
@@ -1728,7 +1748,11 @@ Spacer(Modifier.height(0.dp))
 Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = if (artistEditor != null) {
+                        Alignment.Top
+                    } else {
+                        Alignment.CenterVertically
+                    },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val matchingPhotoArtist = artist?.let { selectedArtist ->
@@ -1786,7 +1810,11 @@ Column {
                         )
                     }
 
-                    if (artistChoices.isEmpty()) {
+                    val artistEditorBlock = artistEditor
+                    if (artistEditorBlock != null) {
+                        // #155: os chips e a busca no lugar dos nomes, sem folha.
+                        Box(Modifier.weight(1f)) { artistEditorBlock(Modifier) }
+                    } else if (artistChoices.isEmpty()) {
                         Text(
                             text = credit,
                             fontSize = artistFontSize,

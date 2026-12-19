@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -27,31 +28,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -66,14 +64,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -88,6 +87,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,10 +95,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
@@ -133,7 +133,6 @@ import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumIosMenuColors
 import com.music.bitchord.ui.components.iosMenuPanel
-import com.music.bitchord.ui.components.sheetTopEdge
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
@@ -153,7 +152,16 @@ private const val INERT_ALPHA = 0.38f
 private val INFO_META_ACTIONS_GAP = 8.dp
 private val INFO_ACTIONS_DESCRIPTION_GAP = 8.dp
 
-private val INFO_TEXT_FIELD_HEIGHT = 160.dp
+/**
+ * #155: o fio do campo aberto: 1dp na cor de destaque, a 30%. É a única marca
+ * de que o texto virou campo: sem caixa, sem fundo e sem borda. Zero o desliga
+ * e fica só o cursor.
+ */
+private val INFO_FIELD_LINE = 1.dp
+private const val INFO_FIELD_LINE_ALPHA = 0.30f
+private const val INFO_FIELD_LINE_MS = 160
+/** O véu da seleção do texto no campo, na cor da página. */
+private const val INFO_FIELD_SELECTION_ALPHA = 0.28f
 
 // O RASCUNHO --------------------------------------------------------------------
 
@@ -382,7 +390,8 @@ private fun infoSubtitleType(subtitle: String): String {
 
 // A TELA ------------------------------------------------------------------------
 
-private enum class InfoSheetKind { TITLE, ARTIST, DESCRIPTION }
+/** #155: qual dos três campos da página está aberto, escrevendo no lugar. */
+private enum class InfoField { TITLE, DESCRIPTION, ARTIST }
 
 @Composable
 fun AlbumInfoScreen(
@@ -400,8 +409,26 @@ fun AlbumInfoScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (it != null) draft.picked = it
     }
-    var sheet by remember { mutableStateOf<InfoSheetKind?>(null) }
+    var field by remember { mutableStateOf<InfoField?>(null) }
     var editingYear by remember { mutableStateOf(false) }
+
+    // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
+    // e o seu pedido de "venha para a vista" quando o teclado sobe.
+    val focusManager = LocalFocusManager.current
+    val titleFocus = remember { FocusRequester() }
+    val titleBring = remember { BringIntoViewRequester() }
+    val descriptionFocus = remember { FocusRequester() }
+    val descriptionBring = remember { BringIntoViewRequester() }
+    // Fecha o campo aberto e o teclado: é o que o toque fora dos campos faz.
+    val closeFields: () -> Unit = {
+        focusManager.clearFocus()
+        field = null
+    }
+    // Com a tela de borda a borda o teclado cobre a página em vez de encolhê-la:
+    // a altura dele entra no pé da lista, e o campo aberto pode subir até ficar
+    // inteiro à vista.
+    val density = LocalDensity.current
+    val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
 
     // As linhas do celular deste álbum e as que perderam o arquivo: a página
@@ -424,13 +451,22 @@ fun AlbumInfoScreen(
     // A linha que está tocando é a mesma linha destacada na página.
     val isCurrentRow = playingRowMatcher(songs, currentSong)
 
-    Box(Modifier.fillMaxSize().background(palette.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            // #155: tocar no que não é campo fecha o campo e o teclado. Os
+            // campos consomem o toque deles, então isto pega só o resto.
+            .pointerInput(Unit) { detectTapGestures(onTap = { closeFields() }) },
+    ) {
 
         LazyColumn(
             state = listState,
             // O topo é o da camada do título: quem reserva a barra é o
-            // cabeçalho, como na página.
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            // cabeçalho, como na página. O pé leva a altura do teclado.
+            contentPadding = PaddingValues(
+                bottom = contentPadding.calculateBottomPadding() + imeBottom,
+            ),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "info-header") {
@@ -463,8 +499,8 @@ fun AlbumInfoScreen(
                         palette = palette,
                         playtime = playtime,
                         yearField = yearField,
-                        onTitle = { sheet = InfoSheetKind.TITLE },
-                        onArtist = { sheet = InfoSheetKind.ARTIST },
+                        onTitle = { field = InfoField.TITLE },
+                        onArtist = { field = InfoField.ARTIST },
                         onCover = {
                             picker.launch(
                                 PickVisualMediaRequest(
@@ -475,11 +511,50 @@ fun AlbumInfoScreen(
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },
+                        titleField = if (field == InfoField.TITLE) {
+                            { style, color, modifier ->
+                                InfoTitleField(
+                                    draft = draft,
+                                    palette = palette,
+                                    style = style,
+                                    color = color,
+                                    focus = titleFocus,
+                                    bring = titleBring,
+                                    onDone = closeFields,
+                                    modifier = modifier,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        artistEditor = if (field == InfoField.ARTIST) {
+                            { modifier ->
+                                ArtistChipsField(
+                                    artists = draft.artists,
+                                    // O álbum não fica sem artista: o crédito é o
+                                    // nome que a página mostra, então tirar a
+                                    // última cápsula não faz nada.
+                                    onChange = { next ->
+                                        if (next.isNotEmpty()) draft.artists = next
+                                    },
+                                    colors = ArtistFieldColors(
+                                        ink = palette.onBackground,
+                                        secondary = palette.onBackgroundVariant,
+                                        chip = palette.elevated,
+                                        accent = palette.accent,
+                                    ),
+                                    modifier = modifier,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
-                if (editingYear) {
-                    // O campo do ano é ao vivo: aberto, a linha não cruza, senão
-                    // cada tecla reiniciaria o crossfade.
+                // Com um campo do cabeçalho aberto (ou o ano), o desenho é ao
+                // vivo: cada tecla muda o rosto do cabeçalho e o crossfade
+                // recomeçaria a cada letra.
+                if (editingYear || field == InfoField.TITLE || field == InfoField.ARTIST) {
                     draw(face)
                 } else {
                     InfoHeaderCrossfade(face = face, content = draw)
@@ -517,14 +592,24 @@ fun AlbumInfoScreen(
                 }
             }
 
-            // A descrição DEPOIS dos botões, como na página.
+            // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
+            // é escrita no lugar dela mesma, entre as mesmas duas divisórias.
             item(key = "info-description") {
-                AlbumDescriptionBlock(
-                    text = draft.description,
-                    palette = palette,
-                    onEdit = { sheet = InfoSheetKind.DESCRIPTION },
-                    actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
-                )
+                if (field == InfoField.DESCRIPTION) {
+                    InfoDescriptionField(
+                        draft = draft,
+                        palette = palette,
+                        focus = descriptionFocus,
+                        bring = descriptionBring,
+                    )
+                } else {
+                    AlbumDescriptionBlock(
+                        text = draft.description,
+                        palette = palette,
+                        onEdit = { field = InfoField.DESCRIPTION },
+                        actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
+                    )
+                }
             }
 
             itemsIndexed(songs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
@@ -575,69 +660,6 @@ fun AlbumInfoScreen(
         }
     }
 
-    when (sheet) {
-        InfoSheetKind.TITLE -> {
-            var text by remember { mutableStateOf(draft.title) }
-            InfoSheet(
-                title = stringResource(R.string.metadata_title),
-                onDone = {
-                    draft.title = text.trim().ifEmpty { draft.originalTitle }
-                    sheet = null
-                },
-                onDismiss = { sheet = null },
-                palette = palette,
-            ) {
-                InfoTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = false,
-                    keyboardType = KeyboardType.Text,
-                )
-            }
-        }
-        InfoSheetKind.ARTIST -> {
-            InfoSheet(
-                title = stringResource(R.string.metadata_artist),
-                onDone = { sheet = null },
-                onDismiss = { sheet = null },
-                palette = palette,
-            ) {
-                ArtistChipsField(
-                    artists = draft.artists,
-                    // O álbum não fica sem artista: o crédito é o nome que a
-                    // página mostra, então tirar a última cápsula não faz nada.
-                    onChange = { next -> if (next.isNotEmpty()) draft.artists = next },
-                    colors = ArtistFieldColors(
-                        ink = palette.onBackground,
-                        secondary = palette.onBackgroundVariant,
-                        chip = palette.elevated,
-                        accent = palette.accent,
-                    ),
-                )
-            }
-        }
-        InfoSheetKind.DESCRIPTION -> {
-            var text by remember { mutableStateOf(draft.description) }
-            InfoSheet(
-                title = stringResource(R.string.album_info_description),
-                onDone = {
-                    draft.description = text
-                    sheet = null
-                },
-                onDismiss = { sheet = null },
-                palette = palette,
-            ) {
-                InfoTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = false,
-                    keyboardType = KeyboardType.Text,
-                    minHeight = INFO_TEXT_FIELD_HEIGHT,
-                )
-            }
-        }
-        null -> Unit
-    }
 }
 
 /** O que o cabeçalho da página desenha, como dado: é o que o crossfade do Restaurar cruza. */
@@ -670,6 +692,10 @@ private fun InfoHeaderBlock(
     onExplicit: () -> Unit,
     onType: (Rect) -> Unit,
     onYear: () -> Unit,
+    /** #155: o título aberto para edição, no lugar do Text; null fora da edição. */
+    titleField: (@Composable (TextStyle, Color, Modifier) -> Unit)?,
+    /** #155: os chips e a busca do artista no lugar dos nomes; null fora da edição. */
+    artistEditor: (@Composable (Modifier) -> Unit)?,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
@@ -684,7 +710,7 @@ private fun InfoHeaderBlock(
         credit = face.credit,
         artist = artist,
         // Todos os artistas do rascunho: o cabeçalho desenha cada nome com a
-        // vírgula entre eles, e o toque em qualquer um abre a folha do artista.
+        // vírgula entre eles, e o toque em qualquer um abre a edição do artista.
         artistChoices = face.artists,
         metaSegments = infoMetaSegments(
             type = type,
@@ -718,6 +744,9 @@ private fun InfoHeaderBlock(
                 modifier = glowModifier,
             )
         },
+        // #155: os campos abertos desenham no próprio lugar do texto.
+        titleField = titleField,
+        artistEditor = artistEditor,
     )
 }
 
@@ -1181,128 +1210,149 @@ private fun InfoTypeRow(
     }
 }
 
-// AS FOLHAS ---------------------------------------------------------------------
+// OS CAMPOS NO LUGAR ------------------------------------------------------------
 
-/** A faixa da barrinha de arrastar: 12dp no lugar dos 48dp do Material. */
-private val SHEET_DRAG_BAND = 12.dp
-private val SHEET_DRAG_BAR_WIDTH = 36.dp
-private val SHEET_DRAG_BAR_HEIGHT = 3.dp
-private const val SHEET_DRAG_BAR_ALPHA = 0.26f
-
-/** O check do canto: o mesmo tamanho e o mesmo alvo do check da barra do topo. */
-private val SHEET_CHECK_TARGET = 44.dp
-private val SHEET_CHECK_SIZE = 30.dp
-
-/** O fio da folha: o mesmo do mini player na página de álbum (PageBarColors.kt). */
-private val SHEET_EDGE_WIDTH = 1.dp
-private const val SHEET_EDGE_ALPHA_DARK = 0.14f
-private const val SHEET_EDGE_ALPHA_LIGHT = 0.10f
-/** O canto de hoje da folha (BottomSheetDefaults.ExpandedShape): 28dp em cima. */
-private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-
-@OptIn(ExperimentalMaterial3Api::class)
+/** A seleção e as alças do texto, na cor da página em vez da do tema. */
 @Composable
-private fun InfoSheet(
-    title: String,
-    onDone: () -> Unit,
-    onDismiss: () -> Unit,
-    palette: ArtworkPalette,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val edge = if (dark) {
-        Color.White.copy(alpha = SHEET_EDGE_ALPHA_DARK)
-    } else {
-        palette.onBackground.copy(alpha = SHEET_EDGE_ALPHA_LIGHT)
+private fun InfoFieldTheme(palette: ArtworkPalette, content: @Composable () -> Unit) {
+    val selection = remember(palette.accent) {
+        TextSelectionColors(
+            handleColor = palette.accent,
+            backgroundColor = palette.accent.copy(alpha = INFO_FIELD_SELECTION_ALPHA),
+        )
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = SHEET_SHAPE,
-        containerColor = palette.background,
-        // O inset de baixo entra no Column. O fio fica só na volta de cima.
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        // Sem a barrinha do Material: ela desce para dentro do Column, e o
-        // fio passa a começar no topo da folha. Quem arrasta é a folha.
-        dragHandle = null,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .sheetTopEdge(SHEET_EDGE_WIDTH, edge, SHEET_SHAPE)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .imePadding()
-                .padding(start = 22.dp, end = 22.dp, bottom = 22.dp),
-        ) {
-            // A barrinha: 12dp de faixa, como antes.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(SHEET_DRAG_BAND),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(width = SHEET_DRAG_BAR_WIDTH, height = SHEET_DRAG_BAR_HEIGHT)
-                        .clip(CircleShape)
-                        .background(palette.onBackground.copy(alpha = SHEET_DRAG_BAR_ALPHA)),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                // O check da barra do topo, no mesmo tamanho e no mesmo alvo.
-                IconButton(
-                    onClick = onDone,
-                    modifier = Modifier.size(SHEET_CHECK_TARGET),
-                ) {
-                    Icon(
-                        SfIcons.Check,
-                        contentDescription = stringResource(R.string.metadata_save),
-                        tint = palette.onBackground,
-                        modifier = Modifier.size(SHEET_CHECK_SIZE),
-                    )
+    CompositionLocalProvider(LocalTextSelectionColors provides selection) { content() }
+}
+
+/**
+ * #155: o título escrito no próprio título.
+ *
+ * A tipografia é a que o cabeçalho mediu para este nome (o mesmo tamanho, a
+ * mesma quebra, a mesma cor), então o texto não anda um dp ao virar campo. Sem
+ * caixa, sem fundo, sem borda: a marca de que ele está aberto é o cursor na cor
+ * da página e o fio de 1dp dessa cor embaixo, que acende em 160 ms. Se o fio
+ * incomodar, é só zerar INFO_FIELD_LINE.
+ */
+@Composable
+private fun InfoTitleField(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    style: TextStyle,
+    color: Color,
+    focus: FocusRequester,
+    bring: BringIntoViewRequester,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val line = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        line.animateTo(1f, tween(INFO_FIELD_LINE_MS))
+    }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        // O teclado sobe animando: a segunda olhada acha o lugar já com ele.
+        delay(80)
+        bring.bringIntoView()
+        delay(240)
+        bring.bringIntoView()
+    }
+    InfoFieldTheme(palette) {
+        BasicTextField(
+            value = draft.title,
+            onValueChange = { draft.title = it },
+            textStyle = style.copy(color = color),
+            cursorBrush = SolidColor(palette.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = modifier
+                .focusRequester(focus)
+                .bringIntoViewRequester(bring)
+                .onFocusChanged { state ->
+                    // A regra de hoje: em branco, o título volta ao original.
+                    if (!state.isFocused && draft.title.isBlank()) {
+                        draft.title = draft.originalTitle
+                    }
                 }
-            }
-            content()
-        }
+                .drawBehind {
+                    val stroke = INFO_FIELD_LINE.toPx()
+                    val veil = line.value * INFO_FIELD_LINE_ALPHA
+                    if (stroke > 0f && veil > 0.001f) {
+                        val y = size.height - stroke / 2f
+                        drawLine(
+                            color = palette.accent.copy(alpha = veil),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = stroke,
+                        )
+                    }
+                },
+        )
     }
 }
 
+/**
+ * #155: a descrição escrita dentro do bloco dela.
+ *
+ * As mesmas duas divisórias, a mesma margem e a mesma tipografia que o bloco
+ * desenha nesta página; a altura acompanha o texto e quem rola é a página. A
+ * caixa tem o mínimo da linha "Adicionar descrição" (44dp com os 8+8 de
+ * respiro), então abrir a descrição vazia não move nada. Aberta, mostra o texto
+ * inteiro do rascunho; o MAIS/MENOS é coisa do estado fechado, como na folha.
+ */
 @Composable
-private fun InfoTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    singleLine: Boolean,
-    keyboardType: KeyboardType,
-    minHeight: Dp = 0.dp,
+private fun InfoDescriptionField(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    focus: FocusRequester,
+    bring: BringIntoViewRequester,
 ) {
-    val focus = LocalFocusManager.current
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = singleLine,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(
-            color = MaterialTheme.colorScheme.onBackground,
-        ),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = keyboardType,
-            imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
-        ),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .padding(top = 8.dp, bottom = 8.dp),
+    val style = MaterialTheme.typography.bodyLarge.copy(
+        fontWeight = FontWeight.Bold,
+        color = palette.onBackgroundVariant,
     )
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        delay(80)
+        bring.bringIntoView()
+        delay(240)
+        bring.bringIntoView()
+    }
+    InfoFieldTheme(palette) {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+        BasicTextField(
+            value = draft.description,
+            onValueChange = { draft.description = it },
+            textStyle = style,
+            cursorBrush = SolidColor(palette.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ABOUT_GUTTER)
+                .padding(top = 8.dp, bottom = 8.dp)
+                .heightIn(min = 28.dp)
+                .focusRequester(focus)
+                .bringIntoViewRequester(bring),
+            decorationBox = { inner ->
+                if (draft.description.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.album_info_add_description),
+                        style = style,
+                        color = palette.accent.copy(alpha = 0.60f),
+                    )
+                }
+                inner()
+            },
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+    }
 }
 
 // O ALERTA DE DESCARTAR ---------------------------------------------------------
