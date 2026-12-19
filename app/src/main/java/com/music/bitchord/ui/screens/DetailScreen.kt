@@ -14,6 +14,7 @@ import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.model.LikeStatus
 import android.os.Build
+import android.text.format.DateFormat
 import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
@@ -309,6 +310,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 
@@ -415,6 +418,48 @@ private fun albumCopyrightText(line: String): AnnotatedString {
         }
         append(line.substring(markEnd))
     }
+}
+
+/** #181: respiro entre as linhas do pé da tracklist (data, contagem, ℗). */
+private val ALBUM_FOOTER_LINE_GAP = 2.dp
+
+/**
+ * #181: a data de lançamento do álbum por extenso, no idioma do app. O
+ * MusicBrainz guarda a data em ISO e ela pode vir parcial: "2016-05-20" vira
+ * "20 de maio de 2016" em pt-BR e "May 20, 2016" em inglês; "2016-05" vira
+ * "maio de 2016" / "May 2016"; "2016" fica "2016". O padrão de cada caso vem
+ * do próprio Android (getBestDateTimePattern), que já sabe escrever mês e
+ * ordem da data em cada idioma, sem tabela de meses feita à mão. Null quando
+ * não há ano de quatro dígitos; um dia que não existe naquele mês (2016-02-31)
+ * faz a linha descer para mês e ano.
+ */
+private fun albumReleaseDateText(iso: String, locale: Locale): String? {
+    val parts = iso.trim().split('-')
+    val year = parts.getOrNull(0)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        ?: return null
+    val month = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..12 }
+    var day = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it in 1..31 }
+    val yearInt = year.toInt()
+    val monthIndex = (month ?: 1) - 1
+    val calendar = Calendar.getInstance(Locale.ROOT).apply {
+        clear()
+        set(yearInt, monthIndex, day ?: 1)
+    }
+    val rolled = day != null && (
+        calendar.get(Calendar.DAY_OF_MONTH) != day ||
+            calendar.get(Calendar.MONTH) != monthIndex
+        )
+    if (rolled) {
+        day = null
+        calendar.set(yearInt, monthIndex, 1)
+    }
+    val skeleton = when {
+        month != null && day != null -> "dMMMMy"
+        month != null -> "MMMMy"
+        else -> "y"
+    }
+    val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
+    return runCatching { SimpleDateFormat(pattern, locale).format(calendar.time) }.getOrNull()
 }
 
 /** A folga entre o pé da capa e o título, a mesma para um, dois ou três versos do título. */
@@ -948,6 +993,17 @@ fun DetailScreen(
             MusicBrainzCredits.albumCopyright(labelAlbumTitle, labelAlbumArtist)
         }
     }
+    // #181: a data do álbum (do mesmo pedido que traz o selo) e a soma das
+    // durações para o pé da tracklist; o playtime() do cabeçalho faz a mesma
+    // conta sobre a mesma lista, então os dois nunca discordam.
+    val albumReleaseDate = remember(mbVersion, labelAlbumTitle, labelAlbumArtist) {
+        if (labelAlbumTitle.isBlank()) {
+            null
+        } else {
+            MusicBrainzCredits.albumReleaseDate(labelAlbumTitle, labelAlbumArtist)
+        }
+    }
+    val albumTotalMillis = remember(songs) { songs.sumOf { it.durationMillis() } }
     var canvas by remember(page.browseId) {
         mutableStateOf<CanvasArtwork?>(
             if (canvasEnabled && page.type == BrowseType.ALBUM) {
@@ -1420,26 +1476,18 @@ fun DetailScreen(
                             AlbumTracklistEnd(palette)
                         }
                     }
-                    // #164: a linha "℗ ano Selo" fecha a tracklist (como no
-                    // Apple Music), antes das sugestões e das prateleiras. O
-                    // respiro depois dela é o de cada seção, que já o traz.
-                    val copyrightLine = albumCopyright
-                    if (numbered && copyrightLine != null) {
-                        item(key = "album-copyright") {
-                            Text(
-                                text = albumCopyrightText(copyrightLine),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = COPYRIGHT_LINE_SIZE.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = palette.onBackground,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        start = ABOUT_GUTTER,
-                                        end = ABOUT_GUTTER,
-                                        top = 14.dp,
-                                    ),
+                    // #164/#181: o pé da tracklist fecha a lista como no Apple
+                    // Music: data de lançamento, contagem e duração, e a linha
+                    // "℗ ano Selo". Vem antes das sugestões e das prateleiras; o
+                    // respiro depois dele é o de cada seção, que já o traz.
+                    if (numbered && matches.isNotEmpty()) {
+                        item(key = "album-footer") {
+                            AlbumTracklistFooter(
+                                releaseDate = albumReleaseDate,
+                                trackCount = songs.size,
+                                totalMillis = albumTotalMillis,
+                                copyrightLine = albumCopyright,
+                                palette = palette,
                             )
                         }
                     }
@@ -6043,6 +6091,108 @@ internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
         thickness = 1.dp,
         color = palette.divider,
     )
+}
+
+/**
+ * #181: o bloco que fecha a tracklist do álbum, como no Apple Music: a data
+ * de lançamento, a contagem com a duração por extenso e a linha "℗ ano selo",
+ * nessa ordem. Cada linha só existe quando há o que ela diz: sem data do
+ * MusicBrainz o bloco começa na contagem; sem selo, termina nela. A altura
+ * anima quando a data e o ℗ chegam do MusicBrainz, em vez de a página pular.
+ *
+ * Tipografia: as três linhas no corpo da linha ℗ do #180 (14sp, SemiBold). As
+ * duas primeiras na cor secundária da página, como as linhas de metadados; a
+ * do ℗ na cor do texto, como o #180 pediu.
+ */
+@Composable
+private fun AlbumTracklistFooter(
+    releaseDate: String?,
+    trackCount: Int,
+    totalMillis: Long,
+    copyrightLine: String?,
+    palette: ArtworkPalette,
+) {
+    val configuration = LocalConfiguration.current
+    val locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        configuration.locales[0]
+    } else {
+        configuration.locale
+    }
+    val dateText = remember(releaseDate, locale) {
+        releaseDate?.let { albumReleaseDateText(it, locale) }
+    }
+    val countText = if (trackCount > 0) {
+        pluralStringResource(R.plurals.album_footer_track_count, trackCount, trackCount)
+    } else {
+        null
+    }
+    // A mesma conta do playtime() do cabeçalho: soma em ms dividida por
+    // 60_000, sem arredondar, então rodapé e cabeçalho nunca discordam de um
+    // minuto. Zero minuto é "sem duração conhecida" e some, como no cabeçalho.
+    val minutes = (totalMillis / 60_000L).toInt()
+    val hours = minutes / 60
+    val rest = minutes % 60
+    val hoursText = if (hours > 0) {
+        pluralStringResource(R.plurals.album_footer_hours, hours, hours)
+    } else {
+        null
+    }
+    val minutesText = if (rest > 0) {
+        pluralStringResource(R.plurals.album_footer_minutes, rest, rest)
+    } else {
+        null
+    }
+    val durationText = listOfNotNull(hoursText, minutesText).joinToString(" ")
+    val summaryText = listOfNotNull(countText, durationText.takeIf { it.isNotEmpty() })
+        .joinToString(", ")
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    if (dateText == null && summaryText.isEmpty() && copyrightLine == null) return
+    val lineStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = COPYRIGHT_LINE_SIZE.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+            )
+            .padding(
+                start = ABOUT_GUTTER,
+                end = ABOUT_GUTTER,
+                top = 14.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(ALBUM_FOOTER_LINE_GAP),
+    ) {
+        if (dateText != null) {
+            Text(
+                text = dateText,
+                style = lineStyle,
+                color = palette.onBackgroundVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (summaryText.isNotEmpty()) {
+            Text(
+                text = summaryText,
+                style = lineStyle,
+                color = palette.onBackgroundVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (copyrightLine != null) {
+            Text(
+                text = albumCopyrightText(copyrightLine),
+                style = lineStyle,
+                color = palette.onBackground,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 /**

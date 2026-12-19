@@ -1751,6 +1751,18 @@
     <string name="edits_import_succeeded">Restaurado: %1$d edições de álbum, %2$d de faixa, %3$d arquivos adicionados</string>
     <string name="edits_import_failed">Não consegui restaurar: %1$s</string>
     <string name="album_empty">Este álbum não tem faixas para mostrar.</string>
+    <plurals name="album_footer_track_count">
+        <item quantity="one">%1$d música</item>
+        <item quantity="other">%1$d músicas</item>
+    </plurals>
+    <plurals name="album_footer_hours">
+        <item quantity="one">%1$d hora</item>
+        <item quantity="other">%1$d horas</item>
+    </plurals>
+    <plurals name="album_footer_minutes">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
     <string name="track_info_no_credits">Os créditos aqui vêm do YouTube Music. Não há mais dados.</string>
     <string name="track_info_group_artist">Artista</string>
     <string name="track_info_group_written">Composição e letra</string>

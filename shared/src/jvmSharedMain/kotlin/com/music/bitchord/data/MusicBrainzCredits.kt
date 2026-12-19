@@ -465,7 +465,7 @@ object MusicBrainzCredits {
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
-    private const val DISK_VERSION = 2
+    private const val DISK_VERSION = 3
     private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
@@ -501,13 +501,15 @@ object MusicBrainzCredits {
     private class AlbumTrack(val title: String, val artist: String, val credits: List<SongCredit>)
 
     /** Os créditos de um álbum inteiro, para casar com as faixas por título. */
-    private class AlbumCredits(
-        val artist: String,
-        val tracks: List<AlbumTrack>,
-        val genre: String? = null,
-        val labels: List<String> = emptyList(),
-        val year: String? = null,
-    )
+private class AlbumCredits(
+    val artist: String,
+    val tracks: List<AlbumTrack>,
+    val genre: String? = null,
+    val labels: List<String> = emptyList(),
+    val year: String? = null,
+    /** #181: a data de lançamento do álbum em ISO, podendo vir parcial ("2016-05-20", "2016-05", "2016"). */
+    val date: String? = null,
+)
 
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
     private class AlbumRequest(val key: String, val title: String, var artist: String) {
@@ -611,6 +613,19 @@ object MusicBrainzCredits {
         return if (year != null) "℗ $year ${marked.removePrefix("℗").trim()}" else marked
     }
 
+    /**
+     * #181: a data de lançamento do álbum como o MusicBrainz a guarda:
+     * "2016-05-20" (dia, mês e ano), "2016-05" (mês e ano) ou "2016" (só o
+     * ano). Null enquanto não chegou ou quando a release não traz data. Quem
+     * escreve por extenso é a tela (DetailScreen, albumReleaseDateText).
+     */
+    fun albumReleaseDate(albumTitle: String, artist: String): String? {
+        val date = albumFor(albumTitle, artist)?.date?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val year = date.take(4)
+        return date.takeIf { year.length == 4 && year.all(Char::isDigit) }
+    }
+
     private fun bump() {
         _updates.value = _updates.value + 1
         scheduleDiskSave()
@@ -665,6 +680,7 @@ object MusicBrainzCredits {
                     genre = album.str("genre"),
                     labels = labels,
                     year = album.str("year"),
+                    date = album.str("date"),
                 )
             }
         }
@@ -697,6 +713,7 @@ object MusicBrainzCredits {
                             put("artist", album.artist)
                             album.genre?.let { put("genre", it) }
                             album.year?.let { put("year", it) }
+                            album.date?.let { put("date", it) }
                             if (album.labels.isNotEmpty()) {
                                 putJsonArray("labels") { album.labels.forEach { add(it) } }
                             }
@@ -1217,6 +1234,16 @@ object MusicBrainzCredits {
         val albumYear = detail.str("date")?.take(4)?.takeIf {
             it.length == 4 && it.all(Char::isDigit)
         }
+        // #181: a data do álbum para o pé da tracklist. Prefere a primeira data
+        // do release-group, que é a do lançamento original do álbum (numa
+        // reedição, a data da release é a da reedição: "Dangerous Woman" tem
+        // 2017-02-09 na release e 2016-05-20 no grupo); sem ela, fica a da
+        // release. Vem parcial quando o MusicBrainz só sabe parte da data.
+        val albumDate = (detail["release-group"] as? JsonObject)
+            ?.str("first-release-date")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: detail.str("date")?.trim()?.takeIf { it.isNotEmpty() }
         val albumArtist = artistCreditText(detail).ifEmpty { request.artist }
         val tracks = ArrayList<AlbumTrack>()
         val media = detail["media"] as? JsonArray ?: JsonArray(emptyList())
@@ -1239,6 +1266,7 @@ object MusicBrainzCredits {
                 genre = genreOf(detail),
                 labels = labels,
                 year = albumYear,
+                date = albumDate,
             )
         }
         bump()

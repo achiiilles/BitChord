@@ -1620,6 +1620,18 @@
     <string name="edits_import_succeeded">Restored %1$d album edits, %2$d track edits, %3$d added files</string>
     <string name="edits_import_failed">Couldn\'t restore: %1$s</string>
     <string name="album_empty">This album has no tracks to show.</string>
+    <plurals name="album_footer_track_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="album_footer_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="album_footer_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
     <string name="track_info_no_credits">Credits shown here come from YouTube Music. No further credits were found.</string>
     <string name="track_info_group_artist">Artist</string>
     <string name="track_info_group_written">Written by</string>
