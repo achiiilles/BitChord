@@ -701,9 +701,12 @@ private fun AlbumTrackMenuRows(
 
 /**
  * A lista do menu da faixa na página de álbum: as linhas de hoje, na ordem de
- * hoje, sem nenhuma mudança de texto, cor, altura ou alvo de toque. Saiu de
+ * hoje, sem nenhuma mudança de cor, altura ou alvo de toque. Saiu de
  * [AlbumTrackMenuRows] só para as duas páginas poderem existir no mesmo quadro
  * durante a troca.
+ *
+ * #160: o único texto que segue o estado é o do tile de curtir ("Curtir" /
+ * "Descurtir"), e é por isso que o "Não curtir" do fim sai na faixa já curtida.
  */
 @Composable
 private fun AlbumTrackMenuList(
@@ -767,7 +770,11 @@ private fun AlbumTrackMenuList(
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        label = stringResource(R.string.like),
+                        // #160: o rótulo segue o estado. Numa faixa já curtida o
+                        // tile diz "Descurtir", e o toque tira a curtida (o mesmo
+                        // toggleLike de sempre). O glifo e a cor já diziam isso;
+                        // só o texto estava fixo em "Curtir".
+                        label = stringResource(if (liked) R.string.unlike else R.string.like),
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
                     )
@@ -851,7 +858,12 @@ private fun AlbumTrackMenuList(
 
         // Último grupo, isolado pelo divisor: "Ocultar neste álbum" (ou
         // "Mostrar neste álbum") logo acima do "Não curtir", os dois juntos.
-        if (onToggleHiddenInAlbum != null || showDislike) {
+        // #160: numa faixa JÁ CURTIDA o "Não curtir" sai. Lá em cima o tile do
+        // curtir virou "Descurtir", que é o mesmo toggle tirando a curtida; com
+        // os dois na tela o menu dizia duas coisas opostas sobre a mesma faixa.
+        // Sem curtida, continuam os dois, como hoje.
+        val showsDislike = showDislike && !liked
+        if (onToggleHiddenInAlbum != null || showsDislike) {
             IosMenuSeparator()
             onToggleHiddenInAlbum?.let { toggle ->
                 ActionRow(
@@ -863,7 +875,7 @@ private fun AlbumTrackMenuList(
                     onClick = toggle,
                 )
             }
-            if (showDislike) {
+            if (showsDislike) {
                 ActionRow(
                     icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
                     label = stringResource(R.string.dislike),

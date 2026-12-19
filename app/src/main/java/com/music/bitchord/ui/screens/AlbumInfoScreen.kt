@@ -808,8 +808,13 @@ private fun infoMetaSegments(
 ): List<AlbumMetaSegment> {
     val segments = mutableListOf<AlbumMetaSegment>()
     // O que se edita (tipo, ano, E) vai na cor principal; o que não se edita
-    // (o tempo) vai no apagado dos botões da página, 38%.
-    val metaApagada = palette.onBackground.copy(alpha = INERT_ALPHA)
+    // (o tempo) fica na cor secundária da paleta.
+    // #160: era onBackground a 38%, o mesmo apagado dos botões inertes, e ficava
+    // em 3,5:1 no escuro e 2,1:1 no claro, abaixo do piso de 4,5:1. A cor
+    // secundária da paleta nasce com esse piso garantido nos dois temas (8,2:1
+    // no escuro, 4,5:1 no claro) e continua bem mais apagada que o tipo e o ano,
+    // que vão na cor principal.
+    val metaApagada = palette.onBackgroundVariant
     // O tipo e o ano vão como conteúdo próprio: a caixa anima a largura e o
     // texto cruza; a linha usa o Row de pedaços do AlbumMetaLine e os vizinhos
     // refluem a cada quadro. Os toques são os mesmos (onType(bounds) e onYear).

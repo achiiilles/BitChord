@@ -772,6 +772,7 @@
     <string name="token">Token</string>
     <string name="turn_off_timer">Turn off timer</string>
     <string name="undo_dislike">Undo dislike</string>
+    <string name="unlike">Unlike</string>
     <string name="verb_competing">Competing in</string>
     <string name="verb_listening">Listening to</string>
     <string name="verb_playing">Playing</string>

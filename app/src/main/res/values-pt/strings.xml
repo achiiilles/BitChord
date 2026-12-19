@@ -473,6 +473,7 @@
     <string name="token">Token</string>
     <string name="turn_off_timer">Desligar temporizador</string>
     <string name="undo_dislike">Desfazer Não Curtir</string>
+    <string name="unlike">Descurtir</string>
     <string name="verb_competing">Competindo em</string>
     <string name="verb_listening">Ouvindo</string>
     <string name="verb_playing">Jogando</string>
