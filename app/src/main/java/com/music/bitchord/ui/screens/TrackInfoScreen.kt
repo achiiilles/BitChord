@@ -57,6 +57,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -208,6 +212,10 @@ private const val CREDIT_ROLE_LINE = 17f
 
 /** Os papéis de uma mesma pessoa vêm unidos pelo ponto da referência. */
 private const val ROLE_SEPARATOR = " • "
+
+/** #158: marca do phonographic copyright e o quanto o símbolo cresce (1,4 × 17sp = 23,8sp). */
+private const val PHONOGRAPHIC_PREFIX = "℗ "
+private const val PHONOGRAPHIC_SCALE = 1.4f
 
 // AS ANIMAÇÕES ------------------------------------------------------------------
 
@@ -821,7 +829,7 @@ private fun CreditSectionList(people: List<CreditPerson>, palette: ArtworkPalett
 private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
     Column(Modifier.fillMaxWidth()) {
         Text(
-            text = person.name,
+            text = creditNameText(person.name),
             fontSize = CREDIT_NAME_SIZE.sp,
             lineHeight = CREDIT_NAME_LINE.sp,
             fontWeight = FontWeight.Medium,
@@ -836,6 +844,18 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
                 color = palette.onBackgroundVariant,
             )
         }
+    }
+}
+
+/** #158: no "℗ Nome" de Fontes, só o ℗ cresce (1,4× = 23,8sp); o nome fica em 17sp. */
+private fun creditNameText(name: String): AnnotatedString {
+    if (!name.startsWith(PHONOGRAPHIC_PREFIX)) return AnnotatedString(name)
+    val markEnd = PHONOGRAPHIC_PREFIX.length - 1
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontSize = (CREDIT_NAME_SIZE * PHONOGRAPHIC_SCALE).sp)) {
+            append(name.substring(0, markEnd))
+        }
+        append(name.substring(markEnd))
     }
 }
 
