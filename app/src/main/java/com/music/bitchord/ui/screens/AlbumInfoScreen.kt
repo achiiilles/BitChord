@@ -22,6 +22,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -85,6 +87,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
@@ -94,10 +97,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -458,11 +464,26 @@ fun AlbumInfoScreen(
     val downloaded = songs.isNotEmpty() && songs.all { it.videoId in downloadedIds }
     // A linha que está tocando é a mesma linha destacada na página.
     val isCurrentRow = playingRowMatcher(songs, currentSong)
+    // #167: onde o dedo tocou, em coordenadas da janela, para o cursor
+    // nascer no caractere tocado quando o título abre.
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var lastTapWindow by remember { mutableStateOf<Offset?>(null) }
+    var titleOpenTap by remember { mutableStateOf<Offset?>(null) }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(palette.background)
+            .onGloballyPositioned { rootCoords = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    rootCoords?.let { lastTapWindow = it.localToWindow(down.position) }
+                }
+            }
             // #155: tocar no que não é campo fecha o campo e o teclado. Os
             // campos consomem o toque deles, então isto pega só o resto.
             .pointerInput(Unit) { detectTapGestures(onTap = { closeFields() }) },
@@ -508,7 +529,10 @@ fun AlbumInfoScreen(
                         palette = palette,
                         playtime = playtime,
                         yearField = yearField,
-                        onTitle = { field = InfoField.TITLE },
+                        onTitle = {
+                            titleOpenTap = lastTapWindow
+                            field = InfoField.TITLE
+                        },
                         onArtist = { field = InfoField.ARTIST },
                         onCover = {
                             picker.launch(
@@ -527,6 +551,7 @@ fun AlbumInfoScreen(
                                     palette = palette,
                                     style = style,
                                     color = color,
+                                    openTap = titleOpenTap,
                                     focus = titleFocus,
                                     bring = titleBring,
                                     onDone = closeFields,
@@ -1359,12 +1384,49 @@ private fun InfoTitleField(
     palette: ArtworkPalette,
     style: TextStyle,
     color: Color,
+    openTap: Offset?,
     focus: FocusRequester,
     bring: BringIntoViewRequester,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // #167: o cursor nasce no fim e vai para o caractere tocado assim que o
+    // primeiro layout diz onde cada letra caiu (o título fechado e o campo são
+    // o mesmo lugar e a mesma medida, então o toque de lá vale aqui).
+    var value by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = draft.title,
+                selection = TextRange(draft.title.length),
+            ),
+        )
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(layout, coords) {
+        if (placed) return@LaunchedEffect
+        val lr = layout ?: return@LaunchedEffect
+        val c = coords ?: return@LaunchedEffect
+        placed = true
+        val tapped = openTap?.let { tap ->
+            val local = c.windowToLocal(tap)
+            if (local.x in 0f..c.size.width.toFloat() &&
+                local.y in 0f..lr.size.height.toFloat()
+            ) {
+                lr.getOffsetForPosition(local).coerceIn(0, value.text.length)
+            } else {
+                null
+            }
+        }
+        value = value.copy(selection = TextRange(tapped ?: value.text.length))
+    }
+    LaunchedEffect(draft.title) {
+        if (draft.title != value.text) {
+            value = TextFieldValue(draft.title, TextRange(draft.title.length))
+        }
+    }
     val line = remember { Animatable(0f) }
     LaunchedEffect(Unit, reduceMotion) {
         line.animateTo(1f, tween(if (reduceMotion) 0 else INFO_FIELD_LINE_MS))
@@ -1379,15 +1441,20 @@ private fun InfoTitleField(
     }
     InfoFieldTheme(palette) {
         BasicTextField(
-            value = draft.title,
-            onValueChange = { draft.title = it },
+            value = value,
+            onValueChange = { next ->
+                value = next
+                draft.title = next.text
+            },
             textStyle = style.copy(color = color),
             cursorBrush = SolidColor(palette.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
+            onTextLayout = { layout = it },
             modifier = modifier
                 .focusRequester(focus)
                 .bringIntoViewRequester(bring)
+                .onGloballyPositioned { coords = it }
                 .onFocusChanged { state ->
                     // A regra de hoje: em branco, o título volta ao original.
                     if (!state.isFocused && draft.title.isBlank()) {
@@ -1433,6 +1500,24 @@ private fun InfoDescriptionField(
         fontWeight = FontWeight.Normal,
         color = palette.onBackground.copy(alpha = 0.85f),
     )
+    // #167: abre com o cursor no fim; o bloco fechado tem outra altura, então o
+    // toque de onde ela abriu não serve de régua para o texto.
+    var value by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = draft.description,
+                selection = TextRange(draft.description.length),
+            ),
+        )
+    }
+    LaunchedEffect(draft.description) {
+        if (draft.description != value.text) {
+            value = TextFieldValue(
+                draft.description,
+                TextRange(draft.description.length),
+            )
+        }
+    }
     LaunchedEffect(Unit) {
         focus.requestFocus()
         delay(80)
@@ -1447,8 +1532,11 @@ private fun InfoDescriptionField(
             color = palette.divider,
         )
         BasicTextField(
-            value = draft.description,
-            onValueChange = { draft.description = it },
+            value = value,
+            onValueChange = { next ->
+                value = next
+                draft.description = next.text
+            },
             textStyle = style,
             cursorBrush = SolidColor(palette.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
