@@ -486,6 +486,21 @@ private const val GLOW_FALLBACK_RADIUS = 1.05f
  */
 private const val GLOW_ART_WEIGHT = 0.35f
 
+/**
+ * #175: a capa afundando atrás do título ao rolar, como no Apple Music.
+ *
+ * Tudo é função só do rolar, em "lados de capa" rolados (1,0 = rolou uma
+ * capa inteira): o primeiro pixel de rolagem já encolhe a capa, e nada de
+ * animação de tempo. A capa fica para trás da lista (anda 78% do que ela
+ * rola), o título e o artista sobem e passam por cima dela, e ela vai
+ * encolhendo 10% e ficando translúcida até sumir.
+ */
+private const val COVER_SINK_LAG = 0.22f          // a capa anda 78% do que a lista rola
+private const val COVER_SINK_SHRINK = 0.10f       // 1 -> 0,90
+private const val COVER_SINK_SHRINK_END = 1.20f   // lados de capa até o encolhimento terminar
+private const val COVER_SINK_FADE_START = 0.60f   // onde começa a ficar translúcida
+private const val COVER_SINK_FADE_END = 1.25f     // onde ela some de vez
+
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
 private fun albumArtworkTopBarContentPadding(): Dp =
@@ -2992,6 +3007,7 @@ internal fun AlbumArtworkBackground(
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     val portraitCanvas = canvas?.let { artwork ->
         artwork.portraitUrl?.let { portraitUrl ->
@@ -3038,7 +3054,15 @@ internal fun AlbumArtworkBackground(
     var sharpArrived by remember(cardCopy) { mutableStateOf(false) }
     var coverFailed by remember(cover) { mutableStateOf(false) }
 
-    Box(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier.clipToBounds()) {
+        // #175: a capa afundando atrás do título ao rolar. O lado da capa em px
+        // é a régua de tudo (as medidas são em "lados de capa" rolados), e o
+        // brilho acompanha a capa no mesmo atraso, encolhimento e fade. Com
+        // "Reduzir animação" ligado nada disso vale: a capa rola como hoje.
+        val coverSidePx = with(LocalDensity.current) {
+            (maxWidth * ALBUM_SLEEVE_FRACTION).toPx()
+        }
+        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion
         Box(
             Modifier
                 .fillMaxWidth()
@@ -3054,6 +3078,10 @@ internal fun AlbumArtworkBackground(
                 // #130: o brilho entra antes da capa na mesma Box (mesmo
                 // alinhamento, mesma largura e mesmo topo), então fica atrás
                 // dela e anda junto no rolar e na mola do puxão.
+                // #175: ele também fica para trás e some junto com a capa. O
+                // atraso é posição (offset); a escala e o fade são lidos dentro
+                // do Canvas, sem camada nova — o brilho desenha para fora da
+                // caixa e um layer com alfa cortaria o halo em quadrado.
                 if (page.type == BrowseType.ALBUM) {
                     AlbumCoverGlow(
                         glow = albumGlow,
@@ -3062,7 +3090,34 @@ internal fun AlbumArtworkBackground(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
                             .padding(top = coverTopPadding)
+                            .offset {
+                                IntOffset(
+                                    0,
+                                    if (sinkEnabled) {
+                                        albumCoverLagPx(
+                                            albumCoverSides(listState, coverSidePx),
+                                            coverSidePx,
+                                        ).roundToInt()
+                                    } else {
+                                        0
+                                    },
+                                )
+                            }
                             .aspectRatio(1f),
+                        sinkAlpha = {
+                            if (sinkEnabled) {
+                                1f - albumCoverFade(albumCoverSides(listState, coverSidePx))
+                            } else {
+                                1f
+                            }
+                        },
+                        sinkScale = {
+                            if (sinkEnabled) {
+                                albumCoverSinkScale(albumCoverSides(listState, coverSidePx))
+                            } else {
+                                1f
+                            }
+                        },
                     )
                 }
                 Box(
@@ -3083,6 +3138,15 @@ internal fun AlbumArtworkBackground(
                             },
                         )
                         .aspectRatio(1f)
+                        .then(
+                            if (sinkEnabled) {
+                                // #175: a capa lê o rolar aqui dentro: só a
+                                // camada muda por quadro, nada recompõe.
+                                Modifier.albumCoverSink(listState)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .clip(
                             if (page.type == BrowseType.ALBUM) {
                                 ALBUM_SLEEVE_SHAPE
@@ -3217,6 +3281,14 @@ internal fun AlbumCoverGlow(
     glow: ImageBitmap?,
     palette: ArtworkPalette,
     modifier: Modifier = Modifier,
+    /**
+     * #175: quanto o brilho ainda aparece (1 = cheio, 0 = sumiu) e quanto a
+     * capa encolheu (1 = cheia), para o brilho acompanhar a capa afundando.
+     * Lidos no desenho: rolar não recompõe. O padrão 1 nos dois mantém a
+     * página de informações e o editor idênticos ao de hoje.
+     */
+    sinkAlpha: () -> Float = { 1f },
+    sinkScale: () -> Float = { 1f },
 ) {
     val fade by animateFloatAsState(
         targetValue = if (glow != null) 1f else 0f,
@@ -3225,38 +3297,45 @@ internal fun AlbumCoverGlow(
     )
     val baseAlpha = if (palette.onBackground == Color.White) GLOW_ALPHA_DARK else GLOW_ALPHA_LIGHT
     Canvas(modifier = modifier) {
+        val visible = sinkAlpha().coerceIn(0f, 1f)
+        if (visible <= 0.001f) return@Canvas
+        val glowScale = sinkScale()
         // #169: a luz da cor fica acesa sempre, igualzinha ao carregamento. É ela
         // que segura a presença do brilho depois que a capa chega; antes ela saía de
         // cena no crossfade e sobrava só a luz da própria capa, que nesta capa é
         // mais escura que a página.
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = size.width * GLOW_FALLBACK_RADIUS
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA),
-                    Color.Transparent,
+        // #175: o brilho encolhe e apaga no mesmo passo da capa; fora do
+        // graphicsLayer para não cortar o halo que passa da caixa.
+        withTransform({ scale(glowScale, glowScale, pivot = center) }) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA * visible),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
                 ),
-                center = center,
                 radius = radius,
-            ),
-            radius = radius,
-            center = center,
-        )
-        // A capa entra somando luz (Plus): põe as cores dela dentro da luz sem
-        // escurecer nada do que já estava aceso, e por isso o halo nunca apaga.
-        if (glow != null && fade > 0.001f) {
-            val side = size.width * GLOW_SCALE
-            val inset = (side - size.width) / 2f
-            drawImage(
-                image = glow,
-                srcSize = IntSize(glow.width, glow.height),
-                dstOffset = IntOffset(-inset.roundToInt(), -inset.roundToInt()),
-                dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-                alpha = baseAlpha * GLOW_ART_WEIGHT * fade,
-                filterQuality = FilterQuality.Low,
-                blendMode = BlendMode.Plus,
+                center = center,
             )
+            // A capa entra somando luz (Plus): põe as cores dela dentro da luz sem
+            // escurecer nada do que já estava aceso, e por isso o halo nunca apaga.
+            if (glow != null && fade > 0.001f) {
+                val side = size.width * GLOW_SCALE
+                val inset = (side - size.width) / 2f
+                drawImage(
+                    image = glow,
+                    srcSize = IntSize(glow.width, glow.height),
+                    dstOffset = IntOffset(-inset.roundToInt(), -inset.roundToInt()),
+                    dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                    alpha = baseAlpha * GLOW_ART_WEIGHT * fade * visible,
+                    filterQuality = FilterQuality.Low,
+                    blendMode = BlendMode.Plus,
+                )
+            }
         }
     }
 }
@@ -3370,6 +3449,47 @@ private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
  */
 private fun LazyListState.headerTop(artHeightPx: Float): Float =
     if (firstVisibleItemIndex == 0) -firstVisibleItemScrollOffset.toFloat() else -artHeightPx * 2f
+
+/** #175: quantos lados de capa a lista já rolou; 0 no topo. */
+private fun albumCoverSides(listState: LazyListState, sidePx: Float): Float {
+    if (sidePx <= 0f) return 0f
+    return if (listState.firstVisibleItemIndex == 0) {
+        listState.firstVisibleItemScrollOffset / sidePx
+    } else {
+        COVER_SINK_FADE_END
+    }
+}
+
+/** #175: a escala da capa encolhendo com o rolar (1 em repouso, 0,90 no fim). */
+private fun albumCoverSinkScale(sides: Float): Float =
+    1f - COVER_SINK_SHRINK * smootherStep((sides / COVER_SINK_SHRINK_END).coerceIn(0f, 1f))
+
+/** #175: o quanto a capa já sumiu atrás do título, de 0 (cheia) a 1 (invisível). */
+private fun albumCoverFade(sides: Float): Float = smootherStep(
+    ((sides - COVER_SINK_FADE_START) / (COVER_SINK_FADE_END - COVER_SINK_FADE_START))
+        .coerceIn(0f, 1f),
+)
+
+/** #175: o quanto a capa fica para trás da lista, em px; o texto alcança e passa por cima. */
+private fun albumCoverLagPx(sides: Float, sidePx: Float): Float =
+    sides * sidePx * COVER_SINK_LAG
+
+/**
+ * #175: atraso, encolhimento e fade no mesmo graphicsLayer da capa. A capa
+ * continua sendo a camada de trás (a lista desenha por cima), e o rolar é lido
+ * aqui dentro — só a camada muda por quadro, nada recompõe a página. Em
+ * repouso (0 rolado) devolve o desenho de hoje: escala 1, alfa 1, sem atraso.
+ */
+private fun Modifier.albumCoverSink(listState: LazyListState): Modifier = graphicsLayer {
+    val side = size.width
+    if (side <= 0f) return@graphicsLayer
+    val sides = albumCoverSides(listState, side)
+    translationY = albumCoverLagPx(sides, side)
+    val scale = albumCoverSinkScale(sides)
+    scaleX = scale
+    scaleY = scale
+    alpha = 1f - albumCoverFade(sides)
+}
 
 /** Where the blurred copy starts to show and where it has fully taken over. */
 private val SOFT_FOOT_MASK = Brush.verticalGradient(
