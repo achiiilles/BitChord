@@ -7,12 +7,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -102,6 +109,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.metadata.AlbumEdit
@@ -478,16 +486,17 @@ fun AlbumInfoScreen(
                     cover = cover,
                 )
                 val playtime = songs.playtime()
-                val yearField: (@Composable () -> Unit)? = if (editingYear) {
-                    {
-                        InfoYearField(
-                            draft = draft,
-                            palette = palette,
-                            onDone = { editingYear = false },
-                        )
-                    }
-                } else {
-                    null
+                // #163 (item 13): o texto do ano e o campo cruzam no mesmo
+                // slot, em 180ms, sem o texto sumir e o campo nascer num quadro.
+                val yearField: (@Composable () -> Unit) = {
+                    InfoYearSlot(
+                        editing = editingYear,
+                        year = draft.shownYear,
+                        draft = draft,
+                        palette = palette,
+                        onYear = { editingYear = true },
+                        onDone = { editingYear = false },
+                    )
                 }
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
@@ -704,6 +713,15 @@ private fun InfoHeaderBlock(
         null
     }
     val albumGlow = rememberAlbumCoverGlow(glowUrl)
+    val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+    val infoGenre = remember(mbVersion, page.browseId, face.credit) {
+        val title = page.originals?.title ?: page.title
+        val artist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+            ?: page.subtitle
+            ?: face.credit
+        MusicBrainzCredits.albumGenre(title, artist)
+    }
 
     AlbumHeaderBlock(
         page = page,
@@ -720,6 +738,7 @@ private fun InfoHeaderBlock(
             onType = onType,
             onYear = onYear,
             yearField = yearField,
+            genre = infoGenre,
         ),
         isExplicit = face.explicit,
         textColor = palette.onBackground,
@@ -765,16 +784,23 @@ private fun InfoHeaderCrossfade(
     face: InfoHeaderFace,
     content: @Composable (InfoHeaderFace) -> Unit,
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     var shown by remember { mutableStateOf(face) }
     var outgoing by remember { mutableStateOf<InfoHeaderFace?>(null) }
     val alpha = remember { Animatable(1f) }
-    LaunchedEffect(face) {
+    LaunchedEffect(face, reduceMotion) {
         if (face != shown) {
-            alpha.snapTo(0f)
-            outgoing = shown
-            shown = face
-            alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
-            outgoing = null
+            if (reduceMotion) {
+                shown = face
+                outgoing = null
+                alpha.snapTo(1f)
+            } else {
+                alpha.snapTo(0f)
+                outgoing = shown
+                shown = face
+                alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
+                outgoing = null
+            }
         }
     }
     Box(Modifier.fillMaxWidth()) {
@@ -805,6 +831,7 @@ private fun infoMetaSegments(
     onType: (Rect) -> Unit,
     onYear: () -> Unit,
     yearField: (@Composable () -> Unit)?,
+    genre: String? = null,
 ): List<AlbumMetaSegment> {
     val segments = mutableListOf<AlbumMetaSegment>()
     // O que se edita (tipo, ano, E) vai na cor principal; o que não se edita
@@ -824,6 +851,7 @@ private fun infoMetaSegments(
             text = typeLabel,
             color = palette.onBackground,
             onTapAt = onType,
+            restingMarkColor = palette.onBackground,
         )
     }
     segments += AlbumMetaSegment(
@@ -831,6 +859,10 @@ private fun infoMetaSegments(
         content = typeContent,
         color = palette.onBackground,
     )
+    if (!genre.isNullOrBlank()) {
+        // #163 (item 22): o gênero entra apagado e sem toque, como na página.
+        segments += AlbumMetaSegment(text = genre, color = metaApagada)
+    }
     if (year.isNotEmpty()) {
         val yearContent: @Composable () -> Unit = if (yearField != null) {
             yearField
@@ -840,6 +872,7 @@ private fun infoMetaSegments(
                     text = year,
                     color = palette.onBackground,
                     onTap = onYear,
+                    restingMarkColor = palette.onBackground,
                 )
             }
         }
@@ -850,7 +883,9 @@ private fun infoMetaSegments(
         )
     }
     if (!playtime.isNullOrEmpty()) {
-        segments += AlbumMetaSegment(text = playtime, color = metaApagada)
+        // #163 (item 11): a duração vai na cor dos vizinhos; quem não se edita
+        // é lido pela falta da marquinha de campo, não pelo cinza mais fraco.
+        segments += AlbumMetaSegment(text = playtime, color = palette.onBackground)
     }
     return segments
 }
@@ -878,7 +913,12 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
             ).size.width.toDp()
         }
     }
-    LaunchedEffect(Unit) { yearFocus.requestFocus() }
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val line = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        yearFocus.requestFocus()
+        line.animateTo(1f, tween(if (reduceMotion) 0 else INFO_FIELD_LINE_MS))
+    }
     BasicTextField(
         value = draft.year,
         onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
@@ -892,8 +932,57 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         modifier = Modifier
             .width(slotWidth)
-            .focusRequester(yearFocus),
+            .focusRequester(yearFocus)
+            .drawBehind {
+                val stroke = INFO_FIELD_LINE.toPx()
+                val veil = line.value * INFO_FIELD_LINE_ALPHA
+                if (stroke > 0f && veil > 0.001f) {
+                    val y = size.height - stroke / 2f
+                    drawLine(
+                        color = palette.accent.copy(alpha = veil),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = stroke,
+                    )
+                }
+            },
     )
+}
+
+/** #163 (item 13): texto do ano e campo no mesmo slot, cruzando em 180ms. */
+@Composable
+private fun InfoYearSlot(
+    editing: Boolean,
+    year: String,
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    onYear: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    AnimatedContent(
+        targetState = editing,
+        transitionSpec = {
+            val enter = if (reduceMotion) 0 else 180
+            val exit = if (reduceMotion) 0 else 160
+            (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
+                fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
+                .using(SizeTransform(clip = false))
+        },
+        contentAlignment = Alignment.CenterStart,
+        label = "infoYearSlot",
+    ) { isEditing ->
+        if (isEditing) {
+            InfoYearField(draft = draft, palette = palette, onDone = onDone)
+        } else {
+            AnimatedMetaLabel(
+                text = year,
+                color = palette.onBackground,
+                onTap = onYear,
+                restingMarkColor = palette.onBackground,
+            )
+        }
+    }
 }
 
 /**
@@ -908,7 +997,10 @@ private fun AnimatedMetaLabel(
     color: Color,
     onTapAt: ((Rect) -> Unit)? = null,
     onTap: (() -> Unit)? = null,
+    /** #163 (item 11): a marquinha discreta de campo que se toca, em repouso. */
+    restingMarkColor: Color? = null,
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val style = albumMetaLineStyle().copy(
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
@@ -928,29 +1020,52 @@ private fun AnimatedMetaLabel(
     val alpha = remember { Animatable(1f) }
     val width = remember { Animatable(widthDpOf(text)) }
     val slotBounds = remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(text) {
+    LaunchedEffect(text, reduceMotion) {
         if (text != shown) {
-            outgoing = shown
-            shown = text
-            alpha.snapTo(0f)
-            val fade = launch {
-                alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
+            if (reduceMotion) {
+                shown = text
+                outgoing = null
+                alpha.snapTo(1f)
+                width.snapTo(widthDpOf(text))
+            } else {
+                outgoing = shown
+                shown = text
+                alpha.snapTo(0f)
+                val fade = launch {
+                    alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
+                }
+                val reflow = launch {
+                    width.animateTo(
+                        widthDpOf(text),
+                        spring(dampingRatio = 0.85f, stiffness = 380f),
+                    )
+                }
+                fade.join()
+                reflow.join()
+                outgoing = null
             }
-            val reflow = launch {
-                width.animateTo(
-                    widthDpOf(text),
-                    spring(dampingRatio = 0.85f, stiffness = 380f),
-                )
-            }
-            fade.join()
-            reflow.join()
-            outgoing = null
         }
     }
     Box(
         modifier = Modifier
             .width(width.value.dp)
             .clipToBounds()
+            .then(
+                if (restingMarkColor != null) {
+                    Modifier.drawBehind {
+                        val stroke = 1.dp.toPx()
+                        val y = size.height - stroke / 2f
+                        drawLine(
+                            color = restingMarkColor.copy(alpha = 0.22f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = stroke,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .onGloballyPositioned { slotBounds.value = it.boundsInWindow() }
             .then(
                 if (onTapAt != null || onTap != null) {
@@ -1249,9 +1364,10 @@ private fun InfoTitleField(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val line = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        line.animateTo(1f, tween(INFO_FIELD_LINE_MS))
+    LaunchedEffect(Unit, reduceMotion) {
+        line.animateTo(1f, tween(if (reduceMotion) 0 else INFO_FIELD_LINE_MS))
     }
     LaunchedEffect(Unit) {
         focus.requestFocus()
@@ -1312,8 +1428,10 @@ private fun InfoDescriptionField(
     bring: BringIntoViewRequester,
 ) {
     val style = MaterialTheme.typography.bodyLarge.copy(
-        fontWeight = FontWeight.Bold,
-        color = palette.onBackgroundVariant,
+        fontSize = 15.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.Normal,
+        color = palette.onBackground.copy(alpha = 0.85f),
     )
     LaunchedEffect(Unit) {
         focus.requestFocus()
@@ -1368,6 +1486,10 @@ private fun InfoDescriptionField(
  */
 @Composable
 fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
+    val cardScale = remember { Animatable(0.92f) }
+    LaunchedEffect(Unit) {
+        cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1382,6 +1504,10 @@ fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .graphicsLayer {
+                    scaleX = cardScale.value
+                    scaleY = cardScale.value
+                }
                 .clip(RoundedCornerShape(ALERT_CORNER))
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable(
@@ -1429,6 +1555,11 @@ fun DiscardEditsAlert(onDiscard: () -> Unit, onKeep: () -> Unit) {
 internal fun Modifier.infoField(onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) 0.60f else 1f,
+        animationSpec = tween(120),
+        label = "infoFieldPress",
+    )
     return this
         .clip(RoundedCornerShape(6.dp))
         .clickable(
@@ -1436,5 +1567,21 @@ internal fun Modifier.infoField(onClick: () -> Unit): Modifier {
             indication = null,
             onClick = onClick,
         )
-        .alpha(if (pressed) 0.60f else 1f)
+        .alpha(pressAlpha)
+}
+
+/**
+ * #163 (item 11): a marquinha discreta, em repouso, de que aquele texto é um
+ * campo que se toca — o mesmo fio de 1dp do campo aberto, bem mais leve.
+ * Só a página de informações passa por aqui; a página do álbum não muda.
+ */
+internal fun Modifier.infoFieldMark(color: Color): Modifier = drawBehind {
+    val stroke = 1.dp.toPx()
+    val y = size.height - stroke / 2f
+    drawLine(
+        color = color.copy(alpha = 0.22f),
+        start = Offset(0f, y),
+        end = Offset(size.width, y),
+        strokeWidth = stroke,
+    )
 }

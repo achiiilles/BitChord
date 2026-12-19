@@ -48,8 +48,6 @@ import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkTopBarCircle
 import com.music.bitchord.ui.components.ArtworkTopBarSurface
-import com.music.bitchord.ui.components.PageBarPaint
-import com.music.bitchord.ui.components.rememberPageBarPaint
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
@@ -163,8 +161,6 @@ fun AlbumTrackSelectionTopBar(
     solidCircleColor: Color? = null,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // #161: o fio da pílula só no Solid; o BlurTint segue sem fio, como hoje.
-    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
     Column(modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -217,8 +213,10 @@ fun AlbumTrackSelectionTopBar(
                     modifier = Modifier.matchParentSize(),
                     shape = CircleShape,
                     solidColor = solidCircleColor,
-                    edgeColor = if (solidPaint) circleEdgeColor else Color.Unspecified,
-                    edgeWidth = if (solidPaint) circleEdgeWidth else 0.dp,
+                    // #163 (item 9): a pílula é a mesma superfície dos dois
+                    // círculos e recebe o mesmo fio nos modos que o desenham.
+                    edgeColor = circleEdgeColor,
+                    edgeWidth = circleEdgeWidth,
                 )
                 Text(
                     text = pluralStringResource(R.plurals.album_selection_count, count, count),

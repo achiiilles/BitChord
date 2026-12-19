@@ -30,6 +30,7 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.player.PlayerPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -184,7 +185,8 @@ private fun rememberArtworkSeed(
         val result = SingletonImageLoader.get(context).execute(request)
         val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
         val found = withContext(Dispatchers.Default) { seedOf(bitmap, albumPage) } ?: return@LaunchedEffect
-        seedCache[SeedCacheKey(url, albumPage)] = found
+        synchronized(seedCache) { seedCache[SeedCacheKey(url, albumPage)] = found }
+        savePaletteDisk()
         seed = found
     }
     return seed
@@ -195,6 +197,75 @@ private data class SeedCacheKey(val imageUrl: String, val albumPage: Boolean)
 
 private val seedCache = object : LinkedHashMap<SeedCacheKey, Seed>(0, 0.75f, true) {
     override fun removeEldestEntry(eldest: Map.Entry<SeedCacheKey, Seed>) = size > SEED_CACHE_ENTRIES
+}
+
+/**
+ * #163 (item 4): a paleta/semente de cada capa também em disco — uma linha
+ * por capa: página(0/1), url, e as quatro cores/medidas. A página abre já na
+ * cor do álbum em vez de chegar nela 260ms depois.
+ */
+private const val PALETTE_DISK_FILE = "artwork-palettes.tsv"
+@Volatile private var paletteDiskFile: File? = null
+@Volatile private var paletteDiskInstalled = false
+
+/** Chamar uma vez, antes da composição, com o cacheDir. */
+fun installArtworkPaletteCache(directoryOf: () -> File) {
+    if (paletteDiskInstalled) return
+    paletteDiskInstalled = true
+    val directory = runCatching { directoryOf() }.getOrNull() ?: return
+    val file = File(directory, PALETTE_DISK_FILE)
+    paletteDiskFile = file
+    if (!file.exists()) return
+    runCatching {
+        file.forEachLine { line ->
+            val parts = line.split('\t')
+            if (parts.size != 6) return@forEachLine
+            val albumPage = parts[0] == "1"
+            val url = parts[1].takeIf { it.isNotEmpty() } ?: return@forEachLine
+            val dominant = parts[2].toIntOrNull() ?: return@forEachLine
+            val vibrant = parts[3].toIntOrNull() ?: return@forEachLine
+            val edge = parts[4].toIntOrNull() ?: return@forEachLine
+            val top = parts[5].toFloatOrNull() ?: return@forEachLine
+            synchronized(seedCache) {
+                seedCache[SeedCacheKey(url, albumPage)] = Seed(
+                    dominant = Color(dominant),
+                    vibrant = Color(vibrant),
+                    edge = Color(edge),
+                    topBandLuminance = top,
+                )
+            }
+        }
+    }
+}
+
+private fun savePaletteDisk() {
+    val file = paletteDiskFile ?: return
+    val snapshot = synchronized(seedCache) { seedCache.toList() }
+    runCatching {
+        val text = buildString {
+            snapshot.forEach { (key, seed) ->
+                append(if (key.albumPage) "1" else "0")
+                append('\t')
+                append(key.imageUrl)
+                append('\t')
+                append(seed.dominant.toArgb())
+                append('\t')
+                append(seed.vibrant.toArgb())
+                append('\t')
+                append(seed.edge.toArgb())
+                append('\t')
+                append(seed.topBandLuminance)
+                append('\n')
+            }
+        }
+        file.parentFile?.mkdirs()
+        val temporary = File(file.parentFile, file.name + ".tmp")
+        temporary.writeText(text)
+        if (!temporary.renameTo(file)) {
+            file.writeText(text)
+            temporary.delete()
+        }
+    }
 }
 
 /** Deep enough to cover a session's browsing without holding a screenful of colours. */

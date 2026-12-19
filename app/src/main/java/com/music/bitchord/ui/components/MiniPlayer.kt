@@ -5,6 +5,14 @@ import com.music.bitchord.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -370,6 +378,11 @@ fun MiniPlayer(
     animationsActive: Boolean = true,
     /** A cor da página de álbum, quando ela está aberta — ver [PageBarColors]. */
     pageBar: PageBarColors? = null,
+    /**
+     * #163 (item 19): as trocas do mini player animadas só na família do
+     * álbum. Padrão falso mantém as outras abas exatamente como estão.
+     */
+    albumMotion: Boolean = false,
     modifier: Modifier = Modifier,
     autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
 ) {
@@ -453,7 +466,15 @@ fun MiniPlayer(
                     .thumbnailBorder(RoundedCornerShape(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
-                MiniPlayerArtwork(song, autoMixArtwork)
+                if (albumMotion) {
+                    Crossfade(
+                        targetState = song,
+                        animationSpec = tween(200),
+                        label = "miniArtCrossfade",
+                    ) { shown -> MiniPlayerArtwork(shown, autoMixArtwork) }
+                } else {
+                    MiniPlayerArtwork(song, autoMixArtwork)
+                }
                 // A music video keeps playing in the cover's place, cropped to
                 // it, as the web player's mini player does — the full player,
                 // when it is up, takes the picture over.
@@ -468,23 +489,35 @@ fun MiniPlayer(
                 }
             }
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                // The badge in the artist line's colour and a long line faded
-                // out at its end, as on the glass bar's mini player.
-                ExplicitSongTitle(
-                    song = song,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = pageColors?.title ?: MaterialTheme.colorScheme.onBackground,
-                    badgeColor = pageColors?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                    fadeOverflow = true,
-                )
-                FadingLine(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = pageColors?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val miniText: @Composable (Song) -> Unit = { shown ->
+                Column {
+                    // The badge in the artist line's colour and a long line faded
+                    // out at its end, as on the glass bar's mini player.
+                    ExplicitSongTitle(
+                        song = shown,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = pageColors?.title ?: MaterialTheme.colorScheme.onBackground,
+                        badgeColor = pageColors?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        fadeOverflow = true,
+                    )
+                    FadingLine(
+                        text = shown.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = pageColors?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            if (isLoading) {
+            if (albumMotion) {
+                Crossfade(
+                    targetState = song,
+                    animationSpec = tween(180),
+                    label = "miniTextCrossfade",
+                    modifier = Modifier.weight(1f),
+                ) { shown -> miniText(shown) }
+            } else {
+                Box(Modifier.weight(1f)) { miniText(song) }
+            }
+            val miniPlay: @Composable () -> Unit = {
                 Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         color = pageColors?.title ?: MaterialTheme.colorScheme.onBackground,
@@ -492,7 +525,8 @@ fun MiniPlayer(
                         modifier = Modifier.size(SPINNER_SIZE),
                     )
                 }
-            } else {
+            }
+            val miniPlayButton: @Composable () -> Unit = {
                 IconButton(
                     onClick = {
                         haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
@@ -512,6 +546,22 @@ fun MiniPlayer(
                         modifier = Modifier.size(GLYPH_SIZE),
                     )
                 }
+            }
+            if (albumMotion) {
+                AnimatedContent(
+                    targetState = isLoading,
+                    transitionSpec = {
+                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150))) togetherWith
+                            (fadeOut(tween(150)) + scaleOut(targetScale = 0.8f, animationSpec = tween(150)))
+                    },
+                    label = "miniPlaySpinner",
+                ) { loading ->
+                    if (loading) miniPlay() else miniPlayButton()
+                }
+            } else if (isLoading) {
+                miniPlay()
+            } else {
+                miniPlayButton()
             }
             Spacer(Modifier.width(TRANSPORT_GAP))
             // Faded and inert rather than removed while the host holds the

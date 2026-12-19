@@ -25,6 +25,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -181,6 +182,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.scrobbling.LastFM
+import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.ui.AddonBlockedAlert
@@ -428,6 +430,7 @@ import com.music.bitchord.ui.replay.ReplayStories
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.replay.rememberReplayState
 import com.music.bitchord.ui.theme.BitChordTheme
+import com.music.bitchord.ui.theme.installArtworkPaletteCache
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
@@ -490,6 +493,10 @@ class MainActivity : AppCompatActivity() {
         // #157: o cache do MusicBrainz sobrevive ao app, então gênero e
         // créditos já consultados abrem na hora.
         MusicBrainzCredits.installCacheDir { cacheDir }
+        // #163 (itens 2 e 4): o cache em disco da descrição e da paleta da
+        // capa, para o texto e a cor já estarem na primeira composição.
+        AlbumDescriptionRepository.installCacheDir { cacheDir }
+        installArtworkPaletteCache { cacheDir }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -4864,6 +4871,21 @@ private fun BitChordApp(
                             (albumCircleFadeEnd - albumCircleFadeStart)).coerceIn(0f, 1f)
                     }
                 }
+                // #163 (item 18): o véu atrás da faixa da barra cresce com a
+                // rolagem, valendo para a barra normal e a da seleção.
+                val albumBarScrim by remember(
+                    detailListState,
+                    albumChrome,
+                    albumCircleFadeEnd,
+                ) {
+                    derivedStateOf {
+                        if (!albumChrome) return@derivedStateOf 0f
+                        val list = detailListState ?: return@derivedStateOf 0f
+                        if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
+                        (list.firstVisibleItemScrollOffset / albumCircleFadeEnd)
+                            .coerceIn(0f, 1f)
+                    }
+                }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -4966,6 +4988,22 @@ private fun BitChordApp(
                                 ),
                             ),
                     )
+                    // #163 (item 18): a faixa da barra (status + 56dp) ganha o
+                    // mesmo efeito de borda de rolagem, crescendo com o scroll.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(topBarHeight() + 4.dp)
+                            .graphicsLayer { alpha = albumBarScrim }
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to chromePageColor.copy(alpha = 0.94f),
+                                    0.70f to chromePageColor.copy(alpha = 0.72f),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
+                    )
                 }
 
 
@@ -5039,7 +5077,10 @@ private fun BitChordApp(
                     ArtworkTopBar(
                         onBack = goBack,
                         action = artworkAction,
-                        albumOpticalBalance = artworkAction == ArtworkTopBarAction.More,
+                        // #163 (item 8): as três rotas de arte do álbum (página,
+                        // Informações e editor) usam a mesma leitura óptica do
+                        // chevron e do ✓/lápis, para o voltar não andar 1,5dp.
+                        albumOpticalBalance = artworkTopBarRoute,
                         onAction = {
                             when (artworkAction) {
                                 ArtworkTopBarAction.More -> {
@@ -5648,33 +5689,53 @@ private fun BitChordApp(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     QueueActionNoticeHost(queueNotice)
-                    player.song?.let { song ->
-                            MiniPlayer(
-                                song = song,
-                                isPlaying = player.isPlaying,
-                                isLoading = playPauseBusy,
-                                animationsActive = !showNowPlaying,
-                                hazeState = hazeState,
-                                onPlayPause = {
-                                    togglePlayPause()
-                                },
-                                onNext = { controller?.seekToNextMediaItem() },
-                                onPrevious = { controller?.seekToPrevious() },
-                                onExpand = if (reducePlayerMotion) {
-                                    { showNowPlaying = true }
-                                } else {
-                                    playerSheetMotion::open
-                                },
-                                controlsLocked = controlsLocked,
-                                onBlockedControl = showHostOnlyNotice,
-                                dock = activeDock,
-                                pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                                modifier = Modifier.fillMaxWidth(),
-                                autoMixArtwork = miniArtwork,
-                                pageBar = pageBarColors,
-                            )
-                            Spacer(Modifier.height(8.dp))
+                    // #163 (item 19): as trocas do mini player e a entrada/saída
+                    // animadas só na família do álbum; nas outras abas o
+                    // MiniPlayer continua com o albumMotion falso, idêntico.
+                    val albumMiniMotion = albumChrome || albumInfoChrome || trackEditOpen
+                    var lastMiniSong by remember { mutableStateOf<Song?>(null) }
+                    if (player.song != null) lastMiniSong = player.song
+                    val miniPlayerFor: @Composable (Song, Boolean) -> Unit = { song, motion ->
+                        MiniPlayer(
+                            song = song,
+                            isPlaying = player.isPlaying,
+                            isLoading = playPauseBusy,
+                            animationsActive = !showNowPlaying,
+                            hazeState = hazeState,
+                            onPlayPause = {
+                                togglePlayPause()
+                            },
+                            onNext = { controller?.seekToNextMediaItem() },
+                            onPrevious = { controller?.seekToPrevious() },
+                            onExpand = if (reducePlayerMotion) {
+                                { showNowPlaying = true }
+                            } else {
+                                playerSheetMotion::open
+                            },
+                            controlsLocked = controlsLocked,
+                            onBlockedControl = showHostOnlyNotice,
+                            dock = activeDock,
+                            pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                            modifier = Modifier.fillMaxWidth(),
+                            autoMixArtwork = miniArtwork,
+                            pageBar = pageBarColors,
+                            albumMotion = motion,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (albumMiniMotion) {
+                        AnimatedVisibility(
+                            visible = player.song != null,
+                            enter = slideInVertically(tween(220)) { height -> height / 6 } +
+                                fadeIn(tween(220)),
+                            exit = slideOutVertically(tween(180)) { height -> height / 6 } +
+                                fadeOut(tween(180)),
+                        ) {
+                            lastMiniSong?.let { song -> miniPlayerFor(song, true) }
                         }
+                    } else {
+                        player.song?.let { song -> miniPlayerFor(song, false) }
+                    }
                     FloatingBottomBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
@@ -7472,7 +7533,12 @@ private fun BitChordApp(
         }
 
         // ---- Descartar a edição da página de informações ----
-        if (albumInfoDiscardAsk) {
+        // #163 (item 15): véu em fade 180ms, saída 160ms; o cartão entra em mola.
+        AnimatedVisibility(
+            visible = albumInfoDiscardAsk,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+        ) {
             DiscardEditsAlert(
                 onDiscard = {
                     val draft = albumInfoDraft
@@ -7485,7 +7551,11 @@ private fun BitChordApp(
         }
 
         // ---- Descartar a edição da faixa ----
-        if (trackEditDiscardAsk) {
+        AnimatedVisibility(
+            visible = trackEditDiscardAsk,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+        ) {
             val draft = trackEditDraft
             TrackDiscardAlert(
                 onDiscard = {

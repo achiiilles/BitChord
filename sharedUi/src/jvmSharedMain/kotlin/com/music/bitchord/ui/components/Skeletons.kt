@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -303,7 +304,7 @@ private fun DetailActionsSkeleton(isArtist: Boolean) {
  * An album, playlist or artist page below its header — the header itself is
  * drawn from what the row that was tapped already knew, so it never waits.
  */
-fun LazyListScope.detailSkeleton(isArtist: Boolean) {
+fun LazyListScope.detailSkeleton(isArtist: Boolean, album: Boolean = false) {
     if (isArtist) {
         item(key = "skeleton:detail:actions") {
             Column(Modifier.graphicsLayer { alpha = 0.4f }) {
@@ -339,6 +340,25 @@ fun LazyListScope.detailSkeleton(isArtist: Boolean) {
         }
         return
     }
+    if (album) {
+        // #163 (item 6): o esqueleto do álbum com a mesma geometria da página:
+        // ações de 44/44/56 no recuo de 22dp e as linhas numeradas de 44dp,
+        // com o número reservado na coluna dele.
+        item(key = "skeleton:detail:actions") {
+            Box(Modifier.graphicsLayer { alpha = 0.4f }) { AlbumDetailActionsSkeleton() }
+        }
+        items(8, key = { "skeleton:detail:album-song:$it" }) { index ->
+            Box(Modifier.graphicsLayer { alpha = 0.4f }) {
+                AlbumTrackRowSkeleton(index)
+            }
+        }
+        item(key = "skeleton:detail:album-end") {
+            Column(Modifier.graphicsLayer { alpha = 0.4f }) {
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+        return
+    }
     item(key = "skeleton:detail:actions") {
         Column(Modifier.graphicsLayer { alpha = 0.4f }) {
             DetailActionsSkeleton(isArtist = false)
@@ -346,6 +366,50 @@ fun LazyListScope.detailSkeleton(isArtist: Boolean) {
         }
     }
     songListSkeleton(count = 8, keyPrefix = "skeleton:detail:song", alpha = 0.4f, withArtwork = false)
+}
+
+/** A fileira de ações do álbum no desenho real: 44dp à esquerda, play de 56dp à direita. */
+@Composable
+private fun AlbumDetailActionsSkeleton() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER + 6.dp)
+            .height(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ShimmerBox(Modifier.size(44.dp), CircleShape)
+        Spacer(Modifier.width(6.dp))
+        ShimmerBox(Modifier.size(44.dp), CircleShape)
+        Spacer(Modifier.weight(1f))
+        ShimmerBox(Modifier.size(56.dp), CircleShape)
+    }
+}
+
+/** Uma linha numerada da tracklist do álbum: 44dp, número em coluna fixa de 20dp. */
+@Composable
+private fun AlbumTrackRowSkeleton(index: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER, vertical = 3.dp)
+            .heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+            ShimmerBox(Modifier.width(10.dp).height(12.dp), LineShape)
+        }
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        ShimmerBox(Modifier.width(32.dp).height(11.dp), LineShape)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
+            ShimmerBox(Modifier.size(4.dp), CircleShape)
+        }
+    }
 }
 
 /** The tighter row used inside the artist page's top-songs pager. */

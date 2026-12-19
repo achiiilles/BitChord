@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -33,6 +34,72 @@ object AlbumDescriptionRepository {
         ): Boolean = size > 64
     }
 
+    /** #163 (item 2): em disco, para a descrição já aberta não nascer empurrando. */
+    private const val DISK_FILE = "album-descriptions.json"
+    private const val DISK_VERSION = 1
+    private const val DISK_LIMIT = 80
+    @Volatile private var diskFile: File? = null
+
+    /**
+     * Chamar uma vez com o cacheDir. A leitura é síncrona (é um arquivo pequeno)
+     * para que a primeira composição da página já enxergue o que foi salvo.
+     */
+    fun installCacheDir(directoryOf: () -> File) {
+        if (diskFile != null) return
+        val directory = runCatching { directoryOf() }.getOrNull() ?: return
+        val file = File(directory, DISK_FILE)
+        diskFile = file
+        if (!file.exists()) return
+        runCatching {
+            val root = JSONObject(file.readText())
+            if (root.optInt("version") != DISK_VERSION) return@runCatching
+            val albums = root.optJSONObject("albums") ?: return@runCatching
+            val keys = albums.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val entry = albums.optJSONObject(key) ?: continue
+                val text = entry.optString("text")
+                if (text.isBlank()) continue
+                synchronized(cache) {
+                    cache[key] = AlbumDescription(
+                        text = text,
+                        source = entry.optString("source").ifBlank { "Wikipedia" },
+                        url = entry.optString("url"),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saveDisk() {
+        val file = diskFile ?: return
+        val snapshot = synchronized(cache) { cache.toMap() }
+        runCatching {
+            val albums = JSONObject()
+            snapshot.entries.takeLast(DISK_LIMIT).forEach { (key, value) ->
+                albums.put(
+                    key,
+                    JSONObject().apply {
+                        put("text", value.text)
+                        put("source", value.source)
+                        put("url", value.url)
+                    },
+                )
+            }
+            val root = JSONObject().apply {
+                put("version", DISK_VERSION)
+                put("albums", albums)
+            }
+            file.parentFile?.mkdirs()
+            val temporary = File(file.parentFile, file.name + ".tmp")
+            temporary.writeText(root.toString())
+            if (!temporary.renameTo(file)) {
+                file.writeText(root.toString())
+                temporary.delete()
+            }
+        }
+    }
+
     fun cached(key: String): AlbumDescription? = synchronized(cache) { cache[key] }
 
     suspend fun resolve(
@@ -42,7 +109,7 @@ object AlbumDescriptionRepository {
         tracks: List<String>,
         language: String,
     ): AlbumDescriptionLookup = withContext(Dispatchers.IO) {
-        if (album.isBlank() || artist.isBlank() || tracks.isEmpty()) {
+        if (album.isBlank() || artist.isBlank()) {
             return@withContext AlbumDescriptionLookup.Unavailable
         }
 
@@ -52,6 +119,7 @@ object AlbumDescriptionRepository {
             val wikiText = wikipedia(album, artist, lang)
             if (wikiText != null) {
                 synchronized(cache) { cache[key] = wikiText }
+                saveDisk()
                 AlbumDescriptionLookup.Found(wikiText)
             } else {
                 AlbumDescriptionLookup.Missing

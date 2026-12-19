@@ -525,17 +525,15 @@ fun TrackInfoSheet(
     var info by remember(song.videoId) {
         mutableStateOf<SongInfo?>(SongInfoRepository.cached(song.videoId))
     }
-    var loaded by remember(song.videoId) {
-        mutableStateOf(info != null || !mbCredits.isNullOrEmpty())
-    }
     // #122: com os créditos do MusicBrainz já no cache, a folha abre completa
     // sem esperar o YouTube. Sem eles, busca a ficha do YouTube como antes e,
     // se o MusicBrainz chegar depois, troca sem fechar a folha.
+    // #163 (item 3): o corpo nunca espera o carregamento — a seção Artista já
+    // está na mão pelo song.artists e aparece no primeiro quadro.
     LaunchedEffect(song.videoId) {
         if (info == null && mbCredits.isNullOrEmpty()) {
             info = SongInfoRepository.cachedOrLoad(song)
         }
-        loaded = true
     }
     // Se a faixa não veio da fila do álbum nem do player, entra agora, na
     // frente da fila.
@@ -737,7 +735,7 @@ fun TrackInfoSheet(
 
                 // O conteúdo rola por baixo do cabeçalho fixo.
                 AnimatedVisibility(
-                    visible = loaded || fromMusicBrainz,
+                    visible = true,
                     enter = if (reduceMotion) {
                         EnterTransition.None
                     } else {
@@ -774,6 +772,22 @@ fun TrackInfoSheet(
                                     reduceMotion = reduceMotion,
                                     palette = palette,
                                 )
+                                // #163 (item 25): sem créditos do MusicBrainz e
+                                // sem nada do YouTube, a folha diz de onde vem o
+                                // que está mostrado e que não há mais dados.
+                                if (
+                                    !fromMusicBrainz &&
+                                    credits.isEmpty() &&
+                                    extras?.composer.isNullOrBlank()
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.track_info_no_credits),
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        color = palette.onBackgroundVariant,
+                                        modifier = Modifier.padding(top = 12.dp),
+                                    )
+                                }
                                 Spacer(Modifier.height(BOTTOM_SPACE))
                             }
                         }
@@ -838,13 +852,71 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
         if (person.roles.isNotEmpty()) {
             Spacer(Modifier.height(CREDIT_NAME_TO_ROLE))
             Text(
-                text = person.roles.joinToString(ROLE_SEPARATOR),
+                text = person.roles.joinToString(ROLE_SEPARATOR) { localizedRoleLabel(it) },
                 fontSize = CREDIT_ROLE_SIZE.sp,
                 lineHeight = CREDIT_ROLE_LINE.sp,
                 color = palette.onBackgroundVariant,
             )
         }
     }
+}
+
+/**
+ * #163 (item 23): os rótulos das seções e dos papéis saem das strings do app.
+ * As chaves internas (LABEL_*, CREDIT_ROLE_ORDER) continuam em português, sem
+ * mudar a ordenação; só o que é desenhado passa pelo recurso.
+ */
+@Composable
+private fun localizedSectionTitle(title: String): String = when (title) {
+    LABEL_SECTION_ARTIST -> stringResource(R.string.track_info_group_artist)
+    LABEL_SECTION_WRITTEN -> stringResource(R.string.track_info_group_written)
+    LABEL_SECTION_PRODUCTION -> stringResource(R.string.track_info_group_produced)
+    LABEL_SECTION_PERFORMERS -> stringResource(R.string.track_info_group_performers)
+    LABEL_SECTION_OTHER -> stringResource(R.string.track_info_group_other)
+    LABEL_SECTION_SOURCES -> stringResource(R.string.track_info_group_sources)
+    else -> title
+}
+
+@Composable
+private fun localizedRoleLabel(label: String): String = when (label) {
+    "Arranjo de cordas" -> stringResource(R.string.track_info_role_string_arrangement)
+    "Arranjo vocal" -> stringResource(R.string.track_info_role_vocal_arrangement)
+    "Arranjos" -> stringResource(R.string.track_info_role_arrangements)
+    "Artista" -> stringResource(R.string.track_info_role_artist)
+    "Artista principal", "Artista principal " -> stringResource(R.string.track_info_main_artist)
+    "Assistente de engenharia" -> stringResource(R.string.track_info_role_assistant_engineer)
+    "Autores" -> stringResource(R.string.track_info_role_writers)
+    "Baixo" -> stringResource(R.string.track_info_role_bass)
+    "Bateria" -> stringResource(R.string.track_info_role_drums)
+    "Composição" -> stringResource(R.string.track_info_role_composition)
+    "Cordas" -> stringResource(R.string.track_info_role_strings)
+    "Edição" -> stringResource(R.string.track_info_role_editing)
+    "Engenharia" -> stringResource(R.string.track_info_role_engineering)
+    "Engenharia de gravação" -> stringResource(R.string.track_info_role_recording_engineering)
+    "Engenharia de masterização" -> stringResource(R.string.track_info_role_mastering_engineering)
+    "Engenharia de mixagem" -> stringResource(R.string.track_info_role_mixing_engineering)
+    "Guitarras" -> stringResource(R.string.track_info_role_guitars)
+    "Interpretação" -> stringResource(R.string.track_info_role_performance)
+    "Letrista" -> stringResource(R.string.track_info_role_lyricist)
+    "Participação especial" -> stringResource(R.string.track_info_role_featured)
+    "Percussão" -> stringResource(R.string.track_info_role_percussion)
+    "Piano" -> stringResource(R.string.track_info_role_piano)
+    "Produção" -> stringResource(R.string.track_info_role_production)
+    "Produção conjunta" -> stringResource(R.string.track_info_role_co_production)
+    "Produção executiva" -> stringResource(R.string.track_info_role_executive_production)
+    "Produção vocal" -> stringResource(R.string.track_info_role_vocal_production)
+    "Programação" -> stringResource(R.string.track_info_role_programming)
+    "Programação de bateria eletrônica" -> stringResource(R.string.track_info_role_drum_programming)
+    "Remix" -> stringResource(R.string.track_info_role_remix)
+    "Sintetizador" -> stringResource(R.string.track_info_role_synthesizer)
+    "Teclados" -> stringResource(R.string.track_info_role_keyboards)
+    "Viola" -> stringResource(R.string.track_info_role_viola)
+    "Violão" -> stringResource(R.string.track_info_role_acoustic_guitar)
+    "Violino" -> stringResource(R.string.track_info_role_violin)
+    "Vocais" -> stringResource(R.string.track_info_role_vocals)
+    "Vocal de fundo" -> stringResource(R.string.track_info_role_backing_vocals)
+    "Voz" -> stringResource(R.string.track_info_role_voice)
+    else -> label
 }
 
 /** #158: no "℗ Nome" de Fontes, só o ℗ cresce (1,4× = 23,8sp); o nome fica em 17sp. */
@@ -933,7 +1005,7 @@ private fun CreditSectionBlock(
                 if (index > 0) BETWEEN_SECTIONS else FIRST_SECTION_TOP,
             ),
         )
-        GroupTitle(section.title, palette)
+        GroupTitle(localizedSectionTitle(section.title), palette)
         Spacer(Modifier.height(HEADER_TO_GROUP))
         CreditSectionList(section.people, palette)
     }

@@ -10,6 +10,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -507,8 +509,16 @@ fun ArtworkTopBar(
                             } else {
                                 ARTWORK_MORE_OFFSET
                             }
-                            ArtworkTopBarAction.Edit -> ARTWORK_PENCIL_OFFSET
-                            ArtworkTopBarAction.Save -> ARTWORK_CHECK_OFFSET
+                            ArtworkTopBarAction.Edit -> if (albumOpticalBalance) {
+                                ARTWORK_MORE_OFFSET_ALBUM
+                            } else {
+                                ARTWORK_PENCIL_OFFSET
+                            }
+                            ArtworkTopBarAction.Save -> if (albumOpticalBalance) {
+                                ARTWORK_MORE_OFFSET_ALBUM
+                            } else {
+                                ARTWORK_CHECK_OFFSET
+                            }
                         }
                         val edgeOffsetY = if (
                             albumOpticalBalance && action == ArtworkTopBarAction.More
@@ -582,19 +592,34 @@ private fun ArtworkTopBarButton(
             edgeColor = circleEdgeColor,
             edgeWidth = circleEdgeWidth,
         )
-        if (saving) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                color = tint,
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(24.dp),
-            )
+        val animatedTint by animateColorAsState(
+            targetValue = tint,
+            animationSpec = tween(200),
+            label = "topBarActionTint",
+        )
+        AnimatedContent(
+            targetState = saving,
+            transitionSpec = {
+                (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150))) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.8f, animationSpec = tween(150)))
+            },
+            contentAlignment = Alignment.Center,
+            label = "topBarActionSwap",
+        ) { isSaving ->
+            if (isSaving) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = animatedTint,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = animatedTint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }

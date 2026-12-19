@@ -18,6 +18,8 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -846,6 +848,25 @@ fun DetailScreen(
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    // #163 (item 22): a linha de selo do pé ("℗ 2024 Selo"), lida do mesmo
+    // pedido do álbum que já traz o selo para Fontes. Só quando existe.
+    val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+    val labelAlbumTitle = if (page.type == BrowseType.ALBUM) {
+        page.originals?.title ?: page.title
+    } else {
+        ""
+    }
+    val labelAlbumArtist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+        ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+        ?: page.subtitle
+        ?: credit
+    val albumCopyright = remember(mbVersion, labelAlbumTitle, labelAlbumArtist) {
+        if (labelAlbumTitle.isBlank()) {
+            null
+        } else {
+            MusicBrainzCredits.albumCopyright(labelAlbumTitle, labelAlbumArtist)
+        }
+    }
     var canvas by remember(page.browseId) {
         mutableStateOf<CanvasArtwork?>(
             if (canvasEnabled && page.type == BrowseType.ALBUM) {
@@ -1136,8 +1157,17 @@ fun DetailScreen(
             if (!isArtist && page.type != BrowseType.ALBUM) aboutItem()
 
             when (val state = page.songs) {
-                is UiState.Loading -> detailSkeleton(isArtist)
-                is UiState.Error -> item { MessageState(state.message) }
+                is UiState.Loading -> detailSkeleton(
+                    isArtist = isArtist,
+                    album = page.type == BrowseType.ALBUM,
+                )
+                is UiState.Error -> item {
+                    MessageState(
+                        message = state.message,
+                        actionLabel = stringResource(R.string.retry),
+                        onAction = onRefresh,
+                    )
+                }
                 is UiState.Success -> if (folder != null && folderState != null) {
                     localFolderItems(
                         folder = folder,
@@ -1198,6 +1228,11 @@ fun DetailScreen(
                     val numbered = page.type == BrowseType.ALBUM
                     val isCurrentRow = playingRowMatcher(matches.map { it.value }, currentSong)
                     val selectionEnabled = numbered && albumSelection != null
+                    if (numbered && state.data.isEmpty()) {
+                        item(key = "album-empty") {
+                            MessageState(stringResource(R.string.album_empty))
+                        }
+                    }
                     if (matches.isEmpty() && state.data.isNotEmpty()) {
                         item(key = "no-matches") {
                             MessageState(stringResource(R.string.nothing_matches, query))
@@ -1309,9 +1344,14 @@ fun DetailScreen(
 
             // Tracks YouTube offers to round the playlist out, never folded
             // into the list above — see [DetailPage.suggestedSongs].
+            val albumPageRows = page.type == BrowseType.ALBUM
             if (suggested.isNotEmpty()) {
                 item(key = "suggested-heading") {
-                    SectionHeading(stringResource(R.string.suggested), palette)
+                    SectionHeading(
+                        title = stringResource(R.string.suggested),
+                        palette = palette,
+                        horizontalPadding = if (albumPageRows) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
+                    )
                 }
                 val isSuggestedCurrent = playingRowMatcher(suggested, currentSong)
                 itemsIndexed(
@@ -1331,9 +1371,18 @@ fun DetailScreen(
                         isPlaying = isSuggestedCurrent(song) && isPlaying,
                     )
                     if (index < suggested.lastIndex) {
+                        // #163 (item 24): na página do álbum o mesmo fio de 1dp
+                        // da tracklist, começando no texto e terminando a 22dp.
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(
+                                start = if (albumPageRows) {
+                                    ABOUT_GUTTER + 52.dp + 14.dp
+                                } else {
+                                    ROW_DIVIDER_INSET
+                                },
+                                end = if (albumPageRows) ABOUT_GUTTER else 0.dp,
+                            ),
+                            thickness = if (albumPageRows) 1.dp else 0.5.dp,
                             color = palette.divider,
                         )
                     }
@@ -1359,7 +1408,7 @@ fun DetailScreen(
                         } else {
                             null
                         },
-                        horizontalPadding = ARTIST_CONTENT_GUTTER,
+                        horizontalPadding = if (isAlbumPage) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
                         titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
                     )
                     key(isAlbumPage) {
@@ -1370,7 +1419,9 @@ fun DetailScreen(
                         ) {
                         LazyRow(
                             state = carouselState,
-                            contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                            contentPadding = PaddingValues(
+                                horizontal = if (isAlbumPage) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             flingBehavior = rememberSnapFlingBehavior(
                                 lazyListState = carouselState,
@@ -1408,6 +1459,24 @@ fun DetailScreen(
                         }
                         }
                     }
+                }
+            }
+            val copyrightLine = albumCopyright
+            if (!isArtist && page.type == BrowseType.ALBUM && copyrightLine != null) {
+                item(key = "album-copyright") {
+                    Text(
+                        text = copyrightLine,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = palette.onBackgroundVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = ABOUT_GUTTER,
+                                end = ABOUT_GUTTER,
+                                top = 18.dp,
+                                bottom = 26.dp,
+                            ),
+                    )
                 }
             }
             if (isArtist) aboutItem()
@@ -1494,6 +1563,8 @@ internal fun AlbumHeaderBlock(
      * do álbum.
      */
     artistEditor: (@Composable (Modifier) -> Unit)? = null,
+    /** #163 (item 1): a linha de informações cruza o texto que chega depois. */
+    animateMetaLine: Boolean = false,
 ) {
     // Known from the tap, before any row lands: the subtitle's credit names
     // the lead artist, and the album's own title already proves the Apple
@@ -1673,10 +1744,12 @@ internal fun AlbumHeaderBlock(
                     titleStyle,
                     albumScale,
                 ) {
-                    val minimumSp = 16f
-                    // Na página de álbum o teto é 28sp (a escala da referência);
-                    // a cópia (informações) continua medindo de 36 a 16.
-                    val maximumSp = if (albumScale) 28f else 36f
+                    // #163 (item 17): o teto acompanha a escala de fonte do
+                    // sistema e o mínimo é uma fração do teto; quando nada
+                    // fecha em duas linhas, o texto corta com reticências.
+                    val fontScale = density.fontScale
+                    val maximumSp = if (albumScale) 28f * fontScale else 36f
+                    val minimumSp = if (albumScale) maximumSp * (16f / 28f) else 16f
 
                     // "Quebra bem": no máximo duas linhas, e a última ocupando
                     // ao menos 55% da largura — sem palavra sozinha embaixo nem
@@ -1727,6 +1800,8 @@ internal fun AlbumHeaderBlock(
                         text = title,
                         style = tituloDesenhado,
                         color = textColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
@@ -1757,7 +1832,6 @@ Column {
                     } else {
                         Alignment.CenterVertically
                     },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val matchingPhotoArtist = artist?.let { selectedArtist ->
                         artistChoices
@@ -1788,7 +1862,20 @@ Column {
                             null
                         }
 
-                    if (artistPhotoUrl != null) {
+                    // #163 (item 5): a foto entra no espaço dela com a mola e
+                    // um fade, sem empurrar o nome num quadro; sem foto o
+                    // crédito continua começando na margem.
+                    AnimatedVisibility(
+                        visible = artistPhotoUrl != null,
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            expandFrom = Alignment.Start,
+                        ) + fadeIn(tween(150)),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            shrinkTowards = Alignment.Start,
+                        ) + fadeOut(tween(120)),
+                    ) {
                         val imageModifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
@@ -1813,6 +1900,7 @@ Column {
                             modifier = imageModifier,
                         )
                     }
+                    if (artistPhotoUrl != null) Spacer(Modifier.width(8.dp))
 
                     val artistEditorBlock = artistEditor
                     if (artistEditorBlock != null) {
@@ -1829,7 +1917,9 @@ Column {
                                 .weight(1f)
                                 .then(
                                     if (editing != null) {
-                                        Modifier.infoField(editing.onArtist)
+                                        Modifier
+                                            .infoField(editing.onArtist)
+                                            .infoFieldMark(artistColor)
                                     } else {
                                         Modifier
                                     },
@@ -1859,7 +1949,9 @@ Column {
                                         color = artistColor,
                                         modifier = when {
                                             editing != null ->
-                                                Modifier.infoField(editing.onArtist)
+                                                Modifier
+                                                    .infoField(editing.onArtist)
+                                                    .infoFieldMark(artistColor)
                                             browseId != null && artistClick != null ->
                                                 Modifier
                                                     .clip(RoundedCornerShape(6.dp))
@@ -1894,6 +1986,7 @@ Column {
                     secondaryTextColor = secondaryTextColor,
                     onExplicit = editing?.onExplicit,
                     separatorColor = metaSeparatorColor,
+                    animateLine = animateMetaLine,
                     style = if (albumScale) {
                         albumMetaLineStyle().copy(
                             fontSize = 13.sp,
@@ -1956,8 +2049,15 @@ private fun ReleaseHeader(
         } else {
             ""
         }
-        val albumGenre = remember(mbUpdates, genreAlbumTitle) {
-            if (genreAlbumTitle.isBlank()) null else MusicBrainzCredits.albumGenre(genreAlbumTitle)
+        val genreAlbumArtist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+            ?: page.subtitle
+        val albumGenre = remember(mbUpdates, genreAlbumTitle, genreAlbumArtist) {
+            if (genreAlbumTitle.isBlank()) {
+                null
+            } else {
+                MusicBrainzCredits.albumGenre(genreAlbumTitle, genreAlbumArtist)
+            }
         }
         val (credit, meta) = page.headerLines(
             songs.size,
@@ -1984,18 +2084,18 @@ private fun ReleaseHeader(
     val originalSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val lookupArtist = credit.ifBlank { originalSongs.firstOrNull()?.artist.orEmpty() }
 
-    LaunchedEffect(descriptionKey, page.title, lookupArtist, originalSongs) {
+    LaunchedEffect(descriptionKey, page.title, lookupArtist) {
         if (
             page.type == BrowseType.ALBUM &&
             !page.browseId.startsWith("local:") &&
-            originalSongs.isNotEmpty()
+            albumDescription == null
         ) {
             when (
                 val result = AlbumDescriptionRepository.resolve(
                     key = descriptionKey,
                     album = page.title,
                     artist = lookupArtist,
-                    tracks = originalSongs.map { it.title },
+                    tracks = emptyList(),
                     language = language,
                 )
             ) {
@@ -2036,6 +2136,7 @@ private fun ReleaseHeader(
                 artistColor = palette.onBackground,
                 onArtistClick = onArtistClick,
                 albumScale = true,
+                animateMetaLine = true,
             )
 } else {
         if (bleed) {
@@ -2384,7 +2485,6 @@ private fun ReleaseHeader(
                 AlbumDescriptionBlock(
                     text = visibleDescription,
                     palette = palette,
-                    albumTypography = true,
                     actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
                 )
             }
@@ -2857,6 +2957,7 @@ internal fun AlbumArtworkBackground(
     }
     // A cópia nítida ainda vem; quando ela chega, a de baixo sai de cena.
     var sharpArrived by remember(cardCopy) { mutableStateOf(false) }
+    var coverFailed by remember(cover) { mutableStateOf(false) }
 
     Box(modifier.clipToBounds()) {
         Box(
@@ -2912,6 +3013,16 @@ internal fun AlbumArtworkBackground(
                         )
                         .background(palette.elevated),
                 ) {
+                    // #163 (item 17): sem capa ou com a capa que não carrega,
+                    // o mesmo ícone de reserva das outras páginas.
+                    if (cover == null || coverFailed) {
+                        CoverPlaceholder(
+                            icon = page.placeholderIcon(),
+                            base = palette.elevated,
+                            tint = palette.onBackgroundVariant,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                     // A capa do card, desenhada do cache de memória: é isto
                     // que faz o primeiro quadro da página já ter imagem.
                     if (!sharpArrived && instantCover != null) {
@@ -2948,8 +3059,15 @@ internal fun AlbumArtworkBackground(
                             .build(),
                         contentDescription = page.title,
                         contentScale = ContentScale.Crop,
-                        onState = {
-                            if (it is AsyncImagePainter.State.Success) sharpArrived = true
+                        onState = { state ->
+                            when (state) {
+                                is AsyncImagePainter.State.Success -> {
+                                    sharpArrived = true
+                                    coverFailed = false
+                                }
+                                is AsyncImagePainter.State.Error -> coverFailed = true
+                                else -> Unit
+                            }
                         },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -3025,7 +3143,26 @@ internal fun AlbumCoverGlow(
     )
     val baseAlpha = if (palette.onBackground == Color.White) GLOW_ALPHA_DARK else GLOW_ALPHA_LIGHT
     Canvas(modifier = modifier) {
-        if (glow != null) {
+        // #163 (item 4): o gradiente do plano B fica desenhado embaixo até o
+        // bitmap entrar em crossfade — antes ele sumia e o brilho renascia.
+        val fallbackAlpha = 1f - fade
+        if (fallbackAlpha > 0.001f) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.width * GLOW_FALLBACK_RADIUS
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA * fallbackAlpha),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+        if (glow != null && fade > 0.001f) {
             val side = size.width * GLOW_SCALE
             val inset = (side - size.width) / 2f
             drawImage(
@@ -3035,21 +3172,6 @@ internal fun AlbumCoverGlow(
                 dstSize = IntSize(side.roundToInt(), side.roundToInt()),
                 alpha = baseAlpha * fade,
                 filterQuality = FilterQuality.Low,
-            )
-        } else {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.width * GLOW_FALLBACK_RADIUS
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.accent.copy(alpha = GLOW_FALLBACK_ALPHA),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = center,
             )
         }
     }
@@ -3907,7 +4029,7 @@ internal fun AlbumEditorialDescription(
     fun toggle() {
         if (editable != null) editable.invoke() else expanded = !expanded
     }
-    var clipped by remember(text) { mutableStateOf(false) }
+    var clippedLayout by remember(text) { mutableStateOf(false) }
     // The credit rides at the end of the last paragraph in the raw text;
     // lift it out so the expanded footer can set it on the same line as
     // the collapse control instead of leaving two half-empty rows.
@@ -3953,25 +4075,50 @@ internal fun AlbumEditorialDescription(
             // narrowed the text box and moved words between lines compared
             // with the expanded text. So the label overlays the last line
             // instead of taking width.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .let { modifier ->
-                        if (clipped || editable != null) modifier.clickable { toggle() } else modifier
-                    },
-            ) {
-                Text(
-                    text = collapsedText,
-                    style = bodyStyle,
-                    fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                    color = bodyColor,
-                    textAlign = TextAlign.Start,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result -> clipped = result.hasVisualOverflow },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (clipped) {
+            // #163 (item 2): o MAIS já é decidido no primeiro quadro pela
+            // medida do texto na largura da caixa, e não depois do onTextLayout.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val collapsedClipped = remember(
+                    collapsedText,
+                    maxWidth,
+                    bodyStyle,
+                    descriptionFontWeight,
+                ) {
+                    with(density) {
+                        measurer.measure(
+                            text = collapsedText,
+                            style = bodyStyle.copy(
+                                fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                            ),
+                            maxLines = 2,
+                            softWrap = true,
+                            overflow = TextOverflow.Ellipsis,
+                            constraints = Constraints(maxWidth = maxWidth.roundToPx()),
+                        ).hasVisualOverflow
+                    }
+                }
+                val clipped = collapsedClipped || clippedLayout
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { modifier ->
+                            if (clipped || editable != null) modifier.clickable { toggle() } else modifier
+                        },
+                ) {
+                    Text(
+                        text = collapsedText,
+                        style = bodyStyle,
+                        fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                        color = bodyColor,
+                        textAlign = TextAlign.Start,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result -> clippedLayout = result.hasVisualOverflow },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (clipped) {
                     Box(
                         Modifier
                             .align(Alignment.BottomEnd)
@@ -4008,6 +4155,7 @@ internal fun AlbumEditorialDescription(
                                 .clickable { toggle() },
                         )
                     }
+                }
                 }
             }
         }
@@ -4280,9 +4428,14 @@ private fun SuggestedSongRow(
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
-                liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                liftPadding = PaddingValues(
+                    horizontal = if (albumPage) ABOUT_GUTTER else PAGE_GUTTER,
+                ),
             )
-            .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+            .padding(
+                horizontal = if (albumPage) ABOUT_GUTTER else PAGE_GUTTER,
+                vertical = 4.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.trackArtSize(52.dp, song.isVideo)) {
@@ -4338,7 +4491,7 @@ private fun SuggestedSongRow(
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(suggestionActionColor.copy(alpha = 0.16f))
                 .clickable(onClick = onAdd),
@@ -4943,6 +5096,8 @@ internal fun AlbumMetaLine(
     separatorColor: Color? = null,
     /** Estilo dos textos da linha; null mantém albumMetaLineStyle() (14sp). */
     style: TextStyle? = null,
+    /** #163 (item 1): a página do álbum cruza o texto quando o gênero chega. */
+    animateLine: Boolean = false,
 ) {
     val usaTextoBranco = textColor == Color.White
     // Só a página de informações passa onExplicit: lá o E ligado é campo e vai
@@ -4960,12 +5115,26 @@ internal fun AlbumMetaLine(
     } else {
         Modifier
     }
+    val badgeColorAnimated by animateColorAsState(
+        targetValue = badgeColor,
+        animationSpec = tween(200),
+        label = "explicitBadge",
+    )
     val segmentStyle = style ?: albumMetaLineStyle()
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = if (animateLine) {
+            Modifier.animateContentSize(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+            )
+        } else {
+            Modifier
+        },
+    ) {
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
             val badge: @Composable () -> Unit = {
                 ExplicitBadge(
-                    color = badgeColor,
+                    color = badgeColorAnimated,
                     modifier = badgeModifier,
                 )
             }
@@ -5045,36 +5214,62 @@ internal fun AlbumMetaLine(
             val taps = rememberUpdatedState(albumMetaTaps(segments))
             var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             var lineOrigin by remember { mutableStateOf(Offset.Zero) }
-            Text(
-                text = albumMetaText(segments, separatorColor),
-                style = segmentStyle,
-                color = secondaryTextColor,
-                onTextLayout = { textLayout = it },
-                modifier = if (onExplicit != null) {
-                    Modifier
-                        .onGloballyPositioned { lineOrigin = it.positionInWindow() }
-                        .pointerInput(Unit) {
-                            detectTapGestures { at ->
-                                val result = textLayout ?: return@detectTapGestures
-                                taps.value.firstOrNull { (start, end, _) ->
-                                    start < end &&
-                                        at.x >= result.getBoundingBox(start).left &&
-                                        at.x <= result.getBoundingBox(end - 1).right
-                                }?.let { (start, end, onTapAt) ->
-                                    val box = Rect(
-                                        left = result.getBoundingBox(start).left,
-                                        top = 0f,
-                                        right = result.getBoundingBox(end - 1).right,
-                                        bottom = result.size.height.toFloat(),
-                                    ).translate(lineOrigin)
-                                    onTapAt(box)
-                                }
+            val metaText = albumMetaText(segments, separatorColor)
+            val metaModifier = if (onExplicit != null) {
+                Modifier
+                    .onGloballyPositioned { lineOrigin = it.positionInWindow() }
+                    .pointerInput(Unit) {
+                        detectTapGestures { at ->
+                            val result = textLayout ?: return@detectTapGestures
+                            taps.value.firstOrNull { (start, end, _) ->
+                                start < end &&
+                                    at.x >= result.getBoundingBox(start).left &&
+                                    at.x <= result.getBoundingBox(end - 1).right
+                            }?.let { (start, end, onTapAt) ->
+                                val box = Rect(
+                                    left = result.getBoundingBox(start).left,
+                                    top = 0f,
+                                    right = result.getBoundingBox(end - 1).right,
+                                    bottom = result.size.height.toFloat(),
+                                ).translate(lineOrigin)
+                                onTapAt(box)
                             }
                         }
-                } else {
-                    Modifier
-                },
-            )
+                    }
+            } else {
+                Modifier
+            }
+            if (animateLine) {
+                AnimatedContent(
+                    targetState = metaText,
+                    transitionSpec = {
+                        (fadeIn(tween(200)) togetherWith fadeOut(tween(160)))
+                            .using(SizeTransform(clip = false))
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                    label = "albumMetaLine",
+                ) { textValue ->
+                    Text(
+                        text = textValue,
+                        style = segmentStyle,
+                        color = secondaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { textLayout = it },
+                        modifier = metaModifier,
+                    )
+                }
+            } else {
+                Text(
+                    text = metaText,
+                    style = segmentStyle,
+                    color = secondaryTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { textLayout = it },
+                    modifier = metaModifier,
+                )
+            }
         }
     }
 }
@@ -5255,6 +5450,11 @@ internal fun AlbumActionRow(
         }
 
         val haptics = rememberHaptics()
+        val shuffleAlpha by animateFloatAsState(
+            targetValue = if (shuffleActive) 1f else 0.55f,
+            animationSpec = tween(180),
+            label = "albumShuffleAlpha",
+        )
         Box(
             modifier = Modifier
                 .offset(x = (-7).dp)
@@ -5272,7 +5472,7 @@ internal fun AlbumActionRow(
                 tint = palette.onBackground,
                 modifier = Modifier
                     .size(24.dp)
-                    .alpha(if (shuffleActive) 1f else 0.55f),
+                    .alpha(shuffleAlpha),
             )
         }
         Spacer(Modifier.weight(1f))
@@ -5304,63 +5504,62 @@ internal fun AlbumDescriptionBlock(
     text: String?,
     palette: ArtworkPalette,
     onEdit: (() -> Unit)? = null,
-    /** Página do álbum: descrição 15sp Regular; a página de informações fica 16sp Bold. */
-    albumTypography: Boolean = false,
     actionsGap: Dp = 16.dp,
 ) {
-    Spacer(Modifier.height(actionsGap))
-    if (!text.isNullOrBlank()) {
-        AboutSection(
-            title = stringResource(R.string.about_album),
-            text = text,
-            palette = palette,
-            horizontalPadding = ABOUT_GUTTER,
-            showTitle = false,
-            descriptionFontWeight = if (albumTypography) FontWeight.Normal else FontWeight.Bold,
-            descriptionStyle = if (albumTypography) {
-                MaterialTheme.typography.bodyLarge.copy(
+    // #163 (itens 2, 7 e 11): o bloco anima a própria altura quando o texto
+    // chega; o mesmo estilo nos dois lugares (15 Regular/19); sem texto e sem
+    // edição não sobra fio solto.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+            ),
+    ) {
+        Spacer(Modifier.height(actionsGap))
+        if (!text.isNullOrBlank()) {
+            AboutSection(
+                title = stringResource(R.string.about_album),
+                text = text,
+                palette = palette,
+                horizontalPadding = ABOUT_GUTTER,
+                showTitle = false,
+                descriptionFontWeight = FontWeight.Normal,
+                descriptionStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.sp,
                     lineHeight = 19.sp,
                     color = palette.onBackground.copy(alpha = 0.85f),
+                ),
+                moreFontWeight = FontWeight.Bold,
+                editable = onEdit,
+            )
+        } else if (onEdit != null) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                thickness = 1.dp,
+                color = palette.divider,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(onClick = onEdit)
+                    .padding(horizontal = ABOUT_GUTTER),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = stringResource(R.string.album_info_add_description),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.accent,
                 )
-            } else {
-                null
-            },
-            moreFontWeight = FontWeight.Bold,
-            editable = onEdit,
-        )
-    } else if (onEdit != null) {
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clickable(onClick = onEdit)
-                .padding(horizontal = ABOUT_GUTTER),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                text = stringResource(R.string.album_info_add_description),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.accent,
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                thickness = 1.dp,
+                color = palette.divider,
             )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
-    } else {
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
     }
 }
 

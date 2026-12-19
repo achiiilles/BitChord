@@ -1,5 +1,13 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,20 +118,38 @@ fun ArtistChipsField(
         searching = false
         answered = true
     }
+    val ease = remember { androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
     Column(modifier.fillMaxWidth()) {
         if (artists.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 artists.forEachIndexed { index, artist ->
-                    ArtistPill(
-                        artist = artist,
-                        photo = artist.photo ?: photos[artist.name],
-                        colors = colors,
-                        onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
-                    )
+                    key(artist.name) {
+                        AnimatedVisibility(
+                            visibleState = remember {
+                                MutableTransitionState(false).apply { targetState = true }
+                            },
+                            enter = fadeIn(tween(180, easing = ease)) +
+                                scaleIn(
+                                    initialScale = 0.9f,
+                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                ),
+                        ) {
+                            ArtistPill(
+                                artist = artist,
+                                photo = artist.photo ?: photos[artist.name],
+                                colors = colors,
+                                onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -148,17 +175,32 @@ fun ArtistChipsField(
             },
         )
         val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
-        if (searching) {
-            ArtistNote(stringResource(R.string.metadata_artist_searching), colors.secondary)
-        } else if (answered && options.isEmpty()) {
-            ArtistNote(stringResource(R.string.metadata_artist_none), colors.secondary)
+        AnimatedVisibility(
+            visible = searching || (answered && options.isEmpty()),
+            enter = fadeIn(tween(180, easing = ease)),
+            exit = fadeOut(tween(140, easing = ease)),
+        ) {
+            if (searching) {
+                ArtistNote(stringResource(R.string.metadata_artist_searching), colors.secondary)
+            } else if (answered && options.isEmpty()) {
+                ArtistNote(stringResource(R.string.metadata_artist_none), colors.secondary)
+            }
         }
-        options.take(MAX_ARTIST_RESULTS).forEach { item ->
-            ArtistPickRow(item = item, colors = colors) {
-                onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
-                query = ""
-                results = emptyList()
-                answered = false
+        val shownOptions = options.take(MAX_ARTIST_RESULTS)
+        AnimatedVisibility(
+            visible = shownOptions.isNotEmpty(),
+            enter = fadeIn(tween(180, easing = ease)),
+            exit = fadeOut(tween(140, easing = ease)),
+        ) {
+            Column {
+                shownOptions.forEach { item ->
+                    ArtistPickRow(item = item, colors = colors) {
+                        onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
+                        query = ""
+                        results = emptyList()
+                        answered = false
+                    }
+                }
             }
         }
         if (query.isNotBlank()) {
@@ -208,7 +250,7 @@ private fun ArtistPill(
         )
         Box(
             Modifier
-                .size(20.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onRemove),
             contentAlignment = Alignment.Center,

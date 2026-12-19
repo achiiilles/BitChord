@@ -624,7 +624,10 @@ fun <T : Any> HeldContextMenu(
                     }
                 } else {
                     // A paleta e o texto seguem a mesma cor calculada para o álbum.
-                    CompositionLocalProvider(LocalIosMenuColors provides albumColors) {
+                    CompositionLocalProvider(
+                        LocalIosMenuColors provides albumColors,
+                        LocalAnimatedMenuPress provides true,
+                    ) {
                         MaterialTheme(
                             colorScheme = MaterialTheme.colorScheme.copy(
                                 primary = albumColors.label,

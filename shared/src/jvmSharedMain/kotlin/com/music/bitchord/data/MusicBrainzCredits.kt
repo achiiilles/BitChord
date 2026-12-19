@@ -455,7 +455,7 @@ object MusicBrainzCredits {
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
-    private const val DISK_VERSION = 1
+    private const val DISK_VERSION = 2
     private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
@@ -491,7 +491,13 @@ object MusicBrainzCredits {
     private class AlbumTrack(val title: String, val artist: String, val credits: List<SongCredit>)
 
     /** Os créditos de um álbum inteiro, para casar com as faixas por título. */
-    private class AlbumCredits(val artist: String, val tracks: List<AlbumTrack>, val genre: String? = null)
+    private class AlbumCredits(
+        val artist: String,
+        val tracks: List<AlbumTrack>,
+        val genre: String? = null,
+        val labels: List<String> = emptyList(),
+        val year: String? = null,
+    )
 
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
     private class AlbumRequest(val key: String, val title: String, var artist: String) {
@@ -542,11 +548,47 @@ object MusicBrainzCredits {
     /** Os créditos já consultados desta faixa; null = ainda não consultado. */
     fun cached(videoId: String): List<SongCredit>? = synchronized(cache) { cache[videoId] }
 
+    /**
+     * #163 (item 21): o álbum do cache pela chave nova (título + artista) e,
+     * para o que veio do disco com a chave antiga (só o título), pela chave
+     * antiga quando o artista bate. O título sozinho juntava dois "Greatest
+     * Hits" de artistas diferentes.
+     */
+    private fun albumFor(albumTitle: String, artist: String): AlbumCredits? {
+        val title = albumTitle.trim()
+        if (title.isEmpty()) return null
+        val lead = primaryArtist(artist)
+        val key = if (lead.isEmpty()) fold(title) else albumKey(title, lead)
+        return synchronized(albumCache) {
+            albumCache[key]?.let { return it }
+            val legacy = albumCache[fold(title)]
+            if (legacy != null &&
+                (lead.isEmpty() || artistMatches(listOf(lead), legacy.artist))
+            ) {
+                return legacy
+            }
+            val prefix = fold(title) + "|"
+            albumCache.entries.firstOrNull { (k, v) ->
+                k.startsWith(prefix) && artistMatches(listOf(lead), v.artist)
+            }?.value
+        }
+    }
+
     /** #151: genero do album consultado (o principal da release-group); null se nao chegou ou nao tem. */
-    fun albumGenre(albumTitle: String): String? {
-        val key = albumKey(albumTitle.trim())
-        if (key.isEmpty()) return null
-        return synchronized(albumCache) { albumCache[key]?.genre }
+    fun albumGenre(albumTitle: String, artist: String): String? =
+        albumFor(albumTitle, artist)?.genre
+
+    /**
+     * #163 (item 22): a linha de selo do pé da página ("℗ 2024 Selo"), do mesmo
+     * pedido do álbum que já traz o selo para Fontes. Null enquanto não chegou
+     * ou quando a release não tem selo.
+     */
+    fun albumCopyright(albumTitle: String, artist: String): String? {
+        val album = albumFor(albumTitle, artist) ?: return null
+        val label = album.labels.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val marked = if (label.startsWith("℗")) label else "℗ $label"
+        val year = album.year?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        return if (year != null) "℗ $year ${marked.removePrefix("℗").trim()}" else marked
     }
 
     private fun bump() {
@@ -575,7 +617,8 @@ object MusicBrainzCredits {
         val root = runCatching {
             Json.parseToJsonElement(file.readText()) as? JsonObject
         }.getOrNull() ?: return
-        if (root.int("version") != DISK_VERSION) return
+        val version = root.int("version")
+        if (version != 1 && version != DISK_VERSION) return
         (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
             if (value is JsonArray) synchronized(cache) { cache[videoId] = songCreditsOf(value) }
         }
@@ -589,8 +632,20 @@ object MusicBrainzCredits {
                     credits = songCreditsOf(track["credits"]),
                 )
             }.orEmpty()
+            val artist = album.str("artist").orEmpty()
+            // #163: a chave antiga era só o título; migra para título + artista.
+            val migrated = if (key.contains("|") || artist.isBlank()) key else albumKey(key, artist)
+            val labels = (album["labels"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                .orEmpty()
             synchronized(albumCache) {
-                albumCache[key] = AlbumCredits(album.str("artist").orEmpty(), tracks, album.str("genre"))
+                albumCache[migrated] = AlbumCredits(
+                    artist = artist,
+                    tracks = tracks,
+                    genre = album.str("genre"),
+                    labels = labels,
+                    year = album.str("year"),
+                )
             }
         }
         // Avisa quem já está na tela sem agendar outra gravação do mesmo arquivo.
@@ -621,6 +676,10 @@ object MusicBrainzCredits {
                         putJsonObject(key) {
                             put("artist", album.artist)
                             album.genre?.let { put("genre", it) }
+                            album.year?.let { put("year", it) }
+                            if (album.labels.isNotEmpty()) {
+                                putJsonArray("labels") { album.labels.forEach { add(it) } }
+                            }
                             putJsonArray("tracks") {
                                 album.tracks.forEach { track ->
                                     add(buildJsonObject {
@@ -667,7 +726,9 @@ object MusicBrainzCredits {
 
     private fun albumCacheHas(key: String): Boolean = synchronized(albumCache) { albumCache.containsKey(key) }
 
-    private fun albumKey(albumTitle: String): String = fold(albumTitle)
+    /** #163: a chave do álbum é o título dobrado + o artista principal dobrado. */
+    private fun albumKey(albumTitle: String, artist: String): String =
+        fold(albumTitle) + "|" + fold(primaryArtist(artist))
 
     private fun eligible(song: Song): Boolean =
         song.localUri == null && song.videoId.isNotBlank() && song.title.isNotBlank()
@@ -707,8 +768,8 @@ object MusicBrainzCredits {
             if (songs.isNotEmpty()) prefetch(songs)
             return
         }
-        val key = albumKey(title)
-        val album = synchronized(albumCache) { albumCache[key] }
+        val key = albumKey(title, lead)
+        val album = albumFor(title, lead)
         if (album != null) {
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
             if (unmatched.isNotEmpty()) prefetch(unmatched)
@@ -753,9 +814,9 @@ object MusicBrainzCredits {
                 val title = rawTitle.trim()
                 val lead = primaryArtist(rawArtist)
                 if (title.isEmpty() || lead.isEmpty()) continue
-                val key = albumKey(title)
+                val key = albumKey(title, lead)
                 if (albumRequests.containsKey(key)) continue
-                if (albumCacheHas(key)) continue
+                if (albumFor(title, lead) != null) continue
                 if (activeAlbumKey == key) continue
                 if (backgroundAlbums.contains(key) || foregroundAlbums.contains(key)) continue
                 if (albumRequests.size >= MAX_BACKGROUND_ALBUMS) break
@@ -775,7 +836,7 @@ object MusicBrainzCredits {
         // sem nenhuma consulta.
         val albumTitle = song.albumName?.trim().orEmpty()
         if (albumTitle.isNotEmpty()) {
-            val album = synchronized(albumCache) { albumCache[albumKey(albumTitle)] }
+            val album = albumFor(albumTitle, song.artist)
             if (album != null) {
                 val track = matchAlbumTrack(song, album)
                 if (track != null && track.credits.isNotEmpty()) {
@@ -1078,6 +1139,9 @@ object MusicBrainzCredits {
             parameter("fmt", "json")
         } ?: return false
         val labels = labelsOf(detail)
+        val albumYear = detail.str("date")?.take(4)?.takeIf {
+            it.length == 4 && it.all(Char::isDigit)
+        }
         val albumArtist = artistCreditText(detail).ifEmpty { request.artist }
         val tracks = ArrayList<AlbumTrack>()
         val media = detail["media"] as? JsonArray ?: JsonArray(emptyList())
@@ -1093,7 +1157,15 @@ object MusicBrainzCredits {
             }
         }
         if (tracks.isEmpty()) return false
-        synchronized(albumCache) { albumCache[request.key] = AlbumCredits(albumArtist, tracks, genreOf(detail)) }
+        synchronized(albumCache) {
+            albumCache[request.key] = AlbumCredits(
+                artist = albumArtist,
+                tracks = tracks,
+                genre = genreOf(detail),
+                labels = labels,
+                year = albumYear,
+            )
+        }
         bump()
         return true
     }

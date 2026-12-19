@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.drawBackdrop
 import com.music.bitchord.ui.components.backdrop.effects.blur
 import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -151,6 +152,12 @@ private val LightMenu = IosMenuColors(
 )
 
 internal val LocalIosMenuColors = staticCompositionLocalOf<IosMenuColors?> { null }
+
+/**
+ * #163 (item 20): o realce de toque animado (120ms). Padrão falso: os menus
+ * de fora do álbum continuam acendendo num quadro, como sempre.
+ */
+internal val LocalAnimatedMenuPress = staticCompositionLocalOf { false }
 
 /** The panel colours for the theme in force. */
 @Composable
@@ -392,13 +399,19 @@ fun RowScope.IosMenuQuickAction(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val animatedPress = LocalAnimatedMenuPress.current
+    val pressFill by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = tween(120),
+        label = "menuPress",
+    )
     val color = if (enabled) colors.label else colors.secondaryLabel
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .background(if (animatedPress) pressFill else if (pressed) colors.pressed else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -445,6 +458,12 @@ fun IosMenuRow(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val animatedPress = LocalAnimatedMenuPress.current
+    val pressFill by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = tween(120),
+        label = "menuPress",
+    )
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
     Row(
@@ -452,7 +471,7 @@ fun IosMenuRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .background(if (animatedPress) pressFill else if (pressed) colors.pressed else Color.Transparent)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -730,7 +749,10 @@ fun <T : Any> IosMenuPopover(
                         .padding(vertical = 8.dp),
                 ) {
                     if (albumMenuColors != null) {
-                        CompositionLocalProvider(LocalIosMenuColors provides albumMenuColors) {
+                        CompositionLocalProvider(
+                            LocalIosMenuColors provides albumMenuColors,
+                            LocalAnimatedMenuPress provides true,
+                        ) {
                             MaterialTheme(
                                 colorScheme = MaterialTheme.colorScheme.copy(
                                     primary = albumMenuColors.label,
