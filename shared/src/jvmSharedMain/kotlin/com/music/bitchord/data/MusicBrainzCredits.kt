@@ -35,6 +35,9 @@ private const val MIN_SCORE = 80
 /** Relações de gravadora/selo/editora no MusicBrainz que vão para "Fontes". */
 private val SOURCE_LABEL_TYPES = setOf("phonographic copyright", "publishing", "copyright")
 
+/** #156: marca o phonographic copyright em Fontes ("℗ Olivia Rodrigo"), como no Apple Music. */
+private const val PHONOGRAPHIC_MARK = "℗ "
+
 /**
  * Quantos candidatos a busca pede. Com 5 ficava de fora a própria gravação de
  * estúdio de "drop dead": a busca devolve 19 resultados e as cinco primeiras
@@ -247,7 +250,8 @@ private fun addRecordingCredit(
             },
             name,
         )
-        "publishing", "phonographic copyright", "copyright" -> add("editora", name)
+        "phonographic copyright" -> add("editora", PHONOGRAPHIC_MARK + name)
+        "publishing", "copyright" -> add("editora", name)
         "vocal" -> {
             if (guest) {
                 add("Participação especial", name)
@@ -317,7 +321,8 @@ private fun creditsFromRecording(recording: JsonObject, labels: List<String>): L
         if (label != null) {
             val type = relation.str("type").orEmpty().lowercase(Locale.ROOT)
             if (type in SOURCE_LABEL_TYPES) {
-                label.str("name")?.let { add("editora", it) }
+                val mark = if (type == "phonographic copyright") PHONOGRAPHIC_MARK else ""
+                label.str("name")?.let { add("editora", mark + it) }
             }
             continue
         }
@@ -330,18 +335,61 @@ private fun creditsFromRecording(recording: JsonObject, labels: List<String>): L
         addRecordingCredit(type, attributes, name, addCredit)
     }
     labels.forEach { add("editora", it) }
-    return byRole.map { (role, names) -> SongCredit(role, names.toList()) }
+    return byRole.map { (role, names) ->
+        val finalNames =
+            if (role == "editora") collapseContained(names.toList()) else names.toList()
+        SongCredit(role, finalNames)
+    }
 }
 
-/** Os selos de uma release (label-info), sem repetir. */
-private fun labelsOf(release: JsonObject): List<String> =
-    (release["label-info"] as? JsonArray)
-        ?.mapNotNull { info ->
-            ((info as? JsonObject)?.get("label") as? JsonObject)?.str("name")
-                ?.trim()?.takeIf { it.isNotEmpty() }
-        }
+/**
+ * #156: o selo de cada label-info da release. O selo (label) e a imprint (o
+ * nome curto da marca, de tipo "Imprint") vêm como entradas separadas; a
+ * imprint só fica quando é a única da release. Os nomes saem sem repetição e
+ * sem o curto contido noutro.
+ */
+private fun labelsOf(release: JsonObject): List<String> {
+    val entries = (release["label-info"] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
         .orEmpty()
-        .distinctBy { it.lowercase(Locale.ROOT) }
+        .mapNotNull { info ->
+            val label = info["label"] as? JsonObject ?: return@mapNotNull null
+            val name = label.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val imprint = label.str("type").orEmpty().equals("Imprint", ignoreCase = true)
+            name to imprint
+        }
+    val kept = entries.filter { !it.second }.ifEmpty { entries }
+    return collapseContained(kept.map { it.first })
+}
+
+/**
+ * #156: em Fontes fica o selo mais completo. Ignora maiúscula, acento e
+ * pontuação, e tira o nome curto contido noutro ("Columbia" dentro de
+ * "Columbia Records"): fica o mais longo, na ordem em que veio. O nome com ℗
+ * nunca é descartado por ser curto, para o phonographic copyright não sumir.
+ */
+private fun collapseContained(names: List<String>): List<String> {
+    val clean = names.map { it.trim() }.filter { it.isNotEmpty() }
+    val keys = clean.map { fold(it.removePrefix(PHONOGRAPHIC_MARK)) }
+    val result = ArrayList<String>()
+    val seen = HashMap<String, Int>()
+    clean.forEachIndexed { index, name ->
+        val key = keys[index]
+        val marked = name.startsWith(PHONOGRAPHIC_MARK)
+        val contained = !marked && clean.indices.any { other ->
+            other != index && keys[other].length > key.length && keys[other].contains(key)
+        }
+        if (contained) return@forEachIndexed
+        val already = seen[key]
+        if (already == null) {
+            seen[key] = result.size
+            result.add(name)
+        } else if (marked && !result[already].startsWith(PHONOGRAPHIC_MARK)) {
+            result[already] = name
+        }
+    }
+    return result
+}
 
 /** #151: o genero principal da release-group — o de maior count (empate: o primeiro). */
 private fun genreOf(release: JsonObject): String? {
