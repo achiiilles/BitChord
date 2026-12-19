@@ -62,6 +62,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -218,6 +219,13 @@ private const val PHONOGRAPHIC_PREFIX = "℗ "
 private const val PHONOGRAPHIC_SCALE = 1.4f
 /** #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das maiúsculas. */
 private const val PHONOGRAPHIC_DROP = 4.5f
+/**
+ * #165: o BaselineShift não é em sp, é um multiplicador da ascent da fonte (o
+ * span faz baselineShift += ascent × multiplicador). Com a ascent do Roboto em
+ * 0,9277 em, este valor desce o ℗ exatamente PHONOGRAPHIC_DROP.
+ */
+private const val PHONOGRAPHIC_SHIFT =
+    -PHONOGRAPHIC_DROP / (0.9277f * CREDIT_NAME_SIZE * PHONOGRAPHIC_SCALE)
 
 // AS ANIMAÇÕES ------------------------------------------------------------------
 
@@ -930,7 +938,7 @@ private fun creditNameText(name: String): AnnotatedString {
         withStyle(
             SpanStyle(
                 fontSize = (CREDIT_NAME_SIZE * PHONOGRAPHIC_SCALE).sp,
-                baselineShift = (-PHONOGRAPHIC_DROP).sp,
+                baselineShift = BaselineShift(PHONOGRAPHIC_SHIFT),
             )
         ) {
             append(name.substring(0, markEnd))

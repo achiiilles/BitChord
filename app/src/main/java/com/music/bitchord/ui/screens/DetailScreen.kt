@@ -179,6 +179,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -382,6 +383,13 @@ private const val COPYRIGHT_MARK_PREFIX = "℗ "
 private const val COPYRIGHT_MARK_SCALE = 1.4f
 /** #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das maiúsculas. */
 private const val COPYRIGHT_MARK_DROP = 3.5f
+/**
+ * #165: o BaselineShift não é em sp, é um multiplicador da ascent da fonte (o
+ * span faz baselineShift += ascent × multiplicador). Com a ascent do Roboto em
+ * 0,9277 em, este valor desce o ℗ exatamente COPYRIGHT_MARK_DROP.
+ */
+private const val COPYRIGHT_MARK_SHIFT =
+    -COPYRIGHT_MARK_DROP / (0.9277f * COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE)
 
 private fun albumCopyrightText(line: String): AnnotatedString {
     if (!line.startsWith(COPYRIGHT_MARK_PREFIX)) return AnnotatedString(line)
@@ -390,7 +398,7 @@ private fun albumCopyrightText(line: String): AnnotatedString {
         withStyle(
             SpanStyle(
                 fontSize = (COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE).sp,
-                baselineShift = (-COPYRIGHT_MARK_DROP).sp,
+                baselineShift = BaselineShift(COPYRIGHT_MARK_SHIFT),
             )
         ) {
             append(line.substring(0, markEnd))
