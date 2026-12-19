@@ -1678,7 +1678,7 @@
     <string name="metadata_artist_none">Nenhum artista com esse nome</string>
     <string name="metadata_artist_free">Usar “%1$s” sem página</string>
     <string name="metadata_artist_remove">Remover %1$s</string>
-    <string name="metadata_artist_plain_hint">Nome digitado sem escolher um resultado não tem página do artista.</string>
+    <string name="metadata_artist_plain_hint">Sem um resultado, o nome fica sem página.</string>
     <!-- A tela de editar metadados -->
     <string name="metadata_section">Metadados</string>
     <string name="metadata_advanced">Avançado</string>

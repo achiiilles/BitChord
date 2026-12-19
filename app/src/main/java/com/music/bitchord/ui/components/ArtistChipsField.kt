@@ -2,13 +2,16 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -27,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -46,11 +50,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.delay
 
@@ -71,11 +78,47 @@ fun themeArtistFieldColors(): ArtistFieldColors = ArtistFieldColors(
 )
 
 private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
-private const val MAX_ARTIST_RESULTS = 4
+
+/** #168: tres resultados, e nao quatro: cada linha tem 44dp, entao 132dp no total. */
+private const val MAX_ARTIST_RESULTS = 3
+
+// #168: as medidas do bloco, num lugar so.
+//
+// O campo: corpo 16sp com entrelinha de 20sp, 8dp em cima e 8 embaixo = 36dp;
+// nada de caixa em volta, so a cor da capsula e o fio do #163 quando o campo
+// tem o foco.
+private val ARTIST_FIELD_SHAPE = RoundedCornerShape(10.dp)
+private val ARTIST_FIELD_PAD_H = 12.dp
+private val ARTIST_FIELD_PAD_V = 8.dp
+private const val ARTIST_FIELD_LINE_ALPHA = 0.30f
+private const val ARTIST_FIELD_LINE_MS = 160
+
+// A linha da lista: 44dp, o alvo de toque minimo do HIG; a foto e de 24dp e o
+// nome de 16sp, como nos outros campos da pagina.
+private val ARTIST_ROW_HEIGHT = 44.dp
+private val ARTIST_ROW_SHAPE = RoundedCornerShape(8.dp)
+private val ARTIST_ROW_PAD_H = 4.dp
+private val ARTIST_FACE_SIDE = 24.dp
+private val ARTIST_FACE_GAP = 8.dp
+
+// O aviso: 12sp numa linha, na cor secundaria da paleta.
+private const val ARTIST_NOTE_SIZE = 12
+private const val ARTIST_NOTE_LINE = 16
+
+// O mesmo par de #163: entra em 180ms, sai em 140ms, na curva do iOS.
+private const val ARTIST_FADE_IN_MS = 180
+private const val ARTIST_FADE_OUT_MS = 140
 
 /**
  * Os artistas de um album ou de uma faixa: as capsulas com foto e o x, a busca
- * com espera e os resultados, no desenho do editor da faixa.
+ * com espera e os resultados, escrita no lugar do credito na pagina
+ * "Informacoes do album" (#155).
+ *
+ * #168: o bloco inline ficou compacto. O campo de busca e uma pilula de 36dp
+ * que so se acende no foco; cada resultado e uma linha de 44dp com foto de
+ * 24dp, sem caixa e sem divisoria, no maximo tres; "Usar … sem pagina" e uma
+ * linha da mesma lista, com o + no lugar da foto; e o aviso e uma frase de
+ * 12sp apagada, que so aparece depois de digitar.
  *
  * O valor atual aparece UMA vez: nas capsulas. O campo embaixo e so busca, e
  * vem vazio com a dica, entao o nome nao se repete na lista.
@@ -93,6 +136,10 @@ fun ArtistChipsField(
     var searching by remember { mutableStateOf(false) }
     var answered by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // #168: o ultimo nome buscado com texto. Fica guardado para a linha
+    // "Usar … sem pagina" sair desbotando com o nome ainda escrito, em vez de
+    // esvaziar no mesmo quadro em que o campo e apagado.
+    var freeName by remember { mutableStateOf("") }
     // A foto de quem esta na lista: a do resultado escolhido veio junto; a de
     // uma edicao antiga (so com o nome) e buscada uma vez, so para desenhar.
     LaunchedEffect(artists.map { it.name }) {
@@ -112,13 +159,17 @@ fun ArtistChipsField(
             searching = false
             return@LaunchedEffect
         }
+        freeName = text
         searching = true
         delay(ARTIST_SEARCH_DEBOUNCE_MS)
         results = YtMusicRepository.searchArtists(text).getOrNull().orEmpty()
         searching = false
         answered = true
     }
-    val ease = remember { androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val ease = remember { CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
+    val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
+    val exitMs = if (reduceMotion) 0 else ARTIST_FADE_OUT_MS
     Column(modifier.fillMaxWidth()) {
         if (artists.isNotEmpty()) {
             FlowRow(
@@ -136,7 +187,7 @@ fun ArtistChipsField(
                             visibleState = remember {
                                 MutableTransitionState(false).apply { targetState = true }
                             },
-                            enter = fadeIn(tween(180, easing = ease)) +
+                            enter = fadeIn(tween(enterMs, easing = ease)) +
                                 scaleIn(
                                     initialScale = 0.9f,
                                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
@@ -153,21 +204,44 @@ fun ArtistChipsField(
                 }
             }
         }
+        // O campo: a cor da capsula o segura na linha da pagina, e o fio de foco
+        // do #163 (1dp do acento a 30%, 160ms) so acende quando ele tem o foco.
+        var fieldFocused by remember { mutableStateOf(false) }
+        val focusLine by animateFloatAsState(
+            targetValue = if (fieldFocused) 1f else 0f,
+            animationSpec = tween(if (reduceMotion) 0 else ARTIST_FIELD_LINE_MS),
+            label = "artistFieldFocus",
+        )
         BasicTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = colors.ink,
+                lineHeight = 20.sp,
+            ),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 6.dp),
+                .padding(top = if (artists.isNotEmpty()) 6.dp else 0.dp)
+                .clip(ARTIST_FIELD_SHAPE)
+                .background(colors.chip)
+                .border(
+                    width = 1.dp,
+                    color = colors.accent.copy(alpha = ARTIST_FIELD_LINE_ALPHA * focusLine),
+                    shape = ARTIST_FIELD_SHAPE,
+                )
+                .onFocusChanged { fieldFocused = it.isFocused }
+                .padding(
+                    horizontal = ARTIST_FIELD_PAD_H,
+                    vertical = ARTIST_FIELD_PAD_V,
+                ),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
                     Text(
                         text = stringResource(R.string.metadata_artist_search),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
                         color = colors.secondary,
                     )
                 }
@@ -177,8 +251,8 @@ fun ArtistChipsField(
         val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
         AnimatedVisibility(
             visible = searching || (answered && options.isEmpty()),
-            enter = fadeIn(tween(180, easing = ease)),
-            exit = fadeOut(tween(140, easing = ease)),
+            enter = fadeIn(tween(enterMs, easing = ease)),
+            exit = fadeOut(tween(exitMs, easing = ease)),
         ) {
             if (searching) {
                 ArtistNote(stringResource(R.string.metadata_artist_searching), colors.secondary)
@@ -189,10 +263,10 @@ fun ArtistChipsField(
         val shownOptions = options.take(MAX_ARTIST_RESULTS)
         AnimatedVisibility(
             visible = shownOptions.isNotEmpty(),
-            enter = fadeIn(tween(180, easing = ease)),
-            exit = fadeOut(tween(140, easing = ease)),
+            enter = fadeIn(tween(enterMs, easing = ease)),
+            exit = fadeOut(tween(exitMs, easing = ease)),
         ) {
-            Column {
+            Column(Modifier.padding(top = 2.dp)) {
                 shownOptions.forEach { item ->
                     ArtistPickRow(item = item, colors = colors) {
                         onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
@@ -203,26 +277,31 @@ fun ArtistChipsField(
                 }
             }
         }
-        if (query.isNotBlank()) {
-            TextButton(
-                onClick = {
+        // "Usar … sem pagina" e o aviso entram na mesma lista, no mesmo fade.
+        AnimatedVisibility(
+            visible = query.isNotBlank(),
+            enter = fadeIn(tween(enterMs, easing = ease)),
+            exit = fadeOut(tween(exitMs, easing = ease)),
+        ) {
+            Column(Modifier.padding(top = 2.dp)) {
+                ArtistFreeRow(name = freeName, colors = colors) {
                     onChange(artists + EditArtist(query.trim()))
                     query = ""
                     results = emptyList()
                     answered = false
-                },
-            ) {
-                Text(
-                    text = stringResource(R.string.metadata_artist_free, query.trim()),
-                    color = colors.accent,
+                }
+                ArtistNote(
+                    text = stringResource(R.string.metadata_artist_plain_hint),
+                    color = colors.secondary,
+                    topPad = 0.dp,
+                    bottomPad = 2.dp,
                 )
             }
-            ArtistNote(stringResource(R.string.metadata_artist_plain_hint), colors.secondary)
         }
     }
 }
 
-/** A capsula de um artista ja escolhido: foto, nome e o x que o tira. */
+/** A capsula de um artista ja escolhido: foto, nome e o x que o tira (#163). */
 @Composable
 private fun ArtistPill(
     artist: EditArtist,
@@ -239,7 +318,7 @@ private fun ArtistPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        ArtistFace(name = artist.name, photo = photo, side = 24.dp, colors = colors)
+        ArtistFace(name = artist.name, photo = photo, side = ARTIST_FACE_SIDE, colors = colors)
         Text(
             text = artist.name,
             style = MaterialTheme.typography.bodyMedium,
@@ -265,22 +344,62 @@ private fun ArtistPill(
     }
 }
 
-/** Uma linha da busca: a foto do artista e o nome; o toque escolhe. */
+/** Uma linha da busca: 24dp de foto, o nome em 16sp numa linha, 44dp de toque. */
 @Composable
 private fun ArtistPickRow(item: BrowseItem, colors: ArtistFieldColors, onPick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
+            .heightIn(min = ARTIST_ROW_HEIGHT)
+            .clip(ARTIST_ROW_SHAPE)
             .clickable(onClick = onPick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = ARTIST_ROW_PAD_H),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
     ) {
-        ArtistFace(name = item.title, photo = item.thumbnailUrl, side = 36.dp, colors = colors)
+        ArtistFace(
+            name = item.title,
+            photo = item.thumbnailUrl,
+            side = ARTIST_FACE_SIDE,
+            colors = colors,
+        )
         Text(
             text = item.title,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * "Usar … sem pagina" como uma linha leve da mesma lista: o + discreto no lugar
+ * da foto e o nome na coluna dos resultados. Um toque usa o nome assim mesmo.
+ */
+@Composable
+private fun ArtistFreeRow(name: String, colors: ArtistFieldColors, onPick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ARTIST_ROW_HEIGHT)
+            .clip(ARTIST_ROW_SHAPE)
+            .clickable(onClick = onPick)
+            .padding(horizontal = ARTIST_ROW_PAD_H),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
+    ) {
+        Box(Modifier.size(ARTIST_FACE_SIDE), contentAlignment = Alignment.Center) {
+            Icon(
+                SfIcons.Add,
+                contentDescription = null,
+                tint = colors.secondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = stringResource(R.string.metadata_artist_free, name),
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
             color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -317,11 +436,20 @@ private fun ArtistFace(name: String, photo: String?, side: Dp, colors: ArtistFie
 
 /** As linhas cinzas da busca: buscando, nenhum resultado, nome sem pagina. */
 @Composable
-private fun ArtistNote(text: String, color: Color) {
+private fun ArtistNote(
+    text: String,
+    color: Color,
+    startPad: Dp = ARTIST_ROW_PAD_H,
+    topPad: Dp = 4.dp,
+    bottomPad: Dp = 0.dp,
+) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontSize = ARTIST_NOTE_SIZE.sp,
+            lineHeight = ARTIST_NOTE_LINE.sp,
+        ),
         color = color,
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = Modifier.padding(start = startPad, top = topPad, bottom = bottomPad),
     )
 }
