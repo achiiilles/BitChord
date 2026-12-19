@@ -394,26 +394,30 @@ private val ALBUM_ACTIONS_DESCRIPTION_GAP = 8.dp
 private val ALBUM_ARTWORK_TOP_GAP = 8.dp
 
 /**
- * #130/#154, o brilho atrás da capa da página de álbum.
+ * #130/#154/#157, o brilho atrás da capa da página de álbum.
  *
  * A luz é a própria capa: um bitmap de GLOW_PX px, desfocado com o gaussiano
  * do Android (RenderScriptBlur) e desenhado atrás da capa com GLOW_SCALE
- * vezes o lado dela. O alfa segue a distância até o retângulo arredondado da
- * capa: força 1 dentro da capa e caindo de 1 a 0 por smootherStep até
- * GLOW_RADIUS da meia capa para fora, por igual nos quatro lados e nas
- * quinas.
+ * vezes o lado dela. O alfa cai em círculo a partir do centro da capa: o raio
+ * (em fração do lado da capa) cai de 1 a 0 por smootherStep de GLOW_START a
+ * GLOW_END. Na borda da capa a luz já está difusa (~55%) e nas quinas mais
+ * fraca (~17%), então não há aro na borda nem contorno quadrado.
  *
  * GLOW_ALPHA_DARK e GLOW_ALPHA_LIGHT são a força no tema escuro e no claro.
  */
 private const val GLOW_PX = 96
 private const val GLOW_BLUR_RADIUS = 25f
-private const val GLOW_SCALE = 1.45f
 
-/** O canto arredondado da capa (8dp) como fração da metade dela. */
-private const val GLOW_CORNER = 0.068f
+/**
+ * O bitmap cobre GLOW_SCALE vezes o lado da capa, centrado: com 2,4 o círculo
+ * do halo (raio até GLOW_END = 1 lado de capa) cabe inteiro, com folga de
+ * alpha zero antes da borda do bitmap, e o mesmo desfoque fica mais espalhado.
+ */
+private const val GLOW_SCALE = 2.4f
 
-/** Até onde o brilho vai para fora da capa, em fração da metade dela (~42dp). */
-private const val GLOW_RADIUS = 0.35f
+/** Onde a luz começa a cair e onde zera, em raio = fração do lado da capa. */
+private const val GLOW_START = 0.05f
+private const val GLOW_END = 1.0f
 private const val GLOW_ALPHA_DARK = 0.18f
 private const val GLOW_ALPHA_LIGHT = 0.10f
 
@@ -3087,12 +3091,11 @@ private suspend fun loadAlbumCoverGlow(context: Context, url: String): ImageBitm
 
 /**
  * Do bitmap baixado ao halo: recorta o quadrado, reduz a GLOW_PX, desfoca e
- * multiplica o alfa pela máscara. A máscara é a distância até o retângulo
- * arredondado da capa (a capa ocupa o centro do bitmap dividido por
- * GLOW_SCALE): força 1 dentro dela, e de lá para fora cai de 1 a 0 por
- * smootherStep ao longo de GLOW_RADIUS da meia capa, com inclinação zero nas
- * duas pontas, então o brilho envolve lados e quinas por igual, sem linha,
- * degrau nem canto reto.
+ * multiplica o alfa pela máscara. A máscara é um círculo centrado na capa: a
+ * distância radial do centro, em fração do lado da capa (r / lado), cai de 1
+ * a 0 por smootherStep de GLOW_START a GLOW_END, com inclinação zero nas
+ * duas pontas. A luz sai redonda, já difusa na borda da capa e mais fraca
+ * nas quinas, e zera antes da borda do bitmap, sem aro nem canto quadrado.
  */
 private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
     try {
@@ -3119,20 +3122,14 @@ private fun featherCoverGlow(context: Context, source: Bitmap): ImageBitmap? {
         blurred.getPixels(pixels, 0, w, 0, 0, w, h)
         val halfW = w / 2f
         val halfH = h / 2f
-        val coverHalf = minOf(halfW, halfH) / GLOW_SCALE
-        val corner = coverHalf * GLOW_CORNER
-        val band = (coverHalf * GLOW_RADIUS).coerceAtLeast(1f)
-        val edge = (coverHalf - corner).coerceAtLeast(0f)
+        val coverSide = minOf(w, h) / GLOW_SCALE
+        val span = (GLOW_END - GLOW_START).coerceAtLeast(0.01f)
         for (y in 0 until h) {
-            val py = abs(y + 0.5f - halfH)
+            val dy = y + 0.5f - halfH
             for (x in 0 until w) {
-                val px = abs(x + 0.5f - halfW)
-                val qx = px - edge
-                val qy = py - edge
-                val ox = maxOf(qx, 0f)
-                val oy = maxOf(qy, 0f)
-                val outside = sqrt(ox * ox + oy * oy) + minOf(maxOf(qx, qy), 0f) - corner
-                val keep = 1f - smootherStep((outside / band).coerceIn(0f, 1f))
+                val dx = x + 0.5f - halfW
+                val r = sqrt(dx * dx + dy * dy) / coverSide
+                val keep = 1f - smootherStep(((r - GLOW_START) / span).coerceIn(0f, 1f))
                 val i = y * w + x
                 if (keep <= 0f) {
                     pixels[i] = 0
