@@ -591,9 +591,12 @@ object MusicBrainzCredits {
         }
     }
 
-    /** #151: genero do album consultado (o principal da release-group); null se nao chegou ou nao tem. */
+    /**
+     * #151: genero do album consultado (o principal da release-group); null se nao chegou ou nao tem.
+     * #180: so a primeira letra sobe ("electropop" -> "Electropop", "k-pop" -> "K-pop"); o resto fica como veio do MusicBrainz, nao e Title Case ("uk garage" -> "Uk garage").
+     */
     fun albumGenre(albumTitle: String, artist: String): String? =
-        albumFor(albumTitle, artist)?.genre
+        albumFor(albumTitle, artist)?.genre?.replaceFirstChar { it.titlecase(Locale.ROOT) }
 
     /**
      * #163 (item 22): a linha de selo do pé da página ("℗ 2024 Selo"), do mesmo

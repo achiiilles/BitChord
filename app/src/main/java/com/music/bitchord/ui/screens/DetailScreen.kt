@@ -378,18 +378,25 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * #164: na linha "℗ ano Selo" do pé da tracklist, só o ℗ cresce (1,4× = 18,2sp),
- * como o #158 fez em Fontes; o ano e o selo ficam no tamanho do texto.
+ * #164: na linha "℗ ano Selo" do pé da tracklist, só o ℗ cresce (1,4×), como o
+ * #158 fez em Fontes; o ano e o selo ficam no tamanho do texto.
+ * #180: a linha sobe de 13 para 14sp e o ℗ cresce junto (1,4 × 14 = 19,6sp).
  */
-private const val COPYRIGHT_LINE_SIZE = 13f
+private const val COPYRIGHT_LINE_SIZE = 14f
 private const val COPYRIGHT_MARK_PREFIX = "℗ "
 private const val COPYRIGHT_MARK_SCALE = 1.4f
-/** #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das maiúsculas. */
-private const val COPYRIGHT_MARK_DROP = 3.5f
+/**
+ * #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das
+ * maiúsculas. Acompanha o tamanho da linha: os 3,5sp medidos a 13sp viram
+ * 3,8sp a 14sp (3,5 × 14/13 = 3,77), senão o ℗ maior sobe um fio em relação
+ * ao texto.
+ */
+private const val COPYRIGHT_MARK_DROP = 3.8f
 /**
  * #165: o BaselineShift não é em sp, é um multiplicador da ascent da fonte (o
  * span faz baselineShift += ascent × multiplicador). Com a ascent do Roboto em
- * 0,9277 em, este valor desce o ℗ exatamente COPYRIGHT_MARK_DROP.
+ * 0,9277 em, este valor desce o ℗ exatamente COPYRIGHT_MARK_DROP. A conta usa
+ * COPYRIGHT_LINE_SIZE e COPYRIGHT_MARK_SCALE, então acompanha as duas sozinha.
  */
 private const val COPYRIGHT_MARK_SHIFT =
     -COPYRIGHT_MARK_DROP / (0.9277f * COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE)
@@ -1423,8 +1430,9 @@ fun DetailScreen(
                                 text = albumCopyrightText(copyrightLine),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontSize = COPYRIGHT_LINE_SIZE.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 ),
-                                color = palette.onBackgroundVariant,
+                                color = palette.onBackground,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(
@@ -4534,7 +4542,7 @@ internal fun AlbumEditorialDescription(
                                 color = palette.onBackgroundVariant.copy(alpha = 0.75f),
                             )
                             Text(
-                                text = stringResource(R.string.less),
+                                text = stringResource(R.string.less).uppercase(),
                                 style = bodyStyle,
                                 fontWeight = moreFontWeight ?: FontWeight.Bold,
                                 color = bodyColor,
@@ -4552,7 +4560,7 @@ internal fun AlbumEditorialDescription(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.less),
+                                text = stringResource(R.string.less).uppercase(),
                                 style = bodyStyle,
                                 fontWeight = moreFontWeight ?: FontWeight.Bold,
                                 color = bodyColor,
