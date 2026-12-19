@@ -61,12 +61,18 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.delay
 
-/** As quatro cores do campo. O tema do app e o padrao; a folha do album passa a paleta. */
+/**
+ * As cores do campo. O tema do app e o padrao; a pagina de informacoes passa a paleta.
+ * #170: chipEdge/chipEdgeWidth sao o fio de 1dp do mini player em volta do
+ * preenchimento; com o padrao (Unspecified/0dp) o desenho antigo fica igual.
+ */
 data class ArtistFieldColors(
     val ink: Color,
     val secondary: Color,
     val chip: Color,
     val accent: Color,
+    val chipEdge: Color = Color.Unspecified,
+    val chipEdgeWidth: Dp = 0.dp,
 )
 
 @Composable
@@ -77,6 +83,18 @@ fun themeArtistFieldColors(): ArtistFieldColors = ArtistFieldColors(
     accent = MaterialTheme.colorScheme.primary,
 )
 
+/** #170: preenchimento + fio do mini player (as mesmas cores da capsula do editor de faixa). */
+private fun Modifier.artistSurface(shape: RoundedCornerShape, colors: ArtistFieldColors): Modifier =
+    clip(shape)
+        .background(colors.chip)
+        .then(
+            if (colors.chipEdgeWidth > 0.dp && colors.chipEdge != Color.Unspecified) {
+                Modifier.border(colors.chipEdgeWidth, colors.chipEdge, shape)
+            } else {
+                Modifier
+            },
+        )
+
 private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
 
 /** #168: tres resultados, e nao quatro: cada linha tem 44dp, entao 132dp no total. */
@@ -85,9 +103,10 @@ private const val MAX_ARTIST_RESULTS = 3
 // #168: as medidas do bloco, num lugar so.
 //
 // O campo: corpo 16sp com entrelinha de 20sp, 8dp em cima e 8 embaixo = 36dp;
-// nada de caixa em volta, so a cor da capsula e o fio do #163 quando o campo
-// tem o foco.
-private val ARTIST_FIELD_SHAPE = RoundedCornerShape(10.dp)
+// pilula inteira (#170: CircleShape, raio = metade da altura, igual as
+// capsulas), com o preenchimento e o fio de 1dp do mini player e o fio de foco
+// do #163 (1dp do acento a 30%, 160ms) por cima quando ele tem o foco.
+private val ARTIST_FIELD_SHAPE = CircleShape
 private val ARTIST_FIELD_PAD_H = 12.dp
 private val ARTIST_FIELD_PAD_V = 8.dp
 private const val ARTIST_FIELD_LINE_ALPHA = 0.30f
@@ -129,6 +148,8 @@ fun ArtistChipsField(
     artists: List<EditArtist>,
     onChange: (List<EditArtist>) -> Unit,
     colors: ArtistFieldColors = themeArtistFieldColors(),
+    /** #170: quantos artistas do comeco ficam na linha normal (foto + nome), sem capsula. */
+    pinnedCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
@@ -140,10 +161,15 @@ fun ArtistChipsField(
     // "Usar … sem pagina" sair desbotando com o nome ainda escrito, em vez de
     // esvaziar no mesmo quadro em que o campo e apagado.
     var freeName by remember { mutableStateOf("") }
+    // #170: o artista principal (o primeiro, que ja esta na linha com a foto)
+    // nao vira capsula; as capsulas com x sao so para os adicionais.
+    val pinned = pinnedCount.coerceIn(0, artists.size)
+    val extraArtists = artists.drop(pinned)
     // A foto de quem esta na lista: a do resultado escolhido veio junto; a de
     // uma edicao antiga (so com o nome) e buscada uma vez, so para desenhar.
-    LaunchedEffect(artists.map { it.name }) {
-        artists.forEach { artist ->
+    // #170: o principal nao e buscado, porque a foto dele e a da propria pagina.
+    LaunchedEffect(artists.map { it.name }, pinned) {
+        extraArtists.forEach { artist ->
             if (artist.photo != null || photos[artist.name] != null) return@forEach
             val url = YtMusicRepository.searchArtists(artist.name).getOrNull().orEmpty()
                 .firstOrNull { it.title.equals(artist.name, ignoreCase = true) }
@@ -171,17 +197,20 @@ fun ArtistChipsField(
     val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
     val exitMs = if (reduceMotion) 0 else ARTIST_FADE_OUT_MS
     Column(modifier.fillMaxWidth()) {
-        if (artists.isNotEmpty()) {
+        if (extraArtists.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // #170: com o principal na linha acima, as capsulas ganham os
+                    // mesmos 6dp que o campo tem embaixo delas.
+                    .padding(top = if (pinned > 0) 6.dp else 0.dp)
                     .animateContentSize(
                         animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                     ),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                artists.forEachIndexed { index, artist ->
+                extraArtists.forEachIndexed { index, artist ->
                     key(artist.name) {
                         AnimatedVisibility(
                             visibleState = remember {
@@ -197,7 +226,13 @@ fun ArtistChipsField(
                                 artist = artist,
                                 photo = artist.photo ?: photos[artist.name],
                                 colors = colors,
-                                onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
+                                // #170: o x tira o artista da lista inteira, no
+                                // indice dele (o principal fica sempre no comeco).
+                                onRemove = {
+                                    onChange(
+                                        artists.filterIndexed { i, _ -> i != index + pinned },
+                                    )
+                                },
                             )
                         }
                     }
@@ -225,8 +260,7 @@ fun ArtistChipsField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = if (artists.isNotEmpty()) 6.dp else 0.dp)
-                .clip(ARTIST_FIELD_SHAPE)
-                .background(colors.chip)
+                .artistSurface(ARTIST_FIELD_SHAPE, colors)
                 .border(
                     width = 1.dp,
                     color = colors.accent.copy(alpha = ARTIST_FIELD_LINE_ALPHA * focusLine),
@@ -248,7 +282,12 @@ fun ArtistChipsField(
                 inner()
             },
         )
-        val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
+        val options = results.filter { row ->
+            artists.none { chosen ->
+                (chosen.browseId != null && chosen.browseId == row.browseId) ||
+                    chosen.name.equals(row.title, ignoreCase = true)
+            }
+        }
         AnimatedVisibility(
             visible = searching || (answered && options.isEmpty()),
             enter = fadeIn(tween(enterMs, easing = ease)),
@@ -312,8 +351,7 @@ private fun ArtistPill(
     Row(
         modifier = Modifier
             .widthIn(max = 220.dp)
-            .clip(RoundedCornerShape(50))
-            .background(colors.chip)
+            .artistSurface(RoundedCornerShape(50), colors)
             .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

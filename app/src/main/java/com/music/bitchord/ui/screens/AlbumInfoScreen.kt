@@ -147,6 +147,7 @@ import com.music.bitchord.ui.components.LocalIosMenuColors
 import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumIosMenuColors
 import com.music.bitchord.ui.components.iosMenuPanel
+import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
@@ -469,6 +470,12 @@ fun AlbumInfoScreen(
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var lastTapWindow by remember { mutableStateOf<Offset?>(null) }
     var titleOpenTap by remember { mutableStateOf<Offset?>(null) }
+    // #170: a mesma cor que o MainActivity carrega para o mini player, a barra de
+    // baixo e os botoes redondos do topo (PageBarColors, active = true): o
+    // preenchimento e o fio de 1dp das capsulas e do campo de busca saem daqui.
+    // O texto dos destaques usa palette.onBackground, que na pagina e o
+    // pageBar.title (branco no escuro, preto no claro).
+    val pageBar = rememberPageBarColors(palette = palette, active = true)
 
     Box(
         Modifier
@@ -574,9 +581,18 @@ fun AlbumInfoScreen(
                                     colors = ArtistFieldColors(
                                         ink = palette.onBackground,
                                         secondary = palette.onBackgroundVariant,
-                                        chip = palette.elevated,
-                                        accent = palette.accent,
+                                        // #170: o preenchimento e o fio de 1dp do mini
+                                        // player e dos botões redondos do topo.
+                                        chip = pageBar.container,
+                                        // #170: cursor e fio de foco na cor do texto do
+                                        // mini player/botões (branco no escuro, preto no claro).
+                                        accent = palette.onBackground,
+                                        chipEdge = pageBar.edge,
+                                        chipEdgeWidth = pageBar.edgeWidth,
                                     ),
+                                    // #170: o primeiro artista fica na linha normal
+                                    // (foto + nome); as cápsulas são só os adicionais.
+                                    pinnedCount = 1,
                                     modifier = modifier,
                                 )
                             }
@@ -642,6 +658,9 @@ fun AlbumInfoScreen(
                         palette = palette,
                         onEdit = { field = InfoField.DESCRIPTION },
                         actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
+                        // #170: o "Adicionar descrição" na cor do texto do mini
+                        // player/botões; a página do álbum continua no palette.accent.
+                        highlightColor = palette.onBackground,
                     )
                 }
             }
@@ -949,7 +968,7 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
         onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
         singleLine = true,
         textStyle = lineStyle.copy(color = palette.onBackground),
-        cursorBrush = SolidColor(palette.accent),
+        cursorBrush = SolidColor(palette.onBackground),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
             imeAction = ImeAction.Done,
@@ -964,7 +983,7 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
                 if (stroke > 0f && veil > 0.001f) {
                     val y = size.height - stroke / 2f
                     drawLine(
-                        color = palette.accent.copy(alpha = veil),
+                        color = palette.onBackground.copy(alpha = veil),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = stroke,
@@ -1360,10 +1379,10 @@ private fun InfoTypeRow(
 /** A seleção e as alças do texto, na cor da página em vez da do tema. */
 @Composable
 private fun InfoFieldTheme(palette: ArtworkPalette, content: @Composable () -> Unit) {
-    val selection = remember(palette.accent) {
+    val selection = remember(palette.onBackground) {
         TextSelectionColors(
-            handleColor = palette.accent,
-            backgroundColor = palette.accent.copy(alpha = INFO_FIELD_SELECTION_ALPHA),
+            handleColor = palette.onBackground,
+            backgroundColor = palette.onBackground.copy(alpha = INFO_FIELD_SELECTION_ALPHA),
         )
     }
     CompositionLocalProvider(LocalTextSelectionColors provides selection) { content() }
@@ -1447,7 +1466,7 @@ private fun InfoTitleField(
                 draft.title = next.text
             },
             textStyle = style.copy(color = color),
-            cursorBrush = SolidColor(palette.accent),
+            cursorBrush = SolidColor(palette.onBackground),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             onTextLayout = { layout = it },
@@ -1467,7 +1486,7 @@ private fun InfoTitleField(
                     if (stroke > 0f && veil > 0.001f) {
                         val y = size.height - stroke / 2f
                         drawLine(
-                            color = palette.accent.copy(alpha = veil),
+                            color = palette.onBackground.copy(alpha = veil),
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
                             strokeWidth = stroke,
@@ -1538,7 +1557,7 @@ private fun InfoDescriptionField(
                 draft.description = next.text
             },
             textStyle = style,
-            cursorBrush = SolidColor(palette.accent),
+            cursorBrush = SolidColor(palette.onBackground),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1552,7 +1571,7 @@ private fun InfoDescriptionField(
                     Text(
                         text = stringResource(R.string.album_info_add_description),
                         style = style,
-                        color = palette.accent.copy(alpha = 0.60f),
+                        color = palette.onBackground.copy(alpha = 0.60f),
                     )
                 }
                 inner()

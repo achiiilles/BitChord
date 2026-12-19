@@ -1618,9 +1618,9 @@ internal fun AlbumHeaderBlock(
     titleField: (@Composable (TextStyle, Color, Modifier) -> Unit)? = null,
     /**
      * #155: a edição do artista sem folha. Quando não é null, a linha do crédito
-     * desenha este bloco no lugar dos nomes (as cápsulas e a busca do
-     * ArtistChipsField), com a foto do artista ainda à esquerda. Null na página
-     * do álbum.
+     * continua com a foto e o nome do artista principal (o primeiro de
+     * artistChoices) e este bloco entra logo abaixo: as cápsulas dos artistas
+     * adicionais e a busca do ArtistChipsField (#170). Null na página do álbum.
      */
     artistEditor: (@Composable (Modifier) -> Unit)? = null,
     /** #163 (item 1): a linha de informações cruza o texto que chega depois. */
@@ -1964,8 +1964,27 @@ Column {
 
                     val artistEditorBlock = artistEditor
                     if (artistEditorBlock != null) {
-                        // #155: os chips e a busca no lugar dos nomes, sem folha.
-                        Box(Modifier.weight(1f)) { artistEditorBlock(Modifier) }
+                        // #170: o artista principal continua na linha normal, com a
+                        // foto que ja esta a esquerda (DetailScreen 1936-1963), e o
+                        // bloco de edicao fica embaixo: as capsulas dos adicionais e
+                        // a busca. A caixa de 24dp tem a altura da foto, entao foto e
+                        // nome ficam centrados um no outro como na linha sem edicao.
+                        Column(Modifier.weight(1f)) {
+                            val leadArtist = artistChoices.firstOrNull()
+                            Box(
+                                modifier = Modifier.heightIn(min = 24.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = leadArtist?.name ?: credit,
+                                    fontSize = artistFontSize,
+                                    lineHeight = artistLineHeight,
+                                    fontWeight = artistFontWeight,
+                                    color = artistColor,
+                                )
+                            }
+                            artistEditorBlock(Modifier.fillMaxWidth())
+                        }
                     } else if (artistChoices.isEmpty()) {
                         Text(
                             text = credit,
@@ -5570,6 +5589,8 @@ internal fun AlbumDescriptionBlock(
     palette: ArtworkPalette,
     onEdit: (() -> Unit)? = null,
     actionsGap: Dp = 16.dp,
+    /** #170: a cor do "Adicionar descrição"; o padrao palette.accent mantem a pagina igual. */
+    highlightColor: Color = palette.accent,
 ) {
     // #163 (itens 2, 7 e 11): o bloco anima a própria altura quando o texto
     // chega; o mesmo estilo nos dois lugares (15 Regular/19); sem texto e sem
@@ -5616,7 +5637,7 @@ internal fun AlbumDescriptionBlock(
                     text = stringResource(R.string.album_info_add_description),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = palette.accent,
+                    color = highlightColor,
                 )
             }
             HorizontalDivider(
