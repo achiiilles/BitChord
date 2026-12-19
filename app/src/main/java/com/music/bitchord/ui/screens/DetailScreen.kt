@@ -4096,6 +4096,21 @@ private fun AboutSignature(
     }
 }
 
+/**
+ * #174: a descrição abre e recolhe num movimento só, e sem vão.
+ *
+ * Antes: o texto trocava de estado num quadro (o recolhido entrava e o aberto
+ * sumia) enquanto a altura do bloco continuava andando por conta própria, numa
+ * mola lenta: sobrava um vão vazio entre a descrição e a tracklist, e as faixas
+ * subiam depois, sozinhas. Eram dois relógios — o do texto (zero) e o da caixa
+ * (a mola). Agora há um: o texto e a caixa andam juntos, em 240 ms, numa curva
+ * só; o conteúdo que sai continua desenhado até o fim, cortado pela borda que
+ * sobe (ou desce), então nunca há pedaço vazio, e as faixas abaixo são
+ * empurradas no mesmo quadro, sem mola e sem salto.
+ */
+private const val DESCRIPTION_EXPAND_MS = 240
+private val DESCRIPTION_EXPAND_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 @Composable
 internal fun AlbumEditorialDescription(
     text: String,
@@ -4126,169 +4141,207 @@ internal fun AlbumEditorialDescription(
     val bodyStyle = descriptionStyle ?: MaterialTheme.typography.bodyLarge
     val bodyColor = descriptionStyle?.color?.takeIf { it != Color.Unspecified }
         ?: palette.onBackgroundVariant
+    // #174: com "Reduzir animação" (o interruptor do app, o mesmo que o #73 e a
+    // Sobre a música leem) a troca é seca: zero milissegundo, o bloco muda de
+    // tamanho no mesmo quadro do toque. A escala de duração de animações do
+    // sistema já zera o tween por baixo; isto é o do próprio app.
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val expandMs = if (reduceMotion) 0 else DESCRIPTION_EXPAND_MS
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
             .padding(horizontal = horizontalPadding)
             .padding(top = 8.dp, bottom = 8.dp),
     ) {
-        if (expanded) {
-            paragraphs.forEachIndexed { index, paragraph ->
-                Text(
-                    text = paragraph,
-                    // A Wikipedia lead paragraph runs long; the wider
-                    // paragraph gap is what keeps it from reading as one
-                    // unbroken wall.
-                    style = bodyStyle,
-                    fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                    color = bodyColor,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            bottom = if (index < paragraphs.lastIndex) 16.dp else 0.dp,
-                        )
-                        .clickable { toggle() },
-                )
-            }
-        } else {
-            // Collapsed, the affordance sits on the last text line itself —
-            // but measured at full width: sharing the row with the label
-            // narrowed the text box and moved words between lines compared
-            // with the expanded text. So the label overlays the last line
-            // instead of taking width.
-            // #163 (item 2): o MAIS já é decidido no primeiro quadro pela
-            // medida do texto na largura da caixa, e não depois do onTextLayout.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val measurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val collapsedClipped = remember(
-                    collapsedText,
-                    maxWidth,
-                    bodyStyle,
-                    descriptionFontWeight,
-                ) {
-                    with(density) {
-                        measurer.measure(
-                            text = collapsedText,
-                            style = bodyStyle.copy(
-                                fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                            ),
-                            maxLines = 2,
-                            softWrap = true,
-                            overflow = TextOverflow.Ellipsis,
-                            constraints = Constraints(maxWidth = maxWidth.roundToPx()),
-                        ).hasVisualOverflow
-                    }
-                }
-                val clipped = collapsedClipped || clippedLayout
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .let { modifier ->
-                            if (clipped || editable != null) modifier.clickable { toggle() } else modifier
+        // #174: o estado aberto e o recolhido são dois conteúdos do mesmo slot.
+        // A caixa anima a altura entre os dois na curva e no tempo do toque
+        // (SizeTransform, clip = true: o que sai continua desenhado, cortado
+        // pela borda que anda); o texto que entra chega atrasado um terço, para
+        // a borda começar a andar antes de o texto novo aparecer, e os dois
+        // terminam juntos. As faixas abaixo são empurradas no mesmo quadro: a
+        // altura da lista é a do slot, sem mola nenhuma entre as duas.
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(
+                    animationSpec = tween(
+                        durationMillis = expandMs * 2 / 3,
+                        delayMillis = expandMs / 3,
+                        easing = DESCRIPTION_EXPAND_EASING,
+                    ),
+                ) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = expandMs,
+                        easing = DESCRIPTION_EXPAND_EASING,
+                    ),
+                )).using(
+                    SizeTransform(
+                        clip = true,
+                        sizeAnimationSpec = { _, _ ->
+                            tween(durationMillis = expandMs, easing = DESCRIPTION_EXPAND_EASING)
                         },
-                ) {
-                    Text(
-                        text = collapsedText,
-                        style = bodyStyle,
-                        fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                        color = bodyColor,
-                        textAlign = TextAlign.Start,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result -> clippedLayout = result.hasVisualOverflow },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (clipped) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .width(92.dp)
-                            .height(28.dp),
-                        contentAlignment = Alignment.BottomEnd,
-                    ) {
+                    ),
+                )
+            },
+            contentAlignment = Alignment.TopStart,
+            label = "albumDescriptionExpand",
+        ) { isOpen ->
+            Column(Modifier.fillMaxWidth()) {
+                if (isOpen) {
+                    paragraphs.forEachIndexed { index, paragraph ->
                         Text(
-                            text = stringResource(R.string.more).uppercase(),
+                            text = paragraph,
+                            // A Wikipedia lead paragraph runs long; the wider
+                            // paragraph gap is what keeps it from reading as one
+                            // unbroken wall.
                             style = bodyStyle,
-                            fontWeight = moreFontWeight ?: FontWeight.Bold,
+                            fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
                             color = bodyColor,
+                            textAlign = TextAlign.Start,
                             modifier = Modifier
-                                .drawWithContent {
-                                    // O rótulo continua na segunda linha; pinta a
-                                    // cor da página atrás das letras para esconder
-                                    // o texto que passa por baixo. A borda esquerda
-                                    // entra em gradiente para não cortar letra.
-                                    val fade = 10.dp.toPx()
-                                    drawRect(
-                                        brush = Brush.horizontalGradient(
-                                            colorStops = arrayOf(
-                                                0f to Color.Transparent,
-                                                (fade / size.width).coerceAtMost(1f) to palette.background,
-                                                1f to palette.background,
-                                            ),
-                                            startX = 0f,
-                                            endX = size.width,
-                                        ),
-                                    )
-                                    drawContent()
-                                }
-                                .padding(start = 12.dp)
+                                .fillMaxWidth()
+                                .padding(
+                                    bottom = if (index < paragraphs.lastIndex) 16.dp else 0.dp,
+                                )
                                 .clickable { toggle() },
                         )
                     }
-                }
-                }
-            }
-        }
-
-        if (expanded) {
-            if (expanded && hasSource) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Fonte: Wikipedia",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                        color = palette.onBackgroundVariant.copy(alpha = 0.75f),
-                    )
-                    Text(
-                        text = stringResource(R.string.less),
-                        style = bodyStyle,
-                        fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = bodyColor,
-                        modifier = Modifier
-                            .clickable { expanded = false }
-                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (expanded) {
-                            stringResource(R.string.less)
-                        } else {
-                            stringResource(R.string.more).uppercase()
-                        },
-                        style = bodyStyle,
-                        fontWeight = moreFontWeight ?: FontWeight.Bold,
-                        color = bodyColor,
-                        modifier = Modifier
-                            .clickable { expanded = !expanded }
-                            .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-                    )
+                    if (hasSource) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Fonte: Wikipedia",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = palette.onBackgroundVariant.copy(alpha = 0.75f),
+                            )
+                            Text(
+                                text = stringResource(R.string.less),
+                                style = bodyStyle,
+                                fontWeight = moreFontWeight ?: FontWeight.Bold,
+                                color = bodyColor,
+                                modifier = Modifier
+                                    .clickable { expanded = false }
+                                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.less),
+                                style = bodyStyle,
+                                fontWeight = moreFontWeight ?: FontWeight.Bold,
+                                color = bodyColor,
+                                modifier = Modifier
+                                    .clickable { expanded = false }
+                                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
+                } else {
+                    // Collapsed, the affordance sits on the last text line itself —
+                    // but measured at full width: sharing the row with the label
+                    // narrowed the text box and moved words between lines compared
+                    // with the expanded text. So the label overlays the last line
+                    // instead of taking width.
+                    // #163 (item 2): o MAIS já é decidido no primeiro quadro pela
+                    // medida do texto na largura da caixa, e não depois do onTextLayout.
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val measurer = rememberTextMeasurer()
+                        val density = LocalDensity.current
+                        val collapsedClipped = remember(
+                            collapsedText,
+                            maxWidth,
+                            bodyStyle,
+                            descriptionFontWeight,
+                        ) {
+                            with(density) {
+                                measurer.measure(
+                                    text = collapsedText,
+                                    style = bodyStyle.copy(
+                                        fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                                    ),
+                                    maxLines = 2,
+                                    softWrap = true,
+                                    overflow = TextOverflow.Ellipsis,
+                                    constraints = Constraints(maxWidth = maxWidth.roundToPx()),
+                                ).hasVisualOverflow
+                            }
+                        }
+                        val clipped = collapsedClipped || clippedLayout
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { modifier ->
+                                    if (clipped || editable != null) {
+                                        modifier.clickable { toggle() }
+                                    } else {
+                                        modifier
+                                    }
+                                },
+                        ) {
+                            Text(
+                                text = collapsedText,
+                                style = bodyStyle,
+                                fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                                color = bodyColor,
+                                textAlign = TextAlign.Start,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result -> clippedLayout = result.hasVisualOverflow },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (clipped) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .width(92.dp)
+                                        .height(28.dp),
+                                    contentAlignment = Alignment.BottomEnd,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.more).uppercase(),
+                                        style = bodyStyle,
+                                        fontWeight = moreFontWeight ?: FontWeight.Bold,
+                                        color = bodyColor,
+                                        modifier = Modifier
+                                            .drawWithContent {
+                                                // O rótulo continua na segunda linha; pinta a
+                                                // cor da página atrás das letras para esconder
+                                                // o texto que passa por baixo. A borda esquerda
+                                                // entra em gradiente para não cortar letra.
+                                                val fade = 10.dp.toPx()
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient(
+                                                        colorStops = arrayOf(
+                                                            0f to Color.Transparent,
+                                                            (fade / size.width).coerceAtMost(1f) to palette.background,
+                                                            1f to palette.background,
+                                                        ),
+                                                        startX = 0f,
+                                                        endX = size.width,
+                                                    ),
+                                                )
+                                                drawContent()
+                                            }
+                                            .padding(start = 12.dp)
+                                            .clickable { toggle() },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -5592,15 +5645,15 @@ internal fun AlbumDescriptionBlock(
     /** #170: a cor do "Adicionar descrição"; o padrao palette.accent mantem a pagina igual. */
     highlightColor: Color = palette.accent,
 ) {
-    // #163 (itens 2, 7 e 11): o bloco anima a própria altura quando o texto
-    // chega; o mesmo estilo nos dois lugares (15 Regular/19); sem texto e sem
-    // edição não sobra fio solto.
+    // #163 (itens 2, 7 e 11): o mesmo estilo nos dois lugares (15 Regular/19);
+    // sem texto e sem edição não sobra fio solto.
+    // #174: a coluna deixa de animar a própria altura. Era esta mola (0,85 /
+    // 380, ~0,6 s) que, somada à de dentro, fazia o bloco continuar crescendo
+    // ou encolhendo depois de o texto já ter trocado — o vão vazio entre a
+    // descrição e a tracklist. Quem anima agora é só o AlbumEditorialDescription
+    // (240 ms, uma curva); esta coluna acompanha no mesmo quadro.
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-            ),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Spacer(Modifier.height(actionsGap))
         if (!text.isNullOrBlank()) {
