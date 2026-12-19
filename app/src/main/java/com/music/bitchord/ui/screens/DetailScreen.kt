@@ -4307,19 +4307,30 @@ private fun AboutSignature(
 }
 
 /**
- * #174: a descrição abre e recolhe num movimento só, e sem vão.
+ * #179: a descrição abre e recolhe sem trocar de texto e sem piscar.
  *
- * Antes: o texto trocava de estado num quadro (o recolhido entrava e o aberto
- * sumia) enquanto a altura do bloco continuava andando por conta própria, numa
- * mola lenta: sobrava um vão vazio entre a descrição e a tracklist, e as faixas
- * subiam depois, sozinhas. Eram dois relógios — o do texto (zero) e o da caixa
- * (a mola). Agora há um: o texto e a caixa andam juntos, em 240 ms, numa curva
- * só; o conteúdo que sai continua desenhado até o fim, cortado pela borda que
- * sobe (ou desce), então nunca há pedaço vazio, e as faixas abaixo são
- * empurradas no mesmo quadro, sem mola e sem salto.
+ * No #174 o aberto e o recolhido eram dois conteúdos cruzando em fade: a
+ * saída (240 ms, curva 0,2/0/0/1) já estava em ~30% aos ~74 ms e a entrada
+ * só começava aos 80 ms, do zero. No meio sobrava uma janela quase vazia — a
+ * piscada — e as duas cópias do mesmo texto se sobrepunham translúcidas.
+ *
+ * Agora há um conteúdo só, o texto inteiro com os parágrafos e o rodapé, e o
+ * que muda é a altura da janela que o recorta (animateContentSize na mola do
+ * app, 0,85/380). O olho vê a borda de baixo do bloco viajando e as linhas
+ * aparecendo (ou sumindo) por baixo dela; nenhum alfa no texto, então não há
+ * quadro lavado nem vão: a altura da caixa é a altura que a lista usa, a cada
+ * quadro. Só o MAIS tem alfa: desliza 8dp e some ao abrir, e volta ao recolher.
+ *
+ * Recolhida, a janela tem a altura exata das duas primeiras linhas do texto e
+ * o MAIS (com o véu da cor da página) cobre o fim da segunda, como antes.
  */
-private const val DESCRIPTION_EXPAND_MS = 240
 private val DESCRIPTION_EXPAND_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private val DESCRIPTION_PARAGRAPH_GAP = 16.dp
+private const val DESCRIPTION_MORE_OUT_MS = 120
+private const val DESCRIPTION_MORE_IN_MS = 160
+private const val DESCRIPTION_MORE_IN_DELAY_MS = 140
+/** Quanto o MAIS desliza para baixo ao abrir (e de onde sobe ao recolher). */
+private val DESCRIPTION_MORE_SLIDE = 8.dp
 
 @Composable
 internal fun AlbumEditorialDescription(
@@ -4338,7 +4349,6 @@ internal fun AlbumEditorialDescription(
     fun toggle() {
         if (editable != null) editable.invoke() else expanded = !expanded
     }
-    var clippedLayout by remember(text) { mutableStateOf(false) }
     // The credit rides at the end of the last paragraph in the raw text;
     // lift it out so the expanded footer can set it on the same line as
     // the collapse control instead of leaving two half-empty rows.
@@ -4351,12 +4361,29 @@ internal fun AlbumEditorialDescription(
     val bodyStyle = descriptionStyle ?: MaterialTheme.typography.bodyLarge
     val bodyColor = descriptionStyle?.color?.takeIf { it != Color.Unspecified }
         ?: palette.onBackgroundVariant
-    // #174: com "Reduzir animação" (o interruptor do app, o mesmo que o #73 e a
-    // Sobre a música leem) a troca é seca: zero milissegundo, o bloco muda de
+    val bodyWeight = descriptionFontWeight ?: FontWeight.SemiBold
+    // #174/#179: com "Reduzir animação" (o interruptor do app, o mesmo que o #73 e
+    // a Sobre a música leem) tudo é seco: zero milissegundo, o bloco muda de
     // tamanho no mesmo quadro do toque. A escala de duração de animações do
     // sistema já zera o tween por baixo; isto é o do próprio app.
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val expandMs = if (reduceMotion) 0 else DESCRIPTION_EXPAND_MS
+    // 0 = o MAIS está no lugar (recolhido); 1 = o MAIS saiu (aberto).
+    val moreGone by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> tween(0)
+            expanded -> tween(
+                durationMillis = DESCRIPTION_MORE_OUT_MS,
+                easing = DESCRIPTION_EXPAND_EASING,
+            )
+            else -> tween(
+                durationMillis = DESCRIPTION_MORE_IN_MS,
+                delayMillis = DESCRIPTION_MORE_IN_DELAY_MS,
+                easing = DESCRIPTION_EXPAND_EASING,
+            )
+        },
+        label = "albumDescriptionMore",
+    )
 
     Column(
         modifier = Modifier
@@ -4364,41 +4391,107 @@ internal fun AlbumEditorialDescription(
             .padding(horizontal = horizontalPadding)
             .padding(top = 8.dp, bottom = 8.dp),
     ) {
-        // #174: o estado aberto e o recolhido são dois conteúdos do mesmo slot.
-        // A caixa anima a altura entre os dois na curva e no tempo do toque
-        // (SizeTransform, clip = true: o que sai continua desenhado, cortado
-        // pela borda que anda); o texto que entra chega atrasado um terço, para
-        // a borda começar a andar antes de o texto novo aparecer, e os dois
-        // terminam juntos. As faixas abaixo são empurradas no mesmo quadro: a
-        // altura da lista é a do slot, sem mola nenhuma entre as duas.
-        AnimatedContent(
-            targetState = expanded,
-            transitionSpec = {
-                (fadeIn(
-                    animationSpec = tween(
-                        durationMillis = expandMs * 2 / 3,
-                        delayMillis = expandMs / 3,
-                        easing = DESCRIPTION_EXPAND_EASING,
-                    ),
-                ) togetherWith fadeOut(
-                    animationSpec = tween(
-                        durationMillis = expandMs,
-                        easing = DESCRIPTION_EXPAND_EASING,
-                    ),
-                )).using(
-                    SizeTransform(
-                        clip = true,
-                        sizeAnimationSpec = { _, _ ->
-                            tween(durationMillis = expandMs, easing = DESCRIPTION_EXPAND_EASING)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val maxWidthPx = with(density) { maxWidth.roundToPx() }
+            // #163 (item 2), #179: a medida do recolhido decide, no primeiro
+            // quadro, se há mais texto do que as duas primeiras linhas.
+            val collapsedLayout = remember(
+                collapsedText,
+                maxWidth,
+                bodyStyle,
+                descriptionFontWeight,
+            ) {
+                with(density) {
+                    measurer.measure(
+                        text = collapsedText,
+                        style = bodyStyle.copy(fontWeight = bodyWeight),
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
+                        constraints = Constraints(maxWidth = maxWidthPx),
+                    )
+                }
+            }
+            val clipped = collapsedLayout.hasVisualOverflow
+            // #179: a janela recolhida tem a altura exata das duas primeiras
+            // linhas do texto aberto: as do primeiro parágrafo; se ele cabe
+            // numa linha só, a segunda linha é a primeira do parágrafo
+            // seguinte, depois do vão de 16dp entre parágrafos.
+            val collapsedPx = remember(paragraphs, maxWidth, bodyStyle, descriptionFontWeight) {
+                with(density) {
+                    val style = bodyStyle.copy(fontWeight = bodyWeight)
+                    val first = measurer.measure(
+                        text = paragraphs.firstOrNull().orEmpty(),
+                        style = style,
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Clip,
+                        constraints = Constraints(maxWidth = maxWidthPx),
+                    )
+                    if (first.lineCount < 2 && paragraphs.size > 1) {
+                        val next = measurer.measure(
+                            text = paragraphs[1],
+                            style = style,
+                            maxLines = 1,
+                            softWrap = true,
+                            overflow = TextOverflow.Clip,
+                            constraints = Constraints(maxWidth = maxWidthPx),
+                        )
+                        first.size.height +
+                            DESCRIPTION_PARAGRAPH_GAP.roundToPx() +
+                            next.size.height
+                    } else {
+                        first.size.height
+                    }
+                }
+            }
+            val collapsedHeight = with(density) { collapsedPx.toDp() }
+            Box(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // #179: a janela que recorta. O conteúdo é medido sempre
+                        // inteiro (o layout abaixo mede o filho sem teto de
+                        // altura) e quem muda é a altura desta caixa: abrindo,
+                        // as linhas vão aparecendo por baixo da borda que desce;
+                        // recolhendo, o texto continua desenhado e some por
+                        // baixo da borda que sobe — sem vão em nenhum quadro.
+                        .clipToBounds()
+                        .animateContentSize(
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                            },
+                            alignment = Alignment.TopStart,
+                        )
+                        .then(
+                            if (expanded) {
+                                Modifier
+                            } else {
+                                Modifier.heightIn(max = collapsedHeight)
+                            },
+                        )
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(
+                                constraints.copy(
+                                    minHeight = 0,
+                                    maxHeight = Constraints.Infinity,
+                                ),
+                            )
+                            layout(
+                                width = placeable.width,
+                                height = placeable.height.coerceIn(
+                                    constraints.minHeight,
+                                    constraints.maxHeight,
+                                ),
+                            ) {
+                                placeable.place(0, 0)
+                            }
                         },
-                    ),
-                )
-            },
-            contentAlignment = Alignment.TopStart,
-            label = "albumDescriptionExpand",
-        ) { isOpen ->
-            Column(Modifier.fillMaxWidth()) {
-                if (isOpen) {
+                ) {
                     paragraphs.forEachIndexed { index, paragraph ->
                         Text(
                             text = paragraph,
@@ -4406,15 +4499,25 @@ internal fun AlbumEditorialDescription(
                             // paragraph gap is what keeps it from reading as one
                             // unbroken wall.
                             style = bodyStyle,
-                            fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                            fontWeight = bodyWeight,
                             color = bodyColor,
                             textAlign = TextAlign.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
-                                    bottom = if (index < paragraphs.lastIndex) 16.dp else 0.dp,
+                                    bottom = if (index < paragraphs.lastIndex) {
+                                        DESCRIPTION_PARAGRAPH_GAP
+                                    } else {
+                                        0.dp
+                                    },
                                 )
-                                .clickable { toggle() },
+                                .let { row ->
+                                    if (clipped || editable != null) {
+                                        row.clickable { toggle() }
+                                    } else {
+                                        row
+                                    }
+                                },
                         )
                     }
                     if (hasSource) {
@@ -4436,7 +4539,7 @@ internal fun AlbumEditorialDescription(
                                 fontWeight = moreFontWeight ?: FontWeight.Bold,
                                 color = bodyColor,
                                 modifier = Modifier
-                                    .clickable { expanded = false }
+                                    .clickable(enabled = expanded) { expanded = false }
                                     .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
                             )
                         }
@@ -4454,102 +4557,73 @@ internal fun AlbumEditorialDescription(
                                 fontWeight = moreFontWeight ?: FontWeight.Bold,
                                 color = bodyColor,
                                 modifier = Modifier
-                                    .clickable { expanded = false }
+                                    .clickable(enabled = expanded) { expanded = false }
                                     .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
                             )
                         }
                     }
-                } else {
-                    // Collapsed, the affordance sits on the last text line itself —
-                    // but measured at full width: sharing the row with the label
-                    // narrowed the text box and moved words between lines compared
-                    // with the expanded text. So the label overlays the last line
-                    // instead of taking width.
-                    // #163 (item 2): o MAIS já é decidido no primeiro quadro pela
-                    // medida do texto na largura da caixa, e não depois do onTextLayout.
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val measurer = rememberTextMeasurer()
-                        val density = LocalDensity.current
-                        val collapsedClipped = remember(
-                            collapsedText,
-                            maxWidth,
-                            bodyStyle,
-                            descriptionFontWeight,
-                        ) {
-                            with(density) {
-                                measurer.measure(
-                                    text = collapsedText,
-                                    style = bodyStyle.copy(
-                                        fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
-                                    ),
-                                    maxLines = 2,
-                                    softWrap = true,
-                                    overflow = TextOverflow.Ellipsis,
-                                    constraints = Constraints(maxWidth = maxWidth.roundToPx()),
-                                ).hasVisualOverflow
-                            }
-                        }
-                        val clipped = collapsedClipped || clippedLayout
+                }
+                // #179: recolhido, o toque em qualquer ponto das duas linhas abre
+                // (o mesmo gesto do MAIS); aberto, quem recolhe é o texto.
+                if (clipped && !expanded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(collapsedHeight)
+                            .clickable { toggle() },
+                    )
+                }
+                if (clipped) {
+                    // O MAIS continua na segunda linha, no canto de baixo à
+                    // direita, preso às duas linhas recolhidas mesmo enquanto o
+                    // bloco abre: desliza 8dp para baixo e some ao abrir e
+                    // volta ao recolher. O véu da cor da página atrás das letras
+                    // esconde o texto que passa por baixo.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .height(collapsedHeight),
+                        contentAlignment = Alignment.BottomEnd,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .let { modifier ->
-                                    if (clipped || editable != null) {
-                                        modifier.clickable { toggle() }
-                                    } else {
-                                        modifier
-                                    }
-                                },
+                                .graphicsLayer {
+                                    alpha = 1f - moreGone
+                                    translationY = moreGone * DESCRIPTION_MORE_SLIDE.toPx()
+                                }
+                                .width(92.dp)
+                                .height(28.dp),
+                            contentAlignment = Alignment.BottomEnd,
                         ) {
                             Text(
-                                text = collapsedText,
+                                text = stringResource(R.string.more).uppercase(),
                                 style = bodyStyle,
-                                fontWeight = descriptionFontWeight ?: FontWeight.SemiBold,
+                                fontWeight = moreFontWeight ?: FontWeight.Bold,
                                 color = bodyColor,
-                                textAlign = TextAlign.Start,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { result -> clippedLayout = result.hasVisualOverflow },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .drawWithContent {
+                                        // O rótulo continua na segunda linha; pinta a
+                                        // cor da página atrás das letras para esconder
+                                        // o texto que passa por baixo. A borda esquerda
+                                        // entra em gradiente para não cortar letra.
+                                        val fade = 10.dp.toPx()
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                colorStops = arrayOf(
+                                                    0f to Color.Transparent,
+                                                    (fade / size.width).coerceAtMost(1f) to palette.background,
+                                                    1f to palette.background,
+                                                ),
+                                                startX = 0f,
+                                                endX = size.width,
+                                            ),
+                                        )
+                                        drawContent()
+                                    }
+                                    .padding(start = 12.dp)
+                                    .clickable(enabled = !expanded) { toggle() },
                             )
-                            if (clipped) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .width(92.dp)
-                                        .height(28.dp),
-                                    contentAlignment = Alignment.BottomEnd,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.more).uppercase(),
-                                        style = bodyStyle,
-                                        fontWeight = moreFontWeight ?: FontWeight.Bold,
-                                        color = bodyColor,
-                                        modifier = Modifier
-                                            .drawWithContent {
-                                                // O rótulo continua na segunda linha; pinta a
-                                                // cor da página atrás das letras para esconder
-                                                // o texto que passa por baixo. A borda esquerda
-                                                // entra em gradiente para não cortar letra.
-                                                val fade = 10.dp.toPx()
-                                                drawRect(
-                                                    brush = Brush.horizontalGradient(
-                                                        colorStops = arrayOf(
-                                                            0f to Color.Transparent,
-                                                            (fade / size.width).coerceAtMost(1f) to palette.background,
-                                                            1f to palette.background,
-                                                        ),
-                                                        startX = 0f,
-                                                        endX = size.width,
-                                                    ),
-                                                )
-                                                drawContent()
-                                            }
-                                            .padding(start = 12.dp)
-                                            .clickable { toggle() },
-                                    )
-                                }
-                            }
                         }
                     }
                 }
