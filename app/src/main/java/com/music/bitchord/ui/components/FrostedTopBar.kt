@@ -479,7 +479,7 @@ fun ArtworkTopBar(
                 circleProgress = circleProgress,
                 hazeState = hazeState,
                 solidCircleAlpha = resolvedSolidAlpha,
-                solidCircleColor = solidCircleColor,
+                solidColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
             )
@@ -544,7 +544,7 @@ fun ArtworkTopBar(
                             circleProgress = circleProgress,
                             hazeState = hazeState,
                             solidCircleAlpha = resolvedSolidAlpha,
-                            solidCircleColor = solidCircleColor,
+                            solidColor = solidCircleColor,
                             circleEdgeColor = circleEdgeColor,
                             circleEdgeWidth = circleEdgeWidth,
                         )

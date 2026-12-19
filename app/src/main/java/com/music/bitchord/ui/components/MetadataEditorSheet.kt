@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +109,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -601,6 +603,7 @@ private fun TrackField(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(top = 10.dp),
         )
+        val primaryColor = MaterialTheme.colorScheme.primary
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -632,7 +635,7 @@ private fun TrackField(
                     if (alpha > 0.001f) {
                         val y = size.height - stroke / 2f
                         drawLine(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+                            color = primaryColor.copy(alpha = alpha),
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
                             strokeWidth = stroke,

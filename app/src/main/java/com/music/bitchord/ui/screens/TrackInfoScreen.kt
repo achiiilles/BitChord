@@ -851,8 +851,9 @@ private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
         )
         if (person.roles.isNotEmpty()) {
             Spacer(Modifier.height(CREDIT_NAME_TO_ROLE))
+            val roleLabels = person.roles.map { localizedRoleLabel(it) }
             Text(
-                text = person.roles.joinToString(ROLE_SEPARATOR) { localizedRoleLabel(it) },
+                text = roleLabels.joinToString(ROLE_SEPARATOR),
                 fontSize = CREDIT_ROLE_SIZE.sp,
                 lineHeight = CREDIT_ROLE_LINE.sp,
                 color = palette.onBackgroundVariant,

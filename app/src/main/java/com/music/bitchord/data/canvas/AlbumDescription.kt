@@ -76,7 +76,7 @@ object AlbumDescriptionRepository {
         val snapshot = synchronized(cache) { cache.toMap() }
         runCatching {
             val albums = JSONObject()
-            snapshot.entries.takeLast(DISK_LIMIT).forEach { (key, value) ->
+            snapshot.entries.toList().takeLast(DISK_LIMIT).forEach { (key, value) ->
                 albums.put(
                     key,
                     JSONObject().apply {
