@@ -27,6 +27,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -534,7 +535,7 @@ object MusicBrainzCredits {
     /** Onde o cache em disco mora (#157); null até [installCacheDir]. */
     @Volatile private var diskDirOf: (() -> File)? = null
     @Volatile private var diskFile: File? = null
-    private var saveJob: Job? = null
+    private var saveJob: kotlinx.coroutines.Job? = null
 
     private class Job(val tier: Int, val song: Song?, val album: AlbumRequest?)
 
