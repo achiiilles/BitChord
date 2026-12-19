@@ -543,41 +543,53 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         )
     }
 
-    // Light mode keeps the cover's hue instead of washing it to near-white:
-    // the page is the same colour the dark page is drawn from, taken up the
-    // lightness axis (Apple Music's purple page is purple in both modes, just
-    // lighter in one). A neutral sleeve has no hue to keep, so it stays pale.
-    val background = Oklch(
-        if (tint == 0f) 0.955f else 0.62f,
-        (tint * 1.60f).coerceAtMost(0.16f),
-        hue,
-    ).clampedToGamut()
-    val wash = Oklch(
-        if (tint == 0f) 0.900f else 0.595f,
-        (tint * 0.66f).coerceAtMost(0.145f),
-        hue,
-    ).clampedToGamut()
-    val elevated = Oklch(
-        if (tint == 0f) 0.885f else 0.755f,
-        (tint * 0.52f).coerceAtMost(0.11f),
-        hue,
-    ).clampedToGamut()
+    // A neutral sleeve has no hue to deepen, so it keeps the pale wash.
+    if (tint == 0f) {
+        val background = Oklch(0.955f, 0f, hue).clampedToGamut()
+        val wash = Oklch(0.900f, 0f, hue).clampedToGamut()
+        val elevated = Oklch(0.885f, 0f, hue).clampedToGamut()
+        val accent = Oklch(
+            lightness = seed.lightness.coerceIn(0.36f, 0.50f),
+            chroma = seed.chroma,
+            hue = hue,
+        ).clampedToGamut().withContrastAgainst(background, minimum = 4.5f)
+        val onBackgroundVariant = Oklch(0.40f, 0f, hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 4.5f)
+        return ArtworkPalette(
+            background = background.toColor(),
+            wash = wash.toColor(),
+            elevated = elevated.toColor(),
+            accent = accent.toColor(),
+            onBackground = Color.Black,
+            onBackgroundVariant = onBackgroundVariant.toColor(),
+            divider = Color.Black.copy(alpha = 0.10f),
+        )
+    }
+
+    // Light mode for a coloured sleeve: a deep, saturated reading of the
+    // sleeve's own hue, with white ink, and every surface stepping down with
+    // it instead of drifting to pastel. The hue never moves; only lightness
+    // and chroma are set per role (chroma capped by the sRGB gamut).
+    val background = Oklch(0.52f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
+    val wash = Oklch(0.48f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
+    val elevated = Oklch(0.50f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
     val accent = Oklch(
-        lightness = seed.lightness.coerceIn(0.36f, 0.50f),
-        chroma = if (tint == 0f) accentChroma else maxOf(accentChroma, 0.12f),
+        lightness = 0.78f,
+        chroma = accentChroma.coerceAtMost(0.16f),
         hue = hue,
-    ).clampedToGamut().withContrastAgainst(background, minimum = 4.5f)
-    val onBackgroundVariant = Oklch(0.40f, (tint * 0.45f).coerceAtMost(0.11f), hue)
+    ).clampedToGamut().withContrastAgainst(background, minimum = 4.55f)
+    val onBackgroundVariant = Oklch(0.86f, (tint * 0.20f).coerceAtMost(0.05f), hue)
         .clampedToGamut()
-        .withContrastAgainst(background, minimum = 4.5f)
+        .withContrastAgainst(background, minimum = 4.55f)
     return ArtworkPalette(
         background = background.toColor(),
         wash = wash.toColor(),
         elevated = elevated.toColor(),
         accent = accent.toColor(),
-        onBackground = Color.Black,
+        onBackground = Color.White,
         onBackgroundVariant = onBackgroundVariant.toColor(),
-        divider = Color.Black.copy(alpha = 0.10f),
+        divider = Color.White.copy(alpha = 0.12f),
     )
 }
 

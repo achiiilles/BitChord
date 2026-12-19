@@ -46,13 +46,12 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 /**
  * De onde a pílula parte, por tema.
  *
- * No escuro é o preto do vidro do app, em [Modifier.liquidGlass]; no claro é o
- * branco do próprio fundo do tema (Theme.kt, LightColors.background), que é o
- * piso do claro como o 121212 é o do escuro. A cor da página entra por cima,
- * então a base nunca aparece sozinha na página de álbum.
+ * No escuro é o preto do vidro do app, em [Modifier.liquidGlass]; no claro,
+ * desde o #173, é o próprio fundo da página ([ArtworkPalette.background]), que
+ * é o piso do claro como o 121212 é o do escuro. A cor da página entra por
+ * cima, então a base nunca aparece sozinha na página de álbum.
  */
 private val PAGE_BAR_BASE_DARK = Color(0xFF121212)
-private val PAGE_BAR_BASE_LIGHT = Color(0xFFFFFFFF)
 
 /**
  * O azul da aba selecionada na barra: o mesmo em qualquer página e com
@@ -63,14 +62,15 @@ internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 /**
  * Quanto do tom da página entra na base da pílula.
  *
- * A receita é a mesma nos dois temas - base + uma fração do tom - e a fração
- * também: 0,55 nos dois. Ficam dois números separados só para você poder mexer
- * num tema sem arrastar o outro.
+ * A receita é a mesma nos dois temas, e agora também a das duas pontas: base +
+ * uma fração do tom, 0,55 nos dois. Ficam dois números separados só para você
+ * poder mexer num tema sem arrastar o outro.
  *
- * A fonte do tom é que muda, e pelo mesmo motivo já anotado para o escuro: lá o
- * fundo da página é quase preto e uma parcela dele quase não muda a pílula, então
- * entra o [ArtworkPalette.elevated], o degrau acima do fundo; no claro a base é
- * branca e quem carrega a matiz é o próprio [ArtworkPalette.background].
+ * A base é a cor do tema e o tom é sempre o [ArtworkPalette.elevated], o degrau
+ * ao lado do fundo da página. No escuro o degrau é para cima (o fundo é quase
+ * preto e uma parcela dele quase não muda a pílula); no claro, desde o #173, a
+ * base é o próprio fundo da página e o degrau desce um pouco, em vez de subir
+ * para um pastel mais claro que ela.
  *
  * Com 0,55 o resultado fica, em cores da paleta:
  *   escuro, capa roxa    página #19072E -> pílula #272132 (branco 15,6:1)
@@ -190,7 +190,7 @@ fun rememberPageBarColors(
     // paleta quando a capa é nova e corta quando já a leu; esta é a transição
     // que falta no segundo caso.
     val tone by animateColorAsState(
-        targetValue = if (dark) palette.elevated else palette.background,
+        targetValue = palette.elevated,
         animationSpec = colorSpec,
         label = "pageBarTone",
     )
@@ -199,7 +199,7 @@ fun rememberPageBarColors(
 
     return PageBarColors(
         container = lerp(
-            if (dark) PAGE_BAR_BASE_DARK else PAGE_BAR_BASE_LIGHT,
+            if (dark) PAGE_BAR_BASE_DARK else palette.background,
             tone,
             if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT,
         ),

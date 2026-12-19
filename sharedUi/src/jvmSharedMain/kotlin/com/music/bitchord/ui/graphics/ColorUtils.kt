@@ -186,7 +186,11 @@ internal data class Oklch(
     fun withContrastAgainst(background: Oklch, minimum: Float): Oklch {
         var candidate = clampedToGamut()
         if (candidate.contrastAgainst(background) >= minimum) return candidate
-        val step = if (background.lightness < 0.5f) 0.01f else -0.01f
+        // O lado que ainda pode alcançar o mínimo decide a direção: num fundo
+        // escuro (ou fundo colorido fundo) é clarear; num fundo pálido é escurecer.
+        val white = Oklch(1f, 0f, hue).contrastAgainst(background)
+        val black = Oklch(0f, 0f, hue).contrastAgainst(background)
+        val step = if (white >= black) 0.01f else -0.01f
         while (candidate.lightness + step in 0f..1f) {
             candidate = copy(lightness = candidate.lightness + step).clampedToGamut()
             if (candidate.contrastAgainst(background) >= minimum) return candidate
