@@ -4,6 +4,7 @@ import com.music.bitchord.data.model.Song
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -448,6 +449,14 @@ object MusicBrainzCredits {
     private const val USER_AGENT = "BitChord/1.0 ( https://github.com/achiiilles/BitChord )"
     private const val REQUEST_INTERVAL_MS = 1_050L
     private const val TIMEOUT_MS = 8_000L
+    /** O lookup da release inteira é grande; 8 s cortavam álbuns grandes no meio. */
+    private const val ALBUM_TIMEOUT_MS = 20_000L
+    /** Quantas vezes um pedido que levou 503 é repetido antes de desistir. */
+    private const val RETRIES_ON_503 = 3
+    /** Espera mínima depois de um 503, quando o servidor não manda Retry-After. */
+    private const val BUSY_FLOOR_MS = 1_000L
+    /** Quantas vezes o pedido do álbum volta à fila depois de falha do servidor/rede. */
+    private const val MAX_ALBUM_ATTEMPTS = 3
     private const val CACHE_LIMIT = 160
     private const val RELEASE_CACHE_LIMIT = 40
     private const val ALBUM_CACHE_LIMIT = 24
@@ -503,6 +512,7 @@ object MusicBrainzCredits {
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
     private class AlbumRequest(val key: String, val title: String, var artist: String) {
         val songs = ArrayList<Song>()
+        var attempts = 0
     }
 
     /** Os créditos de álbum já consultados (pela chave = título normalizado). */
@@ -532,12 +542,18 @@ object MusicBrainzCredits {
     private val requestMutex = Mutex()
     private var lastRequestAt = 0L
 
+    /** Até quando o servidor pediu para esperar (503 com Retry-After). */
+    private var busyUntilMs = 0L
+
     /** Onde o cache em disco mora (#157); null até [installCacheDir]. */
     @Volatile private var diskDirOf: (() -> File)? = null
     @Volatile private var diskFile: File? = null
     private var saveJob: kotlinx.coroutines.Job? = null
 
     private class Job(val tier: Int, val song: Song?, val album: AlbumRequest?)
+
+    /** Como terminou o pedido de um álbum (ver [fetchAlbum]). */
+    private enum class AlbumOutcome { DONE, NOT_FOUND, FAILED }
 
     /** Pedido interrompido entre dois pedidos por outro de prioridade maior. */
     private class Preempted : Exception()
@@ -920,21 +936,21 @@ object MusicBrainzCredits {
                 continue
             }
             var preempted = false
-            var ok = false
+            var outcome: AlbumOutcome? = null
             try {
                 val song = job.song
                 val album = job.album
                 if (song != null) {
-                    ok = fetch(song, job.tier)
+                    fetch(song, job.tier)
                 } else if (album != null) {
-                    ok = fetchAlbum(album, job.tier)
+                    outcome = fetchAlbum(album, job.tier)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Preempted) {
                 preempted = true
             } catch (e: Exception) {
-                ok = false
+                outcome = AlbumOutcome.FAILED
             }
             synchronized(lock) {
                 val song = job.song
@@ -946,7 +962,8 @@ object MusicBrainzCredits {
                 requeue(job)
             } else {
                 val album = job.album
-                if (album != null) finishAlbum(album, ok)
+                val result = outcome
+                if (album != null && result != null) finishAlbum(album, result, job.tier)
             }
         }
     }
@@ -970,20 +987,45 @@ object MusicBrainzCredits {
         }
     }
 
-    /** Terminou o pedido do álbum: distribui as faixas que casaram e cai para a busca por faixa nas outras. */
-    private fun finishAlbum(request: AlbumRequest, ok: Boolean) {
-        val album = if (ok) synchronized(albumCache) { albumCache[request.key] } else null
+    /**
+     * Terminou o pedido do álbum: distribui as faixas que casaram e, nas outras,
+     * cai para a busca por faixa. Isso só quando a release não foi achada: com o
+     * servidor ocupado ou a rede fora, espalhar dezenas de buscas que vão falhar
+     * só atrasaria tudo, então o álbum volta para a fila mais tarde.
+     */
+    private fun finishAlbum(request: AlbumRequest, outcome: AlbumOutcome, tier: Int) {
+        val album = if (outcome == AlbumOutcome.DONE) {
+            synchronized(albumCache) { albumCache[request.key] }
+        } else {
+            null
+        }
         val songs = synchronized(lock) {
             albumRequests.remove(request.key)
             request.songs.toList()
         }
-        if (songs.isEmpty()) return
-        if (album == null) {
-            prefetch(songs)
+        if (album != null) {
+            val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
+            if (unmatched.isNotEmpty()) prefetch(unmatched)
             return
         }
-        val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
-        if (unmatched.isNotEmpty()) prefetch(unmatched)
+        when (outcome) {
+            AlbumOutcome.NOT_FOUND, AlbumOutcome.DONE -> if (songs.isNotEmpty()) prefetch(songs)
+            AlbumOutcome.FAILED -> retryAlbumLater(request, tier)
+        }
+    }
+
+    /** O servidor/rede falhou: o pedido volta para a frente da fila, com teto de tentativas. */
+    private fun retryAlbumLater(request: AlbumRequest, tier: Int) {
+        synchronized(lock) {
+            if (albumCacheHas(request.key)) return
+            if (request.attempts >= MAX_ALBUM_ATTEMPTS) return
+            request.attempts++
+            albumRequests[request.key] = request
+            val deque = if (tier == TIER_ALBUM) foregroundAlbums else backgroundAlbums
+            deque.remove(request.key)
+            deque.addFirst(request.key)
+        }
+        wake.trySend(Unit)
     }
 
     /** Casa as faixas do app com as da release e guarda os créditos por videoId. */
@@ -1015,6 +1057,19 @@ object MusicBrainzCredits {
         return exact ?: album.tracks.firstOrNull { titleMatches(song.title, it.title) }
     }
 
+    /**
+     * A vez de um pedido: o segundo desde o início do anterior e o que o
+     * servidor ocupado pediu para esperar (503 + Retry-After). Depois da
+     * espera, se chegou algo de prioridade maior, o pedido é interrompido.
+     */
+    private suspend fun awaitTurn(tier: Int) {
+        val now = MonotonicClock.nowMs()
+        val spacing = if (lastRequestAt > 0L) REQUEST_INTERVAL_MS - (now - lastRequestAt) else 0L
+        val wait = maxOf(spacing, busyUntilMs - now)
+        if (wait > 0L) delay(wait)
+        if (hasHigherPriority(tier)) throw Preempted()
+    }
+
     /** GET no MusicBrainz, um pedido por vez e espaçado para respeitar 1 consulta/s. */
     private suspend fun mbGet(
         tier: Int,
@@ -1022,9 +1077,7 @@ object MusicBrainzCredits {
         block: HttpRequestBuilder.() -> Unit,
     ): JsonObject? = requestMutex.withLock {
         if (hasHigherPriority(tier)) throw Preempted()
-        val wait = REQUEST_INTERVAL_MS - (MonotonicClock.nowMs() - lastRequestAt)
-        if (lastRequestAt > 0L && wait > 0L) delay(wait)
-        if (hasHigherPriority(tier)) throw Preempted()
+        awaitTurn(tier)
         suspend fun request() = client.get("$BASE_URL$path") {
             header("User-Agent", USER_AGENT)
             header("Accept", "application/json")
@@ -1036,11 +1089,17 @@ object MusicBrainzCredits {
             // anterior; a resposta já gasta parte dele.
             lastRequestAt = MonotonicClock.nowMs()
             var response = request()
-            // 503 = servidor ocupado; acontece intermitente no MusicBrainz.
-            // Tenta mais duas vezes (1,5 s e 3 s) antes de desistir.
-            while (response.status.value == 503 && attempt < 2) {
+            // 503 = servidor ocupado: o gateway da busca derruba o excesso e
+            // manda Retry-After. Espera o que ele pedir (com piso de 1 s) e
+            // tenta de novo, sem segurar a vez de um pedido mais prioritário.
+            while (response.status.value == 503 && attempt < RETRIES_ON_503) {
+                val retryAfterMs = response.headers["Retry-After"]?.toLongOrNull()?.times(1_000L)
+                busyUntilMs = maxOf(
+                    busyUntilMs,
+                    MonotonicClock.nowMs() + maxOf(retryAfterMs ?: 0L, BUSY_FLOOR_MS),
+                )
                 attempt++
-                delay(1_500L * attempt)
+                awaitTurn(tier)
                 lastRequestAt = MonotonicClock.nowMs()
                 response = request()
             }
@@ -1052,6 +1111,8 @@ object MusicBrainzCredits {
             }
             // Outro código de erro desiste na hora.
             return@withLock null
+        } catch (e: Preempted) {
+            throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1119,18 +1180,24 @@ object MusicBrainzCredits {
     /**
      * #150: o álbum inteiro em duas consultas: a release do álbum na busca e o
      * lookup dela com as gravações, as relações delas e de suas obras, os selos
-     * das gravações e o label-info da release. true = publicado no cache.
+     * das gravações e o label-info da release.
+     *
+     * A resposta diz o que fazer com o pedido: [AlbumOutcome.DONE] publicado no
+     * cache; [AlbumOutcome.NOT_FOUND] a release não está lá (cai para a busca
+     * por faixa); [AlbumOutcome.FAILED] o servidor ou a rede falharam (o
+     * pedido tenta de novo mais tarde, sem espalhar buscas condenadas).
      */
-    private suspend fun fetchAlbum(request: AlbumRequest, tier: Int): Boolean {
+    private suspend fun fetchAlbum(request: AlbumRequest, tier: Int): AlbumOutcome {
         val query = "release:\"${sanitizeQuery(request.title)}\" AND artist:\"${sanitizeQuery(request.artist)}\""
         val search = mbGet(tier, "/release") {
             parameter("query", query)
             parameter("fmt", "json")
             parameter("limit", ALBUM_SEARCH_LIMIT)
-        } ?: return false
-        if (search["error"] != null) return false
-        val release = pickAlbumRelease(request.title, request.artist, search) ?: return false
-        val releaseId = release.str("id") ?: return false
+        } ?: return AlbumOutcome.FAILED
+        if (search["error"] != null) return AlbumOutcome.NOT_FOUND
+        val release = pickAlbumRelease(request.title, request.artist, search)
+            ?: return AlbumOutcome.NOT_FOUND
+        val releaseId = release.str("id") ?: return AlbumOutcome.NOT_FOUND
         val detail = mbGet(tier, "/release/$releaseId") {
             parameter(
                 "inc",
@@ -1138,7 +1205,11 @@ object MusicBrainzCredits {
                     "+artist-rels+label-rels+labels+release-groups+genres",
             )
             parameter("fmt", "json")
-        } ?: return false
+            timeout {
+                requestTimeoutMillis = ALBUM_TIMEOUT_MS
+                socketTimeoutMillis = ALBUM_TIMEOUT_MS
+            }
+        } ?: return AlbumOutcome.FAILED
         val labels = labelsOf(detail)
         val albumYear = detail.str("date")?.take(4)?.takeIf {
             it.length == 4 && it.all(Char::isDigit)
@@ -1157,7 +1228,7 @@ object MusicBrainzCredits {
                 tracks += AlbumTrack(trackTitle, trackArtist, creditsFromRecording(recording, labels))
             }
         }
-        if (tracks.isEmpty()) return false
+        if (tracks.isEmpty()) return AlbumOutcome.NOT_FOUND
         synchronized(albumCache) {
             albumCache[request.key] = AlbumCredits(
                 artist = albumArtist,
@@ -1168,7 +1239,7 @@ object MusicBrainzCredits {
             )
         }
         bump()
-        return true
+        return AlbumOutcome.DONE
     }
 
     /** A release do álbum na busca: oficial, de álbum/single/EP, com o título e o artista certos. */
