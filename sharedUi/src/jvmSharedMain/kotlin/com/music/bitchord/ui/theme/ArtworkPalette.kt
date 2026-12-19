@@ -521,17 +521,33 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     val accentChroma = if (tint == 0f) seed.chroma else maxOf(seed.chroma, 0.09f)
 
     if (dark) {
-        val background = Oklch(0.185f, (tint * 0.72f).coerceAtMost(0.075f), hue).clampedToGamut()
-        val wash = Oklch(0.265f, (tint * 0.58f).coerceAtMost(0.062f), hue).clampedToGamut()
-        val elevated = Oklch(0.325f, (tint * 0.50f).coerceAtMost(0.055f), hue).clampedToGamut()
+        // #177: com cor, o escuro é a mesma receita viva do claro (mesmo matiz e
+        // o mesmo croma, preso ao máximo do sRGB na L nova) descida em direção
+        // ao preto; a capa neutra fica no quase-preto de antes.
+        val colored = tint > 0f
+        val background = if (colored) {
+            Oklch(0.36f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
+        } else {
+            Oklch(0.185f, 0f, hue).clampedToGamut()
+        }
+        val wash = if (colored) {
+            Oklch(0.41f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
+        } else {
+            Oklch(0.265f, 0f, hue).clampedToGamut()
+        }
+        val elevated = if (colored) {
+            Oklch(0.47f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
+        } else {
+            Oklch(0.325f, 0f, hue).clampedToGamut()
+        }
         val accent = Oklch(
             lightness = seed.lightness.coerceIn(0.70f, 0.84f),
             chroma = accentChroma,
             hue = hue,
-        ).clampedToGamut().withContrastAgainst(background, minimum = 4.5f)
+        ).clampedToGamut().withContrastAgainst(background, minimum = 4.55f)
         val onBackgroundVariant = Oklch(0.745f, (tint * 0.16f).coerceAtMost(0.03f), hue)
             .clampedToGamut()
-            .withContrastAgainst(background, minimum = 4.5f)
+            .withContrastAgainst(background, minimum = 4.55f)
         return ArtworkPalette(
             background = background.toColor(),
             wash = wash.toColor(),
