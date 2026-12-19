@@ -2959,7 +2959,11 @@ private fun BitChordApp(
     }
     val trackEditOpen = trackRoute is AppRoute.TrackEditor
     val trackEditDraft = if (trackRoute is AppRoute.TrackEditor && trackSong != null) {
-        trackEditDraftOf(trackSong)
+        trackEditDraftOf(
+            song = trackSong,
+            albumId = trackAlbumPage?.browseId,
+            albumCover = trackAlbumPage?.thumbnailUrl,
+        )
     } else {
         null
     }

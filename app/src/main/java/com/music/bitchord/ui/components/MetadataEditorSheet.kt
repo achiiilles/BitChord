@@ -266,8 +266,17 @@ class TrackEditDraft(
  * recriado a cada composição.
  */
 @Composable
-fun trackEditDraftOf(song: Song): TrackEditDraft = remember(song.videoId) {
+fun trackEditDraftOf(
+    song: Song,
+    albumId: String? = null,
+    albumCover: String? = null,
+): TrackEditDraft = remember(song.videoId) {
     val initial = MetadataOverrides.trackEdit(song.videoId)
+    // A capa efetiva da faixa, a mesma que a página mostra: a edição do
+    // álbum vence; sem ela, a miniatura da linha; sem ela, a capa do
+    // cabeçalho da página do álbum (a linha de álbum costuma vir sem uma).
+    val album = MetadataOverrides.albumEdit(song.albumId ?: albumId)
+    val inheritedCover = album?.cover ?: song.thumbnailUrl ?: albumCover
     TrackEditDraft(
         videoId = song.videoId,
         initial = initial,
@@ -282,7 +291,7 @@ fun trackEditDraftOf(song: Song): TrackEditDraft = remember(song.videoId) {
                 .map { EditArtist(it.trim()) }
                 .filter { it.name.isNotEmpty() },
         originalNumber = initial?.originalNumber ?: song.trackNumber,
-        originalCover = initial?.originalCover ?: song.thumbnailUrl,
+        originalCover = initial?.originalCover ?: inheritedCover,
         originalExplicit = song.isExplicit,
         currentAlbum = song.albumName,
         currentAlbumId = song.albumId,
