@@ -837,7 +837,7 @@ private fun InfoHeaderBlock(
             onType = onType,
             onYear = onYear,
             yearField = yearField,
-            genre = infoGenre,
+            genre = albumGenreName(infoGenre),
         ),
         isExplicit = face.explicit,
         textColor = palette.onBackground,

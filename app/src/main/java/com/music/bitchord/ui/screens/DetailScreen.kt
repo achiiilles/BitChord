@@ -2363,7 +2363,7 @@ private fun ReleaseHeader(
             songs.size,
             songs.playtime(),
             showTrackCount = page.type != BrowseType.ALBUM,
-            genre = albumGenre,
+            genre = albumGenreName(albumGenre),
         )
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
