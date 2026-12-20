@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.model.BrowseItem
@@ -479,7 +480,7 @@ private fun ArtistFace(name: String, photo: String?, side: Dp, colors: ArtistFie
     ) {
         if (photo != null) {
             AsyncImage(
-                model = photo,
+                model = AppleArtistPhotos.portraitUrl(photo),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),

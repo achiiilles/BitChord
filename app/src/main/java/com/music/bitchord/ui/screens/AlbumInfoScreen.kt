@@ -1587,11 +1587,6 @@ private fun InfoDescriptionInvite(
 ) {
     InfoFieldTheme(palette) {
         Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1683,11 +1678,6 @@ private fun InfoDescriptionField(
     }
     InfoFieldTheme(palette) {
         Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
         BasicTextField(
             value = value,
             onValueChange = { next ->
