@@ -565,7 +565,6 @@ fun <T : Any> HeldContextMenu(
                 Modifier
                     .then(
                         if (shownCoverOnly || reduceMotion || pillLands) {
-- linha 530:
                             Modifier
                         } else {
                             Modifier.shadow(20.dp, cardShape, clip = false)
@@ -574,7 +573,6 @@ fun <T : Any> HeldContextMenu(
                     .pointerInput(Unit) {}
                     .then(
                         if (shownCoverOnly) {
-- linha 553:
                             Modifier
                         } else {
                             Modifier
@@ -598,7 +596,6 @@ fun <T : Any> HeldContextMenu(
                     )
                     .then(
                         if (shownCoverOnly) {
-- linha 553:
                             Modifier
                         } else {
                             Modifier.padding(
@@ -740,10 +737,8 @@ fun <T : Any> HeldContextMenu(
         // (liftScale abaixo). É o que permite ele voltar ao tamanho da origem
         // com o texto no tamanho do texto da página.
         val plateW = (itemBounds.width.roundToInt() + if (shownCoverOnly) 0 else platePad * 2)
-- linha 696:
             .coerceAtLeast(1)
         val card = if (shownCoverOnly) {
-- linha 713:
             measurables[1].measure(
                 Constraints(
                     minWidth = plateW,
