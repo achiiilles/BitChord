@@ -84,6 +84,7 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -1121,15 +1122,40 @@ private fun sectionOf(role: String): String {
     }
 }
 
-private fun Map<String, CreditBucket>.toPeople(section: String): List<CreditPerson> =
-    values.map { bucket ->
+private fun Map<String, CreditBucket>.toPeople(section: String): List<CreditPerson> {
+    val people = values.map { bucket ->
         CreditPerson(
             bucket.name,
             bucket.roles.sortedBy { roleRank(section, it) },
         )
+    }
+    val tokens = people.map { nameTokens(it.name) }
+    return people.filterIndexed { index, person ->
+        val mine = tokens[index]
+        if (mine.isEmpty() || person.roles.isEmpty()) return@filterIndexed true
+        people.indices.none { other ->
+            other != index &&
+                people[other].roles == person.roles &&
+                tokens[other].size > mine.size &&
+                tokens[other].containsAll(mine)
+        }
     }.sortedBy { person ->
         person.roles.minOfOrNull { roleRank(section, it) } ?: Int.MAX_VALUE
     }
+}
+
+/** #204: palavras do nome sem caixa/acento, para achar um crédito contido no outro. */
+private val NAME_MARKS = Regex("\\p{M}+")
+private val NAME_NOISE = Regex("[^\\p{L}\\p{N}]+")
+
+private fun nameTokens(name: String): Set<String> =
+    Normalizer.normalize(name.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(NAME_MARKS, "")
+        .replace(NAME_NOISE, " ")
+        .trim()
+        .split(' ')
+        .filter { it.isNotEmpty() }
+        .toSet()
 
 /** #152: a posição do papel na hierarquia da seção; fora da lista vai para o fim. */
 private fun roleRank(section: String, role: String): Int {
