@@ -984,6 +984,14 @@ fun DetailScreen(
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by AppSettings.effectivePrioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
+    // #210: a capa animada do álbum só existe em 3:4 e só em tela cheia; o
+    // teto de qualidade é o que a tela do aparelho pede (largura do display ×
+    // 4/3), com piso de 1080p — nada de 720p e nada de 4K num aparelho que
+    // não aguenta.
+    val displayWidthPx = LocalContext.current.resources.displayMetrics.widthPixels
+    val albumPortraitHeightRange = remember(displayWidthPx) {
+        1080..(displayWidthPx * 4 / 3)
+    }
     // The credit line the header shows is the artist as far as the catalogue
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
@@ -1020,11 +1028,12 @@ fun DetailScreen(
     val albumTotalMillis = remember(songs) { songs.sumOf { it.durationMillis() } }
     var canvas by remember(page.browseId) {
         mutableStateOf<CanvasArtwork?>(
-            if (canvasEnabled && page.type == BrowseType.ALBUM) {
+            if (canvasEnabled && fullBleedArtwork && page.type == BrowseType.ALBUM) {
                 CanvasRepository.cachedAlbum(
                     album = page.title,
                     artist = credit,
                     requirePortrait = true,
+                    portraitHeightRange = albumPortraitHeightRange,
                 )
             } else {
                 null
@@ -1032,15 +1041,18 @@ fun DetailScreen(
         )
     }
     var canvasLookupFinished by remember(page.browseId) {
-        mutableStateOf(!canvasEnabled || page.type != BrowseType.ALBUM)
+        mutableStateOf(!canvasEnabled || !fullBleedArtwork || page.type != BrowseType.ALBUM)
     }
     var failedPortraitCanvasUrl by remember(page.browseId) {
         mutableStateOf<String?>(null)
     }
-    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
+    LaunchedEffect(
+        page.browseId, page.title, credit, canvasEnabled, fullBleedArtwork,
+        prioritizeSpotifyCanvas, disableSpotifyCanvas, albumPortraitHeightRange,
+    ) {
         // An artist's clip is set below, by the lookup that finds it.
         if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
+        if (!canvasEnabled || !fullBleedArtwork || page.type != BrowseType.ALBUM) {
             canvas = null
             canvasLookupFinished = true
             failedPortraitCanvasUrl = null
@@ -1052,7 +1064,12 @@ fun DetailScreen(
         // can run twice. Keep a clip that is already playing if the second
         // pass comes back empty.
         if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
-        canvas = CanvasRepository.canvasForAlbum(page.title, credit, requirePortrait = true) ?: canvas
+        canvas = CanvasRepository.canvasForAlbum(
+            page.title,
+            credit,
+            requirePortrait = true,
+            portraitHeightRange = albumPortraitHeightRange,
+        ) ?: canvas
         canvasLookupFinished = true
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
@@ -1129,6 +1146,14 @@ fun DetailScreen(
                 // capa emoldurada de hoje.
                 val albumBleed = page.type == BrowseType.ALBUM &&
                     fullBleedSleeve && page.thumbnailUrl != null
+                val albumPortraitCanvas = visibleCanvas?.let { artwork ->
+                    artwork.portraitUrl?.let { portraitUrl ->
+                        artwork.copy(url = portraitUrl, fallbackUrl = null)
+                    }
+                }
+                val albumPortraitBleed = albumBleed &&
+                    albumPortraitCanvas != null &&
+                    albumPortraitCanvas.url != failedPortraitCanvasUrl
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1209,6 +1234,7 @@ fun DetailScreen(
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
+                        fullBleedPortrait = albumPortraitBleed,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
@@ -1783,6 +1809,13 @@ internal fun AlbumHeaderBlock(
      */
     fullBleed: Boolean = false,
     /**
+     * #210: o modo tela cheia está desenhando a capa animada 3:4 (largura toda
+     * × 4/3) no lugar do quadrado. O espaço da capa cresce e a sobreposição do
+     * título e o vão até ele escalam pelo mesmo fator (4/3), mantendo o título
+     * no mesmo ponto relativo do pé da capa. Padrão false mantém o quadrado.
+     */
+    fullBleedPortrait: Boolean = false,
+    /**
      * #199/#207: estado da lista. Nulo na cópia (Informações do álbum), na
      * seleção da tracklist e nas outras telas; aí o título fica como está.
      */
@@ -1846,6 +1879,14 @@ internal fun AlbumHeaderBlock(
     val artistFontSize = if (albumScale) 15.sp else 16.sp
     val artistLineHeight = if (albumScale) 19.sp else TextUnit.Unspecified
     val artistFontWeight = if (albumScale) FontWeight.SemiBold else FontWeight.Bold
+    // #210: com a capa animada 3:4 em tela cheia o espaço da capa cresce para
+    // 4/3 da largura; o mesmo fator reescala a sobreposição do título e o vão
+    // até ele, para o título ficar no mesmo ponto relativo do pé da capa.
+    val bleedCoverScale by animateFloatAsState(
+        targetValue = if (fullBleed && fullBleedPortrait) 4f / 3f else 1f,
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "album bleed cover scale",
+    )
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -1856,9 +1897,11 @@ internal fun AlbumHeaderBlock(
             // AlbumArtworkBackground). Na cópia (informações) é o mesmo quadrado
             // desde o #142. Com [fullBleed] (#188) a capa é um quadrado da
             // largura toda começando no topo do ecrã, e o título entra
-            // FULL_BLEED_TITLE_OVERLAP no degradê do pé dela.
+            // FULL_BLEED_TITLE_OVERLAP no degradê do pé dela. Com
+            // [fullBleedPortrait] (#210) a capa animada é 3:4 e a caixa fica com
+            // 4/3 da largura, escalando sobreposição e vão pelo mesmo fator.
             val capaAltura = when {
-                fullBleed -> maxWidth
+                fullBleed -> maxWidth * bleedCoverScale
                 albumScale -> maxWidth * ALBUM_SLEEVE_FRACTION
                 else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
@@ -1868,11 +1911,16 @@ internal fun AlbumHeaderBlock(
                 else -> artworkTopBarContentPadding()
             }
             val fimDaCapa = if (fullBleed) {
-                (topoDaCapa + capaAltura - FULL_BLEED_TITLE_OVERLAP).coerceAtLeast(0.dp)
+                (topoDaCapa + capaAltura - FULL_BLEED_TITLE_OVERLAP * bleedCoverScale)
+                    .coerceAtLeast(0.dp)
             } else {
                 minOf(topoDaCapa + capaAltura, alturaAntiga)
             }
-            val gapCapaTitulo = if (albumScale) ALBUM_GAP_CAPA_TITULO else GAP_CAPA_TITULO
+            val gapCapaTitulo = when {
+                fullBleed -> ALBUM_GAP_CAPA_TITULO * bleedCoverScale
+                albumScale -> ALBUM_GAP_CAPA_TITULO
+                else -> GAP_CAPA_TITULO
+            }
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
             // dois ou três versos, e sem depender da posição do cabeçalho antigo.
             val inicioDoTitulo = fimDaCapa + gapCapaTitulo
@@ -2402,6 +2450,8 @@ private fun ReleaseHeader(
      * one. Everything under it is unchanged.
      */
     fullBleed: Boolean,
+    /** #210: em tela cheia a capa animada 3:4 está no lugar da quadrada. */
+    fullBleedPortrait: Boolean = false,
     canvas: CanvasArtwork?,
     songs: List<Song>,
     isPlaying: Boolean,
@@ -2523,6 +2573,7 @@ private fun ReleaseHeader(
                 animateMetaLine = true,
                 metaBadgeSurface = albumExplicitBadgeSurface(palette),
                 fullBleed = bleed,
+                fullBleedPortrait = bleed && fullBleedPortrait,
                 titleScrollState = titleScrollState,
                 onTitleAnchor = onTitleAnchor,
             )
@@ -3413,12 +3464,22 @@ internal fun AlbumArtworkBackground(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
+    // #210: o teto do 3:4 é o que a tela pede (largura do display × 4/3); o
+    // piso de 1080p está no filtro do player e na checagem do master (C1).
+    val displayWidthPx = LocalContext.current.resources.displayMetrics.widthPixels
 
     val portraitCanvas = canvas?.let { artwork ->
         artwork.portraitUrl?.let { portraitUrl ->
             artwork.copy(url = portraitUrl, fallbackUrl = null)
         }
     }
+    // #210: capa animada 3:4 só em tela cheia; no quadrado pequeno (e no
+    // sangrado sem 3:4) fica a estática quadrada, mesmo com "Capa animada"
+    // ligada. showSquareArtwork continua true para álbum (a capa é desenhada
+    // neste ramo; o 3:4 usa a mesma caixa, só com proporção 3:4).
+    val albumPortraitAnimated = albumFullBleed &&
+        portraitCanvas != null &&
+        portraitCanvas.url != failedPortraitCanvasUrl
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
@@ -3458,6 +3519,9 @@ internal fun AlbumArtworkBackground(
     // A cópia nítida ainda vem; quando ela chega, a de baixo sai de cena.
     var sharpArrived by remember(cardCopy) { mutableStateOf(false) }
     var coverFailed by remember(cover) { mutableStateOf(false) }
+    // #210: quanto o vídeo já cobre a capa (0..1). A estática sai de baixo
+    // conforme ele entra; no pé dissolvido sobra só a cor da página.
+    var canvasCover by remember(canvas) { mutableStateOf(0f) }
 
     BoxWithConstraints(modifier.clipToBounds()) {
         // #175: a capa afundando atrás do título ao rolar. O lado da capa em px
@@ -3472,6 +3536,13 @@ internal fun AlbumArtworkBackground(
         // na capa emoldurada — encolher a capa de largura toda abriria faixas
         // da cor da página nas laterais.
         val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion && !albumFullBleed
+        // #210: mesma mola do cabeçalho, para a capa e o título andarem juntos
+        // na troca quadrado → 3:4 (e de volta se o vídeo falhar).
+        val albumCoverAspect by animateFloatAsState(
+            targetValue = if (albumPortraitAnimated) 3f / 4f else 1f,
+            animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+            label = "album cover aspect",
+        )
         Box(
             Modifier
                 .fillMaxWidth()
@@ -3550,7 +3621,7 @@ internal fun AlbumArtworkBackground(
                                     .padding(top = coverTopPadding)
                             },
                         )
-                        .aspectRatio(1f)
+                        .aspectRatio(albumCoverAspect)
                         .then(
                             if (sinkEnabled) {
                                 // #175: a capa lê o rolar aqui dentro: só a
@@ -3577,12 +3648,28 @@ internal fun AlbumArtworkBackground(
                     // pondo o título sobre a parte já dissolvida.
                     Box(
                         modifier = Modifier
-                            .matchParentSize()
+                            // #210: em tela cheia a estática continua quadrada no
+                            // topo (a capa é 1:1); quem cresce para 3:4 é a caixa
+                            // da capa e o vídeo cobre o resto.
+                            .then(
+                                if (albumFullBleed) {
+                                    Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                } else {
+                                    Modifier.matchParentSize()
+                                },
+                            )
                             .then(
                                 if (albumFullBleed) {
                                     Modifier
                                         .graphicsLayer {
                                             compositingStrategy = CompositingStrategy.Offscreen
+                                            // #210: com o vídeo cobrindo a capa, a
+                                            // estática sai de baixo; o pé dissolvido
+                                            // revela a cor da página, não a foto repetida.
+                                            alpha = 1f - canvasCover
                                         }
                                         .drawWithContent {
                                             drawContent()
@@ -3664,15 +3751,33 @@ internal fun AlbumArtworkBackground(
                             modifier = Modifier.matchParentSize(),
                         )
                     }
-                    // A capa animada: no modo sangrado dissolve sozinha pelo
-                    // bottomFade (o TextureView não recebe a máscara do Compose).
-                    canvas?.let { clip ->
-                        CanvasArtworkPlayer(
-                            canvas = clip,
-                            isPlaying = true,
-                            bottomFade = if (albumFullBleed) FULL_BLEED_FADE_FRACTION else 0f,
-                            modifier = Modifier.matchParentSize(),
-                        )
+                    // #210: no álbum a capa animada só existe em 3:4 e só em
+                    // tela cheia; no quadrado fica só a estática (a chave não
+                    // toca o quadrado pequeno). As outras páginas seguem como
+                    // estavam.
+                    if (albumPortraitAnimated) {
+                        portraitCanvas?.let { clip ->
+                            CanvasArtworkPlayer(
+                                canvas = clip,
+                                isPlaying = true,
+                                bottomFade = FULL_BLEED_FADE_FRACTION,
+                                onCoverChanged = { canvasCover = it },
+                                onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
+                                modifier = Modifier.matchParentSize(),
+                                maxVideoWidthPx = displayWidthPx,
+                                maxVideoHeightPx = displayWidthPx * 4 / 3,
+                                requirePortrait3x4 = true,
+                            )
+                        }
+                    } else if (page.type != BrowseType.ALBUM) {
+                        canvas?.let { clip ->
+                            CanvasArtworkPlayer(
+                                canvas = clip,
+                                isPlaying = true,
+                                bottomFade = if (albumFullBleed) FULL_BLEED_FADE_FRACTION else 0f,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                     }
                 }
             } else {

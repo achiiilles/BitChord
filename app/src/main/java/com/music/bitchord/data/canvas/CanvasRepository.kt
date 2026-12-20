@@ -175,21 +175,36 @@ object CanvasRepository {
      * the right edition.
      */
     suspend fun canvasForAlbum(
-    album: String,
-    artist: String,
-    requirePortrait: Boolean = false,
-): CanvasArtwork? {
+        album: String,
+        artist: String,
+        requirePortrait: Boolean = false,
+        /**
+         * #210: altura (px) aceita do vídeo 3:4 no master do Apple. Só vale
+         * com requirePortrait: 1080p no mínimo, até o que a tela do aparelho
+         * pede (largura do display × 4/3) — nada de 720p, nada de 4K.
+         */
+        portraitHeightRange: IntRange = 1080..Int.MAX_VALUE,
+    ): CanvasArtwork? {
         val name = album.cleaned()
         val credit = artist.cleaned()
         if (name.isBlank() || credit.isBlank()) return null
 
         val spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
+        val portraitKey = if (requirePortrait) {
+            "${portraitHeightRange.first}..${portraitHeightRange.last}"
+        } else {
+            ""
+        }
         return resolve(
-    cacheKey("album|$name|$credit|portrait=$requirePortrait", spotifyFirst, spotifyDisabled),
-    withAlbum = true,
-) {
-            if (spotifyFirst) {
+            cacheKey(
+                "album|$name|$credit|portrait=$requirePortrait|ph=$portraitKey",
+                spotifyFirst,
+                spotifyDisabled,
+            ),
+            withAlbum = true,
+        ) {
+            val found = if (spotifyFirst) {
                 firstHit(
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
                     { AppleMusicCanvas.searchAlbum(name, credit) },
@@ -204,6 +219,15 @@ object CanvasRepository {
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
                 ) { it.matches(name, credit, name) && (!requirePortrait || !it.portraitUrl.isNullOrBlank()) }
             }
+            // #210: o álbum só usa capa animada se o master 3:4 tiver uma faixa
+            // nessa qualidade; senão fica a estática quadrada.
+            if (requirePortrait && found != null &&
+                !portraitMasterHasTrack(found.portraitUrl.orEmpty(), portraitHeightRange)
+            ) {
+                null
+            } else {
+                found
+            }
         }
     }
 
@@ -211,14 +235,20 @@ object CanvasRepository {
         album: String,
         artist: String,
         requirePortrait: Boolean = false,
+        portraitHeightRange: IntRange = 1080..Int.MAX_VALUE,
     ): CanvasArtwork? {
         val name = album.cleaned()
         val credit = artist.cleaned()
         if (name.isBlank() || credit.isBlank()) return null
         val spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
+        val portraitKey = if (requirePortrait) {
+            "${portraitHeightRange.first}..${portraitHeightRange.last}"
+        } else {
+            ""
+        }
         val key = cacheKey(
-            "album|$name|$credit|portrait=$requirePortrait",
+            "album|$name|$credit|portrait=$requirePortrait|ph=$portraitKey",
             spotifyFirst,
             spotifyDisabled,
         )
@@ -226,6 +256,28 @@ object CanvasRepository {
             ?.takeUnless {
                 AppSettings.disableSpotifyCanvas.value && it.source == CanvasSource.SPOTIFY
             }
+    }
+
+    /**
+     * #210: o master HLS do 3:4 tem uma faixa retrato 3:4 na faixa de altura
+     * pedida? O Apple anuncia RESOLUTION=largura x altura em #EXT-X-STREAM-INF.
+     * Fora da faixa (720p, 486x648, 4K) não conta; falha de rede é "não tem"
+     * e a estática quadrada fica de pé. Roda dentro do Dispatchers.IO do
+     * resolve(), então o GET bloqueante não trava a principal.
+     */
+    private fun portraitMasterHasTrack(url: String, heightRange: IntRange): Boolean {
+        if (url.isBlank() || heightRange.first > heightRange.last) return false
+        val body = canvasGet(url) ?: return false
+        val resolution = Regex("""RESOLUTION=(\d+)x(\d+)""")
+        return body.lineSequence().any { line ->
+            resolution.findAll(line).any { match ->
+                val width = match.groupValues[1].toIntOrNull() ?: return@any false
+                val height = match.groupValues[2].toIntOrNull() ?: return@any false
+                height > 0 &&
+                    kotlin.math.abs(width.toFloat() / height - 0.75f) <= 0.01f &&
+                    height in heightRange
+            }
+        }
     }
 
     /** Provider settings are part of the question, not just the search order. */

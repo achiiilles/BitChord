@@ -1169,7 +1169,7 @@ internal fun newCanvasDecoder(
         player.volume = 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
         if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
-            installAlbumCanvasTrackFilter(player, requirePortrait3x4)
+            installAlbumCanvasTrackFilter(player, requirePortrait3x4, maxVideoWidthPx, maxVideoHeightPx)
         }
         if (albumMotionBlur) {
             try {
@@ -1201,6 +1201,8 @@ private data class CanvasVideoCandidate(
 private fun installAlbumCanvasTrackFilter(
     player: ExoPlayer,
     requirePortrait3x4: Boolean,
+    maxWidth: Int,
+    maxHeight: Int,
 ) {
     player.addListener(object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -1226,11 +1228,15 @@ private fun installAlbumCanvasTrackFilter(
                         if (!displayAspect.isFinite() ||
                             kotlin.math.abs(displayAspect - 0.75f) > 0.01f
                         ) continue
+                        // #210: o 3:4 do álbum só vale de 1080p de altura para
+                        // cima (nada de 720p/486x648). O teto é o máximo que o
+                        // chamador passou (largura do display × 4/3): nada de 4K.
+                        if (height < 1080) continue
                     }
 
-                    // Capas 3:4: 720p = 540 × 720; 1080p = 810 × 1080.
-                    // Dimensões desconhecidas e faixas fora do intervalo são rejeitadas.
-                    if (width !in 540..810 || height !in 720..1080) continue
+                    // Dimensões desconhecidas e faixas acima do teto são
+                    // rejeitadas. O teto vem de maxWidth/maxHeight.
+                    if (width <= 0 || height <= 0 || width > maxWidth || height > maxHeight) continue
 
                     candidates += CanvasVideoCandidate(
                         group = group.mediaTrackGroup,
