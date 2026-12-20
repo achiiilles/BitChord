@@ -96,6 +96,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.LocalTrack
@@ -451,15 +452,17 @@ fun TrackEditorPage(
                 onCheckedChange = { draft.explicit = it },
                 last = true,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             TrackFillOriginalButton(
                 colors = barColors,
                 onClick = {
                     if (draft.dirty) confirmFill = true else draft.fillOriginal()
                 },
             )
+            Spacer(Modifier.height(10.dp))
+            TrackFooterNote(stringResource(R.string.metadata_priority_note))
             if (draft.hasSavedEdit) {
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(20.dp))
                 TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.metadata_restore),
@@ -468,8 +471,6 @@ fun TrackEditorPage(
                     )
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            TrackFooterNote(stringResource(R.string.metadata_priority_note))
             Spacer(Modifier.height(30.dp))
         }
 
@@ -1293,37 +1294,48 @@ private fun ArtistsField(
             ),
             color = MaterialTheme.colorScheme.onBackground,
         )
-        if (artists.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .animateContentSize(
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                artists.forEachIndexed { index, artist ->
-                    key(artist.name) {
-                        AnimatedVisibility(
-                            visibleState = remember {
-                                MutableTransitionState(false).apply { targetState = true }
-                            },
-                            enter = fadeIn(tween(180, easing = EDITOR_EASE)) +
-                                scaleIn(
-                                    initialScale = 0.9f,
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                                ),
-                        ) {
-                            ArtistChip(
-                                colors = colors,
-                                artist = artist,
-                                photo = artist.photo ?: photos[artist.name],
-                                onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
-                            )
-                        }
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (artists.isNotEmpty() || !adding) 6.dp else 0.dp)
+                .animateContentSize(
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                ),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            artists.forEachIndexed { index, artist ->
+                key(artist.name) {
+                    AnimatedVisibility(
+                        visibleState = remember {
+                            MutableTransitionState(false).apply { targetState = true }
+                        },
+                        enter = fadeIn(tween(180, easing = EDITOR_EASE)) +
+                            scaleIn(
+                                initialScale = 0.9f,
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            ),
+                    ) {
+                        ArtistChip(
+                            colors = colors,
+                            artist = artist,
+                            photo = artist.photo ?: photos[artist.name],
+                            onRemove = { onChange(artists.filterIndexed { i, _ -> i != index }) },
+                        )
                     }
+                }
+            }
+            key("add_artist") {
+                AnimatedVisibility(
+                    visible = !adding,
+                    enter = fadeIn(tween(180, easing = EDITOR_EASE)) +
+                        scaleIn(
+                            initialScale = 0.9f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        ),
+                    exit = fadeOut(tween(140, easing = EDITOR_EASE)),
+                ) {
+                    AddArtistChip(colors = colors, onClick = { adding = true })
                 }
             }
         }
@@ -1405,26 +1417,6 @@ private fun ArtistsField(
                             adding = false
                         }
                     }
-                }
-            }
-        } else {
-            AnimatedVisibility(
-                visible = !adding,
-                enter = fadeIn(tween(180, easing = EDITOR_EASE)),
-                exit = fadeOut(tween(140, easing = EDITOR_EASE)),
-            ) {
-                TextButton(
-                    onClick = { adding = true },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.metadata_add_artist),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
             }
         }
@@ -1623,6 +1615,28 @@ private fun ArtistChip(
     }
 }
 
+/** #217: o "＋ Adicionar artista" como uma cápsula na mesma linha dos artistas. */
+@Composable
+private fun AddArtistChip(colors: PageBarColors, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = Modifier
+            .editorChromeSurface(shape = shape, colors = colors)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.metadata_add_artist),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
 /** Uma linha da busca: a foto do artista e o nome; o toque escolhe. */
 @Composable
 internal fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
@@ -1660,7 +1674,7 @@ private fun ArtistAvatar(name: String, photo: String?, side: Dp) {
     ) {
         if (photo != null) {
             AsyncImage(
-                model = photo,
+                model = AppleArtistPhotos.portraitUrl(photo),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),

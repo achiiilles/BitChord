@@ -1528,7 +1528,7 @@
     <string name="metadata_cover">Cover</string>
     <string name="metadata_choose_cover">Choose image</string>
     <string name="metadata_number">Track number</string>
-    <string name="metadata_number_hint">Empty uses the position</string>
+    <string name="metadata_number_hint">No number uses the list position</string>
     <string name="metadata_restore">Restore</string>
     <string name="metadata_save">Save</string>
     <string name="metadata_today">Now: %1$s</string>
@@ -1577,7 +1577,7 @@
     <string name="metadata_cover_source_file">File cover</string>
     <string name="metadata_cover_source_none">No cover</string>
     <string name="metadata_optional">Optional</string>
-    <string name="metadata_priority_note">Changes take priority over the player\'s sources.</string>
+    <string name="metadata_priority_note">Your changes replace the player\'s information.</string>
     <string name="metadata_save_changes">Save changes</string>
     <string name="metadata_discard_title">Discard changes?</string>
     <string name="metadata_discard_action">Discard</string>

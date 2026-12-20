@@ -1659,7 +1659,7 @@
     <string name="metadata_cover">Capa</string>
     <string name="metadata_choose_cover">Escolher imagem</string>
     <string name="metadata_number">Número da faixa</string>
-    <string name="metadata_number_hint">Vazio usa a posição</string>
+    <string name="metadata_number_hint">Sem número, usa a posição na lista</string>
     <string name="metadata_restore">Restaurar</string>
     <string name="metadata_save">Salvar</string>
     <string name="metadata_today">Hoje: %1$s</string>
@@ -1708,7 +1708,7 @@
     <string name="metadata_cover_source_file">Capa do arquivo</string>
     <string name="metadata_cover_source_none">Sem capa</string>
     <string name="metadata_optional">Opcional</string>
-    <string name="metadata_priority_note">Alterações têm prioridade sobre as fontes do player.</string>
+    <string name="metadata_priority_note">Suas alterações substituem as informações do player.</string>
     <string name="metadata_save_changes">Salvar alterações</string>
     <string name="metadata_discard_title">Descartar alterações?</string>
     <string name="metadata_discard_action">Descartar</string>
