@@ -6256,7 +6256,8 @@ internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
  * anima quando a data e o ℗ chegam do MusicBrainz, em vez de a página pular.
  *
  * Tipografia (#191): as três linhas em 15sp SemiBold, todas em
- * palette.onBackground (a cor do texto da página); o ℗ no corpo do texto.
+ * palette.onBackgroundTint (o tom claro tintado da página); o ℗ no corpo do
+ * texto.
  */
 @Composable
 private fun AlbumTracklistFooter(
@@ -6326,7 +6327,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = dateText,
                 style = lineStyle,
-                color = palette.onBackground,
+                color = palette.onBackgroundTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6334,7 +6335,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = summaryText,
                 style = lineStyle,
-                color = palette.onBackground,
+                color = palette.onBackgroundTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6342,7 +6343,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = copyrightLine,
                 style = lineStyle,
-                color = palette.onBackground,
+                color = palette.onBackgroundTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6427,6 +6428,7 @@ internal fun AlbumTrackRow(
         rowBackground = Color.Transparent,
         trackNumber = trackNumber.takeIf { numbered },
         subtitleColor = palette.onBackgroundVariant,
+        trackNumberColor = if (numbered) palette.onBackgroundTint else null,
         downloadedTint = downloadedTint,
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,

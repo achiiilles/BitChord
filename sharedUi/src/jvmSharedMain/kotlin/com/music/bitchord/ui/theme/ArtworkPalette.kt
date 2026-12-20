@@ -69,6 +69,13 @@ data class ArtworkPalette(
     val onBackground: Color,
     val onBackgroundVariant: Color,
     val divider: Color,
+    /**
+     * #191: o tom claro tintado da página (matiz da capa) para o rodapé da
+     * tracklist e o número da faixa do álbum, como o #A3D2F0 da Apple sobre
+     * #02314F. L 0,845 e croma tirada da capa, presos ao piso de 4,55:1 contra
+     * [background]; capa neutra clara usa a tinta do tema.
+     */
+    val onBackgroundTint: Color = onBackgroundVariant,
 ) {
     /** Escolhe preto ou branco pelo maior contraste com a cor de destaque. */
     val onAccent: Color
@@ -550,6 +557,10 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         val onBackgroundVariant = Oklch(0.745f, (tint * 0.16f).coerceAtMost(0.03f), hue)
             .clampedToGamut()
             .withContrastAgainst(background, minimum = 4.55f)
+        // #191: o tom claro tintado da capa (L 0,845, croma do seed ate 0,075).
+        val onBackgroundTint = Oklch(0.845f, tint.coerceAtMost(0.075f), hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 4.55f)
         return ArtworkPalette(
             background = background.toColor(),
             wash = wash.toColor(),
@@ -558,6 +569,7 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
             onBackground = Color.White,
             onBackgroundVariant = onBackgroundVariant.toColor(),
             divider = Color.White.copy(alpha = 0.12f),
+            onBackgroundTint = onBackgroundTint.toColor(),
         )
     }
 
@@ -579,10 +591,12 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
             wash = wash.toColor(),
             elevated = elevated.toColor(),
             accent = accent.toColor(),
-            onBackground = Color.Black,
-            onBackgroundVariant = onBackgroundVariant.toColor(),
-            divider = Color.Black.copy(alpha = 0.10f),
-        )
+        onBackground = Color.Black,
+        onBackgroundVariant = onBackgroundVariant.toColor(),
+        divider = Color.Black.copy(alpha = 0.10f),
+        // #191: capa neutra clara não tem matiz; fica a tinta do tema.
+        onBackgroundTint = Color.Black,
+    )
     }
 
     // Light mode for a coloured sleeve: the same colour as the dark page, just
@@ -601,6 +615,11 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     val onBackgroundVariant = Oklch(0.86f, (tint * 0.20f).coerceAtMost(0.05f), hue)
         .clampedToGamut()
         .withContrastAgainst(background, minimum = 4.55f)
+    // #191: no claro o piso de 4,55:1 clareia o tom até quase branco, mantendo
+    // o matiz; no escuro ele sai como o azul claro da Apple.
+    val onBackgroundTint = Oklch(0.845f, tint.coerceAtMost(0.075f), hue)
+        .clampedToGamut()
+        .withContrastAgainst(background, minimum = 4.55f)
     return ArtworkPalette(
         background = background.toColor(),
         wash = wash.toColor(),
@@ -609,6 +628,7 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         onBackground = Color.White,
         onBackgroundVariant = onBackgroundVariant.toColor(),
         divider = Color.White.copy(alpha = 0.12f),
+        onBackgroundTint = onBackgroundTint.toColor(),
     )
 }
 

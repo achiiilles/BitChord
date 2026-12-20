@@ -490,6 +490,11 @@ fun SongRow(
      * (palette.onBackgroundVariant), a cor do artista, do ano e das faixas.
      */
     playingIndicatorColor: Color? = null,
+    /**
+     * #191: cor do número da faixa; null mantém [subtitleColor]. Só a
+     * tracklist do álbum passa palette.onBackgroundTint.
+     */
+    trackNumberColor: Color? = null,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -505,6 +510,7 @@ fun SongRow(
             modifier = if (onSwipeToQueue != null) Modifier.background(rowBackground) else modifier,
             trackNumber = trackNumber,
             subtitleColor = subtitleColor,
+            trackNumberColor = trackNumberColor,
             downloadedTint = downloadedTint,
             showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
             downloadedMarkIcon = downloadedMarkIcon,
@@ -817,6 +823,7 @@ private fun SongRowContent(
     modifier: Modifier = Modifier,
     trackNumber: Int? = null,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trackNumberColor: Color? = null,
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
@@ -1077,7 +1084,7 @@ private fun SongRowContent(
                         text = "$trackNumber",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = trackNumberFontWeight,
-                        color = subtitleColor,
+                        color = trackNumberColor ?: subtitleColor,
                         maxLines = 1,
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -1165,7 +1172,7 @@ private fun SongRowContent(
                             text = "$trackNumber",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = trackNumberFontWeight,
-                            color = subtitleColor,
+                            color = trackNumberColor ?: subtitleColor,
                             maxLines = 1,
                         )
                     }
