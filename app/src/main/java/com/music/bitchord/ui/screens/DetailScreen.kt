@@ -6820,23 +6820,37 @@ private fun AlbumTracklistFooter(
     } else {
         null
     }
-    // A mesma conta do playtime() do cabeçalho: soma em ms dividida por
-    // 60_000, sem arredondar, então rodapé e cabeçalho nunca discordam de um
-    // minuto. Zero minuto é "sem duração conhecida" e some, como no cabeçalho.
-    val minutes = (totalMillis / 60_000L).toInt()
-    val hours = minutes / 60
-    val rest = minutes % 60
+    // #225: o rodapé dá o tempo exato da soma das faixas, com segundos, por
+    // extenso ("1 música, 2 minutos e 42 segundos"), como na Apple Music. O
+    // cabeçalho continua no minuto cheio ("2 min"). A fração de segundo é
+    // truncada, a mesma truncagem do cabeçalho, então nunca aparece um segundo
+    // a mais. Parte zerada some; sem duração nenhuma, o rodapé só conta faixas.
+    val totalSeconds = totalMillis / 1000L
+    val hours = (totalSeconds / 3600L).toInt()
+    val minutes = ((totalSeconds % 3600L) / 60L).toInt()
+    val seconds = (totalSeconds % 60L).toInt()
     val hoursText = if (hours > 0) {
         pluralStringResource(R.plurals.album_footer_hours, hours, hours)
     } else {
         null
     }
-    val minutesText = if (rest > 0) {
-        pluralStringResource(R.plurals.album_footer_minutes, rest, rest)
+    val minutesText = if (minutes > 0) {
+        pluralStringResource(R.plurals.album_footer_minutes, minutes, minutes)
     } else {
         null
     }
-    val durationText = listOfNotNull(hoursText, minutesText).joinToString(" ")
+    val secondsText = if (seconds > 0) {
+        pluralStringResource(R.plurals.album_footer_seconds, seconds, seconds)
+    } else {
+        null
+    }
+    val durationParts = listOfNotNull(hoursText, minutesText, secondsText)
+    val durationText = when (durationParts.size) {
+        0 -> ""
+        1 -> durationParts[0]
+        else -> durationParts.dropLast(1).joinToString(", ") +
+            stringResource(R.string.album_footer_duration_last, durationParts.last())
+    }
     val summaryText = listOfNotNull(countText, durationText.takeIf { it.isNotEmpty() })
         .joinToString(", ")
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
