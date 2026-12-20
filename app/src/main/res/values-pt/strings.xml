@@ -2015,5 +2015,86 @@
         <item>noise|noise</item>
         <item>karaoke|karaoke</item>
         <item>chiptune|chiptune</item>
-    </string-array>
+            <item>alternative pop|pop alternativo</item>
+        <item>baroque pop|pop barroco</item>
+        <item>chamber pop|pop de câmara</item>
+        <item>progressive pop|pop progressivo</item>
+        <item>psychedelic pop|pop psicodélico</item>
+        <item>acid rock|rock ácido</item>
+        <item>experimental rock|rock experimental</item>
+        <item>gothic rock|rock gótico</item>
+        <item>industrial rock|rock industrial</item>
+        <item>instrumental rock|rock instrumental</item>
+        <item>medieval rock|rock medieval</item>
+        <item>post-grunge|pós-grunge</item>
+        <item>rock opera|ópera-rock</item>
+        <item>symphonic rock|rock sinfônico</item>
+        <item>christian rock|rock cristão</item>
+        <item>atmospheric black metal|black metal atmosférico</item>
+        <item>melodic black metal|black metal melódico</item>
+        <item>symphonic black metal|black metal sinfônico</item>
+        <item>gothic metal|metal gótico</item>
+        <item>medieval metal|metal medieval</item>
+        <item>melodic death metal|death metal melódico</item>
+        <item>technical death metal|death metal técnico</item>
+        <item>brutal death metal|death metal brutal</item>
+        <item>melodic metalcore|metalcore melódico</item>
+        <item>melodic hardcore|hardcore melódico</item>
+        <item>christian metal|metal cristão</item>
+        <item>celtic metal|metal celta</item>
+        <item>neoclassical metal|metal neoclássico</item>
+        <item>atmospheric sludge metal|sludge metal atmosférico</item>
+        <item>atmospheric drum and bass|drum and bass atmosférico</item>
+        <item>melodic dubstep|dubstep melódico</item>
+        <item>experimental hip hop|hip hop experimental</item>
+        <item>instrumental hip hop|hip hop instrumental</item>
+        <item>industrial hip hop|hip hop industrial</item>
+        <item>political hip hop|hip hop político</item>
+        <item>chicano rap|rap chicano</item>
+        <item>christian hip hop|hip hop cristão</item>
+        <item>brazilian phonk|phonk brasileiro</item>
+        <item>modal jazz|jazz modal</item>
+        <item>latin jazz|jazz latino</item>
+        <item>afro-cuban jazz|jazz afro-cubano</item>
+        <item>contemporary jazz|jazz contemporâneo</item>
+        <item>classic jazz|jazz clássico</item>
+        <item>gypsy jazz|jazz cigano</item>
+        <item>electric blues|blues elétrico</item>
+        <item>british blues|blues britânico</item>
+        <item>classic blues|blues clássico</item>
+        <item>choral symphony|sinfonia coral</item>
+        <item>neoclassicism|neoclassicismo</item>
+        <item>minimalism|minimalismo</item>
+        <item>gregorian chant|canto gregoriano</item>
+        <item>impressionism|impressionismo</item>
+        <item>modern classical|clássica moderna</item>
+        <item>string quartet|quarteto de cordas</item>
+        <item>symphony|sinfonia</item>
+        <item>symphonic poem|poema sinfônico</item>
+        <item>operetta|opereta</item>
+        <item>oratorio|oratório</item>
+        <item>contemporary country|country contemporâneo</item>
+        <item>classic country|country clássico</item>
+        <item>traditional country|country tradicional</item>
+        <item>traditional bluegrass|bluegrass tradicional</item>
+        <item>traditional pop|pop tradicional</item>
+        <item>contemporary folk|folk contemporâneo</item>
+        <item>psychedelic folk|folk psicodélico</item>
+        <item>celtic punk|punk celta</item>
+        <item>calypso|calipso</item>
+        <item>childrens music|música infantil</item>
+        <item>christmas music|música natalina</item>
+        <item>contemporary gospel|gospel contemporâneo</item>
+        <item>praise &amp; worship|louvor e adoração</item>
+        <item>musique concrète|música concreta</item>
+        <item>field recording|gravação de campo</item>
+        <item>electroacoustic|eletroacústica</item>
+        <item>poetry|poesia</item>
+        <item>lullaby|canção de ninar</item>
+        <item>atmospheric|atmosférico</item>
+        <item>c-pop|C-pop</item>
+        <item>j-rock|J-rock</item>
+        <item>asmr|ASMR</item>
+        <item>ebm|EBM</item>
+</string-array>
 </resources>
