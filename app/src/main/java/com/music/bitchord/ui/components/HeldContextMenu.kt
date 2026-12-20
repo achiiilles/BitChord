@@ -144,6 +144,13 @@ fun <T : Any> HeldContextMenu(
     livePreview: (@Composable (T) -> Boolean)? = null,
     /** O card de lançamento da página de álbum: capa sozinha, legenda solta embaixo. */
     coverOnly: Boolean = false,
+    /**
+     * #202: a saída é a entrega do toque à folha do artista (ArtistChoiceSheet).
+     * O card e o painel somem em 130 ms (não 170 + 30), e o fundo capturado
+     * deixa de ser desenhado já neste quadro: quem desenha a mesma foto é a
+     * folha, logo abaixo na composição.
+     */
+    handoff: Boolean = false,
     actions: @Composable (T) -> Unit,
 ) {
     val requested = if (item != null && held != null) item to held else null
@@ -178,6 +185,8 @@ fun <T : Any> HeldContextMenu(
     val shown = requested ?: last ?: return
     val (menuItem, heldItem) = shown
     val open = requested != null
+    // #202: entrega do toque à folha do artista — o fundo já é dela neste quadro.
+    val handoffExit = handoff && !open
     val shownAlbumBackground = if (open) albumPageBackground else lastAlbumBackground
     val shownAlbumGlassTint = if (open) albumGlassTint else lastAlbumGlassTint
     val shownAlbumBackdrop = if (open) albumBackdrop else lastAlbumBackdrop
@@ -356,6 +365,7 @@ fun <T : Any> HeldContextMenu(
             // 2) a troca: só depois do movimento, com a cópia já no tamanho e
             //    no lugar da origem, em 30 ms.
             val motionMs = when {
+                handoff -> if (reduceMotion) 90 else HANDOFF_EXIT_MOTION_MS
                 reduceMotion -> 110
                 albumExit -> ALBUM_EXIT_MOTION_MS
                 else -> 230
@@ -504,7 +514,7 @@ fun <T : Any> HeldContextMenu(
                     progress.value.coerceIn(0f, 1f)
                 }
             }
-            if (captured != null) {
+            if (captured != null && !handoffExit) {
                 // A página, capturada uma vez e empurrada para trás.
                 AlbumMenuBackdropSurface(
                     state = captured,
@@ -518,6 +528,11 @@ fun <T : Any> HeldContextMenu(
                             onClick = onDismiss,
                         ),
                 )
+            } else if (handoffExit) {
+                // #202: a folha que recebeu o toque já desenha este mesmo fundo;
+                // aqui não entra véu nem captura, para não cobrir a folha que
+                // está subindo embaixo.
+                Spacer(Modifier.fillMaxSize())
             } else {
                 Spacer(
                     Modifier
@@ -960,6 +975,8 @@ internal fun heldExitCoverage(copyAlpha: Float): Float =
 
 /** Movimento da saída na página de álbum: 170 ms, uma curva só, sem mola. */
 private const val ALBUM_EXIT_MOTION_MS = 170
+/** #202: a saída na entrega do toque à folha do artista: 130 ms. */
+private const val HANDOFF_EXIT_MOTION_MS = 130
 /** A troca da cópia pela origem, depois do movimento: 30 ms, dois quadros a
  *  60 Hz. É o menor tempo que garante o mesmo quadro nos dois desenhos. */
 private const val ALBUM_EXIT_HANDOFF_MS = 30

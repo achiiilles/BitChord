@@ -576,6 +576,13 @@ fun <T : Any> IosMenuPopover(
      * Null em todo o resto: aí o menu fica com o véu e o vidro de sempre.
      */
     albumBackdrop: AlbumMenuBackdrop? = null,
+    /**
+     * #202: a saída é a entrega do toque a uma folha que assume o fundo — a
+     * folha do "Abrir artista" (ArtistChoiceSheet). O painel sai em 130 ms (em
+     * vez de 170) e o fundo capturado deixa de ser desenhado já neste quadro,
+     * porque quem o desenha passa a ser a folha, com a mesma foto.
+     */
+    handoff: Boolean = false,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
@@ -629,6 +636,8 @@ fun <T : Any> IosMenuPopover(
     val view = LocalView.current
     // O fundo capturado só entra no lugar do véu quando ele realmente vai rodar.
     val captureUp = captureState != null && !reduceDynamicBlur
+    // #202: na entrega à folha o fundo já é dela neste quadro.
+    val handoffExit = handoff && !open
 
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
@@ -671,7 +680,18 @@ fun <T : Any> IosMenuPopover(
                 },
             )
         } else {
-            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
+            progress.animateTo(
+                0f,
+                tween(
+                    durationMillis = when {
+                        handoff && reduceMotion -> 90
+                        reduceMotion -> 100
+                        handoff -> 130
+                        else -> 170
+                    },
+                    easing = FastOutSlowInEasing,
+                ),
+            )
             last = null
             // Só aqui a foto é solta: até o painel sumir de vez, um outro menu
             // da página ainda reaproveita esta.
@@ -713,7 +733,7 @@ fun <T : Any> IosMenuPopover(
                     // escuro é o AlbumMenuBackdropSurface, com os mesmos 50%
                     // dos menus de toque longo. Os dois juntos escureceriam
                     // duas vezes.
-                    .then(if (captureUp) Modifier else Modifier.background(scrim))
+                    .then(if (captureUp || handoffExit) Modifier else Modifier.background(scrim))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -721,7 +741,7 @@ fun <T : Any> IosMenuPopover(
                         onClick = onDismiss,
                     ),
             ) {
-                if (captureUp) {
+                if (captureUp && !handoffExit) {
                     AlbumMenuBackdropSurface(state = captureState!!)
                 }
             }

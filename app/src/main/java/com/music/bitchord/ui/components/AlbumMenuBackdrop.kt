@@ -111,13 +111,22 @@ class AlbumMenuBackdrop internal constructor(
      * segurado: ver coverHandoff em HeldContextMenu.kt). Null mantém tudo
      * como era.
      */
-    fun begin(view: View, capture: Boolean = true, exclude: Rect? = null): Int {
+    fun begin(
+        view: View,
+        capture: Boolean = true,
+        exclude: Rect? = null,
+        holdExisting: Boolean = false,
+    ): Int {
         val token = nextToken++
         // Um end que não veio não pode encher o conjunto para sempre.
         if (live.size > 8) live.clear()
         live.add(token)
         val now = SystemClock.uptimeMillis()
-        val inherit = live.size > 1 && image != null && now - imageAt <= REUSE_MS
+        // #202: holdExisting herda a foto de uma abertura AINDA VIVA mesmo depois
+        // de REUSE_MS — a folha do artista assume a do menu que a abriu; refazer
+        // a foto ali fotografaria o próprio véu (escurece duas vezes) e deixaria
+        // um quadro sem fundo enquanto ela sai.
+        val inherit = live.size > 1 && image != null && (holdExisting || now - imageAt <= REUSE_MS)
         if (inherit) {
             settled = true
             return token

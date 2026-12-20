@@ -174,6 +174,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.model.UserPlaylist
@@ -459,6 +460,12 @@ private const val TOP_FADE_START = 0.55f
 
 /** How much of the header's height the fade takes to reach full strength. */
 private const val TOP_FADE_RAMP = 0.3f
+
+/** #202: teto de artistas creditados cujas fotos o álbum aberto pré-carrega. */
+private const val MAX_ALBUM_ARTIST_PHOTOS = 24
+
+/** #202: teto de títulos do álbum usados para provar o artista da Apple. */
+private const val MAX_ALBUM_PHOTO_TITLES = 40
 
 private const val INITIAL_RADIO_TRACKS = 24
 
@@ -1006,20 +1013,34 @@ private fun BitChordApp(
         albumCreditsSongs?.firstOrNull()?.artist?.trim()?.takeIf { it.isNotBlank() }
             ?: AppleArtistPhotos.artistNameFromSubtitle(albumCreditsArtist)
     }
-    LaunchedEffect(detail?.browseId, albumPhotoArtist, albumCreditsTitle) {
-        if (
-            detail?.type == BrowseType.ALBUM &&
-            albumPhotoArtist.isNotBlank() &&
-            albumCreditsTitle.isNotBlank()
-        ) {
-            AppleArtistPhotos.prefetch(
-                albumPhotoArtist,
-                listOfNotNull(
-                    albumCreditsTitle.takeIf { it.isNotBlank() },
-                    albumCreditsPage?.title?.takeIf { it.isNotBlank() },
-                ).distinct(),
-            )
+    // #202: TODOS os artistas creditados nas faixas do álbum, não só o
+    // principal do cabeçalho — a mesma lista que o "Abrir artista" oferece
+    // (creditedArtistsOf, #176/#189). Com as fotos deles já no cache do #183
+    // (artist-photos.tsv), a folha do seletor abre com os retratos no
+    // primeiro quadro, sem esperar rede.
+    val albumPhotoArtists = remember(albumCreditsSongs, albumPhotoArtist) {
+        val names = ArrayList<String>()
+        fun add(name: String?) {
+            val clean = name?.trim().orEmpty()
+            if (clean.isNotEmpty() && names.none { it.equals(clean, ignoreCase = true) }) names += clean
         }
+        add(albumPhotoArtist)
+        albumCreditsSongs.orEmpty().forEach { song ->
+            creditedArtistsOf(song).forEach { add(it.name) }
+        }
+        names.take(MAX_ALBUM_ARTIST_PHOTOS)
+    }
+    val albumPhotoTitles = remember(albumCreditsPage, albumCreditsSongs, albumCreditsTitle) {
+        (
+            listOfNotNull(
+                albumCreditsTitle.takeIf { it.isNotBlank() },
+                albumCreditsPage?.title?.takeIf { it.isNotBlank() },
+            ) + albumCreditsSongs.orEmpty().map { it.title }
+            ).distinct().take(MAX_ALBUM_PHOTO_TITLES)
+    }
+    LaunchedEffect(detail?.browseId, albumPhotoArtists, albumPhotoTitles) {
+        if (detail?.type != BrowseType.ALBUM || albumPhotoTitles.isEmpty()) return@LaunchedEffect
+        albumPhotoArtists.forEach { name -> AppleArtistPhotos.prefetch(name, albumPhotoTitles) }
     }
     /**
      * O editor de metadados só destrava com o álbum na biblioteca dele.
@@ -6756,6 +6777,62 @@ private fun BitChordApp(
         // on the frame the menu starts to grow — the stutter at the start of
         // its spring, blur or no blur.
         Isolated {
+            // #182/#202: o seletor de "Abrir artista" de uma faixa com mais
+            // de um artista. Fica ANTES dos menus (HeldContextMenu e
+            // IosMenuPopover logo abaixo), e não depois: assim o painel do menu
+            // sai POR CIMA da folha que está subindo, na entrega do toque, e o
+            // fundo (a foto capturada) é um só — o que a folha desenha.
+            ArtistChoiceSheet(
+                item = artistChoiceSong,
+                album = detail?.takeIf { it.type == BrowseType.ALBUM },
+                palette = detailPalette,
+                albumBackground = albumLongPressBackground,
+                glassTint = albumMenuGlassTint,
+                // #202: o fundo capturado da página, o mesmo do menu que abriu
+                // a folha — em vez do preto liso de antes.
+                albumBackdrop = albumPageMenuBackdrop,
+                hazeState = hazeState,
+                onDismiss = { artistChoiceSong = null },
+                onOpen = { artist ->
+                    val chosen = artistChoiceSong
+                    artistChoiceSong = null
+                    if (chosen != null) {
+                        val id = artist.browseId?.takeIf { it.isNotBlank() }
+                        if (id != null) {
+                            dismissPlayer()
+                            viewModel.openDetail(
+                                id,
+                                artist.name,
+                                context.getString(R.string.artist),
+                                null,
+                                BrowseType.ARTIST,
+                            )
+                        } else {
+                            // Sem canal próprio: procura pelo nome exato, como o
+                            // onOpenArtistByName que este seletor substituiu.
+                            scope.launch {
+                                val found = YtMusicRepository.findArtistPageId(artist.name).getOrNull()
+                                if (found != null) {
+                                    dismissPlayer()
+                                    viewModel.openDetail(
+                                        found,
+                                        artist.name,
+                                        context.getString(R.string.artist),
+                                        null,
+                                        BrowseType.ARTIST,
+                                    )
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.couldnt_find, artist.name),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                },
+            )
             // Drawn over everything, tab bar and mini player included, and kept
             // composed through its own exit — so it is not gated on songActions.
             HeldContextMenu(
@@ -6765,6 +6842,10 @@ private fun BitChordApp(
                 albumPageBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
                 albumGlassTint = albumMenuGlassTint,
+                // #202: o "Abrir artista" com mais de um artista entrega o
+                // toque à folha: o menu sai em 130 ms e larga o fundo já no
+                // primeiro quadro, porque a folha desenha a mesma foto.
+                handoff = artistChoiceSong != null,
                 bottomClearance = albumLongPressBottomClearance,
                 onDismiss = { songActions = null },
                 preview = if (menuFromQueue) {
@@ -6844,6 +6925,8 @@ private fun BitChordApp(
                 legacyAlbumBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
                 albumGlassTint = albumMenuGlassTint,
+                // #202: entrega do toque à folha do artista (ver o menu acima).
+                handoff = artistChoiceSong != null,
             ) { song ->
                 songMenuBody(song)
             }
@@ -8299,58 +8382,6 @@ private fun BitChordApp(
                 inOwnWindow = playerRaised || songActions != null || browseActions != null,
             )
         }
-
-        // #182: o seletor de "Abrir artista" de uma faixa com mais de um artista
-        // creditado. O menu foi fechado ao tocar na linha; esta folha sobe no
-        // lugar, com o mesmo material e a mesma paleta da página do álbum.
-        ArtistChoiceSheet(
-            item = artistChoiceSong,
-            album = detail?.takeIf { it.type == BrowseType.ALBUM },
-            palette = detailPalette,
-            albumBackground = albumLongPressBackground,
-            glassTint = albumMenuGlassTint,
-            hazeState = hazeState,
-            onDismiss = { artistChoiceSong = null },
-            onOpen = { artist ->
-                val chosen = artistChoiceSong
-                artistChoiceSong = null
-                if (chosen != null) {
-                    val id = artist.browseId?.takeIf { it.isNotBlank() }
-                    if (id != null) {
-                        dismissPlayer()
-                        viewModel.openDetail(
-                            id,
-                            artist.name,
-                            context.getString(R.string.artist),
-                            null,
-                            BrowseType.ARTIST,
-                        )
-                    } else {
-                        // Sem canal próprio: procura pelo nome exato, como o
-                        // onOpenArtistByName que este seletor substituiu.
-                        scope.launch {
-                            val found = YtMusicRepository.findArtistPageId(artist.name).getOrNull()
-                            if (found != null) {
-                                dismissPlayer()
-                                viewModel.openDetail(
-                                    found,
-                                    artist.name,
-                                    context.getString(R.string.artist),
-                                    null,
-                                    BrowseType.ARTIST,
-                                )
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.couldnt_find, artist.name),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
-                    }
-                }
-            },
-        )
 
                 }
 

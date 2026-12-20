@@ -72,6 +72,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.music.bitchord.data.canvas.AppleArtistArtRepository
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.canvas.appleCatalogue
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.DetailPage
@@ -118,7 +120,9 @@ import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
@@ -1028,14 +1032,20 @@ private fun AnimatedContentTransitionScope<*>.likeSwapTransition(reduceMotion: B
 }
 
 /**
- * #182: o seletor de artista do menu da faixa na página de álbum, quando a
- * faixa credita mais de um artista. Antes era a segunda página dentro do
- * painel do menu (256dp de largura, encolhido até o tamanho de duas linhas);
- * agora é uma folha própria, flutuando no pé da tela, com o mesmo material do
- * menu da página (vidro BlurTint, vidro líquido ou sólido, conforme o tema) e
- * o mesmo realce de toque. Entra deslizando de baixo com a mola do app
- * (0,85 / 380), ou só com um fade curto com "Reduzir animação". O toque fora
- * e o voltar fecham.
+ * #182/#202: o seletor de artista do menu da faixa na página de álbum, quando
+ * a faixa credita mais de um artista. É uma folha própria, no pé da tela, com
+ * o mesmo material do menu da página (vidro BlurTint, vidro líquido ou sólido,
+ * conforme o tema) e o mesmo realce de toque. Entra deslizando de baixo com a
+ * mola do app (0,85 / 380), ou só com um fade curto com "Reduzir animação". O
+ * toque fora e o voltar fecham.
+ *
+ * #202: atrás dela vai o MESMO fundo dos menus da página (a janela capturada,
+ * desfocada e com véu de 50% — AlbumMenuBackdrop/AlbumMenuBackdropSurface), e
+ * não mais um preto liso. A folha herda a foto do menu que a abriu — a mesma
+ * abertura, sem tirar outra —, então o fundo não pisca na passagem.
+ *
+ * #202: a folha vai até o pé da tela, atrás da barra de navegação; o conteúdo
+ * é que respeita a altura da barra (navigationBarsPadding na Column interna).
  *
  * O título é "Abrir artista" (R.string.open_artist), o mesmo rótulo que a
  * pessoa tocou, com o título da faixa embaixo; não há seta de voltar porque
@@ -1054,6 +1064,12 @@ fun ArtistChoiceSheet(
     hazeState: HazeState?,
     onDismiss: () -> Unit,
     onOpen: (ArtistRef) -> Unit,
+    /**
+     * #202: o fundo capturado da página do álbum — o mesmo objeto que os menus
+     * da página recebem (albumPageMenuBackdrop, em MainActivity). Null fora da
+     * página de álbum, e aí fica o véu liso de sempre.
+     */
+    albumBackdrop: AlbumMenuBackdrop? = null,
 ) {
     var last by remember { mutableStateOf<Song?>(null) }
     // #195: o material da página de álbum é da abertura da folha, não da
@@ -1080,9 +1096,38 @@ fun ArtistChoiceSheet(
     val sheetGlassTint = if (open) glassTint else lastGlassTint
     val sheetPalette = if (open) palette else lastPalette
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progress = remember { Animatable(0f) }
+
+    // #202: o fundo atrás da folha é o mesmo dos menus da página de álbum:
+    // a janela capturada uma vez, desfocada com o gaussiano do Android (meia
+    // tela) e com o véu de 50% de preto — AlbumMenuBackdropSurface, o que o
+    // HeldContextMenu e o ⋮ da faixa já desenham. Com "reduzir desfoque
+    // dinâmico" ligado não há captura e fica só o véu, como nos menus.
+    val captureState = albumBackdrop
+    val captureUp = captureState != null && !reduceDynamicBlur
+    val view = LocalView.current
+    var captureToken by remember { mutableStateOf<Int?>(null) }
+    DisposableEffect(captureState) {
+        onDispose {
+            captureToken?.let { token -> captureState?.end(token) }
+            captureToken = null
+        }
+    }
+
     LaunchedEffect(open) {
         if (open) {
+            if (captureUp) {
+                // O menu que abriu a folha ainda está de pé (sai em ~130 ms) e
+                // já tem a foto: holdExisting herda a mesma foto em vez de
+                // tirar outra — que pegaria o próprio véu e escureceria duas
+                // vezes. Se ela ainda não settleu, espera o teto de sempre.
+                captureToken?.let { token -> captureState?.end(token) }
+                captureToken = captureState?.begin(view, holdExisting = true)
+                withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
+                    snapshotFlow { captureState?.settled == true }.first { it }
+                }
+            }
             progress.animateTo(
                 1f,
                 if (reduceMotion) {
@@ -1099,6 +1144,10 @@ fun ArtistChoiceSheet(
                     easing = FastOutSlowInEasing,
                 ),
             )
+            // #202: a folha saiu; solta a captura. O menu que a abriu já soltou
+            // a dele no fim da saída, e a foto morre com a última abertura.
+            captureToken?.let { token -> captureState?.end(token) }
+            captureToken = null
             last = null
             // #195: a folha saiu; o material da página de álbum não vale mais
             // para a próxima abertura.
@@ -1109,13 +1158,21 @@ fun ArtistChoiceSheet(
     BackHandler(enabled = open) { onDismiss() }
 
     val artists = creditedArtistsOf(shown)
-    val artVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
+    // #202: as fotos das linhas vêm do cache do #183 (AppleArtistPhotos:
+    // memória + artist-photos.tsv), o mesmo do avatar do cabeçalho do álbum —
+    // já aquecido na abertura do álbum para TODOS os artistas creditados (ver
+    // MainActivity). O contador recompõe a linha se alguma chegar depois.
+    var photoVersion by remember { mutableStateOf(0) }
     val albumTitles = remember(album?.browseId) { album?.appleCatalogue().orEmpty() }
     LaunchedEffect(shown.videoId, open, albumTitles) {
-        if (!open || albumTitles.isEmpty()) return@LaunchedEffect
+        if (!open) return@LaunchedEffect
         artists.forEach { ref ->
-            val id = ref.browseId?.takeIf { it.isNotBlank() } ?: return@forEach
-            launch { AppleArtistArtRepository.artFor(id, ref.name) { albumTitles } }
+            launch {
+                if (albumTitles.isNotEmpty()) {
+                    AppleArtistPhotos.photoFor(ref.name, catalogue = { albumTitles })
+                }
+                photoVersion++
+            }
         }
     }
 
@@ -1130,21 +1187,31 @@ fun ArtistChoiceSheet(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                .background(scrim)
+                // #202: com a captura de pé, o fundo entra já no primeiro
+                // quadro (é o mesmo do menu que saiu, sem piscar); sem ela, o
+                // véu liso de sempre, que entra com a folha.
+                .graphicsLayer { alpha = if (open && captureUp) 1f else progress.value.coerceIn(0f, 1f) }
+                .then(if (captureUp) Modifier else Modifier.background(scrim))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = open,
                     onClick = onDismiss,
                 ),
-        )
+        ) {
+            if (captureUp && captureState != null) {
+                AlbumMenuBackdropSurface(state = captureState)
+            }
+        }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
+                // #202: sem navigationBarsPadding nem margem de baixo: a folha
+                // desce até o pé da tela e cobre a área da barra de navegação
+                // (como uma bottom sheet do iOS que sangra até o fim). O
+                // espaço da barra é respeitado pelo conteúdo, na Column.
                 .padding(horizontal = 14.dp)
-                .padding(top = 12.dp, bottom = 12.dp)
+                .padding(top = 12.dp)
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .pointerInput(Unit) {}
@@ -1176,7 +1243,14 @@ fun ArtistChoiceSheet(
                         error = colors.label,
                     ),
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            // #202: a altura da barra de navegação entra como
+                            // respiro do conteúdo, dentro do material da folha.
+                            .navigationBarsPadding()
+                            .padding(bottom = 8.dp),
+                    ) {
                         Box(
                             Modifier.fillMaxWidth().height(24.dp),
                             contentAlignment = Alignment.Center,
@@ -1215,7 +1289,7 @@ fun ArtistChoiceSheet(
                         artists.forEach { artist ->
                             ArtistChoiceRow(
                                 artist = artist,
-                                artVersion = artVersion,
+                                photoVersion = photoVersion,
                                 colors = colors,
                                 onClick = { onOpen(artist) },
                             )
@@ -1228,11 +1302,11 @@ fun ArtistChoiceSheet(
     }
 }
 
-/** #182: uma linha do seletor de artista: retrato de 26dp e o nome, 48dp de alvo. */
+/** #182/#202: uma linha do seletor de artista: retrato de 26dp e o nome, 48dp de alvo. */
 @Composable
 private fun ArtistChoiceRow(
     artist: ArtistRef,
-    artVersion: Int,
+    photoVersion: Int,
     colors: IosMenuColors,
     onClick: () -> Unit,
 ) {
@@ -1243,9 +1317,12 @@ private fun ArtistChoiceRow(
         animationSpec = tween(120),
         label = "artistChoicePress",
     )
-    val photoUrl = remember(artist.browseId, artVersion) {
-        artist.browseId?.takeIf { it.isNotBlank() }
-            ?.let { AppleArtistArtRepository.cached(it)?.heroUrl }
+    // #202: o retrato quadrado do mesmo cache do cabeçalho (o og:image do
+    // Apple Music passado para 720x720, quando é o banner 1200x630), pelo
+    // nome do artista — não depende mais de browseId nem do cache em memória
+    // do AppleArtistArtRepository, que só era pedido quando a folha abria.
+    val photoUrl = remember(artist.name, photoVersion) {
+        AppleArtistPhotos.cached(artist.name)?.let { AppleArtistPhotos.portraitUrl(it) }
     }
     Row(
         modifier = Modifier
