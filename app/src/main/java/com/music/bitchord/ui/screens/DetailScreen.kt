@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -311,6 +312,7 @@ import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.stableStatusBarInsets
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -364,6 +366,9 @@ private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
+
+/** #212: altura do degradê que mistura o bloco do topo (cor da página) com o começo da capa em tela cheia. */
+private val ALBUM_TOP_FADE = 28.dp
 
 /** Shuffle and the library/download action either side of the release page's Play pill. */
 private val RELEASE_SIDE_BUTTON = 50.dp
@@ -1905,6 +1910,9 @@ internal fun AlbumHeaderBlock(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
             val alturaAntiga = maxWidth * (4f / 3f)
+            // #212: em tela cheia a capa começa abaixo da barra de status, e
+            // não atrás dela; a mesma altura que a barra ocupa.
+            val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
 
             // A capa quadrada começa abaixo da barra. Na página de álbum tem
             // 66% da largura da tela, centrada (o mesmo quadrado desenhado em
@@ -1920,7 +1928,9 @@ internal fun AlbumHeaderBlock(
                 else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
             val topoDaCapa = when {
-                fullBleed -> 0.dp
+                // #212: o bloco da cor da página ocupa a barra de status; a
+                // capa (3:4 animada ou quadrada) começa logo abaixo dele.
+                fullBleed -> statusTop
                 albumScale -> albumArtworkTopBarContentPadding()
                 else -> artworkTopBarContentPadding()
             }
@@ -3487,6 +3497,10 @@ internal fun AlbumArtworkBackground(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
+    // #212: em tela cheia a capa começa abaixo da barra de status; o bloco
+    // acima dela é a cor da página e o topo da capa dissolve nessa cor.
+    val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+    val topBlock = if (albumFullBleed) statusTop else 0.dp
     // #210: o teto do 3:4 é o que a tela pede (largura do display × 4/3); o
     // piso de 1080p está no filtro do player e na checagem do master (C1).
     val displayWidthPx = LocalContext.current.resources.displayMetrics.widthPixels
@@ -3579,13 +3593,16 @@ internal fun AlbumArtworkBackground(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(artHeight)
+                // #212: em tela cheia o bloco do topo entra na altura da
+                // camada; o conteúdo continua com a altura de artHeight.
+                .height(artHeight + topBlock)
                 .offset {
                     IntOffset(
                         0,
                         (listState.headerTop(artHeight.toPx()) + pullOffset()).roundToInt(),
                     )
-                },
+                }
+                .then(if (albumFullBleed) Modifier.padding(top = topBlock) else Modifier),
         ) {
             if (showSquareArtwork) {
                 // #130: o brilho entra antes da capa na mesma Box (mesmo
@@ -3825,6 +3842,27 @@ internal fun AlbumArtworkBackground(
                             )
                         }
                     }
+                }
+                // #212: o bloco do topo é a cor da página (o fundo de trás já
+                // pinta a barra de status) e o começo da capa dissolve nela em
+                // ALBUM_TOP_FADE: sem linha reta no topo, nem no puxão.
+                if (albumFullBleed) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(ALBUM_TOP_FADE)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                        t to palette.background.copy(
+                                            alpha = 1f - smootherStep(t),
+                                        )
+                                    },
+                                ),
+                            ),
+                    )
                 }
             } else {
                 AsyncImage(
