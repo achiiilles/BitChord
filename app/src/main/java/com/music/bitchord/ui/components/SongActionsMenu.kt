@@ -8,6 +8,7 @@ import com.music.bitchord.R
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -22,7 +23,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.using
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -918,7 +918,7 @@ private fun RowScope.AlbumLikeTile(
 }
 
 /** #182: a troca do tile de curtir — o antigo sai primeiro, o novo entra depois; sem cruzamento. */
-private fun likeSwapTransition(reduceMotion: Boolean): ContentTransform {
+private fun AnimatedContentTransitionScope<*>.likeSwapTransition(reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) {
         val enter = fadeIn(tween(durationMillis = 90, delayMillis = 40))
         val exit = fadeOut(tween(durationMillis = 40))
