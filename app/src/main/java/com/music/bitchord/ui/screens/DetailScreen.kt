@@ -37,6 +37,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -2600,6 +2601,7 @@ private fun ReleaseHeader(
                     onRemoveDownload = onRemoveAlbumDownload,
                     onShuffle = onShuffle,
                     onPlay = onPlay,
+                    animateDownloadExit = true,
                 )
             } else Row(
                 modifier = Modifier
@@ -5635,15 +5637,14 @@ internal fun AlbumMetaLine(
         label = "explicitBadge",
     )
     val segmentStyle = style ?: albumMetaLineStyle()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // #187: sem animateContentSize aqui. Ele embrulha o conteúdo com
+    // clipToBounds() e é essa tesoura que cortava "36 min" em "36 n"
+    // enquanto a largura animava. Quem anima a largura agora é só o
+    // AnimatedContent, com SizeTransform(clip = false), desenhando o texto
+    // inteiro por cima da caixa que cresce.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = if (animateLine) {
-            Modifier.animateContentSize(
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-            )
-        } else {
-            Modifier
-        },
     ) {
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
             val badge: @Composable () -> Unit = {
@@ -5754,12 +5755,22 @@ internal fun AlbumMetaLine(
             } else {
                 Modifier
             }
-            if (animateLine) {
+            if (animateLine && !reduceMotion) {
                 AnimatedContent(
                     targetState = metaText,
                     transitionSpec = {
                         (fadeIn(tween(200)) togetherWith fadeOut(tween(160)))
-                            .using(SizeTransform(clip = false))
+                            .using(
+                                SizeTransform(
+                                    clip = false,
+                                    sizeAnimationSpec = { _, _ ->
+                                        spring<IntSize>(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 380f,
+                                        )
+                                    },
+                                ),
+                            )
                     },
                     contentAlignment = Alignment.CenterStart,
                     label = "albumMetaLine",
@@ -5853,6 +5864,9 @@ internal fun AlbumActionRow(
     shuffleActive: Boolean,
     isPlaying: Boolean,
     inert: Boolean = false,
+    /** #187: saída do baixar sem clip, espelhando a entrada. A página de
+     *  informações não passa (false): lá o caminho fica exatamente o de hoje. */
+    animateDownloadExit: Boolean = false,
     onToggleLibrary: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
     /** Toque no botão quando ele está em erro: re-tenta só as que falharam. */
@@ -5863,6 +5877,7 @@ internal fun AlbumActionRow(
     onPlay: (() -> Unit)? = null,
 ) {
     val libraryHaptics = rememberHaptics()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val libraryActionLabel = stringResource(
         if (savedToLibrary) R.string.remove_from_library else R.string.add_to_library,
     )
@@ -5930,14 +5945,66 @@ internal fun AlbumActionRow(
                 downloadState == DOWNLOAD_STATE_PROGRESS ||
                 downloadState == DOWNLOAD_STATE_ERROR ||
                 downloadAction.state == DOWNLOAD_STATE_DOWNLOADED,
-            enter = expandHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                expandFrom = Alignment.Start,
-            ) + fadeIn(tween(180)) + scaleIn(
-                initialScale = 0.6f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
-            ),
+            enter = if (animateDownloadExit) {
+                expandHorizontally(
+                    animationSpec = if (reduceMotion) {
+                        tween<IntSize>(0)
+                    } else {
+                        spring<IntSize>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
+                    expandFrom = Alignment.Start,
+                ) + fadeIn(tween<Float>(if (reduceMotion) 0 else 180)) + scaleIn(
+                    initialScale = 0.6f,
+                    animationSpec = if (reduceMotion) {
+                        tween<Float>(0)
+                    } else {
+                        spring<Float>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
+                )
+            } else {
+                expandHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    expandFrom = Alignment.Start,
+                ) + fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.6f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
+                )
+            },
+            exit = if (animateDownloadExit) {
+                shrinkHorizontally(
+                    animationSpec = if (reduceMotion) {
+                        tween<IntSize>(0)
+                    } else {
+                        spring<IntSize>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
+                    shrinkTowards = Alignment.Start,
+                    clip = false,
+                ) + fadeOut(tween<Float>(if (reduceMotion) 0 else 140)) + scaleOut(
+                    targetScale = 0.6f,
+                    animationSpec = if (reduceMotion) {
+                        tween<Float>(0)
+                    } else {
+                        spring<Float>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f),
+                )
+            } else {
+                fadeOut() + shrinkOut()
+            },
         ) {
             Box(
                 modifier = Modifier
