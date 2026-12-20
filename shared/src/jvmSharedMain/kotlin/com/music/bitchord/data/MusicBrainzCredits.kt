@@ -372,6 +372,41 @@ private fun labelsOf(release: JsonObject): List<String> {
     return collapseContained(kept.map { it.first })
 }
 
+/** #193: o detentor dos direitos fonográficos da release e o ano do ℗. */
+private class PhonographicCopyright(val holder: String, val year: String?)
+
+/**
+ * #193: a relação "phonographic copyright" da release (label-rels), com o
+ * nome do detentor por extenso ("RECORDS Label, LLC") em vez do selo
+ * ("RECORDS"). Se houver mais de uma, fica a que começa pelo selo da release;
+ * senão a que tem o selo como palavra inteira; senão a primeira. O ano vem do
+ * begin/end da relação, com o ano da release como reserva (em albumCopyright).
+ */
+private fun phonographicCopyrightOf(release: JsonObject, labels: List<String>): PhonographicCopyright? {
+    val relations = (release["relations"] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        .orEmpty()
+        .filter { it.str("type").orEmpty().equals("phonographic copyright", ignoreCase = true) }
+        .mapNotNull { relation ->
+            val label = relation["label"] as? JsonObject ?: return@mapNotNull null
+            val name = label.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            PhonographicCopyright(name, yearOf(relation.str("begin")) ?: yearOf(relation.str("end")))
+        }
+    if (relations.isEmpty()) return null
+    val keys = labels.map { fold(it.removePrefix(PHONOGRAPHIC_MARK)) }.filter { it.isNotEmpty() }
+    return relations.firstOrNull { candidate ->
+        val name = fold(candidate.holder)
+        keys.any { name.startsWith(it) }
+    } ?: relations.firstOrNull { candidate ->
+        val words = fold(candidate.holder).split(' ')
+        keys.any { words.contains(it) }
+    } ?: relations.first()
+}
+
+/** #193: um ano de 4 dígitos vindo de uma data do MusicBrainz ("2026", "2026-05-01"). */
+private fun yearOf(text: String?): String? =
+    text?.trim()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+
 /**
  * #156: em Fontes fica o selo mais completo. Ignora maiúscula, acento e
  * pontuação, e tira o nome curto contido noutro ("Columbia" dentro de
@@ -465,7 +500,7 @@ object MusicBrainzCredits {
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
-    private const val DISK_VERSION = 3
+    private const val DISK_VERSION = 4
     private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
@@ -509,6 +544,9 @@ private class AlbumCredits(
     val year: String? = null,
     /** #181: a data de lançamento do álbum em ISO, podendo vir parcial ("2016-05-20", "2016-05", "2016"). */
     val date: String? = null,
+    /** #193: o detentor dos direitos fonográficos (ex. "RECORDS Label, LLC") e o ano do ℗. */
+    val copyright: String? = null,
+    val copyrightYear: String? = null,
 )
 
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
@@ -607,9 +645,11 @@ private class AlbumCredits(
      */
     fun albumCopyright(albumTitle: String, artist: String): String? {
         val album = albumFor(albumTitle, artist) ?: return null
-        val label = album.labels.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val marked = if (label.startsWith("℗")) label else "℗ $label"
-        val year = album.year?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val holder = album.copyright
+            ?: album.labels.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val marked = if (holder.startsWith("℗")) holder else "℗ $holder"
+        val year = yearOf(album.copyrightYear) ?: yearOf(album.year)
         return if (year != null) "℗ $year ${marked.removePrefix("℗").trim()}" else marked
     }
 
@@ -679,6 +719,8 @@ private class AlbumCredits(
                     tracks = tracks,
                     genre = album.str("genre"),
                     labels = labels,
+                    copyright = album.str("copyright"),
+                    copyrightYear = album.str("copyrightYear"),
                     year = album.str("year"),
                     date = album.str("date"),
                 )
@@ -717,6 +759,8 @@ private class AlbumCredits(
                             if (album.labels.isNotEmpty()) {
                                 putJsonArray("labels") { album.labels.forEach { add(it) } }
                             }
+                            album.copyright?.let { put("copyright", it) }
+                            album.copyrightYear?.let { put("copyrightYear", it) }
                             putJsonArray("tracks") {
                                 album.tracks.forEach { track ->
                                     add(buildJsonObject {
@@ -1231,6 +1275,7 @@ private class AlbumCredits(
             }
         } ?: return AlbumOutcome.FAILED
         val labels = labelsOf(detail)
+        val phonographic = phonographicCopyrightOf(detail, labels)
         val albumYear = detail.str("date")?.take(4)?.takeIf {
             it.length == 4 && it.all(Char::isDigit)
         }
@@ -1265,6 +1310,8 @@ private class AlbumCredits(
                 tracks = tracks,
                 genre = genreOf(detail),
                 labels = labels,
+                copyright = phonographic?.holder,
+                copyrightYear = phonographic?.year,
                 year = albumYear,
                 date = albumDate,
             )
