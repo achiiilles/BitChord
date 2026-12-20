@@ -408,6 +408,27 @@ private fun albumExplicitBadgeSurface(palette: ArtworkPalette): Color? =
     }
 
 /**
+ * #219: o tom de detalhe da página do álbum, derivado do selo E.
+ *
+ * Escuro: o E é branco a 55% somado sobre a página (BlendMode.Plus), então a
+ * cor sólida equivalente é a página + 55% de branco canal a canal — o mesmo
+ * azul-claro da telha (#8EBDDB sobre o #02314F; #8CCDF3 sobre o #004167).
+ * Claro: é o cinza neutro do E novo (#4D4D4D, palette.onBackgroundVariant do
+ * #206; #484848 na capa neutra), nunca o #2E2E2F antigo — com contraste
+ * >= 4,55:1 contra a página (a paleta já trava esse piso).
+ */
+private fun albumExplicitDetailTint(palette: ArtworkPalette): Color =
+    if (palette.onBackground == Color.White) {
+        Color(
+            red = (palette.background.red + 0.55f).coerceAtMost(1f),
+            green = (palette.background.green + 0.55f).coerceAtMost(1f),
+            blue = (palette.background.blue + 0.55f).coerceAtMost(1f),
+        )
+    } else {
+        palette.onBackgroundVariant
+    }
+
+/**
  * #191: o pé da tracklist (data, contagem e ℗) em 15sp SemiBold, as três
  * linhas em palette.onBackground; o ℗ entra no corpo do texto, 1×, sem
  * BaselineShift.
@@ -1488,6 +1509,7 @@ fun DetailScreen(
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
                             artistBadgeSurface = if (numbered) albumExplicitBadgeSurface(palette) else null,
+                            detailTint = if (numbered) albumExplicitDetailTint(palette) else null,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
@@ -2590,7 +2612,7 @@ private fun ReleaseHeader(
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit
                     ?: songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
-                secondaryTextColor = palette.onBackgroundVariant,
+                secondaryTextColor = albumExplicitDetailTint(palette),
                 artistColor = palette.onBackground,
                 onArtistClick = onArtistClick,
                 albumScale = true,
@@ -6661,7 +6683,7 @@ internal fun AlbumDescriptionBlock(
                 descriptionStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.5.sp,
                     lineHeight = 21.sp,
-                    color = palette.onBackgroundTint,
+                    color = footerTint,
                 ),
                 moreFontWeight = FontWeight.SemiBold,
                 moreStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -6767,9 +6789,9 @@ internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
  * MusicBrainz o bloco começa na contagem; sem selo, termina nela. A altura
  * anima quando a data e o ℗ chegam do MusicBrainz, em vez de a página pular.
  *
- * Tipografia (#191): as três linhas em 15sp SemiBold, todas em
- * palette.onBackgroundTint (o tom claro tintado da página); o ℗ no corpo do
- * texto.
+ * Tipografia (#191/#219): as três linhas em 15sp SemiBold, todas em
+ * albumExplicitDetailTint(palette) (o tom do selo E: azul-claro no escuro,
+ * cinza #4D4D4D no claro; #484848 na capa neutra); o ℗ no corpo do texto.
  */
 @Composable
 private fun AlbumTracklistFooter(
@@ -6818,6 +6840,8 @@ private fun AlbumTracklistFooter(
         fontSize = ALBUM_FOOTER_LINE_SIZE.sp,
         fontWeight = FontWeight.SemiBold,
     )
+    // #219: data, contagem e ℗ no mesmo tom de detalhe do E.
+    val footerTint = albumExplicitDetailTint(palette)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -6842,7 +6866,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = dateText,
                 style = lineStyle,
-                color = palette.onBackgroundTint,
+                color = footerTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6850,7 +6874,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = summaryText,
                 style = lineStyle,
-                color = palette.onBackgroundTint,
+                color = footerTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6858,7 +6882,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = copyrightLine,
                 style = lineStyle,
-                color = palette.onBackgroundTint,
+                color = footerTint,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6898,6 +6922,11 @@ internal fun AlbumTrackRow(
     onRetryDownload: (() -> Unit)? = null,
     /** #185: superfície do E no modo chrome; null mantém o E de hoje. */
     artistBadgeSurface: Color? = null,
+    /**
+     * #219: tom de detalhe da tracklist do álbum (número, ⋮, duração, baixado).
+     * Null mantém os tons de hoje (a página Informações do álbum não passa).
+     */
+    detailTint: Color? = null,
 ) {
     // #189: na tracklist do álbum a segunda linha (o artista) só aparece
     // quando a faixa credita mais de um artista — os feats, como o
@@ -6921,15 +6950,18 @@ internal fun AlbumTrackRow(
     } else {
         song.copy(thumbnailUrl = song.thumbnailUrl ?: releaseCover)
     }
+    // #219: na página do álbum o número, o ⋮, a duração e o baixado saem no
+    // tom do selo E; null (Informações do álbum, playlists) mantém os de hoje.
+    val detail = detailTint?.takeIf { numbered }
     SongRow(
         song = rowSong,
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
         artistBadgeSurface = artistBadgeSurface,
         artistBadgeColor = if (numbered) albumExplicitBadgeSurface(palette) else null,
-        // #200: a linha do artista (o feat) na mesma cor secundária da
-        // duração e do ⋮ (palette.onBackgroundVariant), sem o blend aditivo
-        // do chrome, que virava salmão sobre a página colorida.
+        // #200/#219: a linha do artista (o feat) segue na secundária da página
+        // (palette.onBackgroundVariant); o número, o ⋮, a duração e o baixado
+        // usam o tom do E (detail), sem o blend aditivo do chrome.
         artistLineColor = if (numbered) palette.onBackgroundVariant else null,
         trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
@@ -6947,8 +6979,8 @@ internal fun AlbumTrackRow(
         queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
         rowBackground = Color.Transparent,
         trackNumber = trackNumber.takeIf { numbered },
-        subtitleColor = palette.onBackgroundVariant,
-        trackNumberColor = if (numbered) palette.onBackgroundTint else null,
+        subtitleColor = detail ?: palette.onBackgroundVariant,
+        trackNumberColor = if (numbered) (detail ?: palette.onBackgroundTint) else null,
         downloadedTint = downloadedTint,
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,
