@@ -1768,6 +1768,10 @@
         <item quantity="one">%1$d segundo</item>
         <item quantity="other">%1$d segundos</item>
     </plurals>
+    <plurals name="album_footer_days">
+        <item quantity="one">%1$d dia</item>
+        <item quantity="other">%1$d dias</item>
+    </plurals>
     <string name="album_footer_duration_last">%1$s e %2$s</string>
     <string name="track_info_no_credits">Os créditos aqui vêm do YouTube Music. Não há mais dados.</string>
     <string name="track_info_group_artist">Artista</string>

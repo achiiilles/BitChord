@@ -6820,36 +6820,60 @@ private fun AlbumTracklistFooter(
     } else {
         null
     }
-    // #225: o rodapé dá o tempo exato da soma das faixas, com segundos, por
-    // extenso ("1 música, 2 minutos e 42 segundos"), como na Apple Music. O
-    // cabeçalho continua no minuto cheio ("2 min"). A fração de segundo é
-    // truncada, a mesma truncagem do cabeçalho, então nunca aparece um segundo
-    // a mais. Parte zerada some; sem duração nenhuma, o rodapé só conta faixas.
+    // #225: o rodapé dá o tempo da soma das faixas por extenso, no máximo com
+    // duas unidades: abaixo de 1 hora, minutos e segundos ("2 minutos e 42
+    // segundos"); de 1 hora em diante, horas e minutos ("1 hora e 5 minutos"),
+    // sem os segundos; com dias, dias e horas. O cabeçalho continua no minuto
+    // cheio ("2 min"). A fração de segundo é truncada, a mesma truncagem do
+    // cabeçalho, então nunca aparece unidade a mais. Unidade zerada some; sem
+    // duração nenhuma, o rodapé só conta faixas.
     val totalSeconds = totalMillis / 1000L
-    val hours = (totalSeconds / 3600L).toInt()
-    val minutes = ((totalSeconds % 3600L) / 60L).toInt()
+    val totalMinutes = totalSeconds / 60L
+    val totalHours = totalMinutes / 60L
+    val days = (totalHours / 24L).toInt()
+    val hours = (totalHours % 24L).toInt()
+    val minutes = (totalMinutes % 60L).toInt()
     val seconds = (totalSeconds % 60L).toInt()
-    val hoursText = if (hours > 0) {
-        pluralStringResource(R.plurals.album_footer_hours, hours, hours)
+    val majorCount: Int
+    val minorCount: Int
+    val majorPlural: Int
+    val minorPlural: Int
+    when {
+        days > 0 -> {
+            majorCount = days
+            majorPlural = R.plurals.album_footer_days
+            minorCount = hours
+            minorPlural = R.plurals.album_footer_hours
+        }
+        hours > 0 -> {
+            majorCount = hours
+            majorPlural = R.plurals.album_footer_hours
+            minorCount = minutes
+            minorPlural = R.plurals.album_footer_minutes
+        }
+        else -> {
+            majorCount = minutes
+            majorPlural = R.plurals.album_footer_minutes
+            minorCount = seconds
+            minorPlural = R.plurals.album_footer_seconds
+        }
+    }
+    val majorText = if (majorCount > 0) {
+        pluralStringResource(majorPlural, majorCount, majorCount)
     } else {
         null
     }
-    val minutesText = if (minutes > 0) {
-        pluralStringResource(R.plurals.album_footer_minutes, minutes, minutes)
+    val minorText = if (minorCount > 0) {
+        pluralStringResource(minorPlural, minorCount, minorCount)
     } else {
         null
     }
-    val secondsText = if (seconds > 0) {
-        pluralStringResource(R.plurals.album_footer_seconds, seconds, seconds)
-    } else {
-        null
-    }
-    val durationParts = listOfNotNull(hoursText, minutesText, secondsText)
-    val durationText = when (durationParts.size) {
-        0 -> ""
-        1 -> durationParts[0]
-        else -> durationParts.dropLast(1).joinToString(", ") +
-            stringResource(R.string.album_footer_duration_last, durationParts.last())
+    val durationText = when {
+        majorText != null && minorText != null ->
+            stringResource(R.string.album_footer_duration_last, majorText, minorText)
+        majorText != null -> majorText
+        minorText != null -> minorText
+        else -> ""
     }
     val summaryText = listOfNotNull(countText, durationText.takeIf { it.isNotEmpty() })
         .joinToString(", ")

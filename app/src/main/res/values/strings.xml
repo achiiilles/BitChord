@@ -1637,6 +1637,10 @@
         <item quantity="one">%1$d second</item>
         <item quantity="other">%1$d seconds</item>
     </plurals>
+    <plurals name="album_footer_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="track_info_no_credits">Credits shown here come from YouTube Music. No further credits were found.</string>
     <string name="track_info_group_artist">Artist</string>
