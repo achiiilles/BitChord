@@ -5227,6 +5227,8 @@ private fun BitChordApp(
                         // Informações e editor) usam a mesma leitura óptica do
                         // chevron e do ✓/lápis, para o voltar não andar 1,5dp.
                         albumOpticalBalance = artworkTopBarRoute,
+                        // #220: só na página do álbum o círculo do voltar centraliza no chevron.
+                        albumBackCircleInward = albumChrome,
                         // #207: o título único da página do álbum (entre o véu
                         // e os círculos); null em Informações do álbum, no
                         // editor e com Reduzir animação.

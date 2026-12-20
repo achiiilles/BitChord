@@ -448,6 +448,12 @@ fun ArtworkTopBar(
      */
     albumOpticalBalance: Boolean = false,
     /**
+     * #220: leitura óptica do círculo do voltar na página do álbum: só o
+     * círculo anda [ARTWORK_BACK_CIRCLE_INWARD] para dentro, sem mexer no
+     * chevron. Falso mantém Informações, editor e as outras telas iguais.
+     */
+    albumBackCircleInward: Boolean = false,
+    /**
      * Opacidade do tom no modo Solid quando não vem [solidCircleColor]. Null
      * mantém o 0,40. Não afeta BlurTint nem LiquidGlass.
      */
@@ -542,6 +548,11 @@ fun ArtworkTopBar(
                 solidColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
+                circleOffsetX = if (albumBackCircleInward) {
+                    ARTWORK_BACK_CIRCLE_INWARD
+                } else {
+                    0.dp
+                },
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -827,6 +838,7 @@ private fun ArtworkTopBarButton(
     solidColor: Color? = null,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
+    circleOffsetX: Dp = 0.dp,
 ) {
     IconButton(
         onClick = onClick,
@@ -839,6 +851,7 @@ private fun ArtworkTopBarButton(
             color = circleColor,
             progress = circleProgress,
             hazeState = hazeState,
+            modifier = Modifier.offset(x = circleOffsetX),
             solidAlpha = solidCircleAlpha,
             solidColor = solidColor,
             edgeColor = circleEdgeColor,
@@ -1368,6 +1381,9 @@ private val ARTWORK_CHECK_OFFSET = 15.5.dp
  */
 private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
 private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
+
+/** #220: quanto só o círculo do voltar anda para dentro (direita) na página do álbum. */
+private val ARTWORK_BACK_CIRCLE_INWARD = 2.dp
 
 /**
  * #199: recuo simétrico do título compacto para caber entre os dois círculos.
