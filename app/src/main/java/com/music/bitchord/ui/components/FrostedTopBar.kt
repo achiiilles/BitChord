@@ -387,7 +387,6 @@ fun FrostedTopBar(
         if (showRefreshPuck) {
             RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
         }
-        }
     }
 }
 
@@ -609,6 +608,7 @@ fun ArtworkTopBar(
         }
         if (showRefreshPuck) {
             RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
+        }
         }
     }
 }
