@@ -275,6 +275,7 @@ import com.music.bitchord.ui.components.DOWNLOAD_STATE_PROGRESS
 import com.music.bitchord.ui.components.DownloadGlyph
 import com.music.bitchord.ui.components.DownloadedBadge
 import com.music.bitchord.ui.components.rememberDownloadAction
+import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
@@ -912,6 +913,12 @@ fun DetailScreen(
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
     )
+    // #185: a superfície do chrome da página (mini player e barra), a mesma do
+    // #170/#177; o E da página do álbum usa essa cor.
+    val pageBar = rememberPageBarColors(
+        palette = palette,
+        active = page.type == BrowseType.ALBUM,
+    )
 
     // Narrowing the running order in place — the release equivalent of the
     // filter box on the Local Music tab, and the one thing a long track list
@@ -1399,6 +1406,7 @@ fun DetailScreen(
                             credit = credit,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
+                            artistBadgeSurface = if (numbered) pageBar.container else null,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
@@ -1514,6 +1522,7 @@ fun DetailScreen(
                         song = song,
                         palette = palette,
                         artistMetadataChrome = page.type == BrowseType.ALBUM && palette.onBackground == Color.White,
+                        badgeSurface = if (page.type == BrowseType.ALBUM) pageBar.container else null,
                         albumPage = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
@@ -1701,6 +1710,8 @@ internal fun AlbumHeaderBlock(
     artistEditing: Boolean = artistEditor != null,
     /** #163 (item 1): a linha de informações cruza o texto que chega depois. */
     animateMetaLine: Boolean = false,
+    /** #185: superfície do E na linha de informações; null mantém o E de hoje. */
+    metaBadgeSurface: Color? = null,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -2141,6 +2152,7 @@ Column {
                     onExplicit = editing?.onExplicit,
                     separatorColor = metaSeparatorColor,
                     animateLine = animateMetaLine,
+                    explicitBadgeSurface = metaBadgeSurface,
                     style = if (albumScale) {
                         albumMetaLineStyle().copy(
                             fontSize = 13.sp,
@@ -2377,6 +2389,7 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 albumScale = true,
                 animateMetaLine = true,
+                metaBadgeSurface = pageBar.container,
             )
 } else {
         if (bleed) {
@@ -4894,6 +4907,8 @@ private fun SuggestedSongRow(
     onAdd: () -> Unit,
     downloadedTint: Color? = null,
     artistMetadataChrome: Boolean = false,
+    /** #185: superfície do E no modo chrome; null mantém o E de hoje. */
+    badgeSurface: Color? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     albumPage: Boolean = false,
@@ -4941,12 +4956,14 @@ private fun SuggestedSongRow(
                 Modifier
             }
             val titleColor = if (isCurrent && !albumPage) palette.accent else palette.onBackground
+            val badgeChromeSurface = if (artistMetadataChrome) badgeSurface else null
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
                 color = titleColor,
-                badgeColor = if (artistMetadataChrome) artistColor else titleColor,
-                badgeModifier = artistChromeModifier,
+                badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistColor) else titleColor,
+                badgeModifier = if (badgeChromeSurface != null) Modifier else artistChromeModifier,
+                badgeLetterColor = badgeChromeSurface?.let { titleColor },
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -5575,19 +5592,23 @@ internal fun AlbumMetaLine(
     style: TextStyle? = null,
     /** #163 (item 1): a página do álbum cruza o texto quando o gênero chega. */
     animateLine: Boolean = false,
+    /** #185: superfície do E no caminho B (a do chrome); null mantém o E de hoje. */
+    explicitBadgeSurface: Color? = null,
 ) {
     val usaTextoBranco = textColor == Color.White
     // Só a página de informações passa onExplicit: lá o E ligado é campo e vai
     // na cor principal, como o tipo e o ano; desligado continua apagado. Na
     // página de álbum o E fica exatamente como era.
     val explicitEditavel = onExplicit != null && explicit
+    val superfBadge = explicitBadgeSurface?.takeIf { onExplicit == null && usaTextoBranco }
     val badgeColor = when {
         explicitEditavel -> textColor
         onExplicit != null -> secondaryTextColor.copy(alpha = DISABLED_ACTION_ALPHA)
+        superfBadge != null -> superfBadge
         usaTextoBranco -> Color.White.copy(alpha = 0.55f)
         else -> secondaryTextColor
     }
-    val badgeModifier = if (usaTextoBranco && !explicitEditavel) {
+    val badgeModifier = if (usaTextoBranco && !explicitEditavel && superfBadge == null) {
         Modifier.additiveChrome(enabled = true)
     } else {
         Modifier
@@ -5613,6 +5634,7 @@ internal fun AlbumMetaLine(
                 ExplicitBadge(
                     color = badgeColorAnimated,
                     modifier = badgeModifier,
+                    letterColor = superfBadge?.let { textColor },
                 )
             }
             if (onExplicit != null) {
@@ -6227,6 +6249,8 @@ internal fun AlbumTrackRow(
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
     onRetryDownload: (() -> Unit)? = null,
+    /** #185: superfície do E no modo chrome; null mantém o E de hoje. */
+    artistBadgeSurface: Color? = null,
 ) {
     // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
     // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
@@ -6253,6 +6277,7 @@ internal fun AlbumTrackRow(
         song = rowSong,
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
+        artistBadgeSurface = artistBadgeSurface,
         trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,

@@ -67,12 +67,14 @@ fun ExplicitSongTitle(
     fadeOverflow: Boolean = false,
     badgeModifier: Modifier = Modifier,
     badgeAfterTitle: Boolean = false,
+    /** #185: cor da letra do E; null mantém a letra como furo (DstOut). */
+    badgeLetterColor: Color? = null,
 ) {
     val hasExplicitBadge = song.isExplicit == true
 
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (hasExplicitBadge && !badgeAfterTitle) {
-            ExplicitBadge(badgeColor, modifier = badgeModifier)
+            ExplicitBadge(badgeColor, modifier = badgeModifier, letterColor = badgeLetterColor)
             Spacer(Modifier.width(6.dp))
         }
 
@@ -96,7 +98,7 @@ fun ExplicitSongTitle(
 
         if (hasExplicitBadge && badgeAfterTitle) {
             Spacer(Modifier.width(6.dp))
-            ExplicitBadge(badgeColor, modifier = badgeModifier)
+            ExplicitBadge(badgeColor, modifier = badgeModifier, letterColor = badgeLetterColor)
         }
     }
 }
@@ -171,7 +173,13 @@ private val FullFade = { 1f }
  * tile, never what's under it.
  */
 @Composable
-fun ExplicitBadge(color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
+fun ExplicitBadge(
+    color: Color,
+    modifier: Modifier = Modifier,
+    scale: Float = 1f,
+    /** #185: quando não é null, a letra é pintada nesta cor em vez de recortada (furo). */
+    letterColor: Color? = null,
+) {
     val measurer = rememberTextMeasurer()
     // W800, the Bold cut in this app's family: a step up from the Semibold
     // the label's Bold draws. No tracking, which sat the letter left of centre.
@@ -191,16 +199,28 @@ fun ExplicitBadge(color: Color, modifier: Modifier = Modifier, scale: Float = 1f
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
     ) {
         drawRoundRect(color = color, cornerRadius = CornerRadius(2.dp.toPx() * scale))
-        drawText(
-            textLayoutResult = letter,
-            // Centred on the capital's own height rather than on its line box,
-            // whose ascent and descent are not the letter's.
-            topLeft = Offset(
-                (this.size.width - letter.size.width) / 2f,
-                (this.size.height + capPx) / 2f - letter.firstBaseline,
-            ),
-            blendMode = BlendMode.DstOut,
+        val letterTopLeft = Offset(
+            (this.size.width - letter.size.width) / 2f,
+            (this.size.height + capPx) / 2f - letter.firstBaseline,
         )
+        val ink = letterColor
+        if (ink != null) {
+            // #185: letra pintada por cima da telha, em vez de recortada.
+            drawText(
+                textLayoutResult = letter,
+                color = ink,
+                topLeft = letterTopLeft,
+                blendMode = BlendMode.SrcOver,
+            )
+        } else {
+            drawText(
+                textLayoutResult = letter,
+                // Centred on the capital's own height rather than on its line box,
+                // whose ascent and descent are not the letter's.
+                topLeft = letterTopLeft,
+                blendMode = BlendMode.DstOut,
+            )
+        }
     }
 }
 

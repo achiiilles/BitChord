@@ -440,6 +440,8 @@ fun SongRow(
     moreIcon: ImageVector? = null,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
+    /** #185: superfície do E no modo chrome (a do mini player); null mantém o E de hoje. */
+    artistBadgeSurface: Color? = null,
     trackTitleFontWeight: FontWeight? = null,
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
@@ -522,6 +524,7 @@ fun SongRow(
             moreIcon = moreIcon,
             compactAlbumTracklist = compactAlbumTracklist,
             artistMetadataChrome = artistMetadataChrome,
+            artistBadgeSurface = artistBadgeSurface,
             trackTitleFontWeight = trackTitleFontWeight,
             trackSubtitleFontWeight = trackSubtitleFontWeight,
             trackNumberFontWeight = trackNumberFontWeight,
@@ -833,6 +836,8 @@ private fun SongRowContent(
     moreIcon: ImageVector? = null,
     compactAlbumTracklist: Boolean = false,
     artistMetadataChrome: Boolean = false,
+    /** #185: superfície do E no modo chrome (a do mini player); null mantém o E de hoje. */
+    artistBadgeSurface: Color? = null,
     trackTitleFontWeight: FontWeight? = null,
     trackSubtitleFontWeight: FontWeight? = null,
     trackNumberFontWeight: FontWeight? = null,
@@ -933,6 +938,10 @@ private fun SongRowContent(
     } else {
         Modifier
     }
+    // #185: com a superfície do chrome o E ganha a telha do mini player e a
+    // letra pintada na cor do título; sem ela o E continua como era (a linha do
+    // artista não muda).
+    val badgeChromeSurface = if (artistMetadataChrome) artistBadgeSurface else null
     val trackTitleStyle = trackTitleFontWeight?.let {
         MaterialTheme.typography.titleMedium.copy(fontWeight = it)
     } ?: MaterialTheme.typography.titleMedium
@@ -1218,8 +1227,9 @@ private fun SongRowContent(
                         song = song,
                         style = trackTitleStyle,
                         color = titleColor,
-                        badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
-                        badgeModifier = artistChromeModifier,
+                        badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistChromeColor) else titleColor,
+                        badgeModifier = if (badgeChromeSurface != null) Modifier else artistChromeModifier,
+                        badgeLetterColor = badgeChromeSurface?.let { titleColor },
                         badgeAfterTitle = compactAlbumTracklist,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -1241,8 +1251,9 @@ private fun SongRowContent(
                     song = song,
                     style = trackTitleStyle,
                     color = titleColor,
-                    badgeColor = if (artistMetadataChrome) artistChromeColor else titleColor,
-                    badgeModifier = artistChromeModifier,
+                    badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistChromeColor) else titleColor,
+                    badgeModifier = if (badgeChromeSurface != null) Modifier else artistChromeModifier,
+                    badgeLetterColor = badgeChromeSurface?.let { titleColor },
                     badgeAfterTitle = compactAlbumTracklist,
                 )
             }
