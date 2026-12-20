@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,6 +80,7 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.sheetTopEdge
+import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.launch
@@ -169,8 +171,9 @@ private val HEADER_BOTTOM = 12.dp
 private val HEADER_TEXT_INSET = 56.dp
 private val HEADER_SIDE_PADDING = 16.dp
 
-/** O lápis do canto: o glifo e o alvo da barra das telas de arte. */
-private val EDIT_TARGET = 44.dp
+/** O lápis do canto: o alvo, o círculo e o glifo dos botões da barra das telas de arte. */
+private val EDIT_TARGET = 48.dp
+private val EDIT_CIRCLE = 40.dp
 private val EDIT_GLYPH = 24.dp
 
 // AS FOLGAS DO CONTEÚDO ---------------------------------------------------------
@@ -573,6 +576,9 @@ fun TrackInfoSheet(
     } else {
         palette.onBackground.copy(alpha = SHEET_EDGE_ALPHA_LIGHT)
     }
+    // #203: o círculo do lápis usa o chrome da página (container + fio),
+    // o mesmo do mini player, da barra e dos botões do topo do álbum.
+    val editBarColors = rememberPageBarColors(palette = palette, active = true)
 
     // A altura da folha é a tela menos a barra de status: a folha encosta no
     // topo (logo abaixo da barra) e o canto arredondado fica visível, como na
@@ -725,13 +731,24 @@ fun TrackInfoSheet(
                         )
                     }
                     if (canEdit) {
+                        // #203: o lápis no círculo de 40dp dos botões do topo
+                        // da página do álbum (container + fio de 1dp do
+                        // rememberPageBarColors), no alvo de 48dp. A folha é
+                        // opaca, então o desenho é o do modo Solid.
                         IconButton(
                             onClick = { closeThen(onEdit) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(end = 10.dp, top = 4.dp)
+                                .padding(end = 6.dp, top = HEADER_TOP)
                                 .size(EDIT_TARGET),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(EDIT_CIRCLE)
+                                    .clip(CircleShape)
+                                    .background(editBarColors.container)
+                                    .border(editBarColors.edgeWidth, editBarColors.edge, CircleShape),
+                            )
                             Icon(
                                 imageVector = SfIcons.AlbumPencil,
                                 contentDescription = stringResource(R.string.edit_metadata),
