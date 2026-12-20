@@ -8,27 +8,44 @@ import com.music.bitchord.R
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,7 +62,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,37 +73,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.music.bitchord.ui.player.ThinSlider
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.canvas.AppleArtistArtRepository
+import com.music.bitchord.data.canvas.appleCatalogue
 import com.music.bitchord.data.model.ArtistRef
-import com.music.bitchord.data.model.creditedArtistsOf
+import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.creditedArtistsOf
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.webdav.WebDavUploads
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.SleepTimer
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.ui.theme.ArtworkPalette
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -137,20 +162,13 @@ fun SongActionsMenu(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     /**
-     * O mesmo "Abrir artista" sabendo o nome de quem foi escolhido, para a
-     * página do artista não abrir com a linha inteira do crédito no topo numa
-     * faixa de dois. Null em todo mundo menos na página de álbum, que é a única
-     * que pergunta qual artista abrir: sem ele, o nome do artista escolhido
-     * não chega e a página abre como abria antes.
+     * #182: quando a faixa credita mais de um artista, a linha "Abrir artista"
+     * entrega a escolha ao host, que fecha o menu e abre o [ArtistChoiceSheet]
+     * — uma folha própria, no lugar da segunda página pequena dentro do painel.
+     * Null em todo mundo menos na página de álbum (os outros chamadores não
+     * usam a lista do álbum).
      */
-    onOpenArtistNamed: ((String, String) -> Unit)? = null,
-    /**
-     * #176: abre o artista pelo nome quando o crédito não tem canal próprio
-     * (o segundo de "Ariana Grande, Ty Dolla $ign", onde o YouTube ligou só a
-     * primeira). O host procura pelo nome exato. Só o menu do álbum usa; null
-     * mantém todos os outros chamadores idênticos.
-     */
-    onOpenArtistByName: ((String) -> Unit)? = null,
+    onOpenArtistChoice: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**
@@ -283,8 +301,7 @@ fun SongActionsMenu(
                 onAddToQueue = onAddToQueue,
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
-                onOpenArtistNamed = onOpenArtistNamed,
-                onOpenArtistByName = onOpenArtistByName,
+                onOpenArtistChoice = onOpenArtistChoice,
                 onShowSongInfo = onOpenSongInfo ?: { showingSongInfo = true },
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
@@ -553,12 +570,6 @@ fun SongActionsMenu(
     }
 }
 
-/** A troca de página do menu da faixa, em milissegundos. Ajuste só aqui. */
-private const val PAGE_MS = 140
-/** Quanto do total é a página antiga desbotando; o resto é a nova entrando. */
-private const val PAGE_OUT_MS = 50
-private const val PAGE_REDUCED_MS = 90
-
 /**
  * The track menu as an album page orders it.
  *
@@ -589,8 +600,7 @@ private fun AlbumTrackMenuRows(
     onAddToQueue: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenArtistNamed: ((String, String) -> Unit)? = null,
-    onOpenArtistByName: ((String) -> Unit)? = null,
+    onOpenArtistChoice: ((Song) -> Unit)? = null,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
@@ -604,124 +614,53 @@ private fun AlbumTrackMenuRows(
     /** True quando a faixa já está oculta neste álbum. */
     hiddenInAlbum: Boolean = false,
 ) {
-    // Uma colaboração tem duas respostas para "Abrir artista", então a linha
-    // pergunta antes: a segunda página deste mesmo painel, como a do timer.
-    var choosingArtist by remember(song.videoId) { mutableStateOf(false) }
     // #176: a lista é a linha inteira do crédito, não só os artistas que o
     // YouTube ligou a um canal — "Ariana Grande, Ty Dolla $ign" tem dois, e o
     // segundo continua sendo creditado mesmo sem canal (a página dele é
     // procurada pelo nome exato na hora do toque).
     val artistChoices = creditedArtistsOf(song)
-    // Com uma linha só, é o caminho de sempre.
-    val openArtist: (String, String) -> Unit = { id, name ->
-        onOpenArtistNamed?.invoke(id, name) ?: onOpenArtist(id)
-    }
-    val secondPage = choosingArtist && artistChoices.size > 1
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    // A troca entre a lista e a segunda página. As duas NUNCA são desenhadas
-    // ao mesmo tempo: a que sai desbota e some, e a que entra só começa depois
-    // que a outra não está mais lá. Um cruzamento, mesmo curto, desenha os
-    // dois textos no mesmo lugar, e a 50% cada um fica tudo legível junto, que
-    // é o defeito do vídeo. A altura do painel vai junto com a entrada, sem
-    // mola: uma altura que passa do ponto e volta corta o texto no caminho.
-    AnimatedContent(
-        targetState = secondPage,
-        modifier = Modifier.fillMaxWidth(),
-        transitionSpec = {
-            if (reduceMotion) {
-                (fadeIn(tween(PAGE_REDUCED_MS)) togetherWith fadeOut(tween(PAGE_REDUCED_MS)))
-                    .using(SizeTransform(clip = true) { _, _ -> tween(PAGE_REDUCED_MS) })
-            } else {
-                (
-                    fadeIn(
-                        animationSpec = tween(
-                            durationMillis = PAGE_MS - PAGE_OUT_MS,
-                            delayMillis = PAGE_OUT_MS,
-                            easing = LinearOutSlowInEasing,
-                        ),
-                    )
-                    ) togetherWith (
-                    fadeOut(
-                        animationSpec = tween(
-                            durationMillis = PAGE_OUT_MS,
-                            easing = FastOutLinearInEasing,
-                        ),
-                    )
-                    ) using SizeTransform(clip = true) { _, _ ->
-                    tween(
-                        durationMillis = PAGE_MS - PAGE_OUT_MS,
-                        delayMillis = PAGE_OUT_MS,
-                        easing = FastOutSlowInEasing,
-                    )
-                }
-            }
-        },
-        label = "artistPageSwap",
-    ) { onSecondPage ->
-        if (onSecondPage) {
-            ArtistChoicePage(
-                song = song,
-                artists = artistChoices,
-                palette = palette,
-                onBack = { choosingArtist = false },
-                onOpen = { artist ->
-                    choosingArtist = false
-                    val id = artist.browseId?.takeIf { it.isNotBlank() }
-                    if (id != null) {
-                        openArtist(id, artist.name)
-                    } else {
-                        onOpenArtistByName?.invoke(artist.name)
-                    }
-                },
-            )
-        } else {
-            AlbumTrackMenuList(
-                song = song,
-                palette = palette,
-                liked = liked,
-                disliked = disliked,
-                canRate = canRate,
-                showDislike = showDislike,
-                isOffline = isOffline,
-                artistChoices = artistChoices,
-                onChooseArtist = { choosingArtist = true },
-                onToggleLike = onToggleLike,
-                onToggleDislike = onToggleDislike,
-                onDownload = onDownload,
-                onAddToPlaylist = onAddToPlaylist,
-                onStartRadio = onStartRadio,
-                onPlayNext = onPlayNext,
-                onAddToQueue = onAddToQueue,
-                onOpenAlbum = onOpenAlbum,
-                onOpenArtist = onOpenArtist,
-                onShowSongInfo = onShowSongInfo,
-                onShare = onShare,
-                onEditMetadata = onEditMetadata,
-                onWriteFileTags = onWriteFileTags,
-                resolvingLinks = resolvingLinks,
-                localFile = localFile,
-                onReplaceLocalFile = onReplaceLocalFile,
-                onRemoveLocalRow = onRemoveLocalRow,
-                onToggleHiddenInAlbum = onToggleHiddenInAlbum,
-                hiddenInAlbum = hiddenInAlbum,
-            )
-        }
-    }
-
-    // O voltar do aparelho volta para a lista, não fecha o menu. Fora da
-    // segunda página este handler fica desligado e não muda nada.
-    BackHandler(enabled = choosingArtist) { choosingArtist = false }
+    AlbumTrackMenuList(
+        song = song,
+        palette = palette,
+        liked = liked,
+        disliked = disliked,
+        canRate = canRate,
+        showDislike = showDislike,
+        isOffline = isOffline,
+        artistChoices = artistChoices,
+        // #182: com mais de um artista, a escolha abre numa folha própria no
+        // host; o menu fecha antes (ver MainActivity, onOpenArtistChoice).
+        onChooseArtist = { onOpenArtistChoice?.invoke(song) },
+        onToggleLike = onToggleLike,
+        onToggleDislike = onToggleDislike,
+        onDownload = onDownload,
+        onAddToPlaylist = onAddToPlaylist,
+        onStartRadio = onStartRadio,
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue,
+        onOpenAlbum = onOpenAlbum,
+        onOpenArtist = onOpenArtist,
+        onShowSongInfo = onShowSongInfo,
+        onShare = onShare,
+        onEditMetadata = onEditMetadata,
+        onWriteFileTags = onWriteFileTags,
+        resolvingLinks = resolvingLinks,
+        localFile = localFile,
+        onReplaceLocalFile = onReplaceLocalFile,
+        onRemoveLocalRow = onRemoveLocalRow,
+        onToggleHiddenInAlbum = onToggleHiddenInAlbum,
+        hiddenInAlbum = hiddenInAlbum,
+    )
 }
 
 /**
  * A lista do menu da faixa na página de álbum: as linhas de hoje, na ordem de
- * hoje, sem nenhuma mudança de cor, altura ou alvo de toque. Saiu de
- * [AlbumTrackMenuRows] só para as duas páginas poderem existir no mesmo quadro
- * durante a troca.
+ * hoje, sem nenhuma mudança de cor, altura ou alvo de toque.
  *
- * #160: o único texto que segue o estado é o do tile de curtir ("Curtir" /
- * "Descurtir"), e é por isso que o "Não curtir" do fim sai na faixa já curtida.
+ * #160/#182: o tile de curtir alterna "Curtir" / "Descurtir" (a troca animada
+ * em [AlbumLikeTile]) e o "Não curtir" fica sempre no fim do menu, gostando ou
+ * não da faixa: ele é a avaliação negativa da conta, separada da curtida.
  */
 @Composable
 private fun AlbumTrackMenuList(
@@ -783,15 +722,12 @@ private fun AlbumTrackMenuList(
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
                 if (canRate) {
-                    IosMenuQuickAction(
-                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        // #160: o rótulo segue o estado. Numa faixa já curtida o
-                        // tile diz "Descurtir", e o toque tira a curtida (o mesmo
-                        // toggleLike de sempre). O glifo e a cor já diziam isso;
-                        // só o texto estava fixo em "Curtir".
-                        label = stringResource(if (liked) R.string.unlike else R.string.like),
-                        tint = if (liked) palette.accent else null,
-                        onClick = onToggleLike,
+                    // #182: o mesmo tile, com a troca de glifo e rótulo animada
+                    // (ver AlbumLikeTile logo abaixo da lista).
+                    AlbumLikeTile(
+                        liked = liked,
+                        palette = palette,
+                        onToggleLike = onToggleLike,
                     )
                 }
                 if (!isOffline) {
@@ -878,12 +814,11 @@ private fun AlbumTrackMenuList(
 
         // Último grupo, isolado pelo divisor: "Ocultar neste álbum" (ou
         // "Mostrar neste álbum") logo acima do "Não curtir", os dois juntos.
-        // #160: numa faixa JÁ CURTIDA o "Não curtir" sai. Lá em cima o tile do
-        // curtir virou "Descurtir", que é o mesmo toggle tirando a curtida; com
-        // os dois na tela o menu dizia duas coisas opostas sobre a mesma faixa.
-        // Sem curtida, continuam os dois, como hoje.
-        val showsDislike = showDislike && !liked
-        if (onToggleHiddenInAlbum != null || showsDislike) {
+        // #182: o "Não curtir" fica SEMPRE visível para quem está logado,
+        // curtindo ou não a faixa — ele é a avaliação negativa da conta (o
+        // polegar para baixo do par curtir/não curtir), uma ação separada da
+        // curtida; quem alterna "Curtir"/"Descurtir" é o tile de cima.
+        if (onToggleHiddenInAlbum != null || showDislike) {
             IosMenuSeparator()
             onToggleHiddenInAlbum?.let { toggle ->
                 ActionRow(
@@ -895,7 +830,7 @@ private fun AlbumTrackMenuList(
                     onClick = toggle,
                 )
             }
-            if (showsDislike) {
+            if (showDislike) {
                 ActionRow(
                     icon = if (disliked) SfIcons.ThumbsDownFill else SfIcons.ThumbsDown,
                     label = stringResource(R.string.dislike),
@@ -909,40 +844,356 @@ private fun AlbumTrackMenuList(
 }
 
 /**
- * A segunda página do menu da faixa: um artista por linha, quando a faixa é de
- * mais de um. O cabeçalho é o mesmo das outras páginas de dentro do painel, para
- * o menu não ganhar um segundo desenho de cabeçalho.
- *
- * Só aparece com dois ou mais artistas creditados: com um, a linha "Abrir artista"
- * abre a página direto, como sempre abriu.
+ * #182: o tile de curtir do menu da faixa na página de álbum, com a troca
+ * animada. As medidas são as de [IosMenuQuickAction] (23dp de glifo, 12/15sp de
+ * rótulo, 120ms de realce de toque e a pílula de 16dp); o que muda é que glifo,
+ * cor e rótulo não piscam de um estado para o outro: o antigo sai em 70ms e o
+ * novo entra em 90ms (160ms no total), na curva do app, sem mudar a altura da
+ * fileira. Com "Reduzir animação" ligado, fica só um fade curto, sem escala.
+ * O [IosMenuQuickAction] compartilhado não muda: os outros menus continuam
+ * idênticos (a fileira do álbum ganha este irmão privado, com as mesmas medidas).
  */
 @Composable
-private fun ArtistChoicePage(
-    song: Song,
-    artists: List<ArtistRef>,
+private fun RowScope.AlbumLikeTile(
+    liked: Boolean,
     palette: ArtworkPalette,
-    onBack: () -> Unit,
+    onToggleLike: () -> Unit,
+) {
+    val colors = iosMenuColors()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val animatedPress = LocalAnimatedMenuPress.current
+    val pressFill by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = tween(120),
+        label = "likeTilePress",
+    )
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val color = colors.label
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (animatedPress) pressFill else if (pressed) colors.pressed else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = null, onClick = onToggleLike)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = liked,
+                transitionSpec = { likeSwapTransition(reduceMotion) },
+                contentAlignment = Alignment.Center,
+                label = "likeGlyph",
+            ) { on ->
+                Icon(
+                    imageVector = if (on) SfIcons.StarFill else SfIcons.Star,
+                    contentDescription = null,
+                    tint = if (on) palette.accent else color,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        AnimatedContent(
+            targetState = liked,
+            transitionSpec = { likeSwapTransition(reduceMotion) },
+            contentAlignment = Alignment.Center,
+            label = "likeLabel",
+        ) { on ->
+            Text(
+                text = stringResource(if (on) R.string.unlike else R.string.like),
+                color = color,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** #182: a troca do tile de curtir — o antigo sai primeiro, o novo entra depois; sem cruzamento. */
+private fun likeSwapTransition(reduceMotion: Boolean): ContentTransform {
+    if (reduceMotion) {
+        val enter = fadeIn(tween(durationMillis = 90, delayMillis = 40))
+        val exit = fadeOut(tween(durationMillis = 40))
+        return (enter togetherWith exit).using(
+            SizeTransform(clip = false) { _, _ -> tween(durationMillis = 130) },
+        )
+    }
+    val enter = fadeIn(
+        tween(durationMillis = 90, delayMillis = 70, easing = FastOutSlowInEasing),
+    ) + scaleIn(
+        initialScale = 0.86f,
+        animationSpec = tween(
+            durationMillis = 90,
+            delayMillis = 70,
+            easing = FastOutSlowInEasing,
+        ),
+    )
+    val exit = fadeOut(
+        tween(durationMillis = 70, easing = FastOutLinearInEasing),
+    ) + scaleOut(
+        targetScale = 0.94f,
+        animationSpec = tween(durationMillis = 70, easing = FastOutLinearInEasing),
+    )
+    return (enter togetherWith exit).using(
+        SizeTransform(clip = false) { _, _ ->
+            tween(durationMillis = 90, delayMillis = 70, easing = FastOutSlowInEasing)
+        },
+    )
+}
+
+/**
+ * #182: o seletor de artista do menu da faixa na página de álbum, quando a
+ * faixa credita mais de um artista. Antes era a segunda página dentro do
+ * painel do menu (256dp de largura, encolhido até o tamanho de duas linhas);
+ * agora é uma folha própria, flutuando no pé da tela, com o mesmo material do
+ * menu da página (vidro BlurTint, vidro líquido ou sólido, conforme o tema) e
+ * o mesmo realce de toque. Entra deslizando de baixo com a mola do app
+ * (0,85 / 380), ou só com um fade curto com "Reduzir animação". O toque fora
+ * e o voltar fecham.
+ *
+ * O título é "Abrir artista" (R.string.open_artist), o mesmo rótulo que a
+ * pessoa tocou, com o título da faixa embaixo; não há seta de voltar porque
+ * não é mais uma página dentro do menu.
+ *
+ * [item] é não nulo enquanto a folha é querida; o último é mantido até a saída
+ * terminar, como em [IosMenuPopover].
+ */
+@Composable
+fun ArtistChoiceSheet(
+    item: Song?,
+    album: DetailPage?,
+    palette: ArtworkPalette,
+    albumBackground: Color?,
+    glassTint: Color?,
+    hazeState: HazeState?,
+    onDismiss: () -> Unit,
     onOpen: (ArtistRef) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        SleepTimerHeader(
-            // A palavra é a mesma dos cabeçalhos de página ("artista"), e nas
-            // páginas ela sai com a primeira letra maiúscula por
-            // capitalizeWords (DetailScreen.kt). Aqui ela é um título sozinho,
-            // então a mesma regra. Uma linha só e vale para todos os idiomas.
-            title = stringResource(R.string.artist)
-                .replaceFirstChar { it.titlecase(Locale.getDefault()) },
-            subtitle = song.title,
-            onBack = onBack,
-        )
-        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-        artists.forEach { artist ->
-            ActionRow(
-                icon = SfIcons.Artist,
-                label = artist.name,
-                accent = palette.accent,
-            ) { onOpen(artist) }
+    var last by remember { mutableStateOf<Song?>(null) }
+    if (item != null && item !== last) {
+        SideEffect { last = item }
+    }
+    val shown = item ?: last ?: return
+    val open = item != null
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open) {
+            progress.animateTo(
+                1f,
+                if (reduceMotion) {
+                    tween(durationMillis = 120, easing = LinearEasing)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+            )
+        } else {
+            progress.animateTo(
+                0f,
+                tween(
+                    durationMillis = if (reduceMotion) 100 else 180,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            last = null
         }
+    }
+    BackHandler(enabled = open) { onDismiss() }
+
+    val artists = creditedArtistsOf(shown)
+    val artVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
+    val albumTitles = remember(album?.browseId) { album?.appleCatalogue().orEmpty() }
+    LaunchedEffect(shown.videoId, open, albumTitles) {
+        if (!open || albumTitles.isEmpty()) return@LaunchedEffect
+        artists.forEach { ref ->
+            val id = ref.browseId?.takeIf { it.isNotBlank() } ?: return@forEach
+            launch { AppleArtistArtRepository.artFor(id, ref.name) { albumTitles } }
+        }
+    }
+
+    val dark = palette.background.luminance() < 0.5f
+    val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
+    val fallbackColors = iosMenuColors()
+    val colors = albumBackground?.let { albumIosMenuColors(it) } ?: fallbackColors
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val boxHeight = maxHeight
+        val travel = with(LocalDensity.current) { boxHeight.toPx() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                .background(scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = open,
+                    onClick = onDismiss,
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp)
+                .padding(top = 12.dp, bottom = 12.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .pointerInput(Unit) {}
+                .graphicsLayer {
+                    val p = progress.value
+                    translationY = if (reduceMotion) 0f else (1f - p) * travel
+                    if (reduceMotion) alpha = p.coerceIn(0f, 1f)
+                }
+                .iosMenuShadow()
+                .iosMenuPanel(
+                    colors = colors,
+                    translucent = true,
+                    hazeState = hazeState,
+                    fillOverride = albumBackground,
+                    rimOverride = colors.rim,
+                    rimWidthOverride = colors.rimWidth,
+                    castsShadow = false,
+                    legacyAlbumBackground = albumBackground,
+                    glassTint = glassTint,
+                ),
+        ) {
+            CompositionLocalProvider(
+                LocalIosMenuColors provides colors,
+                LocalAnimatedMenuPress provides true,
+            ) {
+                MaterialTheme(
+                    colorScheme = MaterialTheme.colorScheme.copy(
+                        primary = colors.label,
+                        error = colors.label,
+                    ),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(width = 36.dp, height = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.secondaryLabel.copy(alpha = 0.35f)),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.open_artist),
+                            color = colors.label,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = shown.title,
+                            color = colors.secondaryLabel,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        IosMenuSeparator(colors)
+                        artists.forEach { artist ->
+                            ArtistChoiceRow(
+                                artist = artist,
+                                artVersion = artVersion,
+                                colors = colors,
+                                onClick = { onOpen(artist) },
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** #182: uma linha do seletor de artista: retrato de 26dp e o nome, 48dp de alvo. */
+@Composable
+private fun ArtistChoiceRow(
+    artist: ArtistRef,
+    artVersion: Int,
+    colors: IosMenuColors,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressFill by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = tween(120),
+        label = "artistChoicePress",
+    )
+    val photoUrl = remember(artist.browseId, artVersion) {
+        artist.browseId?.takeIf { it.isNotBlank() }
+            ?.let { AppleArtistArtRepository.cached(it)?.heroUrl }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(pressFill)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(colors.label.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (photoUrl != null) {
+                AsyncImage(
+                    model = photoUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = SfIcons.Artist,
+                    contentDescription = null,
+                    tint = colors.label,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = artist.name,
+            color = colors.label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                letterSpacing = (-0.3).sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

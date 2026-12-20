@@ -290,6 +290,7 @@ import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.SongActionsMenu
+import com.music.bitchord.ui.components.ArtistChoiceSheet
 import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.TrackEditDraft
 import com.music.bitchord.ui.components.TrackDiscardAlert
@@ -884,6 +885,9 @@ private fun BitChordApp(
     var albumInfoTypeAnchor by remember { mutableStateOf<Rect?>(null) }
     /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
     var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
+
+    /** #182: a faixa cujo seletor de artista ("Abrir artista") está aberto. */
+    var artistChoiceSong by remember { mutableStateOf<Song?>(null) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
@@ -6171,28 +6175,16 @@ private fun BitChordApp(
                 onOpenArtist = { id ->
                     openPage(id, song.artist, context.getString(R.string.artist), BrowseType.ARTIST)
                 },
-                onOpenArtistNamed = { id, name ->
-                    openPage(id, name, context.getString(R.string.artist), BrowseType.ARTIST)
-                },
-                // #176: um artista creditado sem canal ("Ty Dolla $ign" em
-                // "Ariana Grande, Ty Dolla $ign", onde o YouTube só ligou a
-                // primeira) vai pelo nome exato, como o toque no artista do
-                // player já faz (3259-3297). Sem canal e sem página exata,
-                // avisa em vez de abrir outra pessoa.
-                onOpenArtistByName = { name ->
-                    songActions = null
-                    scope.launch {
-                        val found = YtMusicRepository.findArtistPageId(name).getOrNull()
-                        if (found != null) {
-                            openPage(found, name, context.getString(R.string.artist), BrowseType.ARTIST)
-                        } else {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.couldnt_find, name),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+                // #182: com mais de um artista creditado, "Abrir artista" abre
+                // o seletor numa folha própria (ArtistChoiceSheet) no lugar da
+                // segunda página pequena dentro do menu; o menu fecha antes.
+                onOpenArtistChoice = if (albumTrackMenu) {
+                    { choice ->
+                        songActions = null
+                        artistChoiceSong = choice
                     }
+                } else {
+                    null
                 },
                 // The player backfills its own track; any other row is
                 // looked up as the menu opens — see `needsLinks` above.
@@ -8142,6 +8134,58 @@ private fun BitChordApp(
                 inOwnWindow = playerRaised || songActions != null || browseActions != null,
             )
         }
+
+        // #182: o seletor de "Abrir artista" de uma faixa com mais de um artista
+        // creditado. O menu foi fechado ao tocar na linha; esta folha sobe no
+        // lugar, com o mesmo material e a mesma paleta da página do álbum.
+        ArtistChoiceSheet(
+            item = artistChoiceSong,
+            album = detail?.takeIf { it.type == BrowseType.ALBUM },
+            palette = detailPalette,
+            albumBackground = albumLongPressBackground,
+            glassTint = albumMenuGlassTint,
+            hazeState = hazeState,
+            onDismiss = { artistChoiceSong = null },
+            onOpen = { artist ->
+                val chosen = artistChoiceSong
+                artistChoiceSong = null
+                if (chosen != null) {
+                    val id = artist.browseId?.takeIf { it.isNotBlank() }
+                    if (id != null) {
+                        dismissPlayer()
+                        viewModel.openDetail(
+                            id,
+                            artist.name,
+                            context.getString(R.string.artist),
+                            null,
+                            BrowseType.ARTIST,
+                        )
+                    } else {
+                        // Sem canal próprio: procura pelo nome exato, como o
+                        // onOpenArtistByName que este seletor substituiu.
+                        scope.launch {
+                            val found = YtMusicRepository.findArtistPageId(artist.name).getOrNull()
+                            if (found != null) {
+                                dismissPlayer()
+                                viewModel.openDetail(
+                                    found,
+                                    artist.name,
+                                    context.getString(R.string.artist),
+                                    null,
+                                    BrowseType.ARTIST,
+                                )
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.couldnt_find, artist.name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            },
+        )
 
                 }
 
