@@ -1491,9 +1491,6 @@ fun DetailScreen(
                                 selectionJoin = joinSelection,
                             )
 
-------------------------------------------------------------------------------
-C. ESCOPO E O QUE CONFERIR
-------------------------------------------------------------------------------
                         }
                     }
                     if (numbered && matches.isNotEmpty()) {
@@ -2119,6 +2116,7 @@ Column {
                                         spring(dampingRatio = 0.85f, stiffness = 380f)
                                     },
                                     expandFrom = Alignment.Top,
+                                    clip = false,
                                 )
                             val namesExit = fadeOut(tween(if (reduceMotion) 0 else 120)) +
                                 shrinkVertically(
@@ -2128,6 +2126,7 @@ Column {
                                         spring(dampingRatio = 0.85f, stiffness = 380f)
                                     },
                                     shrinkTowards = Alignment.Top,
+                                    clip = false,
                                 )
                             AnimatedVisibility(
                                 visible = !artistEditing,
@@ -2155,6 +2154,7 @@ Column {
                                         spring(dampingRatio = 0.85f, stiffness = 380f)
                                     },
                                     expandFrom = Alignment.Top,
+                                    clip = false,
                                 )
                             val editorExit = fadeOut(tween(if (reduceMotion) 0 else 140)) +
                                 shrinkVertically(
@@ -2164,6 +2164,7 @@ Column {
                                         spring(dampingRatio = 0.85f, stiffness = 380f)
                                     },
                                     shrinkTowards = Alignment.Top,
+                                    clip = false,
                                 )
                             AnimatedVisibility(
                                 visible = artistEditing,
