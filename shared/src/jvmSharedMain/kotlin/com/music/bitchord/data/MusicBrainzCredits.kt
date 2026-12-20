@@ -407,6 +407,12 @@ private fun phonographicCopyrightOf(release: JsonObject, labels: List<String>): 
 private fun yearOf(text: String?): String? =
     text?.trim()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
 
+/** #222: nome que o MusicBrainz dá ao selo "sem selo"; não é selo de verdade. */
+private fun isNoLabelPlaceholder(name: String): Boolean =
+    name.trim().lowercase(Locale.ROOT) in NO_LABEL_PLACEHOLDERS
+
+private val NO_LABEL_PLACEHOLDERS = setOf("[no label]", "no label")
+
 /**
  * #156: em Fontes fica o selo mais completo. Ignora maiúscula, acento e
  * pontuação, e tira o nome curto contido noutro ("Columbia" dentro de
@@ -645,12 +651,19 @@ private class AlbumCredits(
      */
     fun albumCopyright(albumTitle: String, artist: String): String? {
         val album = albumFor(albumTitle, artist) ?: return null
-        val holder = album.copyright
-            ?: album.labels.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return null
-        val marked = if (holder.startsWith("℗")) holder else "℗ $holder"
+        val names = listOfNotNull(album.copyright) + album.labels
+        val holder = names
+            .firstOrNull { name -> name.trim().let { it.isNotEmpty() && !isNoLabelPlaceholder(it) } }
+            ?.trim()
         val year = yearOf(album.copyrightYear) ?: yearOf(album.year)
-        return if (year != null) "℗ $year ${marked.removePrefix("℗").trim()}" else marked
+        if (holder != null) {
+            val marked = if (holder.startsWith("℗")) holder else "℗ $holder"
+            return if (year != null) "℗ $year ${marked.removePrefix("℗").trim()}" else marked
+        }
+        // #222: "[no label]" é o selo "sem selo" do MusicBrainz, não é nome
+        // de gravadora. Sobra só o ano ("℗ 2024") e, sem ano, nada.
+        if (names.none { isNoLabelPlaceholder(it) }) return null
+        return year?.let { "℗ $it" }
     }
 
     /**
