@@ -124,6 +124,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
 
 /**
  * Long-press menu for a track, in the shape music apps normally use.
@@ -575,7 +578,11 @@ fun SongActionsMenu(
         }
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
+    val rowBounds = remember { AlbumMenuRowBounds() }
+    CompositionLocalProvider(
+        LocalActionRowStyle provides ActionRowStyle.Menu,
+        LocalAlbumMenuRowBounds provides if (cappedScroll) rowBounds else null,
+    ) {
         val menuContent: @Composable ColumnScope.() -> Unit = {
             // The player's menu has the sleep timer, and swaps its rows for
             // the picker in place.
@@ -586,7 +593,7 @@ fun SongActionsMenu(
             }
         }
         if (cappedScroll) {
-            CappedScrollMenu(modifier = modifier, content = menuContent)
+            CappedScrollMenu(modifier = modifier, rowBounds = rowBounds, content = menuContent)
         } else {
             Column(
                 modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -601,32 +608,55 @@ private const val ALBUM_TRACK_MENU_HEIGHT_SHARE = 0.45f
 /** #201: piso e teto em dp — paisagem e telas grandes. */
 private val ALBUM_TRACK_MENU_MIN_HEIGHT = 320.dp
 private val ALBUM_TRACK_MENU_MAX_HEIGHT = 440.dp
-/** #201: altura do esmaecido que avisa que há mais opção. */
-private val ALBUM_TRACK_MENU_SCROLL_FADE = 24.dp
+/** #201/#207: altura do esmaecido que avisa que há mais opção (24 -> 26dp). */
+private val ALBUM_TRACK_MENU_SCROLL_FADE = 26.dp
+/** #207: pedaço da próxima linha que fica à mostra no corte do teto. */
+private val ALBUM_TRACK_MENU_PEEK = 28.dp
+
+/** #207: faixas verticais (topo até fim, em px) de cada linha do menu do álbum. */
+private class AlbumMenuRowBounds {
+    val rows = ArrayList<IntRange>()
+}
+
+private val LocalAlbumMenuRowBounds = staticCompositionLocalOf<AlbumMenuRowBounds?> { null }
 
 /**
- * #201: a coluna do menu da faixa na página do álbum, com teto de altura
- * preso à janela. Quando o conteúdo não cabe, ele rola dentro do painel e as
- * bordas de cima/baixo ganham um esmaecido de 24dp, só quando ainda há opção
- * naquela direção. O esmaecido é uma máscara DstIn no próprio conteúdo: o que
- * está atrás (a cor do painel no Android 11, o vidro no 12+) aparece inteiro,
- * sem faixa chapada. Fora deste caminho nada muda.
+ * #201/#207: a coluna do menu da faixa na página do álbum, com teto de altura
+ * preso à janela. Quando o conteúdo não cabe, ele rola dentro do painel, as
+ * bordas de cima/baixo ganham o esmaecido de 26dp só quando ainda há opção
+ * naquela direção, e o teto não corta num vão: o AlbumMenuPeekColumn anota
+ * onde cada linha começa, e a altura para em linha.top + 28dp — a cabecinha
+ * da próxima opção fica à mostra, cortada pelo fade. Ao rolar até o fim o
+ * esmaecido de baixo some (canScrollDown false). A máscara é DstIn no próprio
+ * conteúdo; o que está atrás (painel sólido ou vidro) aparece inteiro. Fora
+ * deste caminho nada muda.
  */
 @Composable
 private fun CappedScrollMenu(
     modifier: Modifier = Modifier,
+    rowBounds: AlbumMenuRowBounds,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
     val canScrollUp by remember { derivedStateOf { scroll.value > 0 } }
     val canScrollDown by remember { derivedStateOf { scroll.value < scroll.maxValue } }
+    val density = LocalDensity.current
     val windowHeight = LocalConfiguration.current.screenHeightDp.dp
-    val maxHeight = (windowHeight * ALBUM_TRACK_MENU_HEIGHT_SHARE)
+    val capHeight = (windowHeight * ALBUM_TRACK_MENU_HEIGHT_SHARE)
         .coerceIn(ALBUM_TRACK_MENU_MIN_HEIGHT, ALBUM_TRACK_MENU_MAX_HEIGHT)
+    val capPx = with(density) { capHeight.roundToPx() }
+    val peekPx = with(density) { ALBUM_TRACK_MENU_PEEK.roundToPx() }
+    var snappedPx by remember { mutableIntStateOf(0) }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = maxHeight)
+            .then(
+                if (snappedPx > 0) {
+                    Modifier.height(with(density) { snappedPx.toDp() })
+                } else {
+                    Modifier.heightIn(max = capHeight)
+                },
+            )
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -647,9 +677,79 @@ private fun CappedScrollMenu(
             },
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .onSizeChanged {
+                    val rows = rowBounds.rows
+                    val contentPx = rows.lastOrNull()?.last?.plus(1) ?: it.height
+                    val next = albumMenuSnappedHeight(rows, contentPx, capPx, peekPx)
+                    if (next != snappedPx) snappedPx = next
+                },
             content = content,
         )
+    }
+}
+
+/**
+ * #207: altura do menu para o corte cair 28dp dentro da próxima linha: pega a
+ * última linha que começa com folga para o peek dentro do teto (ignora os
+ * separadores de 11dp, que não são "próxima opção"). Zero = deixa o heightIn
+ * (conteúdo cabe no teto, ainda não há linhas medidas ou é o seletor de
+ * dormir).
+ */
+private fun albumMenuSnappedHeight(
+    rows: List<IntRange>,
+    contentPx: Int,
+    capPx: Int,
+    peekPx: Int,
+): Int {
+    if (rows.isEmpty()) return 0
+    if (contentPx <= capPx) return 0
+    var snapped = 0
+    for (row in rows) {
+        val height = row.last - row.first + 1
+        if (height < peekPx) continue
+        val bottom = row.first + peekPx
+        if (bottom <= capPx) snapped = bottom
+    }
+    return if (snapped > 0) snapped else capPx
+}
+
+/**
+ * #207: a coluna do menu da página do álbum que anota, na medição, o topo e o
+ * fim de cada linha (filho direto). Fora do menu do álbum o CompositionLocal
+ * é nulo e o desenho é o de uma Column comum.
+ */
+@Composable
+private fun AlbumMenuPeekColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val bounds = LocalAlbumMenuRowBounds.current
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val childConstraints = Constraints(
+            minWidth = 0,
+            maxWidth = width,
+            minHeight = 0,
+            maxHeight = Constraints.Infinity,
+        )
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val recorded = bounds?.rows
+        recorded?.clear()
+        var y = 0
+        placeables.forEach { placeable ->
+            recorded?.add(y until (y + placeable.height))
+            y += placeable.height
+        }
+        layout(width, y) {
+            var py = 0
+            placeables.forEach { placeable ->
+                placeable.placeRelative(0, py)
+                py += placeable.height
+            }
+        }
     }
 }
 
@@ -798,7 +898,7 @@ private fun AlbumTrackMenuList(
         return
     }
 
-    Column(Modifier.fillMaxWidth()) {
+    AlbumMenuPeekColumn(Modifier.fillMaxWidth()) {
         if (canRate || !isOffline) {
             // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
             // antes do rádio devolve false e o traço acima dele some.
@@ -2074,7 +2174,7 @@ private fun LocalFileMenuRows(
     var drawnAny = false
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
 
-    Column(Modifier.fillMaxWidth()) {
+    AlbumMenuPeekColumn(Modifier.fillMaxWidth()) {
         if (startsGroup()) IosMenuSeparator()
         onEditMetadata?.let {
             ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)

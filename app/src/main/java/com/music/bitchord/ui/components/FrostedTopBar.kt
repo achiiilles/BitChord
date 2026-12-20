@@ -89,6 +89,19 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlin.math.roundToInt
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Constraints
+import com.music.bitchord.ui.graphics.smootherStep
+import com.music.bitchord.ui.screens.ABOUT_GUTTER
+import com.music.bitchord.ui.screens.AlbumTitleAnchor
 
 /**
  * The bar's own height, above whatever inset it is sitting under.
@@ -461,13 +474,12 @@ fun ArtworkTopBar(
      */
     barVeilProgress: (() -> Float)? = null,
     /**
-     * #199: título compacto no centro da barra, entre o voltar e a ação, na
-     * altura dos círculos. Null mantém as outras telas idênticas (a barra sem
-     * título, como decidido no #93/#174).
+     * #207: o título da página do álbum numa peça só (AlbumMorphTitle). Entra
+     * depois do véu e antes dos círculos: por cima do degradê, por baixo dos
+     * botões. Null mantém as outras telas idênticas (a barra segue sem título,
+     * como no #93/#174).
      */
-    compactTitle: String? = null,
-    /** 0 no topo, 1 depois que o título grande passou pela barra; lido no graphicsLayer. */
-    compactTitleProgress: () -> Float = { 0f },
+    morphTitle: (@Composable () -> Unit)? = null,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -477,17 +489,29 @@ fun ArtworkTopBar(
         contentColor
     }
     val resolvedSolidAlpha = solidCircleAlpha ?: ICON_CIRCLE_ALPHA
-    Box(modifier = modifier.fillMaxWidth()) {
-        // #200: o véu entra primeiro, atrás da coluna inteira (os círculos
-        // e, com o #199, o título compacto por cima dele). matchParentSize
-        // cobre da status bar até a borda de baixo da barra.
+    // #207: com o véu em degradê (que cai 28dp abaixo da barra) ou o título
+    // que caminha, a caixa da barra ocupa a tela para o desenho não ser
+    // clipado pelo AnimatedContent; sem nenhum dos dois nada muda.
+    val fullScreenOverlay = morphTitle != null ||
+        (barVeilProgress != null && barVeilColors != null)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (fullScreenOverlay) Modifier.fillMaxSize() else Modifier),
+    ) {
+        // #200/#207: o véu entra primeiro, atrás de tudo (os círculos e o
+        // título). O degradê dele agora desce até a página.
         if (barVeilProgress != null && barVeilColors != null) {
             ArtworkBarVeil(
                 colors = barVeilColors,
                 progress = barVeilProgress,
                 hazeState = hazeState,
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier.align(Alignment.TopStart),
             )
+        }
+        // #207: o título único fica entre o véu e os círculos.
+        if (morphTitle != null) {
+            morphTitle()
         }
         Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -519,31 +543,6 @@ fun ArtworkTopBar(
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
             )
-            // #199: o título compacto entre os dois círculos, centrado na
-            // mesma altura deles. O texto trunca em uma linha com "…" e a
-            // opacidade é lida no layer (rolar não recompõe a barra). Fora da
-            // árvore de acessibilidade para o leitor não ouvir o título duas
-            // vezes (o grande continua sendo o do cabeçalho).
-            if (compactTitle != null) {
-                Text(
-                    text = compactTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = activeColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth()
-                        .padding(horizontal = ARTWORK_TITLE_INSET)
-                        .graphicsLayer { alpha = compactTitleProgress().coerceIn(0f, 1f) }
-                        .clearAndSetSemantics { },
-                )
-            }
             if (action != null || extraActions != null) {
                 Row(
                     modifier = Modifier
@@ -614,18 +613,16 @@ fun ArtworkTopBar(
 }
 
 /**
- * #200: o véu da barra da página do álbum, preso ao rolar: 0 no topo (o de
- * hoje, só os círculos) até 1 em [ALBUM_BAR_VEIL_RAMP] de rolagem. Cobre a
- * barra inteira, de trás da status bar até a borda de baixo dos círculos,
- * com o mesmo material do mini player e da barra de baixo:
- * - Solid (Android 11 e abaixo, ou Reduzir desfoque dinâmico): o contêiner
- *   opaco da página (PageBarColors.container) e o fio de PageBarColors.edge
- *   (1dp) só na borda de baixo;
- * - BlurTint: Haze (pageGlassFrost) por baixo e o contêiner a 0,32 por cima,
- *   mais o mesmo fio de baixo;
- * - LiquidGlass: o vidro líquido puro, que já desenha a borda dele.
- * Com Reduzir movimento o material vira Solid (só o fade preso à rolagem).
- * A opacidade é lida no graphicsLayer: rolar não recompõe a barra.
+ * #200/#207: o véu da barra da página do álbum, preso ao rolar: 0 no topo (só
+ * os círculos) até 1 em [ALBUM_BAR_VEIL_RAMP] de rolagem. Em vez do painel
+ * reto com fio embaixo do #200, é um degradê: cheio atrás da status bar e dos
+ * círculos (até status + 44dp), morrendo em smootherStep até zero 28dp abaixo
+ * da barra, já na página — sem fio, sem borda, sem degrau de baixo. O material
+ * de cada modo é o mesmo (Solid: o contêiner da página; BlurTint: Haze +
+ * contêiner a 0,32; LiquidGlass: o vidro), e os três passam pela mesma máscara
+ * DstIn que apaga a base. Com Reduzir animação o material vira Solid (só o
+ * fade preso à rolagem). A opacidade é lida no graphicsLayer: rolar não
+ * recompõe a barra.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
@@ -639,25 +636,70 @@ private fun ArtworkBarVeil(
     if (!visible) return
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val mode = if (reduceAnimation) PageBarPaint.Solid else colors.paint
-    val bottomEdge = Modifier.drawBehind {
-        if (colors.edgeWidth > 0.dp && colors.edge != Color.Unspecified) {
-            val stroke = colors.edgeWidth.toPx()
-            drawRect(
-                color = colors.edge,
-                topLeft = Offset(0f, size.height - stroke),
-                size = Size(size.width, stroke),
-            )
-        }
+    val density = LocalDensity.current
+    val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+    val fullUntil = statusTop + ARTWORK_BAR_VEIL_FULL_UNTIL
+    val veilHeight = statusTop + ArtworkTopBarContentHeight + ARTWORK_BAR_VEIL_TAIL
+    val veilHeightPx = with(density) { veilHeight.roundToPx() }
+    val fullUntilPx = with(density) { fullUntil.roundToPx() }
+        .coerceIn(0, veilHeightPx)
+    val maskBrush = remember(fullUntilPx, veilHeightPx) {
+        val h = veilHeightPx.toFloat().coerceAtLeast(1f)
+        val full = (fullUntilPx / h).coerceIn(0f, 1f)
+        Brush.verticalGradient(
+            colorStops = Array(ARTWORK_BAR_VEIL_FADE_STOPS + 2) { index ->
+                when (index) {
+                    0 -> 0f to Color.White
+                    1 -> full to Color.White
+                    else -> {
+                        val t = (index - 1) / ARTWORK_BAR_VEIL_FADE_STOPS.toFloat()
+                        val y = fullUntilPx + (veilHeightPx - fullUntilPx) * t
+                        (y / h).coerceIn(0f, 1f) to Color.White.copy(alpha = 1f - smootherStep(t))
+                    }
+                }
+            },
+            startY = 0f,
+            endY = h,
+        )
     }
     Box(
-        modifier = modifier
-            .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
-            .then(
-                when (mode) {
-                    PageBarPaint.Solid -> Modifier
-                        .background(colors.container)
-                        .then(bottomEdge)
-                    PageBarPaint.BlurTint -> Modifier
+        modifier = modifier.layout { measurable, constraints ->
+            val width = constraints.maxWidth
+            val placeable = measurable.measure(
+                Constraints(
+                    minWidth = width,
+                    maxWidth = width,
+                    minHeight = veilHeightPx,
+                    maxHeight = veilHeightPx,
+                ),
+            )
+            // Relata altura zero: o véu não muda a altura da barra; só desenha
+            // a cauda de 28dp por cima da página.
+            layout(width, 0) { placeable.place(0, 0) }
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(veilHeight)
+                .graphicsLayer {
+                    alpha = progress().coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                },
+        ) {
+            when (mode) {
+                PageBarPaint.Solid -> Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(colors.container),
+                )
+                PageBarPaint.BlurTint -> Box(
+                    modifier = Modifier
+                        .matchParentSize()
                         .then(
                             if (hazeState != null) {
                                 Modifier.optimizedHazeEffect(
@@ -668,18 +710,105 @@ private fun ArtworkBarVeil(
                                 Modifier
                             },
                         )
-                        .background(colors.container.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
-                        .then(bottomEdge)
-                    PageBarPaint.LiquidGlass -> Modifier
+                        .background(colors.container.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA)),
+                )
+                PageBarPaint.LiquidGlass -> Box(
+                    modifier = Modifier
+                        .matchParentSize()
                         .clip(ARTWORK_BAR_VEIL_SHAPE)
-                        .liquidGlass(shape = ARTWORK_BAR_VEIL_SHAPE)
-                },
-            ),
-    )
+                        .liquidGlass(shape = ARTWORK_BAR_VEIL_SHAPE),
+                )
+            }
+        }
+    }
 }
+
+/** #207: cheio até aqui a partir do topo da barra (status + 44dp = pé dos círculos). */
+private val ARTWORK_BAR_VEIL_FULL_UNTIL = 44.dp
+
+/** #207: cauda do degradê abaixo da barra (28dp), onde ele zera na página. */
+private val ARTWORK_BAR_VEIL_TAIL = 28.dp
+
+/** #207: passos do degradê em smootherStep, para não bandear no escuro. */
+private const val ARTWORK_BAR_VEIL_FADE_STOPS = 12
 
 /** #200: a barra é um retângulo; o LiquidGlass pede CornerBasedShape. */
 private val ARTWORK_BAR_VEIL_SHAPE = RoundedCornerShape(0.dp)
+/** #207: corpo final do título na barra (o mesmo 17sp do #199). */
+private const val ALBUM_MORPH_TITLE_END_SP = 17f
+
+/** #207: entrelinha final do título na barra (a mesma 22sp do #199). */
+private const val ALBUM_MORPH_LINE_END_SP = 22f
+
+/**
+ * #207: o título da página do álbum num desenho só, do cabeçalho até a barra.
+ *
+ * O AlbumHeaderBlock continua dono do lugar (o Text dele fica invisível e
+ * segue medindo): este recebe topo, altura e corpo medidos e desenha o mesmo
+ * texto uma vez só. Enquanto a lista rola, ele sobe 1:1 com o conteúdo (o
+ * #175). Quando o topo encosta na barra, a mesma fração de rolagem (em
+ * smootherStep, sem tempo e sem duração, reversível a cada quadro) leva o
+ * texto do corpo do cabeçalho a 17sp centrado entre os círculos, com "…" se
+ * não couber. Rolar só invalida o desenho (o Canvas lê o LazyListState no
+ * draw); não recompõe o resto da página. Com Reduzir movimento não é chamado.
+ */
+@Composable
+internal fun AlbumMorphTitle(
+    title: String,
+    anchor: AlbumTitleAnchor,
+    listState: LazyListState,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val baseStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontWeight = FontWeight.ExtraBold,
+        lineBreak = LineBreak.Heading,
+    )
+    val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+    val barBottomPx = with(density) { (statusTop + ArtworkTopBarContentHeight).toPx() }
+    val barCenterPx = with(density) { (statusTop + ArtworkTopBarContentHeight / 2).toPx() }
+    val gutterPx = with(density) { ABOUT_GUTTER.toPx() }
+    val insetPx = with(density) { ARTWORK_TITLE_INSET.toPx() }
+    val topPx = with(density) { anchor.topDp.dp.toPx() }
+    val heightPx = with(density) { anchor.heightDp.dp.toPx() }
+    val startSp = anchor.sizeSp
+    val rawLineSp = baseStyle.lineHeight.value
+    val startLineSp = if (rawLineSp.isFinite() && rawLineSp > 0f) rawLineSp else startSp * 1.25f
+    Canvas(modifier = modifier.fillMaxSize().clearAndSetSemantics { }) {
+        val widthPx = size.width
+        if (widthPx <= 0f || heightPx <= 0f || startSp <= 0f) return@Canvas
+        val offTop = listState.firstVisibleItemIndex > 0
+        val scrolled = if (offTop) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
+        val start = topPx - barBottomPx
+        val fraction = if (offTop) 1f else ((scrolled - start) / heightPx).coerceIn(0f, 1f)
+        val eased = smootherStep(fraction)
+        val sizeSp = startSp + (ALBUM_MORPH_TITLE_END_SP - startSp) * eased
+        val lineSp = startLineSp + (ALBUM_MORPH_LINE_END_SP - startLineSp) * eased
+        val gutter = gutterPx + (insetPx - gutterPx) * eased
+        val maxWidthPx = (widthPx - gutter * 2f).roundToInt().coerceAtLeast(1)
+        val settled = fraction >= 1f
+        val layout = textMeasurer.measure(
+            text = title,
+            style = baseStyle.copy(fontSize = sizeSp.sp, lineHeight = lineSp.sp),
+            overflow = TextOverflow.Ellipsis,
+            maxLines = if (settled) 1 else 2,
+            softWrap = true,
+            constraints = Constraints(maxWidth = maxWidthPx),
+        )
+        val targetTop = barCenterPx - layout.size.height / 2f
+        val naturalTop = if (offTop) targetTop else topPx - scrolled
+        val y = if (settled) targetTop else naturalTop + (targetTop - naturalTop) * eased
+        val centeredLeft = (widthPx - layout.size.width) / 2f
+        val x = if (eased <= 0f) gutter else gutter + (centeredLeft - gutter) * eased
+        drawText(
+            textLayoutResult = layout,
+            color = color,
+            topLeft = Offset(x, y),
+        )
+    }
+}
 
 @Composable
 private fun ArtworkTopBarButton(

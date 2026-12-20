@@ -201,7 +201,6 @@ import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.navigation.RouteEntry
-import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -327,7 +326,8 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.ArtworkTopBar
-import com.music.bitchord.ui.components.ArtworkTopBarContentGap
+import com.music.bitchord.ui.components.AlbumMorphTitle
+import com.music.bitchord.ui.screens.AlbumTitleAnchor
 import com.music.bitchord.ui.components.ArtworkTopBarAction
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
 import com.music.bitchord.ui.components.LastfmLoginAlert
@@ -1578,12 +1578,13 @@ private fun BitChordApp(
     // A device folder's tab and selection, kept the same way and for the same
     // reason: an album opened from the folder replaces its page until Back.
     val localFolderStates = remember { mutableMapOf<String, LocalFolderState>() }
-    // #199: topo e altura do título grande de cada página de álbum, em dp a
-    // partir do topo da lista, escritos pelo AlbumHeaderBlock da página. A
-    // barra lê para o título compacto nascer quando o grande passa por trás
-    // dela; guardado por página para a que sai na transição não apagar o da
-    // que entra, e limpo junto com os estados acima quando a página fecha.
-    val albumTitleAnchors = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
+    // #199/#207: topo, altura e corpo do título grande de cada página de
+    // álbum, em dp a partir do topo da lista, escritos pelo AlbumHeaderBlock
+    // da página. O AlbumMorphTitle lê para o mesmo título sair do cabeçalho e
+    // pousar na barra; guardado por página para a que sai na transição não
+    // apagar o da que entra, e limpo junto com os estados acima quando a
+    // página fecha.
+    val albumTitleAnchors = remember { mutableStateMapOf<String, AlbumTitleAnchor>() }
     LaunchedEffect(detailStack.map { it.browseId }) {
         val open = detailStack.mapTo(HashSet()) { it.browseId }
         detailListStates.keys.retainAll(open)
@@ -4468,18 +4469,20 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
-                                // #199: o topo e a altura do título grande desta
-                                // página, para o título compacto da barra. Só a
-                                // página que está em cima escreve; a que sai na
-                                // transição não apaga o da que entra.
+                                // #199/#207: topo, altura e corpo do título
+                                // grande desta página, para o desenho único que
+                                // sai do cabeçalho e pousa na barra. Só a página
+                                // que está de fato à vista escreve (detail);
+                                // com rota por cima, folha aberta ou outra
+                                // página em cima, o título dela fica como está.
                                 onAlbumTitleAnchor = if (
                                     page.type == BrowseType.ALBUM &&
-                                    page.browseId == topDetail?.browseId
+                                    page.browseId == detail?.browseId &&
+                                    detailActiveShelf == null
                                 ) {
-                                    { topDp, heightDp ->
-                                        val next = topDp to heightDp
-                                        if (albumTitleAnchors[page.browseId] != next) {
-                                            albumTitleAnchors[page.browseId] = next
+                                    { anchor ->
+                                        if (albumTitleAnchors[page.browseId] != anchor) {
+                                            albumTitleAnchors[page.browseId] = anchor
                                         }
                                     }
                                 } else {
@@ -5005,43 +5008,10 @@ private fun BitChordApp(
                             .coerceIn(0f, 1f)
                     }
                 }
-                // #199: o título compacto da barra da página do álbum. O título
-                // grande é item da lista e sobe com o conteúdo; quando o topo
-                // dele encosta na barra e o pé termina de passar por trás dela,
-                // o compacto nasce com fade entre os dois círculos. Uma curva só
-                // (smootherStep) sobre a fração do rolar, reversível e sem
-                // duração; o compacto fica fixo na barra em qualquer ponto da
-                // página. Com Reduzir animação, nada disso vale: é o de hoje.
+                // #207: medidas do título grande da página do álbum (topo,
+                // altura e corpo) para o AlbumMorphTitle, que desenha o mesmo
+                // texto do cabeçalho até a barra.
                 val albumTitleAnchor = topDetail?.browseId?.let { albumTitleAnchors[it] }
-                val albumBarBottom = artworkTopBarContentPadding() - ArtworkTopBarContentGap
-                val density = LocalDensity.current
-                val albumBarBottomPx = with(density) { albumBarBottom.toPx() }
-                val albumCompactTitleAlpha by remember(
-                    detailListState,
-                    albumChrome,
-                    reducePlayerMotion,
-                    albumTitleAnchor,
-                    albumBarBottomPx,
-                    density,
-                ) {
-                    derivedStateOf {
-                        if (!albumChrome || reducePlayerMotion) return@derivedStateOf 0f
-                        val anchor = albumTitleAnchor ?: return@derivedStateOf 0f
-                        val list = detailListState
-                        if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
-                        val topPx = with(density) { anchor.first.dp.toPx() }
-                        val bottomPx = with(density) { (anchor.first + anchor.second).dp.toPx() }
-                        val scrolled = list.firstVisibleItemScrollOffset.toFloat()
-                        val start = topPx - albumBarBottomPx
-                        val end = bottomPx - albumBarBottomPx
-                        val span = end - start
-                        if (span <= 0f) {
-                            if (scrolled >= start) 1f else 0f
-                        } else {
-                            smootherStep(((scrolled - start) / span).coerceIn(0f, 1f))
-                        }
-                    }
-                }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -5252,11 +5222,31 @@ private fun BitChordApp(
                         // Informações e editor) usam a mesma leitura óptica do
                         // chevron e do ✓/lápis, para o voltar não andar 1,5dp.
                         albumOpticalBalance = artworkTopBarRoute,
-                        // #199: o título compacto só na página do álbum — não em
-                        // Informações do álbum nem no editor, que passam null.
-                        // Com Reduzir animação também null: a barra fica como hoje.
-                        compactTitle = if (albumChrome && !reducePlayerMotion) detail?.title else null,
-                        compactTitleProgress = { albumCompactTitleAlpha },
+                        // #207: o título único da página do álbum (entre o véu
+                        // e os círculos); null em Informações do álbum, no
+                        // editor e com Reduzir animação.
+                        morphTitle = if (albumChrome && !reducePlayerMotion) {
+                            val morphPage = detail
+                            val morphAnchor = albumTitleAnchor
+                            if (
+                                morphPage != null &&
+                                morphPage.type == BrowseType.ALBUM &&
+                                morphAnchor != null
+                            ) {
+                                {
+                                    AlbumMorphTitle(
+                                        title = morphPage.title,
+                                        anchor = morphAnchor,
+                                        listState = detailListState,
+                                        color = detailPalette.onBackground,
+                                    )
+                                }
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        },
                         onAction = {
                             when (artworkAction) {
                                 ArtworkTopBarAction.More -> {
