@@ -89,6 +89,7 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.Locale
+import androidx.compose.ui.draw.clipToBounds
 
 /**
  * "Sobre a música": a folha aberta pelo ⋮ de uma faixa da tracklist do álbum
@@ -267,14 +268,6 @@ private val CREDIT_SECTION_ORDER = listOf(
     LABEL_SECTION_PERFORMERS,
     LABEL_SECTION_OTHER,
     LABEL_SECTION_SOURCES,
-)
-
-/** #205: seções cujas pessoas têm página de artista para abrir. */
-private val LINKABLE_CREDIT_SECTIONS = setOf(
-    LABEL_SECTION_ARTIST,
-    LABEL_SECTION_WRITTEN,
-    LABEL_SECTION_PRODUCTION,
-    LABEL_SECTION_PERFORMERS,
 )
 
 /**
@@ -727,7 +720,9 @@ fun TrackInfoSheet(
                 }
                 // O cabeçalho fixo: título centrado em negrito, artista embaixo
                 // apagado, e o lápis no canto quando a faixa pode ser editada.
-                Box(Modifier.fillMaxWidth()) {
+                // #209: clipToBounds() garante que nenhum filho do cabeçalho pinte
+                // fora dele (não há imagem na folha; é só a trava).
+                Box(Modifier.fillMaxWidth().clipToBounds()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -826,7 +821,6 @@ fun TrackInfoSheet(
                                     sourceKey = if (fromMusicBrainz) "mb" else "yt",
                                     reduceMotion = reduceMotion,
                                     palette = palette,
-                                    principalArtist = headerArtists.firstOrNull(),
                                     artistIds = artistIds,
                                     capsuleColor = capsuleColor,
                                     capsuleEdge = edge,
@@ -893,8 +887,7 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
 private fun CreditSectionList(
     people: List<CreditPerson>,
     palette: ArtworkPalette,
-    linkable: Boolean,
-    principalArtistKey: String?,
+    artistSection: Boolean,
     artistIds: Map<String, String>,
     capsuleColor: Color,
     capsuleEdge: Color,
@@ -906,15 +899,10 @@ private fun CreditSectionList(
     ) {
         people.forEach { person ->
             val key = person.name.trim().lowercase(Locale.ROOT)
-            val isPrincipal = principalArtistKey != null && key == principalArtistKey
             CreditEntry(
                 person = person,
                 palette = palette,
-                action = when {
-                    isPrincipal -> CreditAction.Pill
-                    linkable -> CreditAction.Chevron
-                    else -> CreditAction.None
-                },
+                action = if (artistSection) CreditAction.Pill else CreditAction.None,
                 onClick = { onOpenArtist(artistIds[key], person.name.trim()) },
                 capsuleColor = capsuleColor,
                 capsuleEdge = capsuleEdge,
@@ -923,7 +911,7 @@ private fun CreditSectionList(
     }
 }
 
-private enum class CreditAction { None, Pill, Chevron }
+private enum class CreditAction { None, Pill }
 
 @Composable
 private fun CreditEntry(
@@ -935,9 +923,7 @@ private fun CreditEntry(
     capsuleEdge: Color,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (action == CreditAction.Chevron) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -963,15 +949,6 @@ private fun CreditEntry(
             CreditAction.Pill -> {
                 Spacer(Modifier.width(12.dp))
                 CreditCapsule(onClick, capsuleColor, capsuleEdge, palette)
-            }
-            CreditAction.Chevron -> {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = SfIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = palette.onBackgroundVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
             CreditAction.None -> Unit
         }
@@ -1110,7 +1087,6 @@ private fun CreditSections(
     sourceKey: String,
     reduceMotion: Boolean,
     palette: ArtworkPalette,
-    principalArtist: String?,
     artistIds: Map<String, String>,
     capsuleColor: Color,
     capsuleEdge: Color,
@@ -1123,7 +1099,6 @@ private fun CreditSections(
                     section = section,
                     index = index,
                     palette = palette,
-                    principalArtist = principalArtist,
                     artistIds = artistIds,
                     capsuleColor = capsuleColor,
                     capsuleEdge = capsuleEdge,
@@ -1163,7 +1138,6 @@ private fun CreditSections(
                     section = section,
                     index = index,
                     palette = palette,
-                    principalArtist = principalArtist,
                     artistIds = artistIds,
                     capsuleColor = capsuleColor,
                     capsuleEdge = capsuleEdge,
@@ -1179,7 +1153,6 @@ private fun CreditSectionBlock(
     section: CreditSection,
     index: Int,
     palette: ArtworkPalette,
-    principalArtist: String?,
     artistIds: Map<String, String>,
     capsuleColor: Color,
     capsuleEdge: Color,
@@ -1196,12 +1169,7 @@ private fun CreditSectionBlock(
         CreditSectionList(
             people = section.people,
             palette = palette,
-            linkable = section.title in LINKABLE_CREDIT_SECTIONS,
-            principalArtistKey = if (section.title == LABEL_SECTION_ARTIST) {
-                principalArtist?.trim()?.lowercase(Locale.ROOT)
-            } else {
-                null
-            },
+            artistSection = section.title == LABEL_SECTION_ARTIST,
             artistIds = artistIds,
             capsuleColor = capsuleColor,
             capsuleEdge = capsuleEdge,
