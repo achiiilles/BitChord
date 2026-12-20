@@ -6639,7 +6639,7 @@ internal fun AlbumDescriptionBlock(
 ) {
     // #163 (itens 2, 7 e 11): o mesmo estilo nos dois lugares; #208: 15,5
     // SemiBold/21 no tom tintado da Apple, só o fio de baixo, e o MAIS/MENOS
-    // pequeno (13sp SemiBold); sem texto e sem edição não fica fio solto.
+    // pequeno (13sp SemiBold); #218: sem texto e sem edição fica o fio de baixo.
     // #174: a coluna deixa de animar a própria altura. Era esta mola (0,85 /
     // 380, ~0,6 s) que, somada à de dentro, fazia o bloco continuar crescendo
     // ou encolhendo depois de o texto já ter trocado — o vão vazio entre a
@@ -6692,6 +6692,14 @@ internal fun AlbumDescriptionBlock(
                     color = highlightColor,
                 )
             }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                thickness = 1.dp,
+                color = palette.divider,
+            )
+        } else {
+            // #218: sem descrição e sem edição (página do álbum), o fio de baixo
+            // continua — o mesmo das divisórias da tracklist.
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
                 thickness = 1.dp,
