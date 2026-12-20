@@ -184,7 +184,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -384,44 +383,11 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * #164: na linha "℗ ano Selo" do pé da tracklist, só o ℗ cresce (1,4×), como o
- * #158 fez em Fontes; o ano e o selo ficam no tamanho do texto.
- * #180: a linha sobe de 13 para 14sp e o ℗ cresce junto (1,4 × 14 = 19,6sp).
+ * #191: o pé da tracklist (data, contagem e ℗) em 15sp SemiBold, as três
+ * linhas em palette.onBackground; o ℗ entra no corpo do texto, 1×, sem
+ * BaselineShift.
  */
-private const val COPYRIGHT_LINE_SIZE = 14f
-private const val COPYRIGHT_MARK_PREFIX = "℗ "
-private const val COPYRIGHT_MARK_SCALE = 1.4f
-/**
- * #165: quanto o ℗ desce (sp) para o círculo ficar centrado na altura das
- * maiúsculas. Acompanha o tamanho da linha: os 3,5sp medidos a 13sp viram
- * 3,8sp a 14sp (3,5 × 14/13 = 3,77), senão o ℗ maior sobe um fio em relação
- * ao texto.
- */
-private const val COPYRIGHT_MARK_DROP = 3.8f
-/**
- * #165: o BaselineShift não é em sp, é um multiplicador da ascent da fonte (o
- * span faz baselineShift += ascent × multiplicador). Com a ascent do Roboto em
- * 0,9277 em, este valor desce o ℗ exatamente COPYRIGHT_MARK_DROP. A conta usa
- * COPYRIGHT_LINE_SIZE e COPYRIGHT_MARK_SCALE, então acompanha as duas sozinha.
- */
-private const val COPYRIGHT_MARK_SHIFT =
-    -COPYRIGHT_MARK_DROP / (0.9277f * COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE)
-
-private fun albumCopyrightText(line: String): AnnotatedString {
-    if (!line.startsWith(COPYRIGHT_MARK_PREFIX)) return AnnotatedString(line)
-    val markEnd = COPYRIGHT_MARK_PREFIX.length - 1
-    return buildAnnotatedString {
-        withStyle(
-            SpanStyle(
-                fontSize = (COPYRIGHT_LINE_SIZE * COPYRIGHT_MARK_SCALE).sp,
-                baselineShift = BaselineShift(COPYRIGHT_MARK_SHIFT),
-            )
-        ) {
-            append(line.substring(0, markEnd))
-        }
-        append(line.substring(markEnd))
-    }
-}
+private const val ALBUM_FOOTER_LINE_SIZE = 15f
 
 /** #181: respiro entre as linhas do pé da tracklist (data, contagem, ℗). */
 private val ALBUM_FOOTER_LINE_GAP = 2.dp
@@ -6289,9 +6255,8 @@ internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
  * MusicBrainz o bloco começa na contagem; sem selo, termina nela. A altura
  * anima quando a data e o ℗ chegam do MusicBrainz, em vez de a página pular.
  *
- * Tipografia: as três linhas no corpo da linha ℗ do #180 (14sp, SemiBold). As
- * duas primeiras na cor secundária da página, como as linhas de metadados; a
- * do ℗ na cor do texto, como o #180 pediu.
+ * Tipografia (#191): as três linhas em 15sp SemiBold, todas em
+ * palette.onBackground (a cor do texto da página); o ℗ no corpo do texto.
  */
 @Composable
 private fun AlbumTracklistFooter(
@@ -6337,7 +6302,7 @@ private fun AlbumTracklistFooter(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     if (dateText == null && summaryText.isEmpty() && copyrightLine == null) return
     val lineStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = COPYRIGHT_LINE_SIZE.sp,
+        fontSize = ALBUM_FOOTER_LINE_SIZE.sp,
         fontWeight = FontWeight.SemiBold,
     )
     Column(
@@ -6361,7 +6326,7 @@ private fun AlbumTracklistFooter(
             Text(
                 text = dateText,
                 style = lineStyle,
-                color = palette.onBackgroundVariant,
+                color = palette.onBackground,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -6369,13 +6334,13 @@ private fun AlbumTracklistFooter(
             Text(
                 text = summaryText,
                 style = lineStyle,
-                color = palette.onBackgroundVariant,
+                color = palette.onBackground,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         if (copyrightLine != null) {
             Text(
-                text = albumCopyrightText(copyrightLine),
+                text = copyrightLine,
                 style = lineStyle,
                 color = palette.onBackground,
                 modifier = Modifier.fillMaxWidth(),
