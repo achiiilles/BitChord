@@ -1840,6 +1840,8 @@ internal fun AlbumHeaderBlock(
     animateMetaLine: Boolean = false,
     /** #185: superfície do E na linha de informações; null mantém o E de hoje. */
     metaBadgeSurface: Color? = null,
+    /** #228: cor do fundo da página, do anel que separa as fotos empilhadas. */
+    pageColor: Color = Color.Transparent,
     /**
      * #188: a página do álbum com "Capa de álbum/playlist em tela cheia"
      * ligada. A capa (desenhada em AlbumArtworkBackground) vai da borda
@@ -1881,38 +1883,65 @@ internal fun AlbumHeaderBlock(
     // in a scope the tracklist landing cannot cancel, and the rows' titles
     // get their own pass if the album title proved nothing.
     val photoArtistName = artist?.artist ?: credit.substringBefore(',').trim()
-    var artistPhotoUrl by remember(page.browseId, photoArtistName) {
+    // #228: os artistas do álbum, na ordem, até 4. Artista único segue o
+    // caminho de sempre; 2+ viram o agrupamento compacto de fotos.
+    val artistPhotoNames = remember(page.browseId, artistChoices, photoArtistName) {
+        val fromChoices = artistChoices
+            .map { it.name.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        (if (fromChoices.isNotEmpty()) fromChoices else listOf(photoArtistName))
+            .filter { it.isNotBlank() }
+            .take(ARTIST_CLUSTER_MAX)
+    }
+    val singleArtistPhoto = artistPhotoNames.size == 1
+    var artistPhotoUrls by remember(page.browseId, artistPhotoNames) {
         // #183: o que já está no cache (memória ou disco) entra no primeiro
         // quadro; só quem nunca foi buscado espera a rede.
         mutableStateOf(
-            photoArtistName.takeIf { it.isNotBlank() }?.let { AppleArtistPhotos.cached(it) },
+            artistPhotoNames.mapNotNull { name ->
+                AppleArtistPhotos.cached(name)?.let { url -> name to url }
+            }.toMap(),
         )
     }
+    val artistPhotoUrl = if (singleArtistPhoto) {
+        artistPhotoNames.firstOrNull()?.let { artistPhotoUrls[it] }
+    } else {
+        null
+    }
     val photoScope = rememberCoroutineScope()
-    var photoStartedFor by remember(page.browseId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(page.browseId, photoArtistName) {
-        val name = photoArtistName
-        if (name.isNotBlank() && photoStartedFor != name) {
-            photoStartedFor = name
-            photoScope.launch {
-                AppleArtistPhotos.photoFor(name, catalogue = { listOf(page.title) })
-                    ?.let { artistPhotoUrl = it }
+    var photoStartedFor by remember(page.browseId) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(page.browseId, artistPhotoNames) {
+        if (artistPhotoNames.isNotEmpty() && photoStartedFor != artistPhotoNames) {
+            photoStartedFor = artistPhotoNames
+            artistPhotoNames.forEach { name ->
+                if (artistPhotoUrls[name] == null) {
+                    photoScope.launch {
+                        AppleArtistPhotos.photoFor(name, catalogue = { listOf(page.title) })
+                            ?.let { url -> artistPhotoUrls = artistPhotoUrls + (name to url) }
+                    }
+                }
             }
         }
     }
-    var photoRetriedFor by remember(page.browseId) { mutableStateOf<String?>(null) }
+    var photoRetriedFor by remember(page.browseId) { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(page.songs) {
         val titles = (page.songs as? UiState.Success)?.data.orEmpty().map { it.title }
-        val name = photoArtistName
         if (
             titles.isNotEmpty() &&
-            name.isNotBlank() &&
-            artistPhotoUrl == null &&
-            photoRetriedFor != name
+            artistPhotoNames.isNotEmpty() &&
+            artistPhotoNames.any { artistPhotoUrls[it] == null } &&
+            photoRetriedFor != artistPhotoNames
         ) {
-            photoRetriedFor = name
-            AppleArtistPhotos.photoFor(name, { titles }, forceRefresh = true)
-                ?.let { artistPhotoUrl = it }
+            photoRetriedFor = artistPhotoNames
+            artistPhotoNames.forEach { name ->
+                if (artistPhotoUrls[name] == null) {
+                    photoScope.launch {
+                        AppleArtistPhotos.photoFor(name, { titles }, forceRefresh = true)
+                            ?.let { url -> artistPhotoUrls = artistPhotoUrls + (name to url) }
+                    }
+                }
+            }
         }
     }
     // Na cópia o toque no nome é o campo do artista, não abrir o artista.
@@ -2273,6 +2302,50 @@ Column {
                     if (artistPhotoUrl != null && !(artistEditor != null && artistEditing)) {
                         Spacer(Modifier.width(8.dp))
                     }
+                    // #228: 2+ artistas com foto: agrupamento compacto no lugar
+                    // do avatar único; sem foto alguma, fica o crédito de hoje.
+                    val clusterPhotos = if (singleArtistPhoto) {
+                        emptyList()
+                    } else {
+                        artistPhotoNames.mapNotNull { name ->
+                            val url = artistPhotoUrls[name] ?: return@mapNotNull null
+                            val choice = artistChoices.firstOrNull { it.name == name }
+                            val id = choice?.browseId?.takeIf { it.isNotBlank() }
+                                ?: artist
+                                    ?.takeIf { selected ->
+                                        selected.artist == name &&
+                                            artistChoices.count { it.name == name } == 1
+                                    }
+                                    ?.artistId
+                                    ?.takeIf { it.isNotBlank() }
+                            ArtistClusterPhoto(
+                                name = name,
+                                url = url,
+                                onClick = if (id != null) {
+                                    artistClick?.let { click -> { click(id, name) } }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = clusterPhotos.isNotEmpty() &&
+                            !(artistEditor != null && artistEditing),
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            expandFrom = Alignment.Start,
+                        ) + fadeIn(tween(150)),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            shrinkTowards = Alignment.Start,
+                        ) + fadeOut(tween(120)),
+                    ) {
+                        ArtistPhotoCluster(photos = clusterPhotos, ringColor = pageColor)
+                    }
+                    if (clusterPhotos.isNotEmpty() && !(artistEditor != null && artistEditing)) {
+                        Spacer(Modifier.width(8.dp))
+                    }
 
                     val artistEditorBlock = artistEditor
                     if (artistEditorBlock != null) {
@@ -2390,6 +2463,86 @@ Column {
     }
 }
 
+/** #228: o círculo de cada foto do agrupamento tem o mesmo tamanho do avatar
+ *  do artista único (24dp); só encostam um no outro (~40% de sobreposição),
+ *  com um anel da cor da página entre eles. */
+private val ARTIST_CLUSTER_PHOTO = 24.dp
+private val ARTIST_CLUSTER_RING = 1.5.dp
+private val ARTIST_CLUSTER_STEP = 14.5.dp
+private const val ARTIST_CLUSTER_MAX = 4
+
+/** #228: uma foto do agrupamento, com o toque que abre aquele artista. */
+private data class ArtistClusterPhoto(
+    val name: String,
+    val url: String,
+    val onClick: (() -> Unit)?,
+)
+
+/**
+ * #228: as fotos dos artistas do álbum agrupadas no lugar do avatar único:
+ * 2 encavaladas lado a lado (~40%), 3 em triângulo (1 em cima, 2 embaixo) e
+ * 4 num bloco 2x2 apertado. Tudo cabe em 1,6x o diâmetro do avatar único
+ * (38,5dp); a linha continua com 24dp de altura, então o cabeçalho não cresce
+ * nem desce. O primeiro artista fica por cima; cada círculo tem o anel fino da
+ * cor da página, que separa um do outro.
+ */
+@Composable
+private fun ArtistPhotoCluster(
+    photos: List<ArtistClusterPhoto>,
+    ringColor: Color,
+) {
+    val count = photos.size.coerceIn(1, ARTIST_CLUSTER_MAX)
+    val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
+    val height = if (count >= 3) ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP else ARTIST_CLUSTER_PHOTO
+    Box(
+        modifier = Modifier.layout { measurable, constraints ->
+            val clusterWidth = width.roundToPx()
+            val clusterHeight = height.roundToPx()
+            val rowHeight = ARTIST_CLUSTER_PHOTO.roundToPx()
+            val placeable = measurable.measure(Constraints.fixed(clusterWidth, clusterHeight))
+            layout(clusterWidth, rowHeight) {
+                // 1,5dp acima do centro para os vãos de 10dp (título) e 7dp
+                // (linha de informações) continuarem iguais dos dois lados.
+                val shift = if (clusterHeight > rowHeight) {
+                    (clusterHeight - rowHeight) / 2 + 1.5.dp.roundToPx()
+                } else {
+                    0
+                }
+                placeable.place(0, -shift)
+            }
+        },
+    ) {
+        // De trás para a frente: o primeiro artista fica por cima.
+        for (index in (count - 1) downTo 0) {
+            val photo = photos[index]
+            val (x, y) = when {
+                count == 1 -> 0.dp to 0.dp
+                count == 2 -> (if (index == 0) 0.dp else ARTIST_CLUSTER_STEP) to 0.dp
+                count == 3 -> when (index) {
+                    0 -> ARTIST_CLUSTER_STEP / 2 to 0.dp
+                    1 -> 0.dp to ARTIST_CLUSTER_STEP
+                    else -> ARTIST_CLUSTER_STEP to ARTIST_CLUSTER_STEP
+                }
+                else -> (if (index % 2 == 0) 0.dp else ARTIST_CLUSTER_STEP) to
+                    (if (index >= 2) ARTIST_CLUSTER_STEP else 0.dp)
+            }
+            AsyncImage(
+                model = AppleArtistPhotos.portraitUrl(photo.url),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .offset(x = x, y = y)
+                    .size(ARTIST_CLUSTER_PHOTO)
+                    .clip(CircleShape)
+                    .border(ARTIST_CLUSTER_RING, ringColor, CircleShape)
+                    .let { base ->
+                        val onClick = photo.onClick
+                        if (onClick != null) base.clickable(onClick = onClick) else base
+                    },
+            )
+        }
+    }
+}
 /**
  * #178: os nomes dos artistas em repouso ("A, B") numa FlowRow que quebra só
  * quando não cabe; com o crédito vazio, cai no texto do crédito. Serve à página
@@ -2619,6 +2772,7 @@ private fun ReleaseHeader(
                 albumScale = true,
                 animateMetaLine = true,
                 metaBadgeSurface = albumExplicitBadgeSurface(palette),
+                pageColor = palette.background,
                 fullBleed = bleed,
                 fullBleedPortrait = bleed && fullBleedPortrait,
                 titleScrollState = titleScrollState,

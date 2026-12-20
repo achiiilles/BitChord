@@ -844,6 +844,7 @@ private fun InfoHeaderBlock(
         secondaryTextColor = palette.onBackgroundVariant,
         artistColor = palette.onBackground,
         metaSeparatorColor = palette.onBackground.copy(alpha = INERT_ALPHA),
+        pageColor = palette.background,
         onArtistClick = null,
         coverUrl = face.cover,
         coverBackground = palette.elevated,
