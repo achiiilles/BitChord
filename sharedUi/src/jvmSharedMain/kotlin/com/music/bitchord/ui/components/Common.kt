@@ -495,6 +495,14 @@ fun SongRow(
      * tracklist do álbum passa palette.onBackgroundTint.
      */
     trackNumberColor: Color? = null,
+    /**
+     * #200: cor da linha do artista (a segunda linha da tracklist do álbum).
+     * Null mantém a de hoje (o chrome aditivo de [artistMetadataChrome]); com
+     * um valor, os artistas são pintados nessa cor e a linha perde o blend
+     * aditivo — o E continua gateado por [artistMetadataChrome], como está.
+     * Só a tracklist do álbum passa palette.onBackgroundVariant.
+     */
+    artistLineColor: Color? = null,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -531,6 +539,7 @@ fun SongRow(
             compactAlbumTracklist = compactAlbumTracklist,
             artistMetadataChrome = artistMetadataChrome,
             artistBadgeSurface = artistBadgeSurface,
+            artistLineColor = artistLineColor,
             trackTitleFontWeight = trackTitleFontWeight,
             trackSubtitleFontWeight = trackSubtitleFontWeight,
             trackNumberFontWeight = trackNumberFontWeight,
@@ -824,6 +833,8 @@ private fun SongRowContent(
     trackNumber: Int? = null,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trackNumberColor: Color? = null,
+    /** #200: cor fixa da linha do artista; null mantém o chrome aditivo de hoje. */
+    artistLineColor: Color? = null,
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
@@ -936,10 +947,16 @@ private fun SongRowContent(
     } else {
         subtitle.isNotBlank() || quality != null
     }
-    val artistLineChrome = artistMetadataChrome &&
+    // #200: com cor fixa para a linha do artista, ela perde o blend aditivo
+    // do chrome (que somava a tinta clara ao fundo colorido da página e
+    // virava salmão) e é pintada direto na cor pedida. O E e o resto do
+    // chrome continuam gateados por artistMetadataChrome, iguais.
+    val artistLineChrome = artistLineColor == null &&
+        artistMetadataChrome &&
         song.artist.isNotBlank() &&
         subtitle.startsWith(song.artist)
     val artistChromeColor = if (artistMetadataChrome) chromeWhite(0.55f) else subtitleColor
+    val artistLineText = artistLineColor ?: subtitleColor
     val artistChromeModifier = if (artistMetadataChrome) {
         Modifier.additiveChrome(enabled = true)
     } else {
@@ -1276,10 +1293,10 @@ private fun SongRowContent(
                     }
                     val subtitlePrefix =
                         if (quality != null && subtitle.isNotEmpty()) " · " else ""
-                    val subtitleText = if (artistLineChrome) {
+                    val subtitleText = if (artistLineChrome || artistLineColor != null) {
                         buildAnnotatedString {
                             append(subtitlePrefix)
-                            withStyle(SpanStyle(color = artistChromeColor)) {
+                            withStyle(SpanStyle(color = artistLineColor ?: artistChromeColor)) {
                                 append(song.artist)
                             }
                             append(subtitle.removePrefix(song.artist))
@@ -1322,7 +1339,7 @@ private fun SongRowContent(
                                         text = ", ",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = trackSubtitleFontWeight,
-                                        color = subtitleColor,
+                                        color = artistLineText,
                                         maxLines = 1,
                                     )
                                 }
@@ -1331,7 +1348,7 @@ private fun SongRowContent(
                                     text = artist.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = trackSubtitleFontWeight,
-                                    color = subtitleColor,
+                                    color = artistLineText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = if (id != null) {

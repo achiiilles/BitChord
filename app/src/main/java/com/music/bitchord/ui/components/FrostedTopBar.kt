@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Person
@@ -57,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -384,6 +387,7 @@ fun FrostedTopBar(
         if (showRefreshPuck) {
             RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
         }
+        }
     }
 }
 
@@ -447,6 +451,17 @@ fun ArtworkTopBar(
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
     /**
+     * #200: o véu da barra da página do álbum, preso à rolagem. Null mantém
+     * a barra das outras telas (Informações, editor, playlist, artista)
+     * exatamente como hoje.
+     */
+    barVeilColors: PageBarColors? = null,
+    /**
+     * #200: 0 no topo (só os círculos), 1 depois da rampa do véu. Lido no
+     * graphicsLayer do véu; rolar não recompõe a barra. Null desliga.
+     */
+    barVeilProgress: (() -> Float)? = null,
+    /**
      * #199: título compacto no centro da barra, entre o voltar e a ação, na
      * altura dos círculos. Null mantém as outras telas idênticas (a barra sem
      * título, como decidido no #93/#174).
@@ -463,7 +478,19 @@ fun ArtworkTopBar(
         contentColor
     }
     val resolvedSolidAlpha = solidCircleAlpha ?: ICON_CIRCLE_ALPHA
-    Column(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        // #200: o véu entra primeiro, atrás da coluna inteira (os círculos
+        // e, com o #199, o título compacto por cima dele). matchParentSize
+        // cobre da status bar até a borda de baixo da barra.
+        if (barVeilProgress != null && barVeilColors != null) {
+            ArtworkBarVeil(
+                colors = barVeilColors,
+                progress = barVeilProgress,
+                hazeState = hazeState,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -585,6 +612,74 @@ fun ArtworkTopBar(
         }
     }
 }
+
+/**
+ * #200: o véu da barra da página do álbum, preso ao rolar: 0 no topo (o de
+ * hoje, só os círculos) até 1 em [ALBUM_BAR_VEIL_RAMP] de rolagem. Cobre a
+ * barra inteira, de trás da status bar até a borda de baixo dos círculos,
+ * com o mesmo material do mini player e da barra de baixo:
+ * - Solid (Android 11 e abaixo, ou Reduzir desfoque dinâmico): o contêiner
+ *   opaco da página (PageBarColors.container) e o fio de PageBarColors.edge
+ *   (1dp) só na borda de baixo;
+ * - BlurTint: Haze (pageGlassFrost) por baixo e o contêiner a 0,32 por cima,
+ *   mais o mesmo fio de baixo;
+ * - LiquidGlass: o vidro líquido puro, que já desenha a borda dele.
+ * Com Reduzir movimento o material vira Solid (só o fade preso à rolagem).
+ * A opacidade é lida no graphicsLayer: rolar não recompõe a barra.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun ArtworkBarVeil(
+    colors: PageBarColors,
+    progress: () -> Float,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+) {
+    val visible by remember(progress) { derivedStateOf { progress() > 0f } }
+    if (!visible) return
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val mode = if (reduceAnimation) PageBarPaint.Solid else colors.paint
+    val bottomEdge = Modifier.drawBehind {
+        if (colors.edgeWidth > 0.dp && colors.edge != Color.Unspecified) {
+            val stroke = colors.edgeWidth.toPx()
+            drawRect(
+                color = colors.edge,
+                topLeft = Offset(0f, size.height - stroke),
+                size = Size(size.width, stroke),
+            )
+        }
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+            .then(
+                when (mode) {
+                    PageBarPaint.Solid -> Modifier
+                        .background(colors.container)
+                        .then(bottomEdge)
+                    PageBarPaint.BlurTint -> Modifier
+                        .then(
+                            if (hazeState != null) {
+                                Modifier.optimizedHazeEffect(
+                                    state = hazeState,
+                                    style = pageGlassFrost(MaterialTheme.colorScheme.surface),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .background(colors.container.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA))
+                        .then(bottomEdge)
+                    PageBarPaint.LiquidGlass -> Modifier
+                        .clip(ARTWORK_BAR_VEIL_SHAPE)
+                        .liquidGlass(shape = ARTWORK_BAR_VEIL_SHAPE)
+                },
+            ),
+    )
+}
+
+/** #200: a barra é um retângulo; o LiquidGlass pede CornerBasedShape. */
+private val ARTWORK_BAR_VEIL_SHAPE = RoundedCornerShape(0.dp)
 
 @Composable
 private fun ArtworkTopBarButton(

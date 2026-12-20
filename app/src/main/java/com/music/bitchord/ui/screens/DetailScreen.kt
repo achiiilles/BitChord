@@ -6637,6 +6637,10 @@ internal fun AlbumTrackRow(
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
         artistBadgeSurface = artistBadgeSurface,
+        // #200: a linha do artista (o feat) na mesma cor secundária da
+        // duração e do ⋮ (palette.onBackgroundVariant), sem o blend aditivo
+        // do chrome, que virava salmão sobre a página colorida.
+        artistLineColor = if (numbered) palette.onBackgroundVariant else null,
         trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,

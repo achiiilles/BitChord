@@ -4966,6 +4966,24 @@ private fun BitChordApp(
                             .coerceIn(0f, 1f)
                     }
                 }
+                // #200: o véu da barra do álbum (ArtworkBarVeil, dentro do
+                // ArtworkTopBar) sobe com o dedo de 0 a 1 em 48dp de rolagem:
+                // no topo é 0 (só os círculos, como hoje); depois é 1 e o
+                // conteúdo some atrás da barra inteira.
+                val albumBarVeilRamp = with(LocalDensity.current) { ALBUM_BAR_VEIL_RAMP.toPx() }
+                val albumBarVeil by remember(
+                    detailListState,
+                    albumChrome,
+                    albumBarVeilRamp,
+                ) {
+                    derivedStateOf {
+                        if (!albumChrome) return@derivedStateOf 0f
+                        val list = detailListState ?: return@derivedStateOf 0f
+                        if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
+                        (list.firstVisibleItemScrollOffset / albumBarVeilRamp)
+                            .coerceIn(0f, 1f)
+                    }
+                }
                 // #199: o título compacto da barra da página do álbum. O título
                 // grande é item da lista e sobe com o conteúdo; quando o topo
                 // dele encosta na barra e o pé termina de passar por trás dela,
@@ -5115,22 +5133,27 @@ private fun BitChordApp(
                                 ),
                         )
                     }
-                    // #163 (item 18): a faixa da barra (status + 56dp) ganha o
-                    // mesmo efeito de borda de rolagem, crescendo com o scroll.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(topBarHeight() + 4.dp)
-                            .graphicsLayer { alpha = albumBarScrim }
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to chromePageColor.copy(alpha = 0.94f),
-                                    0.70f to chromePageColor.copy(alpha = 0.72f),
-                                    1f to Color.Transparent,
+                    // #200: a barra normal da página do álbum ganhou o próprio
+                    // véu (ArtworkBarVeil, no ArtworkTopBar), que cobre status
+                    // + 56dp e sobe em 48dp de rolagem. Este degradê do #163
+                    // fica só para a barra da seleção (AlbumTrackSelectionTopBar),
+                    // que não é o ArtworkTopBar, para ela não mudar.
+                    if (albumTrackSelection.active) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(topBarHeight() + 4.dp)
+                                .graphicsLayer { alpha = albumBarScrim }
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to chromePageColor.copy(alpha = 0.94f),
+                                        0.70f to chromePageColor.copy(alpha = 0.72f),
+                                        1f to Color.Transparent,
+                                    ),
                                 ),
-                            ),
-                    )
+                        )
+                    }
                 }
 
 
@@ -5282,6 +5305,15 @@ private fun BitChordApp(
                         solidCircleColor = pageBarColors.container,
                         circleEdgeColor = if (artworkTopBarRoute) pageBarColors.edge else Color.Unspecified,
                         circleEdgeWidth = if (artworkTopBarRoute) pageBarColors.edgeWidth else 0.dp,
+                        // #200: o véu da barra só na página do álbum (não em
+                        // Informações do álbum nem no editor). A fração é lida
+                        // no draw, dentro do graphicsLayer do véu.
+                        barVeilColors = if (albumChrome) pageBarColors else null,
+                        barVeilProgress = if (albumChrome) {
+                            { albumBarVeil }
+                        } else {
+                            null
+                        },
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {
@@ -8645,6 +8677,9 @@ private val ALBUM_CIRCLE_FADE_START = 8.dp
 
 /** Rolagem em que ele chega ao alfa cheio e para de crescer. */
 private val ALBUM_CIRCLE_FADE_END = 64.dp
+
+/** #200: rolagem em que o véu da barra do álbum chega a 100%. */
+private val ALBUM_BAR_VEIL_RAMP = 48.dp
 
 /**
  * Altura do degradê do rodapé. Era maior no app antigo; 96dp cobre a barra e
