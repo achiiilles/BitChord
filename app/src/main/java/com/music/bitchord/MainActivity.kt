@@ -125,6 +125,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -1067,9 +1068,6 @@ private fun BitChordApp(
         if (reorderTarget?.browseId != detail?.browseId) reorderTarget = null
     }
 
-    SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
-    )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
@@ -4943,6 +4941,24 @@ private fun BitChordApp(
                 } else {
                     MaterialTheme.colorScheme.background
                 }
+    // #226: os glifos da barra de status seguem o que está atrás deles, não o
+    // modo do tema. 0,179 é o ponto em que preto e branco dão o mesmo contraste
+    // (WCAG): acima dele, glifos escuros; abaixo, glifos claros. Na página
+    // colorida de tom médio (paleta da capa, chromePageColor - o bloco do topo
+    // do #212, usado na página do álbum, em Informações e no editor da faixa)
+    // isso dá glifos brancos; no claro neutro (branco) e no escuro (preto)
+    // nada muda. Player, Replay e onboarding seguem com glifos claros.
+    // A barra de navegação continua decidindo pelo tema, como antes.
+    val themeIconsDark = !darkTheme && !showNowPlaying &&
+        route != AppRoute.Replay && replayStory == null && !onboardingVisible
+    val statusBarIconsDark = if (showNowPlaying || route == AppRoute.Replay ||
+        replayStory != null || onboardingVisible
+    ) {
+        false
+    } else {
+        chromePageColor.luminance() > 0.179f
+    }
+    SystemBarIcons(dark = themeIconsDark, statusDark = statusBarIconsDark)
                 // A barra de baixo e o mini player na página de álbum: a
                 // pílula escurece e ganha um tom da cor da página, com o fio
                 // claro de 1dp em volta. Os ícones seguem brancos e só a aba
