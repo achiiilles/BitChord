@@ -1642,7 +1642,7 @@ private fun InfoDescriptionField(
         fontSize = 15.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.Normal,
-        color = palette.onBackground.copy(alpha = 0.85f),
+        color = palette.onBackground,
     )
     // #184: só o campo aberto do convite alinha pelo centro do convite. Numa
     // descrição que já existe, manter os 8dp de cima é o que a faz abrir no
