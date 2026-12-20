@@ -1800,4 +1800,211 @@
     <string name="edits_import_replace">बदलें</string>
     <string name="edits_import_succeeded">वापस आया: %1$d एल्बम एडिट्स, %2$d ट्रैक एडिट्स, %3$d जोड़ी गई फ़ाइलें</string>
     <string name="edits_import_failed">वापस नहीं लाया जा सका: %1$s</string>
+    <string-array name="album_genre_names">
+        <item>pop|pop</item>
+        <item>dance-pop|dance-pop</item>
+        <item>synth-pop|synth-pop</item>
+        <item>electropop|electropop</item>
+        <item>indie pop|indie pop</item>
+        <item>pop rock|pop rock</item>
+        <item>pop punk|pop punk</item>
+        <item>power pop|power pop</item>
+        <item>art pop|art pop</item>
+        <item>dream pop|dream pop</item>
+        <item>bedroom pop|bedroom pop</item>
+        <item>city pop|city pop</item>
+        <item>hyperpop|hyperpop</item>
+        <item>k-pop|K-pop</item>
+        <item>j-pop|J-pop</item>
+        <item>europop|europop</item>
+        <item>folk pop|folk pop</item>
+        <item>country pop|country pop</item>
+        <item>latin pop|latin pop</item>
+        <item>dance|dance</item>
+        <item>electro|electro</item>
+        <item>electro house|electro house</item>
+        <item>eurodance|eurodance</item>
+        <item>rock|rock</item>
+        <item>alternative rock|alternative rock</item>
+        <item>indie rock|indie rock</item>
+        <item>hard rock|hard rock</item>
+        <item>classic rock|classic rock</item>
+        <item>progressive rock|progressive rock</item>
+        <item>psychedelic rock|psychedelic rock</item>
+        <item>garage rock|garage rock</item>
+        <item>folk rock|folk rock</item>
+        <item>blues rock|blues rock</item>
+        <item>punk rock|punk rock</item>
+        <item>rock and roll|rock and roll</item>
+        <item>rockabilly|rockabilly</item>
+        <item>soft rock|soft rock</item>
+        <item>post-rock|post-rock</item>
+        <item>post-punk|post-punk</item>
+        <item>art rock|art rock</item>
+        <item>southern rock|southern rock</item>
+        <item>acoustic rock|acoustic rock</item>
+        <item>grunge|grunge</item>
+        <item>shoegaze|shoegaze</item>
+        <item>emo|emo</item>
+        <item>britpop|britpop</item>
+        <item>metal|metal</item>
+        <item>heavy metal|heavy metal</item>
+        <item>black metal|black metal</item>
+        <item>death metal|death metal</item>
+        <item>thrash metal|thrash metal</item>
+        <item>doom metal|doom metal</item>
+        <item>power metal|power metal</item>
+        <item>symphonic metal|symphonic metal</item>
+        <item>progressive metal|progressive metal</item>
+        <item>alternative metal|alternative metal</item>
+        <item>nu metal|nu metal</item>
+        <item>metalcore|metalcore</item>
+        <item>industrial metal|industrial metal</item>
+        <item>punk|punk</item>
+        <item>hardcore punk|hardcore punk</item>
+        <item>hardcore|hardcore</item>
+        <item>post-hardcore|post-hardcore</item>
+        <item>skate punk|skate punk</item>
+        <item>screamo|screamo</item>
+        <item>hip hop|hip hop</item>
+        <item>trap|trap</item>
+        <item>rap|rap</item>
+        <item>drill|drill</item>
+        <item>uk drill|UK drill</item>
+        <item>grime|grime</item>
+        <item>gangsta rap|gangsta rap</item>
+        <item>conscious hip hop|conscious hip hop</item>
+        <item>alternative hip hop|alternative hip hop</item>
+        <item>east coast hip hop|east coast hip hop</item>
+        <item>west coast hip hop|west coast hip hop</item>
+        <item>southern hip hop|southern hip hop</item>
+        <item>boom bap|boom bap</item>
+        <item>cloud rap|cloud rap</item>
+        <item>emo rap|emo rap</item>
+        <item>lo-fi|lo-fi</item>
+        <item>lo-fi hip hop|lo-fi hip hop</item>
+        <item>phonk|phonk</item>
+        <item>trap metal|trap metal</item>
+        <item>r&amp;b|R&amp;B</item>
+        <item>contemporary r&amp;b|contemporary R&amp;B</item>
+        <item>alternative r&amp;b|alternative R&amp;B</item>
+        <item>neo soul|neo soul</item>
+        <item>soul|soul</item>
+        <item>funk|funk</item>
+        <item>disco|disco</item>
+        <item>motown|Motown</item>
+        <item>new jack swing|new jack swing</item>
+        <item>electronic|electronic</item>
+        <item>edm|EDM</item>
+        <item>house|house</item>
+        <item>deep house|deep house</item>
+        <item>tech house|tech house</item>
+        <item>progressive house|progressive house</item>
+        <item>techno|techno</item>
+        <item>trance|trance</item>
+        <item>psytrance|psytrance</item>
+        <item>dubstep|dubstep</item>
+        <item>drum and bass|drum and bass</item>
+        <item>jungle|jungle</item>
+        <item>downtempo|downtempo</item>
+        <item>trip hop|trip hop</item>
+        <item>idm|IDM</item>
+        <item>ambient|ambient</item>
+        <item>chillout|chillout</item>
+        <item>synthwave|synthwave</item>
+        <item>future bass|future bass</item>
+        <item>uk garage|UK garage</item>
+        <item>jazz|jazz</item>
+        <item>smooth jazz|smooth jazz</item>
+        <item>bebop|bebop</item>
+        <item>swing|swing</item>
+        <item>big band|big band</item>
+        <item>jazz fusion|jazz fusion</item>
+        <item>acid jazz|acid jazz</item>
+        <item>vocal jazz|vocal jazz</item>
+        <item>blues|blues</item>
+        <item>delta blues|delta blues</item>
+        <item>chicago blues|chicago blues</item>
+        <item>rhythm and blues|rhythm and blues</item>
+        <item>classical|classical</item>
+        <item>orchestral|orchestral</item>
+        <item>opera|opera</item>
+        <item>baroque|baroque</item>
+        <item>chamber music|chamber music</item>
+        <item>contemporary classical|contemporary classical</item>
+        <item>soundtrack|soundtrack</item>
+        <item>film score|film score</item>
+        <item>video game music|video game music</item>
+        <item>musical|musical</item>
+        <item>country|country</item>
+        <item>country rock|country rock</item>
+        <item>bluegrass|bluegrass</item>
+        <item>americana|americana</item>
+        <item>folk|folk</item>
+        <item>indie folk|indie folk</item>
+        <item>singer-songwriter|singer-songwriter</item>
+        <item>acoustic|acoustic</item>
+        <item>celtic|celtic</item>
+        <item>alternative country|alternative country</item>
+        <item>honky tonk|honky tonk</item>
+        <item>gospel|gospel</item>
+        <item>christian|christian</item>
+        <item>contemporary christian|contemporary christian</item>
+        <item>ccm|CCM</item>
+        <item>worship|worship</item>
+        <item>spiritual|spiritual</item>
+        <item>reggae|reggae</item>
+        <item>roots reggae|roots reggae</item>
+        <item>dancehall|dancehall</item>
+        <item>dub|dub</item>
+        <item>ska|ska</item>
+        <item>afrobeats|afrobeats</item>
+        <item>afrobeat|afrobeat</item>
+        <item>amapiano|amapiano</item>
+        <item>fado|fado</item>
+        <item>flamenco|flamenco</item>
+        <item>tango|tango</item>
+        <item>latin|latin</item>
+        <item>latin rock|latin rock</item>
+        <item>latin trap|latin trap</item>
+        <item>reggaeton|reggaeton</item>
+        <item>salsa|salsa</item>
+        <item>merengue|merengue</item>
+        <item>bachata|bachata</item>
+        <item>cumbia|cumbia</item>
+        <item>mariachi|mariachi</item>
+        <item>mpb|MPB</item>
+        <item>samba|samba</item>
+        <item>samba-enredo|samba-enredo</item>
+        <item>bossa nova|bossa nova</item>
+        <item>sertanejo|sertanejo</item>
+        <item>sertanejo universitário|sertanejo universitário</item>
+        <item>forró|forró</item>
+        <item>pagode|pagode</item>
+        <item>axé|axé</item>
+        <item>choro|choro</item>
+        <item>frevo|frevo</item>
+        <item>marchinha|marchinha</item>
+        <item>brega|brega</item>
+        <item>piseiro|piseiro</item>
+        <item>agronejo|agronejo</item>
+        <item>arrocha|arrocha</item>
+        <item>funk carioca|funk carioca</item>
+        <item>baile funk|baile funk</item>
+        <item>tropicália|tropicália</item>
+        <item>anime|anime</item>
+        <item>vocaloid|vocaloid</item>
+        <item>kids|kids</item>
+        <item>christmas|christmas</item>
+        <item>comedy|comedy</item>
+        <item>spoken word|spoken word</item>
+        <item>new age|new age</item>
+        <item>lounge|lounge</item>
+        <item>instrumental|instrumental</item>
+        <item>experimental|experimental</item>
+        <item>industrial|industrial</item>
+        <item>noise|noise</item>
+        <item>karaoke|karaoke</item>
+        <item>chiptune|chiptune</item>
+    </string-array>
 </resources>
