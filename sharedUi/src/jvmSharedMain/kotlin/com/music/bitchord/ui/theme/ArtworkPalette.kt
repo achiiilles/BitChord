@@ -521,22 +521,24 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     val accentChroma = if (tint == 0f) seed.chroma else maxOf(seed.chroma, 0.09f)
 
     if (dark) {
-        // #177: com cor, o escuro é a mesma receita viva do claro (mesmo matiz e
-        // o mesmo croma, preso ao máximo do sRGB na L nova) descida em direção
-        // ao preto; a capa neutra fica no quase-preto de antes.
+        // #190: a mesma cor do claro, só mais funda. Com cor, o escuro usa o
+        // mesmo matiz e o mesmo croma do claro (presos ao máximo do sRGB na L
+        // nova) e desce até a profundidade da mancha da capa (L 0,27; antes
+        // 0,36, o que puxava marrom, azul e roxo para fora da família). A
+        // capa neutra fica no quase-preto de antes.
         val colored = tint > 0f
         val background = if (colored) {
-            Oklch(0.36f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
+            Oklch(0.27f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
         } else {
             Oklch(0.185f, 0f, hue).clampedToGamut()
         }
         val wash = if (colored) {
-            Oklch(0.41f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
+            Oklch(0.32f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
         } else {
             Oklch(0.265f, 0f, hue).clampedToGamut()
         }
         val elevated = if (colored) {
-            Oklch(0.47f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
+            Oklch(0.40f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
         } else {
             Oklch(0.325f, 0f, hue).clampedToGamut()
         }
@@ -583,13 +585,14 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         )
     }
 
-    // Light mode for a coloured sleeve: a deep, saturated reading of the
-    // sleeve's own hue, with white ink, and every surface stepping down with
-    // it instead of drifting to pastel. The hue never moves; only lightness
-    // and chroma are set per role (chroma capped by the sRGB gamut).
-    val background = Oklch(0.52f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
-    val wash = Oklch(0.48f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
-    val elevated = Oklch(0.50f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
+    // Light mode for a coloured sleeve: the same colour as the dark page, just
+    // more open (#190: L 0,535; antes 0,52, um pouco fechada), with white ink
+    // and every surface stepping down with it instead of drifting to pastel.
+    // The hue never moves; only lightness and chroma are set per role (chroma
+    // capped by the sRGB gamut).
+    val background = Oklch(0.535f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
+    val wash = Oklch(0.495f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
+    val elevated = Oklch(0.515f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
     val accent = Oklch(
         lightness = 0.78f,
         chroma = accentChroma.coerceAtMost(0.16f),

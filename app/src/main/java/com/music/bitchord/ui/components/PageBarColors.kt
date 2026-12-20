@@ -51,28 +51,40 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
- * Quanto do tom da página entra na base da pílula: 0,55 nos dois temas.
+ * Quanto do tom da página entra na base da pílula: 0,70 no escuro (#190;
+ * antes 0,55) e 0,55 no claro. No claro colorido quem decide o degrau é o
+ * [PAGE_BAR_LIGHT_DEEPEN]; o 0,55 do claro serve ao claro neutro.
  *
  * A base é o próprio fundo da página ([ArtworkPalette.background]) nos dois
  * temas desde o #177; o tom é o degrau ao lado dele. No escuro e no claro
  * neutro o tom é o [ArtworkPalette.elevated], que sobe. No claro colorido
- * (#177) o tom é o fundo com 15% de preto ([PAGE_BAR_LIGHT_DEEPEN]), que
- * desce: o mesmo degrau do escuro pelo lado de baixo.
+ * (#177) o tom é o fundo com preto ([PAGE_BAR_LIGHT_DEEPEN]), que desce: o
+ * mesmo degrau do escuro pelo lado de baixo.
  *
- * Exemplos em cores da paleta:
- *   claro laranja  #AC4300 -> pílula #8A3400 (ΔL -0,078, 1,38:1)
- *   escuro laranja #682500 -> pílula #813000 (ΔL +0,060, 1,27:1)
- *   claro neutro   #F0F0F0 -> pílula #E3E3E3 (como no #173)
+ * #190: com a página mais funda (escuro L 0,27, claro L 0,535), o degrau do
+ * chrome subiu um pouco para o chrome não sumir no fundo: ΔL ±0,09 (antes
+ * +0,060 no escuro e -0,078 no claro), contraste container/página 1,39 a
+ * 1,40:1 no escuro e 1,50 a 1,51:1 no claro.
+ *
+ * Exemplos (as três capas do print do #190):
+ *   escuro marrom  #480F0C -> pílula #612A25 (ΔL +0,091, 1,39:1)
+ *   escuro azul    #002A41 -> pílula #004264 (ΔL +0,091, 1,40:1)
+ *   escuro roxo    #3C1732 -> pílula #532F49 (ΔL +0,091, 1,39:1)
+ *   claro marrom   #995951 -> pílula #75423C (ΔL -0,096, 1,50:1)
+ *   claro azul     #0875AB -> pílula #055882 (ΔL -0,096, 1,51:1)
+ *   claro roxo     #885D7B -> pílula #67465D (ΔL -0,096, 1,50:1)
+ *   claro neutro   #F0F0F0 -> pílula #E3E3E3 (como no #173, não muda)
  */
-private const val PAGE_BAR_SHARE_DARK = 0.55f
+private const val PAGE_BAR_SHARE_DARK = 0.70f
 private const val PAGE_BAR_SHARE_LIGHT = 0.55f
 
 /**
- * #177: no claro colorido a pílula desce 15% de preto no fundo (mistura em
- * Oklab, matiz preservado). Abaixo de 0,10 o degrau some contra o fundo; acima
- * de 0,20 vira faixa escura demais para o mini player.
+ * #177: no claro colorido a pílula desce de preto no fundo (mistura em
+ * Oklab, matiz preservado). #190: 15% -> 18% (a L cai 0,096 sobre o fundo
+ * L 0,535). Abaixo de 0,10 o degrau some contra o fundo; acima de 0,20 vira
+ * faixa escura demais para o mini player.
  */
-private const val PAGE_BAR_LIGHT_DEEPEN = 0.15f
+private const val PAGE_BAR_LIGHT_DEEPEN = 0.18f
 
 /**
  * O fio em volta da pílula: branco a 14% no escuro, a cor do texto da página a
@@ -173,11 +185,12 @@ fun rememberPageBarColors(
 
     // O tom que a pílula recebe: no escuro e no claro neutro é o "elevated" da
     // paleta, o degrau acima do fundo; no claro colorido (#177) é o fundo
-    // misturado com 15% de preto, que desce o degrau (0,2727 no tom = 0,15 no
-    // container depois dos 55%). O decisor é a tinta: página de tinta branca no
-    // claro é a página funda do #173. A página já anima a própria paleta quando
-    // a capa é nova e corta quando já a leu; esta é a transição que falta no
-    // segundo caso.
+    // misturado com 18% de preto (#190; antes 15%), que desce o degrau (0,3273
+    // no tom = 0,18 no container depois dos 55%). No escuro a pílula recebe 70%
+    // do elevated (#190; antes 55%). O decisor é a tinta: página de tinta
+    // branca no claro é a página funda do #173. A página já anima a própria
+    // paleta quando a capa é nova e corta quando já a leu; esta é a transição
+    // que falta no segundo caso.
     val deepLight = !dark && palette.onBackground.luminance() > 0.5f
     val tone by animateColorAsState(
         targetValue = if (deepLight) {

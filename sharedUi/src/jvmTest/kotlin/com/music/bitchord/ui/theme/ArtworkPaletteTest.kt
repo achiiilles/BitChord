@@ -75,10 +75,15 @@ class ArtworkPaletteTest {
         val light = albumPaletteFromSeed(seed, dark = false)
         assertEquals(Color.White, dark.onBackground)
         assertEquals(Color.White, light.onBackground)
-        assertTrue(Oklch.fromColor(dark.background).lightness in 0.30f..0.45f)
-        // The light page keeps the cover's hue at a deeper, saturated lightness:
-        // recognisably the cover's colour, with white ink on it.
+        // #190: o escuro é a mesma cor do claro na profundidade da capa
+        // (L 0,27); o claro fica na abertura (L 0,535), com o mesmo matiz.
+        assertTrue(Oklch.fromColor(dark.background).lightness in 0.22f..0.32f)
         assertTrue(Oklch.fromColor(light.background).lightness in 0.50f..0.58f)
+        assertEquals(
+            Oklch.fromColor(dark.background).hue,
+            Oklch.fromColor(light.background).hue,
+            1.5f,
+        )
         assertTrue(Oklch.fromColor(light.background).chroma > 0.05f)
         assertTrue(Oklch.fromColor(light.onBackgroundVariant).chroma > 0.01f)
     }
