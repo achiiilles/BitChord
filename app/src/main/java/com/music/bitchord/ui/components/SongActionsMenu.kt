@@ -64,6 +64,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,11 +76,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -256,6 +262,13 @@ fun SongActionsMenu(
      * draws the menu below exactly as it did before.
      */
     albumPage: Boolean = false,
+    /**
+     * #201: só o menu da faixa aberto na página do álbum (pelo ⋮ ou pelo
+     * toque longo): altura presa à janela, rolagem por dentro e o esmaecido
+     * de "tem mais" nas bordas. Falso em todo o resto (player, fila, playlist,
+     * artista, busca, histórico), que continua exatamente como hoje.
+     */
+    cappedScroll: Boolean = false,
     /** Esta linha é um arquivo do celular encaixado no álbum. */
     localFile: Boolean = false,
     /** Reaponta o arquivo da mesma linha. Null fora da página de álbum. */
@@ -559,7 +572,7 @@ fun SongActionsMenu(
     }
 
     CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        val menuContent: @Composable ColumnScope.() -> Unit = {
             // The player's menu has the sleep timer, and swaps its rows for
             // the picker in place.
             if (pickingSleepTimer) {
@@ -568,6 +581,71 @@ fun SongActionsMenu(
                 rows()
             }
         }
+        if (cappedScroll) {
+            CappedScrollMenu(modifier = modifier, content = menuContent)
+        } else {
+            Column(
+                modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                content = menuContent,
+            )
+        }
+    }
+}
+
+/** #201: o menu da faixa do álbum não passa desta fração da janela. */
+private const val ALBUM_TRACK_MENU_HEIGHT_SHARE = 0.45f
+/** #201: piso e teto em dp — paisagem e telas grandes. */
+private val ALBUM_TRACK_MENU_MIN_HEIGHT = 320.dp
+private val ALBUM_TRACK_MENU_MAX_HEIGHT = 440.dp
+/** #201: altura do esmaecido que avisa que há mais opção. */
+private val ALBUM_TRACK_MENU_SCROLL_FADE = 24.dp
+
+/**
+ * #201: a coluna do menu da faixa na página do álbum, com teto de altura
+ * preso à janela. Quando o conteúdo não cabe, ele rola dentro do painel e as
+ * bordas de cima/baixo ganham um esmaecido de 24dp, só quando ainda há opção
+ * naquela direção. O esmaecido é uma máscara DstIn no próprio conteúdo: o que
+ * está atrás (a cor do painel no Android 11, o vidro no 12+) aparece inteiro,
+ * sem faixa chapada. Fora deste caminho nada muda.
+ */
+@Composable
+private fun CappedScrollMenu(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val canScrollUp by remember { derivedStateOf { scroll.value > 0 } }
+    val canScrollDown by remember { derivedStateOf { scroll.value < scroll.maxValue } }
+    val windowHeight = LocalConfiguration.current.screenHeightDp.dp
+    val maxHeight = (windowHeight * ALBUM_TRACK_MENU_HEIGHT_SHARE)
+        .coerceIn(ALBUM_TRACK_MENU_MIN_HEIGHT, ALBUM_TRACK_MENU_MAX_HEIGHT)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (!canScrollUp && !canScrollDown) return@drawWithContent
+                val h = size.height
+                if (h <= 0f) return@drawWithContent
+                val edge = ALBUM_TRACK_MENU_SCROLL_FADE.toPx().coerceAtMost(h / 2f)
+                val f = edge / h
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (canScrollUp) 0f else 1f),
+                        f to Color.White,
+                        1f - f to Color.White,
+                        1f to Color.White.copy(alpha = if (canScrollDown) 0f else 1f),
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+            content = content,
+        )
     }
 }
 

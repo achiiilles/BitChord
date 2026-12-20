@@ -6216,6 +6216,10 @@ private fun BitChordApp(
                 // order; the player's ⋯, a queue row or any other page's row
                 // keeps the generic menu.
                 albumPage = albumTrackMenu,
+                // #201: o menu da faixa da página do álbum (⋮ e toque longo)
+                // ganha teto de altura e o esmaecido de rolagem; os outros
+                // menus da faixa ficam como estão.
+                cappedScroll = albumTrackMenu,
                 // "Ocultar neste álbum" / "Mostrar neste álbum": só no menu
                 // da faixa dentro de um álbum, e nunca para linha do celular.
                 hiddenInAlbum = albumTrackMenu &&
