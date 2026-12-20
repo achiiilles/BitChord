@@ -160,6 +160,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
@@ -1615,6 +1616,9 @@ fun DetailScreen(
                                     titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
                                     subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
                                     reserveSecondTitleLine = !isAlbumPage,
+                                    cardShape = if (isAlbumPage) ALBUM_SLEEVE_SHAPE else null,
+                                    edgeColor = if (isAlbumPage) pageBar.edge else null,
+                                    edgeWidth = if (isAlbumPage) pageBar.edgeWidth else 1.dp,
                                 )
                             }
                         }
@@ -5326,6 +5330,11 @@ private fun SectionCard(
     titleFontWeight: FontWeight? = null,
     subtitleFontWeight: FontWeight? = null,
     reserveSecondTitleLine: Boolean = true,
+    /** #186: raio da capa do card; null mantém os 10dp de sempre. */
+    cardShape: Shape? = null,
+    /** #186: fio do chrome da página (mini player/barra); null mantém o thumbnailBorder. */
+    edgeColor: Color? = null,
+    edgeWidth: Dp = 1.dp,
 ) {
     // An artist's Videos shelf: widescreen, as on the web player.
     if (item.isVideo) {
@@ -5340,6 +5349,7 @@ private fun SectionCard(
         )
         return
     }
+    val shape = cardShape ?: RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress),
@@ -5350,8 +5360,14 @@ private fun SectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .thumbnailBorder(RoundedCornerShape(10.dp))
+                .clip(shape)
+                .then(
+                    if (edgeColor != null) {
+                        Modifier.border(edgeWidth, edgeColor, shape)
+                    } else {
+                        Modifier.thumbnailBorder(shape)
+                    },
+                )
                 .background(palette.elevated),
         )
         Spacer(Modifier.height(8.dp))
