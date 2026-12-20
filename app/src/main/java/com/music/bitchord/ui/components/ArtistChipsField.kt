@@ -83,17 +83,17 @@ fun themeArtistFieldColors(): ArtistFieldColors = ArtistFieldColors(
     accent = MaterialTheme.colorScheme.primary,
 )
 
-/** #170: preenchimento + fio do mini player (as mesmas cores da capsula do editor de faixa). */
-private fun Modifier.artistSurface(shape: RoundedCornerShape, colors: ArtistFieldColors): Modifier =
-    clip(shape)
+private fun Modifier.artistSurface(shape: RoundedCornerShape, colors: ArtistFieldColors): Modifier {
+    val edge = if (colors.chipEdgeWidth > 0.dp && colors.chipEdge != Color.Unspecified) {
+        Modifier.border(colors.chipEdgeWidth, colors.chipEdge, shape)
+    } else {
+        Modifier
+    }
+    return this
+        .then(edge)
+        .clip(shape)
         .background(colors.chip)
-        .then(
-            if (colors.chipEdgeWidth > 0.dp && colors.chipEdge != Color.Unspecified) {
-                Modifier.border(colors.chipEdgeWidth, colors.chipEdge, shape)
-            } else {
-                Modifier
-            },
-        )
+}
 
 private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
 

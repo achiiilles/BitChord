@@ -1074,6 +1074,7 @@ fun TrackDiscardAlert(
             colorScheme = MaterialTheme.colorScheme.copy(
                 primary = colors.title,
                 error = alertDestructiveRed(),
+                onSurface = colors.title,
             ),
         ) {
             Column(
