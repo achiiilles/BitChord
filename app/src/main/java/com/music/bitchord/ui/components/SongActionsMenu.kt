@@ -978,11 +978,29 @@ fun ArtistChoiceSheet(
     onOpen: (ArtistRef) -> Unit,
 ) {
     var last by remember { mutableStateOf<Song?>(null) }
+    // #195: o material da página de álbum é da abertura da folha, não da
+    // página que estiver no topo quando ela sai. Escolher o artista troca a
+    // página por baixo antes de a folha terminar de descer; guardar o último
+    // valor mantém a folha na cor da página até sumir, sem piscar o menu
+    // padrão do tema.
+    var lastAlbumBackground by remember { mutableStateOf<Color?>(null) }
+    var lastGlassTint by remember { mutableStateOf<Color?>(null) }
+    var lastPalette by remember { mutableStateOf(palette) }
+    if (item != null) {
+        SideEffect {
+            lastAlbumBackground = albumBackground
+            lastGlassTint = glassTint
+            lastPalette = palette
+        }
+    }
     if (item != null && item !== last) {
         SideEffect { last = item }
     }
     val shown = item ?: last ?: return
     val open = item != null
+    val sheetAlbumBackground = if (open) albumBackground else lastAlbumBackground
+    val sheetGlassTint = if (open) glassTint else lastGlassTint
+    val sheetPalette = if (open) palette else lastPalette
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
@@ -1004,6 +1022,10 @@ fun ArtistChoiceSheet(
                 ),
             )
             last = null
+            // #195: a folha saiu; o material da página de álbum não vale mais
+            // para a próxima abertura.
+            lastAlbumBackground = null
+            lastGlassTint = null
         }
     }
     BackHandler(enabled = open) { onDismiss() }
@@ -1019,10 +1041,10 @@ fun ArtistChoiceSheet(
         }
     }
 
-    val dark = palette.background.luminance() < 0.5f
+    val dark = sheetPalette.background.luminance() < 0.5f
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val fallbackColors = iosMenuColors()
-    val colors = albumBackground?.let { albumIosMenuColors(it) } ?: fallbackColors
+    val colors = sheetAlbumBackground?.let { albumIosMenuColors(it) } ?: fallbackColors
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val boxHeight = maxHeight
@@ -1058,12 +1080,12 @@ fun ArtistChoiceSheet(
                     colors = colors,
                     translucent = true,
                     hazeState = hazeState,
-                    fillOverride = albumBackground,
+                    fillOverride = sheetAlbumBackground,
                     rimOverride = colors.rim,
                     rimWidthOverride = colors.rimWidth,
                     castsShadow = false,
-                    legacyAlbumBackground = albumBackground,
-                    glassTint = glassTint,
+                    legacyAlbumBackground = sheetAlbumBackground,
+                    glassTint = sheetGlassTint,
                 ),
         ) {
             CompositionLocalProvider(

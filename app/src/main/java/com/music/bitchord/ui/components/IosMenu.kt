@@ -579,13 +579,31 @@ fun <T : Any> IosMenuPopover(
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
+    // #195: o material da página de álbum (cor, vidro e captura) é da
+    // abertura, não da página que estiver no topo quando o painel sai. Abrir
+    // o artista por este menu troca a página por baixo antes de a saída
+    // terminar; guardar o último valor da abertura mantém o painel na cor da
+    // página até ele sumir, sem piscar o menu padrão do tema.
+    var lastAlbumBackground by remember { mutableStateOf<Color?>(null) }
+    var lastAlbumGlassTint by remember { mutableStateOf<Color?>(null) }
+    var lastAlbumBackdrop by remember { mutableStateOf<AlbumMenuBackdrop?>(null) }
     val requested = item?.let { it to anchor }
+    if (requested != null) {
+        SideEffect {
+            lastAlbumBackground = legacyAlbumBackground
+            lastAlbumGlassTint = albumGlassTint
+            lastAlbumBackdrop = albumBackdrop
+        }
+    }
     if (requested != null && requested.first != last?.first) {
         SideEffect { last = requested }
     }
     val shown = requested ?: last ?: return
     val (menuItem, menuAnchor) = shown
     val open = item != null
+    val albumBackground = if (open) legacyAlbumBackground else lastAlbumBackground
+    val glassTint = if (open) albumGlassTint else lastAlbumGlassTint
+    val shownBackdrop = if (open) albumBackdrop else lastAlbumBackdrop
 
     val context = LocalContext.current
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -600,7 +618,7 @@ fun <T : Any> IosMenuPopover(
     // reduzido nas opções, nada de captura, e o véu do popover fica como está.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
-    val captureState = albumBackdrop
+    val captureState = shownBackdrop
     var captureToken by remember { mutableStateOf<Int?>(null) }
     DisposableEffect(captureState) {
         onDispose {
@@ -659,6 +677,11 @@ fun <T : Any> IosMenuPopover(
             // da página ainda reaproveita esta.
             captureToken?.let { token -> captureState?.end(token) }
             captureToken = null
+            // #195: a saída acabou; o material da página de álbum não vale
+            // mais para o próximo menu.
+            lastAlbumBackground = null
+            lastAlbumGlassTint = null
+            lastAlbumBackdrop = null
         }
     }
 
@@ -668,7 +691,7 @@ fun <T : Any> IosMenuPopover(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val albumMenuColors = legacyAlbumBackground?.let(::albumIosMenuColors)
+    val albumMenuColors = albumBackground?.let(::albumIosMenuColors)
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
@@ -716,15 +739,15 @@ fun <T : Any> IosMenuPopover(
                     // Taps between rows land on the panel, not the scrim under it.
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
-                        translucent = legacyAlbumBackground == null && !captureUp,
+                        translucent = albumBackground == null && !captureUp,
                         backdrop = backdrop,
                         hazeState = hazeState,
-                        fillOverride = legacyAlbumBackground,
+                        fillOverride = albumBackground,
                         rimOverride = albumMenuColors?.rim,
                         rimWidthOverride = albumMenuColors?.rimWidth,
                         castsShadow = false,
-                        legacyAlbumBackground = legacyAlbumBackground,
-                        glassTint = albumGlassTint,
+                        legacyAlbumBackground = albumBackground,
+                        glassTint = glassTint,
                     ),
                 propagateMinConstraints = true,
             ) {
@@ -740,7 +763,7 @@ fun <T : Any> IosMenuPopover(
                 Column(
                     Modifier
                         .then(
-                            if (dark && !plain && legacyAlbumBackground == null) {
+                            if (dark && !plain && albumBackground == null) {
                                 Modifier.additiveChrome(true)
                             } else {
                                 Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

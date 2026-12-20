@@ -5849,8 +5849,13 @@ private fun BitChordApp(
         // A foto vale para uma página e para o instante em que foi tirada:
         // trocar de álbum, ou a cor de fundo da página mudar, derruba a que
         // está de pé. Roda depois da composição, nunca durante.
+        // #195: só troca o dono com a página de álbum ainda à vista. Sair
+        // dela pelo menu (Abrir artista) deixa a captura viva até o menu
+        // terminar a saída, quando o próprio host chama end() e solta a foto.
         LaunchedEffect(detail?.browseId, albumLongPressBackground) {
-            albumMenuBackdrop.owner = detail?.browseId to albumLongPressBackground
+            if (albumLongPressBackground != null) {
+                albumMenuBackdrop.owner = detail?.browseId to albumLongPressBackground
+            }
         }
         val albumPageMenuBackdrop = albumMenuBackdrop.takeIf { albumLongPressBackground != null }
         val albumLongPressBottomClearance = if (albumLongPressBackground != null) {

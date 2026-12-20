@@ -150,6 +150,24 @@ fun <T : Any> HeldContextMenu(
     var last by remember { mutableStateOf<Pair<T, HeldItem>?>(null) }
     var lastPreview by remember { mutableStateOf<(@Composable (T) -> Unit)?>(null) }
     var lastLivePreview by remember { mutableStateOf<(@Composable (T) -> Boolean)?>(null) }
+    // #195: o material da página de álbum é da abertura, não da página que
+    // estiver no topo quando o menu sai. Abrir o artista pelo menu troca a
+    // página por baixo antes de a saída terminar; guardar o último valor da
+    // abertura mantém painel e card na cor e no formato até sumirem.
+    var lastAlbumBackground by remember { mutableStateOf<Color?>(null) }
+    var lastAlbumGlassTint by remember { mutableStateOf<Color?>(null) }
+    var lastAlbumBackdrop by remember { mutableStateOf<AlbumMenuBackdrop?>(null) }
+    var lastCoverOnly by remember { mutableStateOf(false) }
+    var lastBottomClearance by remember { mutableStateOf(0.dp) }
+    if (requested != null) {
+        SideEffect {
+            lastAlbumBackground = albumPageBackground
+            lastAlbumGlassTint = albumGlassTint
+            lastAlbumBackdrop = albumBackdrop
+            lastCoverOnly = coverOnly
+            lastBottomClearance = bottomClearance
+        }
+    }
     if (requested != null && requested != last) {
         SideEffect {
             last = requested
@@ -160,6 +178,11 @@ fun <T : Any> HeldContextMenu(
     val shown = requested ?: last ?: return
     val (menuItem, heldItem) = shown
     val open = requested != null
+    val shownAlbumBackground = if (open) albumPageBackground else lastAlbumBackground
+    val shownAlbumGlassTint = if (open) albumGlassTint else lastAlbumGlassTint
+    val shownAlbumBackdrop = if (open) albumBackdrop else lastAlbumBackdrop
+    val shownCoverOnly = if (open) coverOnly else lastCoverOnly
+    val shownBottomClearance = if (open) bottomClearance else lastBottomClearance
 
     val context = LocalContext.current
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -173,7 +196,7 @@ fun <T : Any> HeldContextMenu(
 
     // Com o desfoque reduzido nas opções, o fundo capturado não roda: sobra
     // o véu, que é o que aquele ajuste quer.
-    val captured = albumBackdrop
+    val captured = shownAlbumBackdrop
     val localView = LocalView.current
 
     // Um begin, um end. Reabrir no meio da saída cancela a corrotina de baixo
@@ -206,14 +229,14 @@ fun <T : Any> HeldContextMenu(
     // ela sai, já opaco e no tamanho dela. Antes a origem saía primeiro e o
     // card entrava transparente: alguns quadros sem uma nem outro - a
     // piscada. Fora da capa (e com animação reduzida) fica como era.
-    val coverHandoff = coverOnly && hidesForCapture && !reduceMotion
+    val coverHandoff = shownCoverOnly && hidesForCapture && !reduceMotion
     // A linha larga e baixa (a faixa da tracklist) sobe com placa justa. Fica
     // aqui, e não mais abaixo, porque a saída precisa saber se o item é linha.
     val isPillRow = with(LocalDensity.current) { heldItem.bounds.height < 76.dp.toPx() } &&
         heldItem.bounds.width > heldItem.bounds.height * 2f
     // A saída da página de álbum: o card da capa e a faixa da tracklist, as
     // duas cópias que pousam no item. Fora da página de álbum nada muda.
-    val albumExit = albumPageBackground != null && (coverOnly || isPillRow)
+    val albumExit = shownAlbumBackground != null && (shownCoverOnly || isPillRow)
     // A faixa da tracklist da pagina de album sobe SEM placa em volta: o que
     // sobe e a linha, no tamanho da linha. So nesse caso (album e linha), e
     // em nenhum outro: as mesmas linhas na Inicio, na biblioteca, na busca e
@@ -355,6 +378,13 @@ fun <T : Any> HeldContextMenu(
             // abra em cima ainda reaproveita esta.
             captureToken?.let { token -> captured?.end(token) }
             captureToken = null
+            // #195: a saída acabou; o material da página de álbum não vale
+            // mais para o próximo menu.
+            lastAlbumBackground = null
+            lastAlbumGlassTint = null
+            lastAlbumBackdrop = null
+            lastCoverOnly = false
+            lastBottomClearance = 0.dp
         }
     }
 
@@ -403,7 +433,7 @@ fun <T : Any> HeldContextMenu(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val albumColors = albumPageBackground?.let(::albumIosMenuColors)
+    val albumColors = shownAlbumBackground?.let(::albumIosMenuColors)
     // Plain white or black at half strength, so the blur shows through as
     // frost rather than the surface greys reading as a flat slab over it. With
     // no blur behind there is nothing for that to frost, so the plate firms up
@@ -415,7 +445,7 @@ fun <T : Any> HeldContextMenu(
     // read as one material. At half strength the plate let the item behind
     // it — and the page header behind that — ghost through, doubling the
     // very item being held.
-    val cardPlate = albumPageBackground ?: plate
+    val cardPlate = shownAlbumBackground ?: plate
     val cardHairline = albumColors?.rim ?: hairline
     val cardHairlineWidth = albumColors?.rimWidth ?: GLASS_EDGE_WIDTH
     // The scrim does less work when the blur is there to push the page back,
@@ -519,7 +549,8 @@ fun <T : Any> HeldContextMenu(
             Box(
                 Modifier
                     .then(
-                        if (coverOnly || reduceMotion || pillLands) {
+                        if (shownCoverOnly || reduceMotion || pillLands) {
+- linha 530:
                             Modifier
                         } else {
                             Modifier.shadow(20.dp, cardShape, clip = false)
@@ -527,7 +558,8 @@ fun <T : Any> HeldContextMenu(
                     )
                     .pointerInput(Unit) {}
                     .then(
-                        if (coverOnly) {
+                        if (shownCoverOnly) {
+- linha 553:
                             Modifier
                         } else {
                             Modifier
@@ -550,7 +582,8 @@ fun <T : Any> HeldContextMenu(
                         },
                     )
                     .then(
-                        if (coverOnly) {
+                        if (shownCoverOnly) {
+- linha 553:
                             Modifier
                         } else {
                             Modifier.padding(
@@ -609,11 +642,11 @@ fun <T : Any> HeldContextMenu(
                 Modifier
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
-                        fillOverride = albumPageBackground ?: plate,
+                        fillOverride = shownAlbumBackground ?: plate,
                         rimOverride = albumColors?.rim ?: hairline,
                         rimWidthOverride = albumColors?.rimWidth ?: GLASS_EDGE_WIDTH,
                         hazeState = hazeState,
-                        glassTint = albumGlassTint,
+                        glassTint = shownAlbumGlassTint,
                     )
                     .padding(vertical = 8.dp),
             ) {
@@ -658,7 +691,7 @@ fun <T : Any> HeldContextMenu(
         // thumbnail reported, and a plate ending exactly there slices
         // through the artist line. A single track row stays thin, at the
         // tracklist's own spacing.
-        val videoWithoutCaptionOnAlbum = albumPageBackground != null &&
+        val videoWithoutCaptionOnAlbum = shownAlbumBackground != null &&
             (menuItem as? Song)?.let {
                 it.isVideo && it.artist.isNullOrBlank()
             } == true
@@ -675,7 +708,7 @@ fun <T : Any> HeldContextMenu(
             height -
                 insets.getBottom(this) -
                 8.dp.roundToPx() -
-                bottomClearance.roundToPx()
+                shownBottomClearance.roundToPx()
             ).coerceAtLeast(top)
 
         val backdrop = measurables[0].measure(Constraints.fixed(width, height))
@@ -691,9 +724,11 @@ fun <T : Any> HeldContextMenu(
         // na placa: quem cresce é ele inteiro, na escala do levantamento
         // (liftScale abaixo). É o que permite ele voltar ao tamanho da origem
         // com o texto no tamanho do texto da página.
-        val plateW = (itemBounds.width.roundToInt() + if (coverOnly) 0 else platePad * 2)
+        val plateW = (itemBounds.width.roundToInt() + if (shownCoverOnly) 0 else platePad * 2)
+- linha 696:
             .coerceAtLeast(1)
-        val card = if (coverOnly) {
+        val card = if (shownCoverOnly) {
+- linha 713:
             measurables[1].measure(
                 Constraints(
                     minWidth = plateW,
@@ -710,7 +745,7 @@ fun <T : Any> HeldContextMenu(
         // capa e legenda na mesma escala, para poder voltar sem virar outro
         // objeto; a faixa não cresce (1); os outros itens só encolhem se não
         // couberem na tela.
-        val liftScale = if (coverOnly) {
+        val liftScale = if (shownCoverOnly) {
             HELD_COVER_GROWTH
         } else {
             ((width - margin * 2f) / plateW).coerceAtMost(1f)
@@ -750,10 +785,10 @@ fun <T : Any> HeldContextMenu(
         // segurada e o painel encolhe em volta dele: em cima desce, embaixo
         // sobe, e nada fica preso lá no alto. Fora da página de álbum não há
         // segunda página: as duas alturas são a mesma e o caminho é o de hoje.
-        if (albumPageBackground != null && openedMenuHeight[0] == 0) {
+        if (shownAlbumBackground != null && openedMenuHeight[0] == 0) {
             openedMenuHeight[0] = menu.height
         }
-        val placementH = if (albumPageBackground != null) openedMenuHeight[0] else menu.height
+        val placementH = if (shownAlbumBackground != null) openedMenuHeight[0] else menu.height
         val menuBelow: Boolean
         when {
             visualTop + visualH + gap + placementH <= bottom -> menuBelow = true
@@ -783,7 +818,7 @@ fun <T : Any> HeldContextMenu(
         // entra já multiplicado pela escala do levantamento, como na tela.
         // Com a placa do tamanho da linha, a folga que compensava os 3dp da
         // placa sai junto: sem isto o painel andaria 3dp para dentro.
-        val contentInset = if (coverOnly || pillLands) 0 else (pad * liftScale).roundToInt()
+        val contentInset = if (shownCoverOnly || pillLands) 0 else (pad * liftScale).roundToInt()
         val menuX = (
             if (alignEnd) visualLeft + visualW - contentInset - menuWidth
             else visualLeft + contentInset
@@ -818,7 +853,7 @@ fun <T : Any> HeldContextMenu(
                     // ser entre dois desenhos iguais (ver coverHandoff). Todo
                     // outro card abre já na escala do levantamento, como
                     // abria na placa de 177dp.
-                    val scale = if (coverOnly && !coverHandoff) {
+                    val scale = if (shownCoverOnly && !coverHandoff) {
                         HELD_COVER_GROWTH
                     } else {
                         lerp(1f, liftScale, p)
