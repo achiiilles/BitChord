@@ -498,6 +498,7 @@
     <string name="one_hour">1 час</string>
     <string name="open_album">Открыть альбом</string>
     <string name="open_artist">Открыть исполнителя</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">Приостановить воспроизведение через некоторое время</string>
     <string name="pause_after_song">Пауза после окончания этой песни</string>
     <string name="pause_countdown">%1$s до паузы</string>

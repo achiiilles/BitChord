@@ -508,6 +508,7 @@
     <string name="one_hour">1 saat</string>
     <string name="open_album">Albümü aç</string>
     <string name="open_artist">Sanatçıyı aç</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">Bir süre sonra çalmayı duraklat</string>
     <string name="pause_after_song">Bu şarkı bitince duraklatılıyor</string>
     <string name="pause_countdown">Çalma duraklatılana kadar %1$s</string>

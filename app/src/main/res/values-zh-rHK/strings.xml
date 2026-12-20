@@ -405,6 +405,7 @@
     <string name="one_hour">1 小時</string>
     <string name="open_album">開啟專輯</string>
     <string name="open_artist">開啟藝人</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">一段時間後暫停播放</string>
     <string name="pause_after_song">這首歌結束後暫停</string>
     <string name="pause_countdown">還有 %1$s 播放將暫停</string>

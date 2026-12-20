@@ -465,6 +465,7 @@
     <string name="one_hour">1時間</string>
     <string name="open_album">アルバムを開く</string>
     <string name="open_artist">アーティストを開く</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">しばらくしたら再生を一時停止</string>
     <string name="pause_after_song">この曲が終わったら一時停止します</string>
     <string name="pause_countdown">あと%1$sで再生が一時停止します</string>

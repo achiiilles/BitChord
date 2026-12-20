@@ -479,6 +479,7 @@
     <string name="one_hour">1 घंटा</string>
     <string name="open_album">एल्बम खोलें</string>
     <string name="open_artist">कलाकार खोलें</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">थोड़ी देर बाद प्लेबैक रोकें</string>
     <string name="pause_after_song">यह गाना खत्म होने पर रुक जाएगा</string>
     <string name="pause_countdown">प्लेबैक रुकने में %1$s बाकी</string>

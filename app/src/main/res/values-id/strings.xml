@@ -465,6 +465,7 @@
     <string name="one_hour">1 jam</string>
     <string name="open_album">Buka album</string>
     <string name="open_artist">Buka artis</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">Jeda pemutaran setelah beberapa saat</string>
     <string name="pause_after_song">Menjeda saat lagu ini berakhir</string>
     <string name="pause_countdown">%1$s hingga pemutaran dijeda</string>

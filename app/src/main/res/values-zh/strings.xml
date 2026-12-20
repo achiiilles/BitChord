@@ -465,6 +465,7 @@
     <string name="one_hour">1 小时</string>
     <string name="open_album">打开专辑</string>
     <string name="open_artist">打开艺人</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">一段时间后暂停播放</string>
     <string name="pause_after_song">这首歌结束后暂停</string>
     <string name="pause_countdown">还有 %1$s 播放将暂停</string>

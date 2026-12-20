@@ -6003,6 +6003,40 @@ private fun BitChordApp(
                 canEdit = sheetCanEdit,
                 onDismiss = { trackInfoSheetSong = null },
                 onEdit = { navigator.push(AppRoute.TrackEditor(sheetSong.videoId)) },
+                // #205: o atalho "Abrir artista" da folha: fecha a folha e abre
+                // a página; sem canal próprio, procura pelo nome exato (a mesma
+                // rota do menu do player).
+                onOpenArtist = { id, name ->
+                    trackInfoSheetSong = null
+                    if (id != null) {
+                        viewModel.openDetail(
+                            id,
+                            name,
+                            context.getString(R.string.artist),
+                            null,
+                            BrowseType.ARTIST,
+                        )
+                    } else {
+                        scope.launch {
+                            val found = YtMusicRepository.findArtistPageId(name).getOrNull()
+                            if (found != null) {
+                                viewModel.openDetail(
+                                    found,
+                                    name,
+                                    context.getString(R.string.artist),
+                                    null,
+                                    BrowseType.ARTIST,
+                                )
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.couldnt_find, name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
+                },
             )
         }
 

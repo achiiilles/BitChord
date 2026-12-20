@@ -493,6 +493,7 @@
     <string name="one_hour">1 ชั่วโมง</string>
     <string name="open_album">เปิดอัลบั้ม</string>
     <string name="open_artist">เปิดหน้าศิลปิน</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">หยุดเล่นชั่วคราวหลังจากผ่านไปสักครู่</string>
     <string name="pause_after_song">จะหยุดชั่วคราวเมื่อเพลงนี้จบ</string>
     <string name="pause_countdown">อีก %1$s จะหยุดเล่นชั่วคราว</string>

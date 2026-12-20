@@ -441,6 +441,7 @@
     <string name="one_hour">1 godzina</string>
     <string name="open_album">Otwórz album</string>
     <string name="open_artist">Otwórz artystę</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">Zatrzymaj odtwarzanie po pewnym czasie</string>
     <string name="pause_after_song">Wstrzymanie po zakończeniu tego utworu</string>
     <string name="pause_countdown">%1$s do wstrzymania odtwarzania</string>

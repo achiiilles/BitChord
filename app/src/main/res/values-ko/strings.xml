@@ -690,6 +690,7 @@
     <string name="one_hour">1시간</string>
     <string name="open_album">앨범 열기</string>
     <string name="open_artist">아티스트 열기</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">조금 뒤에 재생 중지</string>
     <string name="pause_after_song">이 음악이 끝나면 중지</string>
     <string name="pause_countdown">%1$s 후 재생 중지</string>

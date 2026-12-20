@@ -11,11 +11,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -264,6 +267,14 @@ private val CREDIT_SECTION_ORDER = listOf(
     LABEL_SECTION_PERFORMERS,
     LABEL_SECTION_OTHER,
     LABEL_SECTION_SOURCES,
+)
+
+/** #205: seções cujas pessoas têm página de artista para abrir. */
+private val LINKABLE_CREDIT_SECTIONS = setOf(
+    LABEL_SECTION_ARTIST,
+    LABEL_SECTION_WRITTEN,
+    LABEL_SECTION_PRODUCTION,
+    LABEL_SECTION_PERFORMERS,
 )
 
 /**
@@ -516,6 +527,7 @@ fun TrackInfoSheet(
     canEdit: Boolean,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
+    onOpenArtist: (id: String?, name: String) -> Unit,
 ) {
     // Só dois estados (Hidden e Expanded): a folha nunca para na metade.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -570,6 +582,21 @@ fun TrackInfoSheet(
         .filter { it.isNotBlank() }
     val sections = creditSections(credits, extras?.composer, headerArtists)
     val artistLine = headerArtists.joinToString(", ")
+    // #205: material das cápsulas do chrome da página (container + fio 1dp).
+    val capsuleColor = rememberPageBarColors(palette = palette, active = true).container
+    val artistIds = remember(song.videoId, song.artists, song.artistId) {
+        buildMap<String, String> {
+            song.artists.forEach { ref ->
+                ref.browseId?.takeIf { it.isNotBlank() }?.let {
+                    put(ref.name.trim().lowercase(Locale.ROOT), it)
+                }
+            }
+            song.artistId?.takeIf { it.isNotBlank() }?.let {
+                put(song.artist.trim().lowercase(Locale.ROOT), it)
+            }
+        }
+    }
+    val openArtist: (String?, String) -> Unit = { id, name -> closeThen { onOpenArtist(id, name) } }
 
     val dark = palette.background.luminance() < 0.5f
     val edge = if (dark) {
@@ -799,6 +826,11 @@ fun TrackInfoSheet(
                                     sourceKey = if (fromMusicBrainz) "mb" else "yt",
                                     reduceMotion = reduceMotion,
                                     palette = palette,
+                                    principalArtist = headerArtists.firstOrNull(),
+                                    artistIds = artistIds,
+                                    capsuleColor = capsuleColor,
+                                    capsuleEdge = edge,
+                                    onOpenArtist = openArtist,
                                 )
                                 // #163 (item 25): sem créditos do MusicBrainz e
                                 // sem nada do YouTube, a folha diz de onde vem o
@@ -858,35 +890,127 @@ private fun GroupTitle(title: String, palette: ArtworkPalette) {
  * linha, sem reticências.
  */
 @Composable
-private fun CreditSectionList(people: List<CreditPerson>, palette: ArtworkPalette) {
+private fun CreditSectionList(
+    people: List<CreditPerson>,
+    palette: ArtworkPalette,
+    linkable: Boolean,
+    principalArtistKey: String?,
+    artistIds: Map<String, String>,
+    capsuleColor: Color,
+    capsuleEdge: Color,
+    onOpenArtist: (String?, String) -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CREDIT_ENTRY_GAP),
     ) {
-        people.forEach { person -> CreditEntry(person, palette) }
+        people.forEach { person ->
+            val key = person.name.trim().lowercase(Locale.ROOT)
+            val isPrincipal = principalArtistKey != null && key == principalArtistKey
+            CreditEntry(
+                person = person,
+                palette = palette,
+                action = when {
+                    isPrincipal -> CreditAction.Pill
+                    linkable -> CreditAction.Chevron
+                    else -> CreditAction.None
+                },
+                onClick = { onOpenArtist(artistIds[key], person.name.trim()) },
+                capsuleColor = capsuleColor,
+                capsuleEdge = capsuleEdge,
+            )
+        }
+    }
+}
+
+private enum class CreditAction { None, Pill, Chevron }
+
+@Composable
+private fun CreditEntry(
+    person: CreditPerson,
+    palette: ArtworkPalette,
+    action: CreditAction,
+    onClick: () -> Unit,
+    capsuleColor: Color,
+    capsuleEdge: Color,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (action == CreditAction.Chevron) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = creditNameText(person.name),
+                fontSize = CREDIT_NAME_SIZE.sp,
+                lineHeight = CREDIT_NAME_LINE.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.onBackground,
+            )
+            if (person.roles.isNotEmpty()) {
+                Spacer(Modifier.height(CREDIT_NAME_TO_ROLE))
+                val roleLabels = person.roles.map { localizedRoleLabel(it) }
+                Text(
+                    text = roleLabels.joinToString(ROLE_SEPARATOR),
+                    fontSize = CREDIT_ROLE_SIZE.sp,
+                    lineHeight = CREDIT_ROLE_LINE.sp,
+                    color = palette.onBackgroundVariant,
+                )
+            }
+        }
+        when (action) {
+            CreditAction.Pill -> {
+                Spacer(Modifier.width(12.dp))
+                CreditCapsule(onClick, capsuleColor, capsuleEdge, palette)
+            }
+            CreditAction.Chevron -> {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = SfIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = palette.onBackgroundVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            CreditAction.None -> Unit
+        }
     }
 }
 
 @Composable
-private fun CreditEntry(person: CreditPerson, palette: ArtworkPalette) {
-    Column(Modifier.fillMaxWidth()) {
+private fun CreditCapsule(
+    onClick: () -> Unit,
+    capsuleColor: Color,
+    capsuleEdge: Color,
+    palette: ArtworkPalette,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(capsuleColor)
+            .border(1.dp, capsuleEdge, shape)
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text = creditNameText(person.name),
-            fontSize = CREDIT_NAME_SIZE.sp,
-            lineHeight = CREDIT_NAME_LINE.sp,
+            text = stringResource(R.string.track_info_open_artist),
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             color = palette.onBackground,
+            maxLines = 1,
         )
-        if (person.roles.isNotEmpty()) {
-            Spacer(Modifier.height(CREDIT_NAME_TO_ROLE))
-            val roleLabels = person.roles.map { localizedRoleLabel(it) }
-            Text(
-                text = roleLabels.joinToString(ROLE_SEPARATOR),
-                fontSize = CREDIT_ROLE_SIZE.sp,
-                lineHeight = CREDIT_ROLE_LINE.sp,
-                color = palette.onBackgroundVariant,
-            )
-        }
+        Spacer(Modifier.width(2.dp))
+        Icon(
+            imageVector = SfIcons.ChevronRight,
+            contentDescription = null,
+            tint = palette.onBackgroundVariant,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -986,11 +1110,25 @@ private fun CreditSections(
     sourceKey: String,
     reduceMotion: Boolean,
     palette: ArtworkPalette,
+    principalArtist: String?,
+    artistIds: Map<String, String>,
+    capsuleColor: Color,
+    capsuleEdge: Color,
+    onOpenArtist: (String?, String) -> Unit,
 ) {
     if (reduceMotion) {
         Column {
             sections.forEachIndexed { index, section ->
-                CreditSectionBlock(section, index, palette)
+                CreditSectionBlock(
+                    section = section,
+                    index = index,
+                    palette = palette,
+                    principalArtist = principalArtist,
+                    artistIds = artistIds,
+                    capsuleColor = capsuleColor,
+                    capsuleEdge = capsuleEdge,
+                    onOpenArtist = onOpenArtist,
+                )
             }
         }
         return
@@ -1021,7 +1159,16 @@ private fun CreditSections(
                     ) { height -> height / 16 }
                 },
             ) {
-                CreditSectionBlock(section, index, palette)
+                CreditSectionBlock(
+                    section = section,
+                    index = index,
+                    palette = palette,
+                    principalArtist = principalArtist,
+                    artistIds = artistIds,
+                    capsuleColor = capsuleColor,
+                    capsuleEdge = capsuleEdge,
+                    onOpenArtist = onOpenArtist,
+                )
             }
         }
     }
@@ -1032,6 +1179,11 @@ private fun CreditSectionBlock(
     section: CreditSection,
     index: Int,
     palette: ArtworkPalette,
+    principalArtist: String?,
+    artistIds: Map<String, String>,
+    capsuleColor: Color,
+    capsuleEdge: Color,
+    onOpenArtist: (String?, String) -> Unit,
 ) {
     Column {
         Spacer(
@@ -1041,7 +1193,20 @@ private fun CreditSectionBlock(
         )
         GroupTitle(localizedSectionTitle(section.title), palette)
         Spacer(Modifier.height(HEADER_TO_GROUP))
-        CreditSectionList(section.people, palette)
+        CreditSectionList(
+            people = section.people,
+            palette = palette,
+            linkable = section.title in LINKABLE_CREDIT_SECTIONS,
+            principalArtistKey = if (section.title == LABEL_SECTION_ARTIST) {
+                principalArtist?.trim()?.lowercase(Locale.ROOT)
+            } else {
+                null
+            },
+            artistIds = artistIds,
+            capsuleColor = capsuleColor,
+            capsuleEdge = capsuleEdge,
+            onOpenArtist = onOpenArtist,
+        )
     }
 }
 

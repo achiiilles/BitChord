@@ -480,6 +480,7 @@
     <string name="one_hour">1 heure</string>
     <string name="open_album">Ouvrir l\'album</string>
     <string name="open_artist">Ouvrir l\'artiste</string>
+    <string name="track_info_open_artist">Open artist</string>
     <string name="pause_after_a_while">Mettre la lecture en pause après un moment</string>
     <string name="pause_after_song">Pause à la fin de cette chanson</string>
     <string name="pause_countdown">%1$s avant la pause de la lecture</string>
