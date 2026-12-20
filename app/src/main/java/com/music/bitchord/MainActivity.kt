@@ -4903,6 +4903,12 @@ private fun BitChordApp(
                 val albumChrome = route == null &&
                     detailActiveShelf == null &&
                     detail?.type == BrowseType.ALBUM
+                // #188: capa de álbum/playlist em tela cheia ligada. Na página
+                // do álbum com a capa sangrada, a capa passa por baixo da barra
+                // desde o topo; ver o véu de repouso e o efeito de borda abaixo.
+                val fullBleedDetailCover by AppSettings.fullBleedDetailArtwork
+                    .collectAsStateWithLifecycle()
+                val albumBleedChrome = albumChrome && fullBleedDetailCover
                 val albumCircleFadeStart = with(LocalDensity.current) { ALBUM_CIRCLE_FADE_START.toPx() }
                 val albumCircleFadeEnd = with(LocalDensity.current) { ALBUM_CIRCLE_FADE_END.toPx() }
                 val albumCircleProgress by remember(
@@ -4956,8 +4962,13 @@ private fun BitChordApp(
                 val headerListState = artistListState ?: homeListState.takeIf { homeHeadingVisible }
                 val fadeStart = if (artistListState != null) TOP_FADE_START else 0f
                 val fadeRamp = if (artistListState != null) TOP_FADE_RAMP else 1f
-                val topFadeAlpha by remember(headerListState, fadeStart, fadeRamp) {
+                val topFadeAlpha by remember(headerListState, fadeStart, fadeRamp, albumBleedChrome) {
                     derivedStateOf {
+                        // #188: na capa sangrada o topo fica limpo em repouso; o
+                        // efeito de borda entra com a rolagem, no mesmo passo do
+                        // véu da barra (albumBarScrim), para a capa continuar
+                        // nítida atrás da barra transparente até começar a rolar.
+                        if (albumBleedChrome) return@derivedStateOf albumBarScrim
                         val list = headerListState ?: return@derivedStateOf 1f
                         if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
                         val header = list.layoutInfo.visibleItemsInfo
@@ -5022,19 +5033,24 @@ private fun BitChordApp(
                     isDetailVisible &&
                     detail?.type == BrowseType.ALBUM
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(topBarHeight() - TopBarContentHeight + 4.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to chromePageColor.copy(alpha = 0.78f),
-                                    0.55f to chromePageColor.copy(alpha = 0.54f),
-                                    1f to Color.Transparent,
+                    // #188: com a capa sangrada o topo do ecrã é a própria capa;
+                    // o véu de repouso sairia como uma faixa da cor da página por
+                    // cima dela. O scrim da rolagem (logo abaixo) continua.
+                    if (!albumBleedChrome) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(topBarHeight() - TopBarContentHeight + 4.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to chromePageColor.copy(alpha = 0.78f),
+                                        0.55f to chromePageColor.copy(alpha = 0.54f),
+                                        1f to Color.Transparent,
+                                    ),
                                 ),
-                            ),
-                    )
+                        )
+                    }
                     // #163 (item 18): a faixa da barra (status + 56dp) ganha o
                     // mesmo efeito de borda de rolagem, crescendo com o scroll.
                     Box(

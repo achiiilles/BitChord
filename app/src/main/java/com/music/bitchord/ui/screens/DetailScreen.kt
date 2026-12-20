@@ -1114,6 +1114,11 @@ fun DetailScreen(
                 // construção. A preferência continua valendo para as outras páginas.
                 val fullBleedSleeve = (fullBleedArtwork || page.type == BrowseType.PLAYLIST) &&
                     maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
+                // #188: a página do álbum com "Capa de álbum/playlist em tela
+                // cheia" ligada. Sem capa (álbum local sem imagem) continua a
+                // capa emoldurada de hoje.
+                val albumBleed = page.type == BrowseType.ALBUM &&
+                    fullBleedSleeve && page.thumbnailUrl != null
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1142,6 +1147,7 @@ fun DetailScreen(
                         onCanvasPlaybackFailed = { failedPortraitCanvasUrl = it },
                         artHeight = maxWidth * (4f / 3f),
                         listState = listState,
+                        fullBleed = albumBleed,
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -1717,6 +1723,16 @@ internal fun AlbumHeaderBlock(
     animateMetaLine: Boolean = false,
     /** #185: superfície do E na linha de informações; null mantém o E de hoje. */
     metaBadgeSurface: Color? = null,
+    /**
+     * #188: a página do álbum com "Capa de álbum/playlist em tela cheia"
+     * ligada. A capa (desenhada em AlbumArtworkBackground) vai da borda
+     * esquerda à direita, quadrada, desde o topo do ecrã; aqui o cabeçalho só
+     * reserva esse espaço — quadrado da largura inteira começando em 0, sem o
+     * respiro da barra — e o título sobe FULL_BLEED_TITLE_OVERLAP sobre o
+     * degradê do pé da capa. A cópia (Informações do álbum) e albumScale
+     * false nunca passam true: padrão false mantém o desenho de hoje.
+     */
+    fullBleed: Boolean = false,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -1778,21 +1794,24 @@ internal fun AlbumHeaderBlock(
             // A capa quadrada começa abaixo da barra. Na página de álbum tem
             // 66% da largura da tela, centrada (o mesmo quadrado desenhado em
             // AlbumArtworkBackground). Na cópia (informações) é o mesmo quadrado
-            // desde o #142.
-            val capaAltura = if (albumScale) {
-                maxWidth * ALBUM_SLEEVE_FRACTION
-            } else {
-                (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
+            // desde o #142. Com [fullBleed] (#188) a capa é um quadrado da
+            // largura toda começando no topo do ecrã, e o título entra
+            // FULL_BLEED_TITLE_OVERLAP no degradê do pé dela.
+            val capaAltura = when {
+                fullBleed -> maxWidth
+                albumScale -> maxWidth * ALBUM_SLEEVE_FRACTION
+                else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
-            val topoDaCapa = if (albumScale) {
-                albumArtworkTopBarContentPadding()
-            } else {
-                artworkTopBarContentPadding()
+            val topoDaCapa = when {
+                fullBleed -> 0.dp
+                albumScale -> albumArtworkTopBarContentPadding()
+                else -> artworkTopBarContentPadding()
             }
-            val fimDaCapa = minOf(
-                topoDaCapa + capaAltura,
-                alturaAntiga,
-            )
+            val fimDaCapa = if (fullBleed) {
+                (topoDaCapa + capaAltura - FULL_BLEED_TITLE_OVERLAP).coerceAtLeast(0.dp)
+            } else {
+                minOf(topoDaCapa + capaAltura, alturaAntiga)
+            }
             val gapCapaTitulo = if (albumScale) ALBUM_GAP_CAPA_TITULO else GAP_CAPA_TITULO
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
             // dois ou três versos, e sem depender da posição do cabeçalho antigo.
@@ -2395,6 +2414,7 @@ private fun ReleaseHeader(
                 albumScale = true,
                 animateMetaLine = true,
                 metaBadgeSurface = rememberPageBarColors(palette = palette, active = true).container,
+                fullBleed = bleed,
             )
 } else {
         if (bleed) {
@@ -3169,10 +3189,20 @@ internal fun AlbumArtworkBackground(
     coverUrl: String? = null,
     /** O puxão da mola, em px, para a capa descer junto com o texto. */
     pullOffset: () -> Float = { 0f },
+    /**
+     * #188: capa sangrada na página de álbum — largura toda da borda esquerda
+     * à direita, desde o topo do ecrã (atrás da barra), quadrada, sem canto,
+     * sem margem e sem painel atrás; o pé dissolve na cor da página. Só a
+     * página do álbum passa true (ver [albumBleed]); padrão false mantém a
+     * capa emoldurada de hoje.
+     */
+    fullBleed: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // #188: o modo sangrado vale só para a página de álbum.
+    val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
 
     val portraitCanvas = canvas?.let { artwork ->
         artwork.portraitUrl?.let { portraitUrl ->
@@ -3186,7 +3216,7 @@ internal fun AlbumArtworkBackground(
     // #130: o brilho atrás da capa, só na página de álbum. É a própria capa
     // desfocada (RenderScriptBlur), gerada uma vez por capa; com "reduzir
     // desfoque" ligado, fica só o gradiente da paleta.
-    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
+    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur && !albumFullBleed) {
         cover.artworkAt(HEADER_ART_PX)
     } else {
         null
@@ -3225,9 +3255,13 @@ internal fun AlbumArtworkBackground(
         // brilho acompanha a capa no mesmo atraso, encolhimento e fade. Com
         // "Reduzir animação" ligado nada disso vale: a capa rola como hoje.
         val coverSidePx = with(LocalDensity.current) {
-            (maxWidth * ALBUM_SLEEVE_FRACTION).toPx()
+            (maxWidth * if (albumFullBleed) 1f else ALBUM_SLEEVE_FRACTION).toPx()
         }
-        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion
+        // #188: no modo sangrado a capa rola colada à lista (1:1), como um
+        // item qualquer; o afundar do #175 (atraso, encolher e fade) fica só
+        // na capa emoldurada — encolher a capa de largura toda abriria faixas
+        // da cor da página nas laterais.
+        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion && !albumFullBleed
         Box(
             Modifier
                 .fillMaxWidth()
@@ -3247,7 +3281,7 @@ internal fun AlbumArtworkBackground(
                 // atraso é posição (offset); a escala e o fade são lidos dentro
                 // do Canvas, sem camada nova — o brilho desenha para fora da
                 // caixa e um layer com alfa cortaria o halo em quadrado.
-                if (page.type == BrowseType.ALBUM) {
+                if (page.type == BrowseType.ALBUM && !albumFullBleed) {
                     AlbumCoverGlow(
                         glow = albumGlow,
                         palette = palette,
@@ -3289,14 +3323,18 @@ internal fun AlbumArtworkBackground(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .then(
-                            if (page.type == BrowseType.ALBUM) {
-                                // A capa da página de álbum: 66% da largura da
-                                // tela, centrada (o mesmo quadrado do cabeçalho).
-                                Modifier
-                                    .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
-                                    .padding(top = coverTopPadding)
-                            } else {
-                                Modifier
+                            when {
+                                // #188: capa sangrada — largura toda, do topo do
+                                // ecrã (atrás da barra), quadrada, sem margem.
+                                albumFullBleed -> Modifier.fillMaxWidth()
+                                page.type == BrowseType.ALBUM -> {
+                                    // A capa da página de álbum: 66% da largura da
+                                    // tela, centrada (o mesmo quadrado do cabeçalho).
+                                    Modifier
+                                        .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                        .padding(top = coverTopPadding)
+                                }
+                                else -> Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = ABOUT_GUTTER)
                                     .padding(top = coverTopPadding)
@@ -3312,73 +3350,120 @@ internal fun AlbumArtworkBackground(
                                 Modifier
                             },
                         )
-                        .clip(
-                            if (page.type == BrowseType.ALBUM) {
-                                ALBUM_SLEEVE_SHAPE
-                            } else {
-                                SLEEVE_SHAPE
+                        .then(
+                            when {
+                                // #188: sem canto — a capa vai até as bordas.
+                                albumFullBleed -> Modifier
+                                page.type == BrowseType.ALBUM -> Modifier.clip(ALBUM_SLEEVE_SHAPE)
+                                else -> Modifier.clip(SLEEVE_SHAPE)
                             },
                         )
-                        .background(palette.elevated),
+                        // #188: no modo sangrado nada de painel atrás da capa;
+                        // enquanto a foto não chega, aparece a cor da página.
+                        .then(if (albumFullBleed) Modifier else Modifier.background(palette.elevated)),
                 ) {
-                    // #163 (item 17): sem capa ou com a capa que não carrega,
-                    // o mesmo ícone de reserva das outras páginas.
-                    if (cover == null || coverFailed) {
-                        CoverPlaceholder(
-                            icon = page.placeholderIcon(),
-                            base = palette.elevated,
-                            tint = palette.onBackgroundVariant,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
-                    // A capa do card, desenhada do cache de memória: é isto
-                    // que faz o primeiro quadro da página já ter imagem.
-                    if (!sharpArrived && instantCover != null) {
-                        Image(
-                            bitmap = instantCover,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    } else if (instantCover == null) {
-                        // Sem nada na memória (aberto por link, ou o cache já
-                        // despejou): a mesma cópia do card, mas vinda do disco,
-                        // e cortando em vez de aparecer em 200 ms.
-                        cardCopy
-                            ?.takeIf { it != cover.artworkAt(HEADER_ART_PX) }
-                            ?.let { fallback ->
-                                AsyncImage(
-                                    model = ImageRequest.Builder(coverContext)
-                                        .data(fallback)
-                                        .crossfade(false)
-                                        .build(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                            }
-                    }
-                    // A cópia nítida entra cortando, por cima de uma imagem
-                    // igual no mesmo lugar: a troca não muda nada na tela.
-                    AsyncImage(
-                        model = ImageRequest.Builder(coverContext)
-                            .data(cover.artworkAt(HEADER_ART_PX))
-                            .crossfade(false)
-                            .build(),
-                        contentDescription = page.title,
-                        contentScale = ContentScale.Crop,
-                        onState = { state ->
-                            when (state) {
-                                is AsyncImagePainter.State.Success -> {
-                                    sharpArrived = true
-                                    coverFailed = false
+                    // #188: no modo sangrado o pé da capa dissolve na cor da
+                    // página (o mesmo degradê do banner do player e da playlist),
+                    // pondo o título sobre a parte já dissolvida.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(
+                                if (albumFullBleed) {
+                                    Modifier
+                                        .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Offscreen
+                                        }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                                        t to Color.Black.copy(
+                                                            alpha = 1f - smootherStep(t),
+                                                        )
+                                                    },
+                                                    startY = size.height * (1f - FULL_BLEED_FADE_FRACTION),
+                                                    endY = size.height,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        // #163 (item 17): sem capa ou com a capa que não carrega,
+                        // o mesmo ícone de reserva das outras páginas.
+                        if (cover == null || coverFailed) {
+                            CoverPlaceholder(
+                                icon = page.placeholderIcon(),
+                                base = palette.elevated,
+                                tint = palette.onBackgroundVariant,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                        // A capa do card, desenhada do cache de memória: é isto
+                        // que faz o primeiro quadro da página já ter imagem.
+                        if (!sharpArrived && instantCover != null) {
+                            Image(
+                                bitmap = instantCover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        } else if (instantCover == null) {
+                            // Sem nada na memória (aberto por link, ou o cache já
+                            // despejou): a mesma cópia do card, mas vinda do disco,
+                            // e cortando em vez de aparecer em 200 ms.
+                            cardCopy
+                                ?.takeIf { it != cover.artworkAt(HEADER_ART_PX) }
+                                ?.let { fallback ->
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(coverContext)
+                                            .data(fallback)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.matchParentSize(),
+                                    )
                                 }
-                                is AsyncImagePainter.State.Error -> coverFailed = true
-                                else -> Unit
-                            }
-                        },
-                        modifier = Modifier.matchParentSize(),
-                    )
+                        }
+                        // A cópia nítida entra cortando, por cima de uma imagem
+                        // igual no mesmo lugar: a troca não muda nada na tela.
+                        AsyncImage(
+                            model = ImageRequest.Builder(coverContext)
+                                .data(cover.artworkAt(HEADER_ART_PX))
+                                .crossfade(false)
+                                .build(),
+                            contentDescription = page.title,
+                            contentScale = ContentScale.Crop,
+                            onState = { state ->
+                                when (state) {
+                                    is AsyncImagePainter.State.Success -> {
+                                        sharpArrived = true
+                                        coverFailed = false
+                                    }
+                                    is AsyncImagePainter.State.Error -> coverFailed = true
+                                    else -> Unit
+                                }
+                            },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                    // A capa animada: no modo sangrado dissolve sozinha pelo
+                    // bottomFade (o TextureView não recebe a máscara do Compose).
+                    canvas?.let { clip ->
+                        CanvasArtworkPlayer(
+                            canvas = clip,
+                            isPlaying = true,
+                            bottomFade = if (albumFullBleed) FULL_BLEED_FADE_FRACTION else 0f,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                 }
             } else {
                 AsyncImage(
