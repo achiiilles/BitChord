@@ -477,6 +477,7 @@ fun TrackEditorPage(
         if (coverSheet) {
             TrackSheet(
                 title = stringResource(R.string.metadata_cover),
+                colors = barColors,
                 onDone = { coverSheet = false },
                 onDismiss = { coverSheet = false },
             ) {
@@ -769,6 +770,40 @@ private fun TrackToggleRow(
     if (!last) EditorDivider()
 }
 
+// #214: O MATERIAL DO CHROME NOS CONTROLES DO EDITOR --------------------------
+
+/**
+ * #214: o material do chrome da página nos controles do editor que ficam
+ * sobre o fundo liso: a cápsula do artista, o "Preencher com o original" e o
+ * check da folha da capa. Atrás deles só há a cor chapada da página (a folha
+ * é janela opaca), sem conteúdo para desfocar: por isso o BlurTint entra como
+ * o contêiner a 0,32 + o fio, sem Haze, e o LiquidGlass como o vidro + o véu
+ * de 15%, sobre o próprio controle - a receita do alerta (albumAlertPanel).
+ */
+@Composable
+private fun Modifier.editorChromeSurface(
+    shape: CornerBasedShape,
+    colors: PageBarColors,
+    inSolid: Boolean = true,
+): Modifier {
+    val paint = rememberPageBarPaint()
+    return when {
+        paint == PageBarPaint.LiquidGlass -> this
+            .liquidGlass(shape = shape)
+            .background(colors.container.copy(alpha = ALERT_LIQUID_GLASS_VEIL_ALPHA), shape)
+            .clip(shape)
+        paint == PageBarPaint.BlurTint -> this
+            .clip(shape)
+            .background(colors.container.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA), shape)
+            .border(colors.edgeWidth, colors.edge, shape)
+        inSolid -> this
+            .clip(shape)
+            .background(colors.container, shape)
+            .border(colors.edgeWidth, colors.edge, shape)
+        else -> this
+    }
+}
+
 /** "Preencher com o original" em contorno, no fim do grupo. */
 @Composable
 private fun TrackFillOriginalButton(colors: PageBarColors, onClick: () -> Unit) {
@@ -777,7 +812,7 @@ private fun TrackFillOriginalButton(colors: PageBarColors, onClick: () -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
-            .pageBarSurface(shape = shape, colors = colors, behind = Modifier)
+            .editorChromeSurface(shape = shape, colors = colors)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -857,6 +892,7 @@ private val TRACK_SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28
 @Composable
 private fun TrackSheet(
     title: String,
+    colors: PageBarColors,
     onDone: () -> Unit,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -928,7 +964,9 @@ private fun TrackSheet(
                             onDone()
                         }
                     },
-                    modifier = Modifier.size(TRACK_SHEET_CHECK_TARGET),
+                    modifier = Modifier
+                        .size(TRACK_SHEET_CHECK_TARGET)
+                        .editorChromeSurface(shape = CircleShape, colors = colors, inSolid = false),
                 ) {
                     Icon(
                         SfIcons.Check,
@@ -1554,7 +1592,7 @@ private fun ArtistChip(
     Row(
         modifier = Modifier
             .widthIn(max = 220.dp)
-            .pageBarSurface(shape = RoundedCornerShape(percent = 50), colors = colors, behind = Modifier)
+            .editorChromeSurface(shape = RoundedCornerShape(percent = 50), colors = colors)
             .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
