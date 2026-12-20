@@ -168,6 +168,11 @@ private const val INERT_ALPHA = 0.38f
 
 private val INFO_META_ACTIONS_GAP = 8.dp
 private val INFO_ACTIONS_DESCRIPTION_GAP = 8.dp
+/** #184: a linha da descrição vazia (o convite e o campo aberto), em dp. */
+private val INFO_DESCRIPTION_ROW_MIN = 44.dp
+/** #184: o convite vira o campo no mesmo lugar, em 180/160 ms (régua do ano, #163). */
+private const val INFO_DESC_ENTER_MS = 180
+private const val INFO_DESC_EXIT_MS = 160
 
 /**
  * #155: o fio do campo aberto: 1dp na cor de destaque, a 30%. É a única marca
@@ -651,14 +656,39 @@ fun AlbumInfoScreen(
 
             // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
             // é escrita no lugar dela mesma, entre as mesmas duas divisórias.
+            // #184: o convite e o campo vazio são o mesmo quadro e trocam em
+            // crossfade (180/160 ms): a frase vira dica no mesmo lugar, sem
+            // saltar de tamanho nem mover a divisória.
             item(key = "info-description") {
-                if (field == InfoField.DESCRIPTION) {
-                    InfoDescriptionField(
-                        draft = draft,
-                        palette = palette,
-                        focus = descriptionFocus,
-                        bring = descriptionBring,
-                    )
+                val editingDescription = field == InfoField.DESCRIPTION
+                if (editingDescription || draft.description.isBlank()) {
+                    val reduceMotion by AppSettings.reduceAnimation
+                        .collectAsStateWithLifecycle()
+                    AnimatedContent(
+                        targetState = editingDescription,
+                        transitionSpec = {
+                            val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
+                            val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
+                            (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
+                                fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "infoDescription",
+                    ) { open ->
+                        if (open) {
+                            InfoDescriptionField(
+                                draft = draft,
+                                palette = palette,
+                                focus = descriptionFocus,
+                                bring = descriptionBring,
+                            )
+                        } else {
+                            InfoDescriptionInvite(
+                                palette = palette,
+                                onClick = { field = InfoField.DESCRIPTION },
+                            )
+                        }
+                    }
                 } else {
                     AlbumDescriptionBlock(
                         text = draft.description,
@@ -731,6 +761,23 @@ private data class InfoHeaderFace(
     val explicit: Boolean,
     val cover: String?,
 )
+
+/**
+ * #184: o que o crossfade do Restaurar cruza — título, crédito, artistas e
+ * capa. O E fica de fora: ele é um campo que troca ao vivo e a cor do selo já
+ * anima sozinha no AlbumMetaLine (200 ms).
+ */
+private data class InfoHeaderRest(
+    val title: String,
+    val credit: String,
+    val artists: List<ArtistRef>,
+    val cover: String?,
+)
+
+private fun InfoHeaderFace.rest() = InfoHeaderRest(title, credit, artists, cover)
+
+private fun InfoHeaderRest.toFace(explicit: Boolean) =
+    InfoHeaderFace(title, credit, artists, explicit, cover)
 
 /**
  * O cabeçalho da página desenhado a partir de [face] (o rascunho de agora, ou o
@@ -832,6 +879,12 @@ private val INFO_SWAP_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
  * caixa com o alpha caindo (1 → 0) enquanto o de agora sobe (0 → 1), no mesmo
  * tempo e na mesma curva. Nada se move, nada muda de tamanho; com a troca
  * terminada fica um cabeçalho só, o de agora, idêntico ao da página.
+ *
+ * #184: o cruzamento olha só o que o Restaurar muda (título, crédito,
+ * artistas, capa). Antes comparava o face inteiro, com o E dentro: tocar no E
+ * mudava `face != shown` e cruzava o cabeçalho todo — a capa era recriada na
+ * camada de saída e voltava a carregar, o resto do cabeçalho caía para o alfa
+ * e o selo aparecia duas vezes, uma sobre a outra.
  */
 @Composable
 private fun InfoHeaderCrossfade(
@@ -841,27 +894,28 @@ private fun InfoHeaderCrossfade(
     content: @Composable (InfoHeaderFace) -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    var shown by remember { mutableStateOf(face) }
-    var outgoing by remember { mutableStateOf<InfoHeaderFace?>(null) }
+    val rest = face.rest()
+    var shown by remember { mutableStateOf(rest) }
+    var outgoing by remember { mutableStateOf<InfoHeaderRest?>(null) }
     val alpha = remember { Animatable(1f) }
-    LaunchedEffect(face, live, reduceMotion) {
+    LaunchedEffect(rest, live, reduceMotion) {
         if (live) {
             // #178: ao vivo, o rosto é o de agora e não há crossfade; o slot
             // continua o mesmo, então a capa e o brilho não são recriados.
-            shown = face
+            shown = rest
             outgoing = null
             alpha.snapTo(1f)
             return@LaunchedEffect
         }
-        if (face != shown) {
+        if (rest != shown) {
             if (reduceMotion) {
-                shown = face
+                shown = rest
                 outgoing = null
                 alpha.snapTo(1f)
             } else {
                 alpha.snapTo(0f)
                 outgoing = shown
-                shown = face
+                shown = rest
                 alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
                 outgoing = null
             }
@@ -869,14 +923,16 @@ private fun InfoHeaderCrossfade(
     }
     Box(Modifier.fillMaxWidth()) {
         outgoing?.let { old ->
-            Box(Modifier.graphicsLayer { this.alpha = 1f - alpha.value }) { content(old) }
+            Box(Modifier.graphicsLayer { this.alpha = 1f - alpha.value }) {
+                content(old.toFace(face.explicit))
+            }
         }
         Box(
             Modifier.graphicsLayer {
                 this.alpha = if (outgoing != null) alpha.value else 1f
             },
         ) {
-            content(if (live) face else shown)
+            content((if (live) rest else shown).toFace(face.explicit))
         }
     }
 }
@@ -1518,13 +1574,63 @@ private fun InfoTitleField(
 }
 
 /**
+ * #184: o convite "Adicionar descrição" no mesmo quadro do campo aberto — o
+ * mesmo vão de 8dp, as mesmas duas divisórias e a mesma linha de 44dp — para o
+ * toque trocar só a frase pelo campo, no mesmo lugar. O texto é o de sempre
+ * (bodyLarge SemiBold na cor do texto da página, como o #170 pediu); o toque
+ * usa o infoField da página (alfa 0.60, sem ripple), como o título, o artista
+ * e o ano.
+ */
+@Composable
+private fun InfoDescriptionInvite(
+    palette: ArtworkPalette,
+    onClick: () -> Unit,
+) {
+    InfoFieldTheme(palette) {
+        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = INFO_DESCRIPTION_ROW_MIN)
+                .infoField(onClick = onClick)
+                .padding(horizontal = ABOUT_GUTTER),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = stringResource(R.string.album_info_add_description),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.onBackground,
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+    }
+}
+
+/**
  * #155: a descrição escrita dentro do bloco dela.
  *
  * As mesmas duas divisórias, a mesma margem e a mesma tipografia que o bloco
  * desenha nesta página; a altura acompanha o texto e quem rola é a página. A
- * caixa tem o mínimo da linha "Adicionar descrição" (44dp com os 8+8 de
- * respiro), então abrir a descrição vazia não move nada. Aberta, mostra o texto
- * inteiro do rascunho; o MAIS/MENOS é coisa do estado fechado, como na folha.
+ * caixa tem o mínimo da linha "Adicionar descrição" (44dp), então abrir a
+ * descrição vazia não move nada. Aberta, mostra o texto inteiro do rascunho; o
+ * MAIS/MENOS é coisa do estado fechado, como na folha.
+ *
+ * #184: o bloco começa com o mesmo vão de 8dp do AlbumDescriptionBlock
+ * (actionsGap); antes a divisória de cima subia 8dp e encostava no botão de
+ * play ao abrir o campo. E, aberto do convite (descrição vazia), o texto nasce
+ * na altura em que o "Adicionar descrição" estava (o centro da linha de 44dp);
+ * aberto de uma descrição que já existe, fica nos 8dp de sempre, como o texto
+ * fechado.
  */
 @Composable
 private fun InfoDescriptionField(
@@ -1539,6 +1645,18 @@ private fun InfoDescriptionField(
         fontWeight = FontWeight.Normal,
         color = palette.onBackground.copy(alpha = 0.85f),
     )
+    // #184: só o campo aberto do convite alinha pelo centro do convite. Numa
+    // descrição que já existe, manter os 8dp de cima é o que a faz abrir no
+    // mesmo lugar em que o texto fechado estava.
+    val fromInvite = remember { draft.description.isEmpty() }
+    val density = LocalDensity.current
+    val topPad = if (fromInvite) {
+        val line = with(density) { style.lineHeight.toDp() }
+        val half = (INFO_DESCRIPTION_ROW_MIN - line) / 2f
+        if (half > 0.dp) half else 0.dp
+    } else {
+        8.dp
+    }
     // #167: abre com o cursor no fim; o bloco fechado tem outra altura, então o
     // toque de onde ela abriu não serve de régua para o texto.
     var value by remember {
@@ -1565,6 +1683,7 @@ private fun InfoDescriptionField(
         bring.bringIntoView()
     }
     InfoFieldTheme(palette) {
+        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
             thickness = 1.dp,
@@ -1581,9 +1700,9 @@ private fun InfoDescriptionField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = INFO_DESCRIPTION_ROW_MIN)
                 .padding(horizontal = ABOUT_GUTTER)
-                .padding(top = 8.dp, bottom = 8.dp)
-                .heightIn(min = 28.dp)
+                .padding(top = topPad, bottom = 8.dp)
                 .focusRequester(focus)
                 .bringIntoViewRequester(bring),
             decorationBox = { inner ->
