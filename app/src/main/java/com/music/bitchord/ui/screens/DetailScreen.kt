@@ -122,6 +122,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -798,6 +800,14 @@ fun DetailScreen(
     pullState: PullToRefreshState? = null,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    /**
+     * #199: o topo e a altura do título grande da página de álbum, em dp a
+     * partir do topo da lista (o item 0). O MainActivity usa para o título
+     * compacto da barra nascer quando o grande passa por trás dela. Null nas
+     * outras páginas; a cópia (Informações do álbum) não passa, e o título
+     * dela não mexe na barra.
+     */
+    onAlbumTitleAnchor: ((Float, Float) -> Unit)? = null,
 ) {
     val localPull = rememberPullToRefreshState()
     // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
@@ -1211,6 +1221,8 @@ fun DetailScreen(
                         onRemoveAlbumDownload = onRemoveAlbumDownload,
                         onRetryAlbumDownload = onRetryAlbumDownload,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                        titleScrollState = listState,
+                        onTitleAnchor = onAlbumTitleAnchor,
                     )
                 }
             }
@@ -1753,6 +1765,18 @@ internal fun AlbumHeaderBlock(
      * false nunca passam true: padrão false mantém o desenho de hoje.
      */
     fullBleed: Boolean = false,
+    /**
+     * #199: estado da lista, para o título grande apagar conforme entra na
+     * barra, na mesma curva do título compacto que nasce lá. Null na cópia
+     * (Informações do álbum): o título dela fica como está.
+     */
+    titleScrollState: LazyListState? = null,
+    /**
+     * #199: o topo e a altura do título, em dp desde o topo da lista, para a
+     * barra fazer o título compacto nascer quando o grande chega nela. Null na
+     * cópia e nas outras telas que chamam o bloco.
+     */
+    onTitleAnchor: ((Float, Float) -> Unit)? = null,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -1836,6 +1860,23 @@ internal fun AlbumHeaderBlock(
             // O título começa a uma folga fixa do pé da capa: a mesma para um,
             // dois ou três versos, e sem depender da posição do cabeçalho antigo.
             val inicioDoTitulo = fimDaCapa + gapCapaTitulo
+            // #199: o título é item da lista e sobe 1:1 com o conteúdo. O topo
+            // dele no item 0 (inicioDoTitulo) e a altura medida do bloco dizem
+            // à barra exatamente quando ele começa e termina de passar por trás
+            // dela; o topo não muda com o número de versos.
+            var titleHeightPx by remember { mutableIntStateOf(0) }
+            val titleAnchorCallback = onTitleAnchor
+            if (titleAnchorCallback != null) {
+                val anchorDensity = LocalDensity.current
+                SideEffect {
+                    if (titleHeightPx > 0) {
+                        titleAnchorCallback(
+                            inicioDoTitulo.value,
+                            with(anchorDensity) { titleHeightPx.toDp().value },
+                        )
+                    }
+                }
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 // O espaço da capa. Na página é só espaço: a capa é a camada
@@ -1916,6 +1957,7 @@ internal fun AlbumHeaderBlock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = ABOUT_GUTTER)
+                        .onSizeChanged { titleHeightPx = it.height }
                         .then(
                             if (albumScale) {
                                 Modifier.animateContentSize(
@@ -1990,6 +2032,29 @@ internal fun AlbumHeaderBlock(
                 }
 
                 val tituloDesenhado = titleStyle.copy(fontSize = titleSizeSp.sp)
+                // #199: o título grande apaga conforme entra na barra, na mesma
+                // fração e na mesma curva do compacto que nasce lá (o mesmo
+                // smootherStep). Tudo lido no graphicsLayer: rolar não recompõe
+                // nada, e rolar de volta devolve o título inteiro.
+                val titleCollapseModifier = if (titleScrollState != null && albumScale && !reduceMotion) {
+                    val scrollState = titleScrollState
+                    val barBottom = albumArtworkTopBarContentPadding() - ALBUM_ARTWORK_TOP_GAP
+                    Modifier.graphicsLayer {
+                        val heightPx = titleHeightPx.toFloat()
+                        if (heightPx > 0f) {
+                            val scrolled = if (scrollState.firstVisibleItemIndex > 0) {
+                                Float.MAX_VALUE
+                            } else {
+                                scrollState.firstVisibleItemScrollOffset.toFloat()
+                            }
+                            val start = inicioDoTitulo.toPx() - barBottom.toPx()
+                            val fraction = ((scrolled - start) / heightPx).coerceIn(0f, 1f)
+                            alpha = 1f - smootherStep(fraction)
+                        }
+                    }
+                } else {
+                    Modifier
+                }
                 if (titleField != null) {
                     // #155: o mesmo lugar e o mesmo estilo; só o desenho vira campo.
                     titleField(tituloDesenhado, textColor, Modifier.fillMaxWidth())
@@ -2002,6 +2067,7 @@ internal fun AlbumHeaderBlock(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(titleCollapseModifier)
                             .then(
                                 if (editing != null) {
                                     Modifier.infoField(editing.onTitle)
@@ -2340,6 +2406,10 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
+    /** #199: estado da lista, para o título grande apagar ao entrar na barra. Null fora da página do álbum. */
+    titleScrollState: LazyListState? = null,
+    /** #199: topo e altura do título grande (dp), para o título compacto da barra. */
+    onTitleAnchor: ((Float, Float) -> Unit)? = null,
 ) {
         // #151: o genero do album sai do mesmo pedido de creditos do #150;
         // quando a release chega, o updates muda e a linha se refaz.
@@ -2439,6 +2509,8 @@ private fun ReleaseHeader(
                 animateMetaLine = true,
                 metaBadgeSurface = albumExplicitBadgeSurface(),
                 fullBleed = bleed,
+                titleScrollState = titleScrollState,
+                onTitleAnchor = onTitleAnchor,
             )
 } else {
         if (bleed) {

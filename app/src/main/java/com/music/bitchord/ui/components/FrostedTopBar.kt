@@ -67,12 +67,14 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -444,6 +446,14 @@ fun ArtworkTopBar(
     /** Fio em volta do círculo; Unspecified/0dp = sem fio (padrão das outras telas). */
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
+    /**
+     * #199: título compacto no centro da barra, entre o voltar e a ação, na
+     * altura dos círculos. Null mantém as outras telas idênticas (a barra sem
+     * título, como decidido no #93/#174).
+     */
+    compactTitle: String? = null,
+    /** 0 no topo, 1 depois que o título grande passou pela barra; lido no graphicsLayer. */
+    compactTitleProgress: () -> Float = { 0f },
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -483,6 +493,31 @@ fun ArtworkTopBar(
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
             )
+            // #199: o título compacto entre os dois círculos, centrado na
+            // mesma altura deles. O texto trunca em uma linha com "…" e a
+            // opacidade é lida no layer (rolar não recompõe a barra). Fora da
+            // árvore de acessibilidade para o leitor não ouvir o título duas
+            // vezes (o grande continua sendo o do cabeçalho).
+            if (compactTitle != null) {
+                Text(
+                    text = compactTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = activeColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = ARTWORK_TITLE_INSET)
+                        .graphicsLayer { alpha = compactTitleProgress().coerceIn(0f, 1f) }
+                        .clearAndSetSemantics { },
+                )
+            }
             if (action != null || extraActions != null) {
                 Row(
                     modifier = Modifier
@@ -1109,6 +1144,13 @@ private val ARTWORK_CHECK_OFFSET = 15.5.dp
  */
 private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
 private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
+
+/**
+ * #199: recuo simétrico do título compacto para caber entre os dois círculos.
+ * Os alvos de 48dp terminam a 53,5dp de cada borda (16dp de margem -10,5/16,5
+ * de leitura óptica + 48); 56dp deixa 2,5dp livres do alvo e ~6,5dp do círculo.
+ */
+private val ARTWORK_TITLE_INSET = 56.dp
 
 /**
  * Between two actions in the pill, and from each end to the action there,
