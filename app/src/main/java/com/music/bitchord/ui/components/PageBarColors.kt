@@ -86,13 +86,14 @@ private const val PAGE_BAR_LIGHT_LIFT = 0.85f
 
 /**
  * O fio em volta da pílula: branco a 14% no escuro, a cor do texto da página a
- * 10% no claro - numa pílula clara o fio branco sumiria e ela perderia a borda.
- * A largura é 1dp nos dois, contra os 0,5dp do resto.
+ * 20% no claro - numa pílula clara o fio branco sumiria e ela perderia a borda.
+ * 20% no claro dá o mesmo contraste do escuro (~1,5:1): a 10% o fio sumia
+ * (#223). A largura é 1dp nos dois, contra os 0,5dp do resto.
  *
  * Se preferir a barra sem fio nenhum no claro, é só pôr 0f no alfa claro.
  */
 private const val PAGE_BAR_EDGE_ALPHA_DARK = 0.14f
-private const val PAGE_BAR_EDGE_ALPHA_LIGHT = 0.10f
+private const val PAGE_BAR_EDGE_ALPHA_LIGHT = 0.20f
 private val PAGE_BAR_EDGE_WIDTH = 1.dp
 
 /** Quanto tempo a pílula leva para ir de um álbum a outro, e para voltar. */
