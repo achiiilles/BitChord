@@ -1238,6 +1238,7 @@ fun DetailScreen(
                             .albumShelfBackdrop(
                                 listState = listState,
                                 color = shelfShadeColor,
+                                pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                             ),
                     )
                 }
@@ -3453,6 +3454,7 @@ private fun albumShelfShadeColor(background: Color, dark: Boolean): Color =
 private fun Modifier.albumShelfBackdrop(
     listState: LazyListState,
     color: Color,
+    pullOffset: () -> Float = { 0f },
 ): Modifier = drawBehind {
     val visible = listState.layoutInfo.visibleItemsInfo
     val footer = visible.firstOrNull { it.key == "album-footer" }
@@ -3469,7 +3471,10 @@ private fun Modifier.albumShelfBackdrop(
         pastFooterVisible -> 0f
         else -> return@drawBehind
     }
-    val top = start.coerceAtLeast(0f)
+    // #224: o degrau anda junto com o conteúdo no puxão da mola
+    // (IosOverscroll translada a lista sem mudar o layout; a capa já
+    // soma o mesmo appliedOffsetY na linha 3624).
+    val top = (start + pullOffset()).coerceAtLeast(0f)
     if (top < size.height) {
         drawRect(
             color = color,
