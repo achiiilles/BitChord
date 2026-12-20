@@ -70,10 +70,10 @@ data class ArtworkPalette(
     val onBackgroundVariant: Color,
     val divider: Color,
     /**
-     * #191: o tom claro tintado da página (matiz da capa) para o rodapé da
-     * tracklist e o número da faixa do álbum, como o #A3D2F0 da Apple sobre
-     * #02314F. L 0,845 e croma tirada da capa, presos ao piso de 4,55:1 contra
-     * [background]; capa neutra clara usa a tinta do tema.
+     * #191/#206: o tom tintado da página para o rodapé da tracklist e o
+     * número da faixa do álbum — claro no escuro (o #A3D2F0 da Apple sobre
+     * #02314F) e escuro no claro (o #563129 do print do "Soap"), presos ao
+     * piso de 4,55:1 contra [background]; capa neutra usa a tinta do tema.
      */
     val onBackgroundTint: Color = onBackgroundVariant,
 ) {
@@ -599,25 +599,28 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     )
     }
 
-    // Light mode for a coloured sleeve: the same colour as the dark page, just
-    // more open (#190: L 0,535; antes 0,52, um pouco fechada), with white ink
-    // and every surface stepping down with it instead of drifting to pastel.
-    // The hue never moves; only lightness and chroma are set per role (chroma
-    // capped by the sRGB gamut).
-    val background = Oklch(0.535f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
-    val wash = Oklch(0.495f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
-    val elevated = Oklch(0.515f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
+    // #206: o claro colorido é a versão CLARA da mesma cor da capa — L 0,815
+    // (a do "Soap" da Apple, #DEB9B1), croma baixo (0,75 do tint, teto 0,055)
+    // — com TINTA ESCURA (onBackground quase preto, 9,6 a 9,8:1), secundário
+    // em cinza-escuro neutro (piso 4,55:1) e o rodapé/número no tom ESCURO
+    // tintado (onBackgroundTint, L 0,36, ~6,2:1). O matiz é o do seed, sem
+    // mover; o croma do seed também não muda — só a luz e a tinta do tema
+    // claro mudaram. O escuro (#190) e a capa neutra ficam como estavam.
+    val background = Oklch(0.815f, (tint * 0.75f).coerceAtMost(0.055f), hue).clampedToGamut()
+    val wash = Oklch(0.86f, (tint * 0.60f).coerceAtMost(0.045f), hue).clampedToGamut()
+    val elevated = Oklch(0.915f, (tint * 0.70f).coerceAtMost(0.05f), hue).clampedToGamut()
     val accent = Oklch(
-        lightness = 0.78f,
+        lightness = 0.50f,
         chroma = accentChroma.coerceAtMost(0.16f),
         hue = hue,
     ).clampedToGamut().withContrastAgainst(background, minimum = 4.55f)
-    val onBackgroundVariant = Oklch(0.86f, (tint * 0.20f).coerceAtMost(0.05f), hue)
+    val onBackground = Oklch(0.22f, (tint * 0.30f).coerceAtMost(0.03f), hue).clampedToGamut()
+    val onBackgroundVariant = Oklch(0.42f, 0f, hue)
         .clampedToGamut()
         .withContrastAgainst(background, minimum = 4.55f)
-    // #191: no claro o piso de 4,55:1 clareia o tom até quase branco, mantendo
-    // o matiz; no escuro ele sai como o azul claro da Apple.
-    val onBackgroundTint = Oklch(0.845f, tint.coerceAtMost(0.075f), hue)
+    // #206: no claro o rodapé e o número da faixa são o tom ESCURO tintado da
+    // capa (o #563129 do print do "Soap"), não mais o tom claro do #191.
+    val onBackgroundTint = Oklch(0.36f, tint.coerceAtMost(0.06f), hue)
         .clampedToGamut()
         .withContrastAgainst(background, minimum = 4.55f)
     return ArtworkPalette(
@@ -625,9 +628,9 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         wash = wash.toColor(),
         elevated = elevated.toColor(),
         accent = accent.toColor(),
-        onBackground = Color.White,
+        onBackground = onBackground.toColor(),
         onBackgroundVariant = onBackgroundVariant.toColor(),
-        divider = Color.White.copy(alpha = 0.12f),
+        divider = Color.Black.copy(alpha = 0.14f),
         onBackgroundTint = onBackgroundTint.toColor(),
     )
 }

@@ -74,18 +74,24 @@ class ArtworkPaletteTest {
         val dark = albumPaletteFromSeed(seed, dark = true)
         val light = albumPaletteFromSeed(seed, dark = false)
         assertEquals(Color.White, dark.onBackground)
-        assertEquals(Color.White, light.onBackground)
-        // #190: o escuro é a mesma cor do claro na profundidade da capa
-        // (L 0,27); o claro fica na abertura (L 0,535), com o mesmo matiz.
+        assertTrue(light.onBackground != Color.White)
+        // #206: o escuro (#190) fica com L 0,27 e branco; o claro colorido
+        // passa a ser a versão CLARA da mesma cor (L 0,815), croma baixo,
+        // tinta escura com 7:1 ou mais e o secundário num cinza sem croma.
         assertTrue(Oklch.fromColor(dark.background).lightness in 0.22f..0.32f)
-        assertTrue(Oklch.fromColor(light.background).lightness in 0.50f..0.58f)
+        assertTrue(Oklch.fromColor(light.background).lightness in 0.76f..0.88f)
         assertEquals(
             Oklch.fromColor(dark.background).hue,
             Oklch.fromColor(light.background).hue,
             1.5f,
         )
-        assertTrue(Oklch.fromColor(light.background).chroma > 0.05f)
-        assertTrue(Oklch.fromColor(light.onBackgroundVariant).chroma > 0.01f)
+        assertTrue(Oklch.fromColor(light.background).chroma in 0.02f..0.07f)
+        assertTrue(Oklch.fromColor(light.onBackground).lightness < 0.35f)
+        assertTrue(
+            Oklch.fromColor(light.onBackground)
+                .contrastAgainst(Oklch.fromColor(light.background)) >= 7f,
+        )
+        assertTrue(Oklch.fromColor(light.onBackgroundVariant).chroma < 0.01f)
     }
 
     @Test

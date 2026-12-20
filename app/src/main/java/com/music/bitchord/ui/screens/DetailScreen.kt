@@ -387,23 +387,20 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * #194: a telha do E na página do álbum, como na Apple.
- * Escuro: branco a 55% somado sobre a página (BlendMode.Plus) com a letra
- * recortada — devolve null e quem chama cai no additiveChrome + furo de antes
- * do #185 (#8EBDDB sobre #02314F). Claro: a página é funda e somar estoura
- * para turquesa, então a telha é o cinza neutro escuro da Apple (#444041 no
- * print) um passo mais escuro, com a letra clara (palette.onBackground).
+ * #206: a telha do E no claro da página do álbum, como na Apple (no print
+ * claro do #194, telha #444041 e letra na cor do fundo). No claro colorido
+ * devolve o cinza neutro da paleta (palette.onBackgroundVariant, croma 0); a
+ * letra continua sendo o FURO do ExplicitBadge (letterColor = null), então
+ * ela mostra a cor da página atrás, sem cor própria. No escuro e na capa
+ * neutra devolve null: o E segue exatamente o caminho de antes (#194: branco
+ * a 55% somado no escuro; tinta do tema na neutra clara).
  */
-@Composable
-private fun albumExplicitBadgeSurface(): Color? =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+private fun albumExplicitBadgeSurface(palette: ArtworkPalette): Color? =
+    if (palette.onBackground == Color.White || palette.onBackground == Color.Black) {
         null
     } else {
-        ALBUM_BADGE_LIGHT_TILE
+        palette.onBackgroundVariant
     }
-
-/** #194: a telha do E no tema claro (cinza neutra escura, como o #444041 da Apple). */
-private val ALBUM_BADGE_LIGHT_TILE = Color(0xFF2E2E2F)
 
 /**
  * #191: o pé da tracklist (data, contagem e ℗) em 15sp SemiBold, as três
@@ -1431,7 +1428,7 @@ fun DetailScreen(
                             numbered = numbered,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
-                            artistBadgeSurface = if (numbered) albumExplicitBadgeSurface() else null,
+                            artistBadgeSurface = if (numbered) albumExplicitBadgeSurface(palette) else null,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
@@ -1548,7 +1545,7 @@ fun DetailScreen(
                         song = song,
                         palette = palette,
                         artistMetadataChrome = page.type == BrowseType.ALBUM && palette.onBackground == Color.White,
-                        badgeSurface = if (page.type == BrowseType.ALBUM) albumExplicitBadgeSurface() else null,
+                        badgeSurface = if (page.type == BrowseType.ALBUM) albumExplicitBadgeSurface(palette) else null,
                         albumPage = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
@@ -2507,7 +2504,7 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 albumScale = true,
                 animateMetaLine = true,
-                metaBadgeSurface = albumExplicitBadgeSurface(),
+                metaBadgeSurface = albumExplicitBadgeSurface(palette),
                 fullBleed = bleed,
                 titleScrollState = titleScrollState,
                 onTitleAnchor = onTitleAnchor,
@@ -3301,15 +3298,20 @@ private const val ALBUM_SHELF_KEY_PREFIX = "album-shelf-"
  * álbum) nada muda: palette.divider continua o de antes.
  */
 private const val ALBUM_DIVIDER_ALPHA_DARK = 0.20f
-private const val ALBUM_DIVIDER_ALPHA_LIGHT = 0.31f
+private const val ALBUM_DIVIDER_ALPHA_LIGHT = 0.15f
+private const val ALBUM_DIVIDER_ALPHA_LIGHT_NEUTRAL = 0.31f
 
-/** #196: cópia da palette só com o fio do álbum trocado; o resto fica igual. */
+/** #196/#206: cópia da palette só com o fio do álbum trocado; o resto fica igual. */
 @Composable
 private fun albumDividerPalette(palette: ArtworkPalette): ArtworkPalette {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     return palette.copy(
         divider = palette.onBackground.copy(
-            alpha = if (dark) ALBUM_DIVIDER_ALPHA_DARK else ALBUM_DIVIDER_ALPHA_LIGHT,
+            alpha = when {
+                dark -> ALBUM_DIVIDER_ALPHA_DARK
+                palette.onBackground == Color.Black -> ALBUM_DIVIDER_ALPHA_LIGHT_NEUTRAL
+                else -> ALBUM_DIVIDER_ALPHA_LIGHT
+            },
         ),
     )
 }
@@ -5243,7 +5245,7 @@ private fun SuggestedSongRow(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
                 color = titleColor,
-                badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistColor) else titleColor,
+                badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistColor) else (badgeSurface ?: titleColor),
                 badgeModifier = if (badgeChromeSurface != null) Modifier else artistChromeModifier,
                 badgeLetterColor = badgeChromeSurface?.let { titleColor },
             )
@@ -5899,6 +5901,7 @@ internal fun AlbumMetaLine(
         explicitEditavel -> textColor
         onExplicit != null -> secondaryTextColor.copy(alpha = DISABLED_ACTION_ALPHA)
         superfBadge != null -> superfBadge
+        explicitBadgeSurface != null && onExplicit == null -> explicitBadgeSurface
         usaTextoBranco -> Color.White.copy(alpha = 0.55f)
         else -> secondaryTextColor
     }
@@ -6637,6 +6640,7 @@ internal fun AlbumTrackRow(
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
         artistBadgeSurface = artistBadgeSurface,
+        artistBadgeColor = if (numbered) albumExplicitBadgeSurface(palette) else null,
         // #200: a linha do artista (o feat) na mesma cor secundária da
         // duração e do ⋮ (palette.onBackgroundVariant), sem o blend aditivo
         // do chrome, que virava salmão sobre a página colorida.

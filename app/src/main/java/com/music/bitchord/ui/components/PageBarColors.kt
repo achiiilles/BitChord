@@ -52,39 +52,37 @@ internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
  * Quanto do tom da página entra na base da pílula: 0,70 no escuro (#190;
- * antes 0,55) e 0,55 no claro. No claro colorido quem decide o degrau é o
- * [PAGE_BAR_LIGHT_DEEPEN]; o 0,55 do claro serve ao claro neutro.
+ * antes 0,55) e 0,55 no claro NEUTRO. No claro COLORIDO (#206) o degrau é o
+ * [PAGE_BAR_LIGHT_LIFT] sobre o [ArtworkPalette.elevated], que é mais claro
+ * que a página: o chrome sobe um degrau, como a barra do "Soap" da Apple
+ * (#DEB9B1 -> #F9D4CC).
  *
  * A base é o próprio fundo da página ([ArtworkPalette.background]) nos dois
- * temas desde o #177; o tom é o degrau ao lado dele. No escuro e no claro
- * neutro o tom é o [ArtworkPalette.elevated], que sobe. No claro colorido
- * (#177) o tom é o fundo com preto ([PAGE_BAR_LIGHT_DEEPEN]), que desce: o
- * mesmo degrau do escuro pelo lado de baixo.
+ * temas desde o #177; o tom é sempre o [ArtworkPalette.elevated]. No escuro
+ * e no claro neutro ele já era o degrau de sempre (no neutro, um tom um pouco
+ * mais escuro que o fundo). No claro colorido, desde o #206, a página tem
+ * tinta escura e o elevated é a versão mais CLARA da mesma cor (L 0,915
+ * contra L 0,815): o chrome sobe. A direção é decidida pela própria paleta
+ * (elevated mais claro que background = sobe; senão, desce).
  *
- * #190: com a página mais funda (escuro L 0,27, claro L 0,535), o degrau do
- * chrome subiu um pouco para o chrome não sumir no fundo: ΔL ±0,09 (antes
- * +0,060 no escuro e -0,078 no claro), contraste container/página 1,39 a
- * 1,40:1 no escuro e 1,50 a 1,51:1 no claro.
- *
- * Exemplos (as três capas do print do #190):
- *   escuro marrom  #480F0C -> pílula #612A25 (ΔL +0,091, 1,39:1)
- *   escuro azul    #002A41 -> pílula #004264 (ΔL +0,091, 1,40:1)
- *   escuro roxo    #3C1732 -> pílula #532F49 (ΔL +0,091, 1,39:1)
- *   claro marrom   #995951 -> pílula #75423C (ΔL -0,096, 1,50:1)
- *   claro azul     #0875AB -> pílula #055882 (ΔL -0,096, 1,51:1)
- *   claro roxo     #885D7B -> pílula #67465D (ΔL -0,096, 1,50:1)
- *   claro neutro   #F0F0F0 -> pílula #E3E3E3 (como no #173, não muda)
+ * Exemplos (print do #206, claro):
+ *   rosa Soap    #DEB9B0 -> pílula #F9D4CD (ΔL +0,085, 1,31:1)
+ *   marrom       #D8BBB6 -> pílula #F3D6D2 (1,31:1)
+ *   azul         #A8C7DE -> pílula #C4E3F9 (1,32:1)
+ *   roxo         #CFBCC9 -> pílula #EAD8E4 (1,32:1)
+ *   claro neutro #F0F0F0 -> pílula #E3E3E3 (como hoje, não muda)
+ *   escuro azul  #002A41 -> pílula #004264 (como no #190, não muda)
  */
 private const val PAGE_BAR_SHARE_DARK = 0.70f
 private const val PAGE_BAR_SHARE_LIGHT = 0.55f
 
 /**
- * #177: no claro colorido a pílula desce de preto no fundo (mistura em
- * Oklab, matiz preservado). #190: 15% -> 18% (a L cai 0,096 sobre o fundo
- * L 0,535). Abaixo de 0,10 o degrau some contra o fundo; acima de 0,20 vira
- * faixa escura demais para o mini player.
+ * #206: no claro colorido a pílula sobe até o elevated (L 0,915 contra a
+ * página L 0,815). 0,85 deixa o container em L ~0,90 — o mesmo degrau do
+ * "Soap" da Apple. Abaixo de 0,70 o degrau some; 1,0 daria o próprio
+ * elevated, claro demais para o fio de 10%.
  */
-private const val PAGE_BAR_LIGHT_DEEPEN = 0.18f
+private const val PAGE_BAR_LIGHT_LIFT = 0.85f
 
 /**
  * O fio em volta da pílula: branco a 14% no escuro, a cor do texto da página a
@@ -183,21 +181,16 @@ fun rememberPageBarColors(
     val dark = scheme.background.luminance() < 0.5f
     val white = Color.White
 
-    // O tom que a pílula recebe: no escuro e no claro neutro é o "elevated" da
-    // paleta, o degrau acima do fundo; no claro colorido (#177) é o fundo
-    // misturado com 18% de preto (#190; antes 15%), que desce o degrau (0,3273
-    // no tom = 0,18 no container depois dos 55%). No escuro a pílula recebe 70%
-    // do elevated (#190; antes 55%). O decisor é a tinta: página de tinta
-    // branca no claro é a página funda do #173. A página já anima a própria
+    // O tom que a pílula recebe é o "elevated" da paleta nos dois temas: no
+    // escuro é o degrau acima do fundo; no claro neutro é um pouco mais
+    // escuro que o fundo, como sempre foi; no claro colorido (#206) é mais
+    // claro que a página (L 0,915 contra 0,815), então o chrome sobe um
+    // degrau, como a barra do "Soap" da Apple. A página já anima a própria
     // paleta quando a capa é nova e corta quando já a leu; esta é a transição
     // que falta no segundo caso.
-    val deepLight = !dark && palette.onBackground.luminance() > 0.5f
+    val liftedLight = !dark && palette.elevated.luminance() > palette.background.luminance()
     val tone by animateColorAsState(
-        targetValue = if (deepLight) {
-            lerp(palette.background, Color.Black, PAGE_BAR_LIGHT_DEEPEN / PAGE_BAR_SHARE_LIGHT)
-        } else {
-            palette.elevated
-        },
+        targetValue = palette.elevated,
         animationSpec = colorSpec,
         label = "pageBarTone",
     )
@@ -208,7 +201,11 @@ fun rememberPageBarColors(
         container = lerp(
             palette.background,
             tone,
-            if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT,
+            when {
+                dark -> PAGE_BAR_SHARE_DARK
+                liftedLight -> PAGE_BAR_LIGHT_LIFT
+                else -> PAGE_BAR_SHARE_LIGHT
+            },
         ),
         // Texto: no escuro branco, como hoje; no claro a cor do texto da
         // página, que é a que a tracklist já usa.
