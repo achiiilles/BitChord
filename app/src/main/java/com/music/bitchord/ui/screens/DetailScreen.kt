@@ -2394,7 +2394,7 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 albumScale = true,
                 animateMetaLine = true,
-                metaBadgeSurface = pageBar.container,
+                metaBadgeSurface = rememberPageBarColors(palette = palette, active = true).container,
             )
 } else {
         if (bleed) {
