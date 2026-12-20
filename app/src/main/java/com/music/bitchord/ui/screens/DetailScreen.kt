@@ -141,6 +141,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -159,6 +160,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Shape
@@ -1052,6 +1054,11 @@ fun DetailScreen(
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtist) palette.wash else palette.background
+            // #192: o degrau do fundo depois do rodapé, na cor da página. A
+            // mesma chave de tema que rememberArtworkPalette usa (o fundo do
+            // esquema claro é claro; o do escuro é escuro).
+            val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val shelfShadeColor = albumShelfShadeColor(palette.background, darkTheme)
             // A mola desta lista, guardada para a capa ler o mesmo número que o
             // conteúdo dela. Ver AlbumArtworkBackground.
             val pageOverscroll = rememberOverscrollEffect()
@@ -1116,6 +1123,20 @@ fun DetailScreen(
                         fullBleed = albumBleed,
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
+                    )
+                }
+
+                // #192: o fundo mais escuro das prateleiras, logo abaixo do
+                // rodapé da tracklist. Só a página do álbum; as outras páginas
+                // ficam com o fundo liso de hoje.
+                if (page.type == BrowseType.ALBUM && page.sections.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .albumShelfBackdrop(
+                                listState = listState,
+                                color = shelfShadeColor,
+                            ),
                     )
                 }
 
@@ -1525,8 +1546,18 @@ fun DetailScreen(
 
             // Album pages show every card delivered in the response.
             // Other pages keep their existing preview and "Show all" action.
-            items(page.sections) { shelf ->
-                val isAlbumPage = page.type == BrowseType.ALBUM
+            // #192: no álbum cada prateleira leva chave própria ("album-shelf-0",
+            // "album-shelf-1"...), para o fundo escuro saber onde a primeira
+            // começa quando o rodapé sai da tela. Fora do álbum a chave é o
+            // índice, a mesma identidade posicional de antes.
+            val albumShelfKeys = page.type == BrowseType.ALBUM
+            itemsIndexed(
+                items = page.sections,
+                key = { index, _ ->
+                    if (albumShelfKeys) "$ALBUM_SHELF_KEY_PREFIX$index" else index
+                },
+            ) { _, shelf ->
+                val isAlbumPage = albumShelfKeys
                 val canShowAll = !isAlbumPage &&
                     shelf.items.size > ARTIST_ROW_MAX_ITEMS
                 val displayItems = remember(shelf.items, isAlbumPage) {
@@ -3134,6 +3165,76 @@ private fun PageBackground(
                     ),
             )
         }
+    }
+}
+
+/**
+ * #192: o degrau do fundo depois do rodapé da tracklist, como no Apple Music.
+ *
+ * A página do álbum continua com a cor dela até o fim do rodapé (data,
+ * contagem, © e ℗); dali para baixo, onde começam as prateleiras ("Outras
+ * versões", "Videoclipes", "Lançamentos para você"), o fundo desce um degrau
+ * reto — o mesmo matiz da página com uma porcentagem de preto — e segue até o
+ * fim da tela, inclusive atrás do mini player e da barra, sem mudar nada do
+ * desenho deles (#190).
+ *
+ * A proporção pedida é ×0,80 da luz no escuro e ×0,93 no claro. Em Oklab (a
+ * mesma mistura com preto do chrome do #190, matiz preservado) isso é 20% de
+ * preto no escuro e 7% no claro. A base é a palette.background já animada:
+ * quando a capa troca, o degrau acompanha a cor junto com o resto da página.
+ */
+private const val ALBUM_SHELF_SHADE_DARK = 0.20f
+private const val ALBUM_SHELF_SHADE_LIGHT = 0.07f
+
+/** #192: prefixo da chave de cada prateleira na lista da página do álbum. */
+private const val ALBUM_SHELF_KEY_PREFIX = "album-shelf-"
+
+private fun albumShelfShadeColor(background: Color, dark: Boolean): Color =
+    lerp(
+        background,
+        Color.Black,
+        if (dark) ALBUM_SHELF_SHADE_DARK else ALBUM_SHELF_SHADE_LIGHT,
+    )
+
+/**
+ * #192: pinta o degrau das prateleiras atrás da lista, do fim do rodapé até a
+ * base da tela. Lê o layout dentro do próprio desenho: rolar invalida só o
+ * desenho, a página não recompõe por quadro.
+ *
+ * Onde começa:
+ * - com o rodapé na tela, no fim dele (offset + size): o começo exato do que
+ *   vem depois, inclusive as "Sugestões" quando existem;
+ * - sem rodapé (álbum sem data/contagem/©/℗ ou lista vazia), no topo da
+ *   primeira prateleira ("album-shelf-0");
+ * - depois de o começo passar do topo da tela, cobre a tela toda (0).
+ * Antes de chegar lá não desenha nada. Só a página do álbum chama.
+ */
+private fun Modifier.albumShelfBackdrop(
+    listState: LazyListState,
+    color: Color,
+): Modifier = drawBehind {
+    val visible = listState.layoutInfo.visibleItemsInfo
+    val footer = visible.firstOrNull { it.key == "album-footer" }
+    val firstShelf = visible.firstOrNull { it.key == ALBUM_SHELF_KEY_PREFIX + "0" }
+    val pastFooterVisible = visible.any { item ->
+        val key = item.key as? String ?: return@any false
+        key.startsWith(ALBUM_SHELF_KEY_PREFIX) ||
+            key == "suggested-heading" ||
+            key.startsWith("suggested-")
+    }
+    val start = when {
+        footer != null -> (footer.offset + footer.size).toFloat()
+        firstShelf != null -> firstShelf.offset.toFloat()
+        pastFooterVisible -> 0f
+        else -> return@drawBehind
+    }
+    val top = start.coerceAtLeast(0f)
+    if (top < size.height) {
+        drawRect(
+            color = color,
+            topLeft = Offset(0f, top),
+            size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
+        )
     }
 }
 
