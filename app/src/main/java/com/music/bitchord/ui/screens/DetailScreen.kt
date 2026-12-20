@@ -1486,15 +1486,19 @@ fun DetailScreen(
                                 albumSelection?.isSelected(song.videoId) == true &&
                                 albumSelection?.isSelected(nextSong.videoId) == true
                             AlbumRowDivider(
-                                palette = palette,
+                                palette = if (numbered) albumDividerPalette(palette) else palette,
                                 numbered = numbered,
                                 selectionJoin = joinSelection,
                             )
+
+------------------------------------------------------------------------------
+C. ESCOPO E O QUE CONFERIR
+------------------------------------------------------------------------------
                         }
                     }
                     if (numbered && matches.isNotEmpty()) {
                         item(key = "album-tracklist-end") {
-                            AlbumTracklistEnd(palette)
+                            AlbumTracklistEnd(albumDividerPalette(palette))
                         }
                     }
                     // #164/#181: o pé da tracklist fecha a lista como no Apple
@@ -1557,7 +1561,11 @@ fun DetailScreen(
                                 end = if (albumPageRows) ABOUT_GUTTER else 0.dp,
                             ),
                             thickness = if (albumPageRows) 1.dp else 0.5.dp,
-                            color = palette.divider,
+                            color = if (albumPageRows) {
+                                albumDividerPalette(palette).divider
+                            } else {
+                                palette.divider
+                            },
                         )
                     }
                 }
@@ -2778,7 +2786,7 @@ private fun ReleaseHeader(
             if (page.type == BrowseType.ALBUM) {
                 AlbumDescriptionBlock(
                     text = visibleDescription,
-                    palette = palette,
+                    palette = albumDividerPalette(palette),
                     actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
                 )
             }
@@ -3207,6 +3215,31 @@ private const val ALBUM_SHELF_SHADE_LIGHT = 0.07f
 
 /** #192: prefixo da chave de cada prateleira na lista da página do álbum. */
 private const val ALBUM_SHELF_KEY_PREFIX = "album-shelf-"
+
+/**
+ * #196: o fio das divisórias da página do álbum no contraste do Apple Music.
+ *
+ * Sai de palette.onBackground com alfa próprio: 20% no escuro e 31% no claro,
+ * o peso de ~1,8:1 contra a página (na Apple, #2C5B79 sobre #02314F = 1,85:1;
+ * no app, branco a 20% sobre o #002A41 do #190 dá #335567 = 1,86:1).
+ * Só a página do álbum usa esta palette: linhas da tracklist, as duas linhas
+ * da descrição, a que fecha a tracklist e as das "Sugestões" do álbum.
+ * Fora daí (outras telas, menus, folhas, playlist, artista, informações do
+ * álbum) nada muda: palette.divider continua o de antes.
+ */
+private const val ALBUM_DIVIDER_ALPHA_DARK = 0.20f
+private const val ALBUM_DIVIDER_ALPHA_LIGHT = 0.31f
+
+/** #196: cópia da palette só com o fio do álbum trocado; o resto fica igual. */
+@Composable
+private fun albumDividerPalette(palette: ArtworkPalette): ArtworkPalette {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return palette.copy(
+        divider = palette.onBackground.copy(
+            alpha = if (dark) ALBUM_DIVIDER_ALPHA_DARK else ALBUM_DIVIDER_ALPHA_LIGHT,
+        ),
+    )
+}
 
 private fun albumShelfShadeColor(background: Color, dark: Boolean): Color =
     lerp(
