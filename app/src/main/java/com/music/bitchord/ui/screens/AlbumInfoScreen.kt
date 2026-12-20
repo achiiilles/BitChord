@@ -706,7 +706,6 @@ fun AlbumInfoScreen(
                 AlbumTrackRow(
                     song = song,
                     numbered = true,
-                    credit = draft.originalArtist,
                     releaseCover = page.thumbnailUrl,
                     palette = palette,
                     trackNumber = song.trackNumber ?: (index + 1),

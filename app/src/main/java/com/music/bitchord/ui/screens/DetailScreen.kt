@@ -1411,7 +1411,6 @@ fun DetailScreen(
                         AlbumTrackRow(
                             song = song,
                             numbered = numbered,
-                            credit = credit,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
                             artistBadgeSurface = if (numbered) pageBar.container else null,
@@ -6394,7 +6393,6 @@ private fun AlbumTracklistFooter(
 internal fun AlbumTrackRow(
     song: Song,
     numbered: Boolean,
-    credit: String,
     releaseCover: String?,
     palette: ArtworkPalette,
     trackNumber: Int,
@@ -6420,23 +6418,24 @@ internal fun AlbumTrackRow(
     /** #185: superfície do E no modo chrome; null mantém o E de hoje. */
     artistBadgeSurface: Color? = null,
 ) {
-    // Numa linha de álbum o artista sai do subtítulo quando é o mesmo do
-    // álbum: toda linha carrega o mesmo crédito, e repeti-lo é ruído.
+    // #189: na tracklist do álbum a segunda linha (o artista) só aparece
+    // quando a faixa credita mais de um artista — os feats, como o
+    // "Gal Costa, Roupa Nova" de Baby. Artista único fica oculto.
     val rowSong = if (numbered) {
-        val trackArtist = song.artist.trim()
-        val releaseArtist = credit.trim()
+        val credited = creditedArtistsOf(song)
         song.copy(
-            artist = trackArtist.takeUnless {
-                it.isBlank() ||
-                    it.equals("Unknown artist", ignoreCase = true) ||
-                    (releaseArtist.isNotBlank() &&
-                        it.equals(releaseArtist, ignoreCase = true))
-            }.orEmpty(),
+            // Vazio = SongRowContent não desenha a segunda linha
+            // (hasAlbumArtist) e a linha volta à altura de uma linha só.
+            artist = if (credited.size > 1) {
+                credited.joinToString(", ") { it.name }
+            } else {
+                ""
+            },
             // #176: a linha desenha song.artists (os nomes tocáveis), e essa
             // lista só trazia os artistas que o YouTube ligou a um canal. A
             // lista completa vem da linha do crédito, com o canal de cada um
             // quando existe: "Ariana Grande, Ty Dolla $ign" volta inteira.
-            artists = creditedArtistsOf(song),
+            artists = credited,
         )
     } else {
         song.copy(thumbnailUrl = song.thumbnailUrl ?: releaseCover)
