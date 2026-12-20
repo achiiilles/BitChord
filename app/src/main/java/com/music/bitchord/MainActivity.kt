@@ -159,6 +159,7 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.MusicBrainzCredits
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseType
@@ -498,6 +499,9 @@ class MainActivity : AppCompatActivity() {
         // capa, para o texto e a cor já estarem na primeira composição.
         AlbumDescriptionRepository.installCacheDir { cacheDir }
         installArtworkPaletteCache { cacheDir }
+        // #183: a foto do artista do cabeçalho do álbum também sobrevive ao
+        // app; na abertura seguinte o avatar já está lá no primeiro quadro.
+        AppleArtistPhotos.installCacheDir { cacheDir }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -992,6 +996,28 @@ private fun BitChordApp(
             MusicBrainzCredits.prefetch(albumCreditsSongs)
         }
     }
+    // #183: junto com o prefetch do MusicBrainz, a foto do artista do álbum
+    // aberto começa a ser buscada na mesma passada; o cabeçalho do álbum
+    // encontra a URL pronta (memória ou disco) em vez de buscá-la na tela.
+    val albumPhotoArtist = remember(albumCreditsSongs, albumCreditsArtist) {
+        albumCreditsSongs?.firstOrNull()?.artist?.trim()?.takeIf { it.isNotBlank() }
+            ?: AppleArtistPhotos.artistNameFromSubtitle(albumCreditsArtist)
+    }
+    LaunchedEffect(detail?.browseId, albumPhotoArtist, albumCreditsTitle) {
+        if (
+            detail?.type == BrowseType.ALBUM &&
+            albumPhotoArtist.isNotBlank() &&
+            albumCreditsTitle.isNotBlank()
+        ) {
+            AppleArtistPhotos.prefetch(
+                albumPhotoArtist,
+                listOfNotNull(
+                    albumCreditsTitle.takeIf { it.isNotBlank() },
+                    albumCreditsPage?.title?.takeIf { it.isNotBlank() },
+                ).distinct(),
+            )
+        }
+    }
     /**
      * O editor de metadados só destrava com o álbum na biblioteca dele.
      *
@@ -1086,6 +1112,19 @@ private fun BitChordApp(
     }
     LaunchedEffect(shelfAlbumCards) {
         MusicBrainzCredits.prefetchAlbums(shelfAlbumCards)
+    }
+    // #183: os primeiros cards de álbum da Início/biblioteca também aquecem a
+    // foto do artista (no máximo 6, com 2 buscas por vez dentro do repositório).
+    LaunchedEffect(shelfAlbumCards) {
+        shelfAlbumCards
+            .asSequence()
+            .map { (title, subtitle) ->
+                AppleArtistPhotos.artistNameFromSubtitle(subtitle) to title
+            }
+            .filter { (artist, title) -> artist.isNotBlank() && title.isNotBlank() }
+            .distinctBy { (artist, _) -> artist }
+            .take(6)
+            .forEach { (artist, title) -> AppleArtistPhotos.prefetch(artist, listOf(title)) }
     }
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()

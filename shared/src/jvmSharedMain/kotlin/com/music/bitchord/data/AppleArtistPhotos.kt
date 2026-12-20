@@ -10,10 +10,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import okio.Buffer
+import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 
 /**
  * An artist's photo as Apple Music shows it — the square portrait on their
@@ -58,6 +65,23 @@ object AppleArtistPhotos {
      */
     private const val KEY_PREFIX = "v3|"
 
+    /**
+     * #183: o cache também em disco — a foto que já foi encontrada (ou a
+     * ausência que já foi conferida) chega na primeira composição da página,
+     * sem repetir a busca no iTunes e no Apple Music a cada abertura do app.
+     * Mesma ideia do cache da paleta (#163).
+     */
+    private const val DISK_FILE = "artist-photos.tsv"
+    @Volatile private var diskFile: File? = null
+    @Volatile private var diskInstalled = false
+    private val diskLock = Any()
+
+    /** Uma busca por artista de cada vez: o prefetch e o cabeçalho não pedem duas vezes. */
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchLimiter = Semaphore(2)
+
     private val client by lazy {
         Http.client.newBuilder()
             .callTimeout(8, TimeUnit.SECONDS)
@@ -68,6 +92,96 @@ object AppleArtistPhotos {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val OG_IMAGE = Regex("""property="og:image"\s+content="([^"]+)"""")
+
+    /**
+     * #183: chamar uma vez, antes da composição, com o cacheDir. Lê o arquivo
+     * na hora (é pequeno) para [cached] já responder no primeiro quadro.
+     */
+    fun installCacheDir(directoryOf: () -> File) {
+        if (diskInstalled) return
+        diskInstalled = true
+        val directory = runCatching { directoryOf() }.getOrNull() ?: return
+        val file = File(directory, DISK_FILE)
+        diskFile = file
+        if (!file.exists()) return
+        runCatching {
+            file.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab <= 0) return@forEachLine
+                val key = line.substring(0, tab)
+                val value = line.substring(tab + 1)
+                if (!key.startsWith(KEY_PREFIX)) return@forEachLine
+                val usable = value.isEmpty() || value.startsWith("https://is1-ssl.mzstatic.com/image/thumb/")
+                if (usable) known.putIfAbsent(key, value)
+            }
+        }
+    }
+
+    private fun saveDisk() {
+        val file = diskFile ?: return
+        synchronized(diskLock) {
+            runCatching {
+                val text = buildString {
+                    known.forEach { (key, url) ->
+                        if (key.startsWith(KEY_PREFIX)) {
+                            append(key)
+                            append('\t')
+                            append(url)
+                            append('\n')
+                        }
+                    }
+                }
+                file.parentFile?.mkdirs()
+                val temporary = File(file.parentFile, file.name + ".tmp")
+                temporary.writeText(text)
+                if (!temporary.renameTo(file)) {
+                    file.writeText(text)
+                    temporary.delete()
+                }
+            }
+        }
+    }
+
+    /**
+     * #183: o que já está em memória ou em disco para [artistName], sem rede —
+     * null quando nunca foi buscado ou quando a busca já disse que não há foto.
+     * É o que deixa o cabeçalho do álbum desenhar a foto no primeiro quadro.
+     */
+    fun cached(artistName: String): String? {
+        val name = artistName.matchKey()
+        if (name.isEmpty()) return null
+        return known[KEY_PREFIX + name]?.ifEmpty { null }
+    }
+
+    /**
+     * #183: aquece o cache da foto do artista em segundo plano, sem segurar a
+     * tela. [titles] são os títulos do álbum (ou da página) usados para provar
+     * que o artista da Apple é o mesmo; [onFound] recebe a URL quando pronta
+     * (para o chamador já pedir o bitmap ao Coil, se quiser).
+     */
+    fun prefetch(
+        artistName: String,
+        titles: Collection<String>,
+        onFound: ((String) -> Unit)? = null,
+    ) {
+        val name = artistName.matchKey()
+        if (name.isEmpty() || titles.isEmpty()) return
+        val key = KEY_PREFIX + name
+        if (known.containsKey(key)) {
+            known[key]?.takeIf { it.isNotEmpty() }?.let { url ->
+                onFound?.let { callback -> runCatching { callback(url) } }
+            }
+            return
+        }
+        prefetchScope.launch {
+            prefetchLimiter.withPermit {
+                val url = runCatching {
+                    photoFor(artistName, catalogue = { titles })
+                }.getOrNull() ?: return@withPermit
+                onFound?.let { callback -> runCatching { callback(url) } }
+            }
+        }
+    }
 
     /** Answers from an earlier process. */
     fun seed(photos: Map<String, String>) {
@@ -96,16 +210,41 @@ object AppleArtistPhotos {
         if (name.isEmpty()) return null
         val key = KEY_PREFIX + name
         if (!forceRefresh) known[key]?.let { return it.ifEmpty { null } }
-        val titles = AppleCatalogue.keys(runCatching { catalogue() }.getOrDefault(emptyList()))
-        if (titles.isEmpty()) return null
-        val found = withContext(Dispatchers.IO) {
-            runCatching { lookup(artistName, name, titles) }
-                .onFailure { Log.d(TAG, "lookup failed for $artistName: $it") }
-                .getOrElse { return@withContext null } // a network miss: not remembered
-                ?: ""
-        } ?: return null
-        known[key] = found
-        return found.ifEmpty { null }
+        val lock = synchronized(locks) { locks.getOrPut(key) { Mutex() } }
+        return lock.withLock {
+            if (!forceRefresh) known[key]?.let { return@withLock it.ifEmpty { null } }
+            val titles = AppleCatalogue.keys(runCatching { catalogue() }.getOrDefault(emptyList()))
+            if (titles.isEmpty()) return@withLock null
+            val found = withContext(Dispatchers.IO) {
+                runCatching { lookup(artistName, name, titles) }
+                    .onFailure { Log.d(TAG, "lookup failed for $artistName: $it") }
+                    .getOrElse { return@withContext null } // a network miss: not remembered
+                    ?: ""
+            } ?: return@withLock null
+            known[key] = found
+            withContext(Dispatchers.IO) { saveDisk() }
+            found.ifEmpty { null }
+        }
+    }
+
+    /** O avatar quadrado da linha do artista: 720x720 quando o og:image é o banner 1200x630. */
+    fun portraitUrl(url: String): String =
+        if (url.endsWith("/1200x630cw.png")) {
+            url.substringBeforeLast("/") + "/720x720cc.jpg"
+        } else {
+            url
+        }
+
+    /** O primeiro artista de uma linha de crédito vinda de subtitle ("Album • Artista • 2023"). */
+    fun artistNameFromSubtitle(subtitle: String): String {
+        val parts = subtitle.split('•', '·').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return ""
+        if (parts.size == 1) return parts[0].substringBefore(',').trim()
+        val year = parts.lastOrNull { it.length == 4 && it.all { ch -> ch.isDigit() } }
+        val credit = parts
+            .filter { it != year && it.lowercase(Locale.ROOT) !in ALBUM_KIND_WORDS }
+            .joinToString(", ")
+        return credit.substringBefore(',').trim()
     }
 
     /**
@@ -185,3 +324,9 @@ object AppleArtistPhotos {
 
     private fun JsonObject.string(name: String): String? = this[name]?.jsonPrimitive?.content
 }
+
+/** Palavras de subtitle que dizem o tipo de página, não quem é o artista. */
+private val ALBUM_KIND_WORDS = setOf(
+    "album", "single", "ep", "playlist", "artist", "podcast", "episode", "song", "video",
+    "álbum", "artista", "episódio", "música", "vídeo",
+)

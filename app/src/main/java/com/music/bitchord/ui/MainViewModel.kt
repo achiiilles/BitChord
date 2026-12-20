@@ -20,6 +20,8 @@ import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.stats.ListeningStats
@@ -2909,6 +2911,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** #183: aquece o bitmap da foto do artista no cache do Coil antes da página abrir. */
+    private fun warmArtistPhoto(url: String) {
+        val context = getApplication<Application>()
+        runCatching {
+            SingletonImageLoader.get(context).enqueue(
+                ImageRequest.Builder(context)
+                    .data(AppleArtistPhotos.portraitUrl(url))
+                    .size(96)
+                    .build(),
+            )
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -2944,6 +2959,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // junta a tracklist ao mesmo pedido. Grupo do celular (local:)
             // nao tem pagina no MusicBrainz e fica de fora.
             MusicBrainzCredits.prefetchAlbum(title, subtitle)
+            // #183: o mesmo toque ja pede a foto do artista e, quando ela
+            // chega, deixa o bitmap no cache do Coil — o cabeçalho do álbum
+            // abre com o avatar em vez de buscá-lo depois.
+            val photoArtist = AppleArtistPhotos.artistNameFromSubtitle(subtitle)
+            if (photoArtist.isNotBlank() && title.isNotBlank()) {
+                AppleArtistPhotos.prefetch(photoArtist, listOf(title)) { url ->
+                    warmArtistPhoto(url)
+                }
+            }
         }
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()

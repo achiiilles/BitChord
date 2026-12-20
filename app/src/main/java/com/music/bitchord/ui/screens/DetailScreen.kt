@@ -1715,7 +1715,11 @@ internal fun AlbumHeaderBlock(
     // get their own pass if the album title proved nothing.
     val photoArtistName = artist?.artist ?: credit.substringBefore(',').trim()
     var artistPhotoUrl by remember(page.browseId, photoArtistName) {
-        mutableStateOf<String?>(null)
+        // #183: o que já está no cache (memória ou disco) entra no primeiro
+        // quadro; só quem nunca foi buscado espera a rede.
+        mutableStateOf(
+            photoArtistName.takeIf { it.isNotBlank() }?.let { AppleArtistPhotos.cached(it) },
+        )
     }
     val photoScope = rememberCoroutineScope()
     var photoStartedFor by remember(page.browseId) { mutableStateOf<String?>(null) }
@@ -2029,11 +2033,7 @@ Column {
 
                         AsyncImage(
                             model = artistPhotoUrl?.let { url ->
-                                if (url.endsWith("/1200x630cw.png")) {
-                                    url.substringBeforeLast("/") + "/720x720cc.jpg"
-                                } else {
-                                    url
-                                }
+                                AppleArtistPhotos.portraitUrl(url)
                             },
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
