@@ -385,6 +385,25 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
+ * #194: a telha do E na página do álbum, como na Apple.
+ * Escuro: branco a 55% somado sobre a página (BlendMode.Plus) com a letra
+ * recortada — devolve null e quem chama cai no additiveChrome + furo de antes
+ * do #185 (#8EBDDB sobre #02314F). Claro: a página é funda e somar estoura
+ * para turquesa, então a telha é o cinza neutro escuro da Apple (#444041 no
+ * print) um passo mais escuro, com a letra clara (palette.onBackground).
+ */
+@Composable
+private fun albumExplicitBadgeSurface(): Color? =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        null
+    } else {
+        ALBUM_BADGE_LIGHT_TILE
+    }
+
+/** #194: a telha do E no tema claro (cinza neutra escura, como o #444041 da Apple). */
+private val ALBUM_BADGE_LIGHT_TILE = Color(0xFF2E2E2F)
+
+/**
  * #191: o pé da tracklist (data, contagem e ℗) em 15sp SemiBold, as três
  * linhas em palette.onBackground; o ℗ entra no corpo do texto, 1×, sem
  * BaselineShift.
@@ -1400,7 +1419,7 @@ fun DetailScreen(
                             numbered = numbered,
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
-                            artistBadgeSurface = if (numbered) pageBar.container else null,
+                            artistBadgeSurface = if (numbered) albumExplicitBadgeSurface() else null,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
@@ -1516,7 +1535,7 @@ fun DetailScreen(
                         song = song,
                         palette = palette,
                         artistMetadataChrome = page.type == BrowseType.ALBUM && palette.onBackground == Color.White,
-                        badgeSurface = if (page.type == BrowseType.ALBUM) pageBar.container else null,
+                        badgeSurface = if (page.type == BrowseType.ALBUM) albumExplicitBadgeSurface() else null,
                         albumPage = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
@@ -2409,7 +2428,7 @@ private fun ReleaseHeader(
                 onArtistClick = onArtistClick,
                 albumScale = true,
                 animateMetaLine = true,
-                metaBadgeSurface = rememberPageBarColors(palette = palette, active = true).container,
+                metaBadgeSurface = albumExplicitBadgeSurface(),
                 fullBleed = bleed,
             )
 } else {
