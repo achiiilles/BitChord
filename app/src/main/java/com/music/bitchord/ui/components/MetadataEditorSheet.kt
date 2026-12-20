@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.music.bitchord.R
 import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.CoverStore
@@ -168,6 +169,8 @@ class TrackEditDraft(
     val currentAlbum: String?,
     val currentAlbumId: String?,
     val durationMs: Long,
+    /** #213: reserva da capa (a do cabeçalho do álbum) quando a escolhida não carrega. */
+    val fallbackCover: String? = null,
 ) {
     val originalNames: List<String> = originalArtists.map { it.name }
 
@@ -279,8 +282,13 @@ fun trackEditDraftOf(
     // A capa efetiva da faixa, a mesma que a página mostra: a edição do
     // álbum vence; sem ela, a miniatura da linha; sem ela, a capa do
     // cabeçalho da página do álbum (a linha de álbum costuma vir sem uma).
+    // #213: fonte em branco não conta, e a capa do cabeçalho fica guardada
+    // como reserva para quando a escolhida não carregar.
     val album = MetadataOverrides.albumEdit(song.albumId ?: albumId)
-    val inheritedCover = album?.cover ?: song.thumbnailUrl ?: albumCover
+    val effectiveAlbumCover = albumCover?.takeIf { it.isNotBlank() }
+    val inheritedCover = album?.cover?.takeIf { it.isNotBlank() }
+        ?: song.thumbnailUrl?.takeIf { it.isNotBlank() }
+        ?: effectiveAlbumCover
     TrackEditDraft(
         videoId = song.videoId,
         initial = initial,
@@ -289,11 +297,13 @@ fun trackEditDraftOf(
         originalArtists = initial?.originalArtists
             ?: creditedArtistsOf(song).map { EditArtist(it.name, it.browseId) },
         originalNumber = initial?.originalNumber ?: song.trackNumber,
-        originalCover = initial?.originalCover ?: inheritedCover,
+        originalCover = initial?.originalCover?.takeIf { it.isNotBlank() } ?: inheritedCover,
         originalExplicit = song.isExplicit,
         currentAlbum = song.albumName,
         currentAlbumId = song.albumId,
         durationMs = song.durationMillis(),
+        fallbackCover = effectiveAlbumCover
+            ?: album?.cover?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -402,6 +412,7 @@ fun TrackEditorPage(
             }
             TrackCoverRow(
                 cover = draft.cover,
+                fallbackCover = draft.fallbackCover,
                 onOpen = { coverSheet = true },
             )
             Spacer(Modifier.height(SECTION_GAP))
@@ -510,7 +521,15 @@ fun TrackEditorPage(
 
 /** A capa do topo: miniatura tocável e o texto ao lado. */
 @Composable
-private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
+private fun TrackCoverRow(
+    cover: String?,
+    fallbackCover: String? = null,
+    onOpen: () -> Unit,
+) {
+    // #213: a miniatura pode vir vazia ou não carregar; quando falha, cai na
+    // reserva (a capa do cabeçalho do álbum) em vez de deixar o quadrado vazio.
+    var failed by remember(cover) { mutableStateOf(false) }
+    val shown = if (failed && fallbackCover != null) fallbackCover else cover
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -527,7 +546,7 @@ private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
         ) {
             // #163 (item 15): a miniatura cruza em 200ms quando a capa troca.
             Crossfade(
-                targetState = cover,
+                targetState = shown,
                 animationSpec = tween(200),
                 label = "trackCoverCrossfade",
                 modifier = Modifier.matchParentSize(),
@@ -537,6 +556,10 @@ private fun TrackCoverRow(cover: String?, onOpen: () -> Unit) {
                         model = url.artworkAt(COVER_THUMB_PX),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        onState = { state ->
+                            if (state is AsyncImagePainter.State.Error) failed = true
+                            if (state is AsyncImagePainter.State.Success) failed = false
+                        },
                         modifier = Modifier.matchParentSize(),
                     )
                 }

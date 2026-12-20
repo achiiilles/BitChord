@@ -899,6 +899,11 @@ private fun BitChordApp(
     var albumInfoTypeAnchor by remember { mutableStateOf<Rect?>(null) }
     /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
     var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
+    // #213: o contexto do álbum que a folha "Sobre a música" vê, guardado no
+    // toque do lápis: a rota do editor não depende mais de re-deduzir o álbum
+    // do detailStack.
+    var trackEditorAlbumId by remember { mutableStateOf<String?>(null) }
+    var trackEditorAlbumCover by remember { mutableStateOf<String?>(null) }
 
     /** #182: a faixa cujo seletor de artista ("Abrir artista") está aberto. */
     var artistChoiceSong by remember { mutableStateOf<Song?>(null) }
@@ -3036,8 +3041,8 @@ private fun BitChordApp(
     val trackEditDraft = if (trackRoute is AppRoute.TrackEditor && trackSong != null) {
         trackEditDraftOf(
             song = trackSong,
-            albumId = trackAlbumPage?.browseId,
-            albumCover = trackAlbumPage?.thumbnailUrl,
+            albumId = trackAlbumPage?.browseId ?: trackEditorAlbumId,
+            albumCover = trackAlbumPage?.thumbnailUrl ?: trackEditorAlbumCover,
         )
     } else {
         null
@@ -5992,7 +5997,11 @@ private fun BitChordApp(
                 palette = detailPalette,
                 canEdit = sheetCanEdit,
                 onDismiss = { trackInfoSheetSong = null },
-                onEdit = { navigator.push(AppRoute.TrackEditor(sheetSong.videoId)) },
+                onEdit = {
+                    trackEditorAlbumId = sheetAlbum?.browseId
+                    trackEditorAlbumCover = sheetAlbum?.thumbnailUrl
+                    navigator.push(AppRoute.TrackEditor(sheetSong.videoId))
+                },
                 // #205: o atalho "Abrir artista" da folha: fecha a folha e abre
                 // a página; sem canal próprio, procura pelo nome exato (a mesma
                 // rota do menu do player).
