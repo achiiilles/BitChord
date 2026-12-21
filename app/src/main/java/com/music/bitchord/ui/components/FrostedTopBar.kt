@@ -1473,7 +1473,7 @@ private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
 private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
 
 /** #220: quanto só o círculo do voltar anda para dentro (direita) na página do álbum. */
-private val ARTWORK_BACK_CIRCLE_INWARD = 2.dp
+internal val ARTWORK_BACK_CIRCLE_INWARD = 2.dp
 
 /**
  * #199: recuo simétrico do título compacto para caber entre os dois círculos.

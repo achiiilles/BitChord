@@ -46,6 +46,7 @@ import com.music.bitchord.ui.components.IosMenuQuickActions
 import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.ARTWORK_BACK_CIRCLE_INWARD
 import com.music.bitchord.ui.components.ArtworkTopBarCircle
 import com.music.bitchord.ui.components.ArtworkTopBarSurface
 import com.music.bitchord.ui.haptics.Haptic
@@ -179,6 +180,7 @@ fun AlbumTrackSelectionTopBar(
                     color = circleColor,
                     progress = circleProgress,
                     hazeState = hazeState,
+                    modifier = Modifier.offset(x = ARTWORK_BACK_CIRCLE_INWARD),
                     solidColor = solidCircleColor,
                     edgeColor = circleEdgeColor,
                     edgeWidth = circleEdgeWidth,
