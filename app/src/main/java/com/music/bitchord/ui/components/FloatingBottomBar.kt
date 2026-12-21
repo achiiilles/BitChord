@@ -375,7 +375,7 @@ fun FloatingBottomBar(
                     tab = tab,
                     selected = index == selectedIndex,
                     glassSpec = glassSpec,
-                    selectedTint = SELECTED_TAB_BLUE,
+                    selectedTint = pageTint?.selectedTab ?: SELECTED_TAB_BLUE,
                     unselectedTint = pageTint?.tab ?: adaptiveTint?.copy(alpha = 0.65f),
                     onClick = { onTabSelected(index) },
                     onActiveTabTap = onActiveTabTap,
