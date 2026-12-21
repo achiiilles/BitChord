@@ -2085,7 +2085,7 @@ internal fun AlbumHeaderBlock(
     )
     val bleedT = when {
         !fullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow
+        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     Column {
@@ -3861,7 +3861,7 @@ internal fun AlbumArtworkBackground(
     )
     val albumBleedT = when {
         !albumFullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow
+        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     // #212: em tela cheia a capa começa abaixo da barra de status; o bloco
