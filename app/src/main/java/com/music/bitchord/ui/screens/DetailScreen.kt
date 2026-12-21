@@ -516,6 +516,12 @@ private val ALBUM_ARTIST_META_GAP = 7.dp
 private val ALBUM_META_ACTIONS_GAP = 4.dp
 private val ALBUM_ACTIONS_DESCRIPTION_GAP = 4.dp
 
+/** #256: nos álbuns SEM descrição, o offset de 10dp do cabeçalho come ~7dp do vão
+ *  de cima; com 19dp a fileira (56dp) fica centrada: 12dp da linha de metadados
+ *  até o topo do play e 12dp do pé do play até a divisória da tracklist. */
+private val ALBUM_NO_DESCRIPTION_META_ACTIONS_GAP = 19.dp
+private val ALBUM_NO_DESCRIPTION_ACTIONS_GAP = 12.dp
+
 /**
  * O #118: o respiro entre a barra e a capa da página do álbum desce de 16dp
  * (ArtworkTopBarContentGap) para 8dp; capa, título, artista, linha e botões
@@ -2843,6 +2849,24 @@ private fun ReleaseHeader(
     // to the page's width it would only tint the top of the screen.
     val bleed = fullBleed && headerCover != null && !artFailed
 
+    // A descrição editada na página de informações vence as duas fontes.
+    val visibleDescription = MetadataOverrides.albumEdit(page.browseId)?.description
+        ?: albumDescription?.let { description ->
+        val body = description.text.trimEnd()
+        if (description.source == "Wikipedia") {
+            "$body\n\nFonte: Wikipedia"
+        } else {
+            body
+        }
+    } ?: if (page.type == BrowseType.ALBUM) {
+        page.description?.withWikipediaSourceOnly()
+    } else {
+        page.description
+    }
+    // #256: só o álbum sem descrição muda os vãos; com descrição fica como no #241.
+    val albumWithoutDescription =
+        page.type == BrowseType.ALBUM && visibleDescription.isNullOrBlank()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3047,7 +3071,11 @@ private fun ReleaseHeader(
             val library = page.library?.takeIf { onToggleLibrary != null }
             Spacer(
                 Modifier.height(
-                    if (page.type == BrowseType.ALBUM) ALBUM_META_ACTIONS_GAP else 18.dp,
+                    when {
+                        albumWithoutDescription -> ALBUM_NO_DESCRIPTION_META_ACTIONS_GAP
+                        page.type == BrowseType.ALBUM -> ALBUM_META_ACTIONS_GAP
+                        else -> 18.dp
+                    },
                 ),
             )
             // A fileira do álbum, na função que a página de informações também
@@ -3204,26 +3232,15 @@ private fun ReleaseHeader(
 }
 
         }
-            // A descrição editada na página de informações vence as duas fontes.
-            val visibleDescription = MetadataOverrides.albumEdit(page.browseId)?.description
-                ?: albumDescription?.let { description ->
-                val body = description.text.trimEnd()
-                if (description.source == "Wikipedia") {
-                    "$body\n\nFonte: Wikipedia"
-                } else {
-                    body
-                }
-            } ?: if (page.type == BrowseType.ALBUM) {
-                page.description?.withWikipediaSourceOnly()
-            } else {
-                page.description
-            }
-
             if (page.type == BrowseType.ALBUM) {
                 AlbumDescriptionBlock(
                     text = visibleDescription,
                     palette = albumDividerPalette(palette),
-                    actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
+                    actionsGap = if (albumWithoutDescription) {
+                        ALBUM_NO_DESCRIPTION_ACTIONS_GAP
+                    } else {
+                        ALBUM_ACTIONS_DESCRIPTION_GAP
+                    },
                     descriptionTopPadding = 0.dp,
                     descriptionColor = palette.onBackgroundDetail,
                 )
