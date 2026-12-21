@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1147,8 +1147,9 @@ private fun AnimatedContentTransitionScope<*>.likeSwapTransition(reduceMotion: B
  * não mais um preto liso. A folha herda a foto do menu que a abriu — a mesma
  * abertura, sem tirar outra —, então o fundo não pisca na passagem.
  *
- * #202: a folha vai até o pé da tela, atrás da barra de navegação; o conteúdo
- * é que respeita a altura da barra (navigationBarsPadding na Column interna).
+ * #243: o pé da folha fica na mesma linha da base da barra flutuante de
+ * navegação — floatingBarInsets + NAV_BAR_LIFT, a mesma conta que a barra
+ * usa em FloatingBottomBar/GlassNavBar —, nem atrás dela até o pé da tela.
  *
  * O título é "Abrir artista" (R.string.open_artist), o mesmo rótulo que a
  * pessoa tocou, com o título da faixa embaixo; não há seta de voltar porque
@@ -1309,12 +1310,12 @@ fun ArtistChoiceSheet(
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                // #202: sem navigationBarsPadding nem margem de baixo: a folha
-                // desce até o pé da tela e cobre a área da barra de navegação
-                // (como uma bottom sheet do iOS que sangra até o fim). O
-                // espaço da barra é respeitado pelo conteúdo, na Column.
+                // #243: o pé da folha alinha com a BASE da barra flutuante de
+                // navegação: os mesmos floatingBarInsets + NAV_BAR_LIFT que a
+                // barra usa (15dp de inset + 6dp de folga no aparelho em gestos).
+                .windowInsetsPadding(floatingBarInsets)
                 .padding(horizontal = 14.dp)
-                .padding(top = 12.dp)
+                .padding(top = 12.dp, bottom = NAV_BAR_LIFT)
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .pointerInput(Unit) {}
@@ -1346,14 +1347,7 @@ fun ArtistChoiceSheet(
                         error = colors.label,
                     ),
                 ) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            // #202: a altura da barra de navegação entra como
-                            // respiro do conteúdo, dentro do material da folha.
-                            .navigationBarsPadding()
-                            .padding(bottom = 8.dp),
-                    ) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                         Box(
                             Modifier.fillMaxWidth().height(24.dp),
                             contentAlignment = Alignment.Center,
