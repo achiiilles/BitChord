@@ -1686,7 +1686,7 @@
     <string name="metadata_advanced_hint">Guardados junto com o item. A página de informações da faixa mostra gênero, compositor, ISRC, gravadora e direitos; UPC e comentário continuam só guardados.</string>
     <string name="metadata_fill_original">Preencher com o original</string>
     <string name="metadata_fill_original_hint">Traz de volta título, artistas, ano e capa como o YouTube entregou. Não salva nada: confira e toque em Salvar.</string>
-    <string name="metadata_fill_original_do">Preencher</string>
+    <string name="metadata_fill_original_do">Trocar</string>
     <string name="metadata_album_name">Álbum</string>
     <string name="metadata_album_artist">Artista do álbum</string>
     <string name="metadata_date">Data</string>
@@ -1708,11 +1708,11 @@
     <string name="metadata_cover_source_file">Capa do arquivo</string>
     <string name="metadata_cover_source_none">Sem capa</string>
     <string name="metadata_optional">Opcional</string>
-    <string name="metadata_priority_note">Suas alterações substituem as informações do player.</string>
+    <string name="metadata_priority_note">Suas alterações substituem as do player.</string>
     <string name="metadata_save_changes">Salvar alterações</string>
     <string name="metadata_discard_title">Descartar alterações?</string>
     <string name="metadata_discard_action">Descartar</string>
-    <string name="metadata_fill_original_confirm">Sobrescrever suas alterações com o original?</string>
+    <string name="metadata_fill_original_confirm">Trocar pelo original?</string>
     <string name="metadata_error_title">Título obrigatório</string>
     <string name="metadata_error_number">O Nº da faixa precisa ser 1 ou mais</string>
     <string name="metadata_cover_resolution_hint">Define o lado maior ao salvar. Aumentar não devolve detalhe.</string>

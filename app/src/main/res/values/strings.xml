@@ -1555,7 +1555,7 @@
     <string name="metadata_advanced_hint">Kept with the item. The song info page shows genre, composer, ISRC, label and copyright; UPC and comment are only stored.</string>
     <string name="metadata_fill_original">Fill from the original</string>
     <string name="metadata_fill_original_hint">Brings back the title, artists, year and cover as YouTube gave them. Saves nothing: check and tap Save.</string>
-    <string name="metadata_fill_original_do">Fill</string>
+    <string name="metadata_fill_original_do">Replace</string>
     <string name="metadata_album_name">Album</string>
     <string name="metadata_album_artist">Album artist</string>
     <string name="metadata_date">Date</string>
@@ -1577,11 +1577,11 @@
     <string name="metadata_cover_source_file">File cover</string>
     <string name="metadata_cover_source_none">No cover</string>
     <string name="metadata_optional">Optional</string>
-    <string name="metadata_priority_note">Your changes replace the player\'s information.</string>
+    <string name="metadata_priority_note">Your changes replace the player\'s info.</string>
     <string name="metadata_save_changes">Save changes</string>
     <string name="metadata_discard_title">Discard changes?</string>
     <string name="metadata_discard_action">Discard</string>
-    <string name="metadata_fill_original_confirm">Overwrite your edits with the original?</string>
+    <string name="metadata_fill_original_confirm">Replace with original?</string>
     <string name="metadata_error_title">Title is required</string>
     <string name="metadata_error_number">Track number must be 1 or more</string>
     <string name="metadata_cover_resolution_hint">Sets the longest edge when saved. Enlarging does not add image detail.</string>

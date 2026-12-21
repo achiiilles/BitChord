@@ -526,13 +526,14 @@ fun TrackEditorPage(
         }
     }
 
-    // ---- "Descartar alterações?" antes de preencher com o original ----
+    // ---- "Trocar pelo original?" antes de preencher com o original ----
     AnimatedVisibility(
         visible = confirmFill,
-        enter = fadeIn(tween(180, easing = EDITOR_EASE)),
-        exit = fadeOut(tween(160, easing = EDITOR_EASE)),
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(160)),
     ) {
         TrackFillOriginalAlert(
+            palette = palette,
             onFill = {
                 draft.fillOriginal()
                 confirmFill = false
@@ -1222,13 +1223,19 @@ fun TrackDiscardAlert(
     }
 }
 
-/** "Preencher com o original?" — só aparece quando há edição para perder. */
+/** "Trocar pelo original?" — só aparece quando há edição para perder. */
 @Composable
-private fun TrackFillOriginalAlert(onFill: () -> Unit, onKeep: () -> Unit) {
+private fun TrackFillOriginalAlert(
+    palette: ArtworkPalette,
+    onFill: () -> Unit,
+    onKeep: () -> Unit,
+    hazeState: HazeState? = null,
+) {
     val cardScale = remember { Animatable(0.92f) }
     LaunchedEffect(Unit) {
         cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
     }
+    val colors = rememberPageBarColors(palette = palette, active = true)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1240,44 +1247,51 @@ private fun TrackFillOriginalAlert(onFill: () -> Unit, onKeep: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .width(ALERT_WIDTH)
-                .graphicsLayer {
-                    scaleX = cardScale.value
-                    scaleY = cardScale.value
-                }
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+                onSurface = colors.title,
+            ),
         ) {
-            Text(
-                text = stringResource(R.string.metadata_fill_original_confirm),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.W600,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.metadata_fill_original_do),
-                emphasised = true,
-                onClick = onFill,
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.cancel),
-                emphasised = false,
-                onClick = onKeep,
-            )
+            Column(
+                modifier = Modifier
+                    .width(ALERT_WIDTH)
+                    .graphicsLayer {
+                        scaleX = cardScale.value
+                        scaleY = cardScale.value
+                    }
+                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.metadata_fill_original_confirm),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.W600,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.metadata_fill_original_do),
+                    emphasised = true,
+                    onClick = onFill,
+                )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.cancel),
+                    emphasised = false,
+                    onClick = onKeep,
+                )
+            }
         }
     }
 }
