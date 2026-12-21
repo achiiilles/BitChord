@@ -1840,8 +1840,6 @@ internal fun AlbumHeaderBlock(
     animateMetaLine: Boolean = false,
     /** #185: superfície do E na linha de informações; null mantém o E de hoje. */
     metaBadgeSurface: Color? = null,
-    /** #228: cor do fundo da página, do anel que separa as fotos empilhadas. */
-    pageColor: Color = Color.Transparent,
     /**
      * #188: a página do álbum com "Capa de álbum/playlist em tela cheia"
      * ligada. A capa (desenhada em AlbumArtworkBackground) vai da borda
@@ -2309,24 +2307,7 @@ Column {
                     } else {
                         artistPhotoNames.mapNotNull { name ->
                             val url = artistPhotoUrls[name] ?: return@mapNotNull null
-                            val choice = artistChoices.firstOrNull { it.name == name }
-                            val id = choice?.browseId?.takeIf { it.isNotBlank() }
-                                ?: artist
-                                    ?.takeIf { selected ->
-                                        selected.artist == name &&
-                                            artistChoices.count { it.name == name } == 1
-                                    }
-                                    ?.artistId
-                                    ?.takeIf { it.isNotBlank() }
-                            ArtistClusterPhoto(
-                                name = name,
-                                url = url,
-                                onClick = if (id != null) {
-                                    artistClick?.let { click -> { click(id, name) } }
-                                } else {
-                                    null
-                                },
-                            )
+                            ArtistClusterPhoto(name = name, url = url)
                         }
                     }
                     AnimatedVisibility(
@@ -2341,7 +2322,7 @@ Column {
                             shrinkTowards = Alignment.Start,
                         ) + fadeOut(tween(120)),
                     ) {
-                        ArtistPhotoCluster(photos = clusterPhotos, ringColor = pageColor)
+                        ArtistPhotoCluster(photos = clusterPhotos)
                     }
                     if (clusterPhotos.isNotEmpty() && !(artistEditor != null && artistEditing)) {
                         Spacer(Modifier.width(8.dp))
@@ -2463,33 +2444,30 @@ Column {
     }
 }
 
-/** #228: o círculo de cada foto do agrupamento tem o mesmo tamanho do avatar
- *  do artista único (24dp); só encostam um no outro (~40% de sobreposição),
- *  com um anel da cor da página entre eles. */
+/** #228/#233: o círculo de cada foto do agrupamento tem o mesmo tamanho do
+ *  avatar do artista único (24dp); só encostam um no outro (~40% de
+ *  sobreposição), sem anel nem borda. */
 private val ARTIST_CLUSTER_PHOTO = 24.dp
-private val ARTIST_CLUSTER_RING = 1.5.dp
 private val ARTIST_CLUSTER_STEP = 14.5.dp
 private const val ARTIST_CLUSTER_MAX = 4
 
-/** #228: uma foto do agrupamento, com o toque que abre aquele artista. */
+/** #228/#233: uma foto do agrupamento, sem toque. */
 private data class ArtistClusterPhoto(
     val name: String,
     val url: String,
-    val onClick: (() -> Unit)?,
 )
 
 /**
- * #228: as fotos dos artistas do álbum agrupadas no lugar do avatar único:
+ * #228/#233: as fotos dos artistas do álbum agrupadas no lugar do avatar único:
  * 2 encavaladas lado a lado (~40%), 3 em triângulo (1 em cima, 2 embaixo) e
  * 4 num bloco 2x2 apertado. Tudo cabe em 1,6x o diâmetro do avatar único
  * (38,5dp); a linha continua com 24dp de altura, então o cabeçalho não cresce
- * nem desce. O primeiro artista fica por cima; cada círculo tem o anel fino da
- * cor da página, que separa um do outro.
+ * nem desce. O primeiro artista fica por cima; os círculos são limpos e o
+ * agrupamento não responde ao toque.
  */
 @Composable
 private fun ArtistPhotoCluster(
     photos: List<ArtistClusterPhoto>,
-    ringColor: Color,
 ) {
     val count = photos.size.coerceIn(1, ARTIST_CLUSTER_MAX)
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
@@ -2533,12 +2511,7 @@ private fun ArtistPhotoCluster(
                 modifier = Modifier
                     .offset(x = x, y = y)
                     .size(ARTIST_CLUSTER_PHOTO)
-                    .clip(CircleShape)
-                    .border(ARTIST_CLUSTER_RING, ringColor, CircleShape)
-                    .let { base ->
-                        val onClick = photo.onClick
-                        if (onClick != null) base.clickable(onClick = onClick) else base
-                    },
+                    .clip(CircleShape),
             )
         }
     }
@@ -2779,7 +2752,6 @@ private fun ReleaseHeader(
                 albumScale = true,
                 animateMetaLine = true,
                 metaBadgeSurface = albumExplicitBadgeSurface(palette),
-                pageColor = palette.background,
                 fullBleed = bleed,
                 fullBleedPortrait = bleed && fullBleedPortrait,
                 titleScrollState = titleScrollState,
