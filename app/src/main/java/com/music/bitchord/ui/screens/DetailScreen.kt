@@ -1247,15 +1247,18 @@ fun DetailScreen(
                 val albumPortraitReady = albumPortraitCanvas != null &&
                     albumPortraitCanvas.url != failedPortraitCanvasUrl &&
                     albumPortraitFrameReady
-                // #260: a capa ANIMADA 3:4 usa sempre a geometria da capa cheia
-                // (largura toda, de statusTop, 4/3), com a chave "capa em tela
-                // cheia" ligada ou não; só a capa estática segue a chave.
+                // #260/#261: a capa ANIMADA 3:4 usa sempre a geometria da capa
+                // cheia; com a chave desligada a passagem da capa pequena
+                // (66%) para a sangrada (100%) é animada pela mola
+                // (portraitBleedFromSmall em AlbumHeaderBlock e
+                // AlbumArtworkBackground).
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
                     pageCover != null &&
                     albumPortraitReady &&
                     maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 val albumBleed = albumBleedByKey || albumPortraitBleedReady
                 val albumPortraitBleed = albumBleed && albumPortraitReady
+                val portraitBleedFromSmall = albumPortraitBleedReady && !albumBleedByKey
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1286,6 +1289,7 @@ fun DetailScreen(
                         artHeight = maxWidth * (4f / 3f),
                         listState = listState,
                         fullBleed = albumBleed,
+                        portraitBleedFromSmall = portraitBleedFromSmall,
                         portraitFrameReady = albumPortraitFrameReady,
                         onPortraitFrameReady = { albumPortraitFrameReady = true },
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
@@ -1341,6 +1345,7 @@ fun DetailScreen(
                         sleeveSize = sleeveSize,
                         fullBleed = if (page.type == BrowseType.ALBUM) albumBleed else fullBleedSleeve,
                         portraitCover = albumPortraitBleed,
+                        portraitBleedFromSmall = portraitBleedFromSmall,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
@@ -1936,6 +1941,10 @@ internal fun AlbumHeaderBlock(
      */
     portraitCover: Boolean = false,
     /**
+     * #261: idem ReleaseHeader; padrão false mantém o desenho de hoje.
+     */
+    portraitBleedFromSmall: Boolean = false,
+    /**
      * #199/#207: estado da lista. Nulo na cópia (Informações do álbum), na
      * seleção da tracklist e nas outras telas; aí o título fica como está.
      */
@@ -2068,6 +2077,17 @@ internal fun AlbumHeaderBlock(
         animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "album cover portrait scale",
     )
+    // #261: 0 = capa pequena (66%, quadrada); 1 = capa sangrada (100%, 3:4).
+    val bleedGrow by animateFloatAsState(
+        targetValue = if (portraitBleedFromSmall) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "album portrait bleed",
+    )
+    val bleedT = when {
+        !fullBleed -> 0f
+        portraitBleedFromSmall -> bleedGrow
+        else -> 1f
+    }
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -2084,20 +2104,25 @@ internal fun AlbumHeaderBlock(
             // FULL_BLEED_TITLE_OVERLAP no degradê do pé dela. Com
             // [fullBleedPortrait] (#210) a capa animada é 3:4 e a caixa fica com
             // 4/3 da largura, escalando sobreposição e vão pelo mesmo fator.
+            // #261: [portraitBleedFromSmall] leva largura, topo, sobreposição
+            // e vão de 66% a 100% pela mola.
+            val sleeveFraction = ALBUM_SLEEVE_FRACTION +
+                (1f - ALBUM_SLEEVE_FRACTION) * bleedT
             val capaAltura = when {
-                fullBleed -> maxWidth * coverPortraitScale
-                albumScale -> maxWidth * ALBUM_SLEEVE_FRACTION * coverPortraitScale
+                fullBleed || albumScale -> maxWidth * sleeveFraction * coverPortraitScale
                 else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
             val topoDaCapa = when {
                 // #212: o bloco da cor da página ocupa a barra de status; a
                 // capa (3:4 animada ou quadrada) começa logo abaixo dele.
-                fullBleed -> statusTop
+                fullBleed -> albumArtworkTopBarContentPadding() +
+                    (statusTop - albumArtworkTopBarContentPadding()) * bleedT
                 albumScale -> albumArtworkTopBarContentPadding()
                 else -> artworkTopBarContentPadding()
             }
             val fimDaCapa = if (fullBleed) {
-                (topoDaCapa + capaAltura - FULL_BLEED_TITLE_OVERLAP * coverPortraitScale)
+                (topoDaCapa + capaAltura -
+                    FULL_BLEED_TITLE_OVERLAP * bleedT * coverPortraitScale)
                     .coerceAtLeast(0.dp)
             } else {
                 minOf(topoDaCapa + capaAltura, alturaAntiga)
@@ -2755,6 +2780,12 @@ private fun ReleaseHeader(
     fullBleed: Boolean,
     /** #210: em tela cheia a capa animada 3:4 está no lugar da quadrada. */
     portraitCover: Boolean = false,
+    /**
+     * #261: a capa animada 3:4 está entrando com a chave de tela cheia
+     * desligada; o cabeçalho cresce da capa pequena (66%) à sangrada (100%)
+     * pela mesma mola. Padrão false mantém tudo como está.
+     */
+    portraitBleedFromSmall: Boolean = false,
     canvas: CanvasArtwork?,
     songs: List<Song>,
     isPlaying: Boolean,
@@ -2918,6 +2949,7 @@ private fun ReleaseHeader(
                 metaBadgeSurface = albumExplicitBadgeSurface(palette),
                 fullBleed = bleed,
                 portraitCover = portraitCover,
+                portraitBleedFromSmall = portraitBleedFromSmall,
                 titleScrollState = titleScrollState,
                 onTitleAnchor = onTitleAnchor,
             )
@@ -3802,6 +3834,11 @@ internal fun AlbumArtworkBackground(
      */
     fullBleed: Boolean = false,
     /**
+     * #261: a capa animada 3:4 entrou com a chave de tela cheia desligada;
+     * capa e topo vão da capa pequena (66%) à sangrada (100%) pela mesma mola.
+     */
+    portraitBleedFromSmall: Boolean = false,
+    /**
      * #211: o clipe retrato 3:4 já tem o primeiro quadro na tela. Até lá o
      * layout fica no quadrado estático (o player já está montado, invisível,
      * esperando o quadro). O estado mora em DetailScreen porque o cabeçalho,
@@ -3816,10 +3853,21 @@ internal fun AlbumArtworkBackground(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
+    // #261: 0 = capa pequena (66%, quadrada); 1 = sangrada (100%, 3:4).
+    val bleedGrow by animateFloatAsState(
+        targetValue = if (portraitBleedFromSmall) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "album portrait bleed",
+    )
+    val albumBleedT = when {
+        !albumFullBleed -> 0f
+        portraitBleedFromSmall -> bleedGrow
+        else -> 1f
+    }
     // #212: em tela cheia a capa começa abaixo da barra de status; o bloco
     // acima dela é a cor da página e o topo da capa dissolve nessa cor.
     val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
-    val topBlock = if (albumFullBleed) statusTop else 0.dp
+    val topBlock = statusTop * albumBleedT
     // #210: o teto do 3:4 é o que a tela pede (largura do display × 4/3); o
     // piso de 1080p está no filtro do player e na checagem do master (C1).
     val displayWidthPx = LocalContext.current.resources.displayMetrics.widthPixels
@@ -3850,7 +3898,7 @@ internal fun AlbumArtworkBackground(
     // #130: o brilho atrás da capa, só na página de álbum. É a própria capa
     // desfocada (RenderScriptBlur), gerada uma vez por capa; com "reduzir
     // desfoque" ligado, fica só o gradiente da paleta.
-    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur && !albumFullBleed) {
+    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur && albumBleedT < 1f) {
         cover.artworkAt(HEADER_ART_PX)
     } else {
         null
@@ -3894,8 +3942,10 @@ internal fun AlbumArtworkBackground(
         // Guardado aqui: mais adiante, dentro dos lambdas de Modifier, o
         // receiver do BoxWithConstraints não está mais implícito (#211).
         val pageWidth = maxWidth
+        val sleeveFraction = ALBUM_SLEEVE_FRACTION +
+            (1f - ALBUM_SLEEVE_FRACTION) * albumBleedT
         val coverSidePx = with(LocalDensity.current) {
-            (maxWidth * if (albumFullBleed) 1f else ALBUM_SLEEVE_FRACTION).toPx()
+            (maxWidth * sleeveFraction).toPx()
         }
         // #188: no modo sangrado a capa rola colada à lista (1:1), como um
         // item qualquer; o afundar do #175 (atraso, encolher e fade) fica só
@@ -3936,14 +3986,14 @@ internal fun AlbumArtworkBackground(
                 // atraso é posição (offset); a escala e o fade são lidos dentro
                 // do Canvas, sem camada nova — o brilho desenha para fora da
                 // caixa e um layer com alfa cortaria o halo em quadrado.
-                if (page.type == BrowseType.ALBUM && !albumFullBleed) {
+                if (page.type == BrowseType.ALBUM && albumBleedT < 1f) {
                     AlbumCoverGlow(
                         glow = albumGlow,
                         palette = palette,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
-                            .padding(top = coverTopPadding)
+                            .fillMaxWidth(sleeveFraction)
+                            .padding(top = coverTopPadding * (1f - albumBleedT))
                             .offset {
                                 IntOffset(
                                     0,
@@ -3959,13 +4009,13 @@ internal fun AlbumArtworkBackground(
                             }
                             // #240: o brilho acompanha a caixa da capa (mesma
                             // mola) para o halo não ficar parado no quadrado.
-                            .height(pageWidth * ALBUM_SLEEVE_FRACTION * albumCoverScale),
+                            .height(pageWidth * sleeveFraction * albumCoverScale),
                         sinkAlpha = {
-                            if (sinkEnabled) {
+                            (if (sinkEnabled) {
                                 1f - albumCoverFade(albumCoverSides(listState, coverSidePx))
                             } else {
                                 1f
-                            }
+                            }) * (1f - albumBleedT)
                         },
                         sinkScale = {
                             if (sinkEnabled) {
@@ -3981,7 +4031,8 @@ internal fun AlbumArtworkBackground(
                     // (120dp) e segue opaco até o fim da camada: o halo não
                     // termina mais em arco sobre os botões, nem deixa faixa de
                     // outro tom.
-                    val glowFoot = coverTopPadding + pageWidth * ALBUM_SLEEVE_FRACTION * albumCoverScale
+                    val glowFoot = coverTopPadding * (1f - albumBleedT) +
+                        pageWidth * sleeveFraction * albumCoverScale
                     val glowFadePx = with(LocalDensity.current) {
                         ALBUM_GLOW_FOOT_FADE.toPx()
                     }
@@ -3995,7 +4046,9 @@ internal fun AlbumArtworkBackground(
                                 Brush.verticalGradient(
                                     colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                                         val t = i / FADE_CURVE_STOPS.toFloat()
-                                        t to palette.background.copy(alpha = smootherStep(t))
+                                        t to palette.background.copy(
+                                            alpha = smootherStep(t) * (1f - albumBleedT),
+                                        )
                                     },
                                     startY = 0f,
                                     endY = glowFadePx,
@@ -4008,16 +4061,9 @@ internal fun AlbumArtworkBackground(
                         .align(Alignment.TopCenter)
                         .then(
                             when {
-                                // #188: capa sangrada — largura toda, do topo do
-                                // ecrã (atrás da barra), quadrada, sem margem.
-                                albumFullBleed -> Modifier.fillMaxWidth()
-                                page.type == BrowseType.ALBUM -> {
-                                    // A capa da página de álbum: 66% da largura da
-                                    // tela, centrada (o mesmo quadrado do cabeçalho).
-                                    Modifier
-                                        .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
-                                        .padding(top = coverTopPadding)
-                                }
+                                page.type == BrowseType.ALBUM -> Modifier
+                                    .fillMaxWidth(sleeveFraction)
+                                    .padding(top = coverTopPadding * (1f - albumBleedT))
                                 else -> Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = ABOUT_GUTTER)
@@ -4030,9 +4076,8 @@ internal fun AlbumArtworkBackground(
                             // espaço reservado no cabeçalho, para o pé da capa e
                             // o título andarem idênticos em cada quadro da mola.
                             when {
-                                albumFullBleed -> Modifier.height(pageWidth * albumCoverScale)
                                 page.type == BrowseType.ALBUM -> Modifier.height(
-                                    pageWidth * ALBUM_SLEEVE_FRACTION * albumCoverScale,
+                                    pageWidth * sleeveFraction * albumCoverScale,
                                 )
                                 else -> Modifier.aspectRatio(1f)
                             },
@@ -4049,14 +4094,21 @@ internal fun AlbumArtworkBackground(
                         .then(
                             when {
                                 // #188: sem canto — a capa vai até as bordas.
-                                albumFullBleed -> Modifier
-                                page.type == BrowseType.ALBUM -> Modifier.clip(ALBUM_SLEEVE_SHAPE)
+                                page.type == BrowseType.ALBUM -> Modifier.clip(
+                                    RoundedCornerShape(8.dp * (1f - albumBleedT)),
+                                )
                                 else -> Modifier.clip(SLEEVE_SHAPE)
                             },
                         )
                         // #188: no modo sangrado nada de painel atrás da capa;
                         // enquanto a foto não chega, aparece a cor da página.
-                        .then(if (albumFullBleed) Modifier else Modifier.background(palette.elevated)),
+                        .then(
+                            if (albumFullBleed) {
+                                Modifier.background(palette.elevated.copy(alpha = 1f - albumBleedT))
+                            } else {
+                                Modifier.background(palette.elevated)
+                            },
+                        ),
                 ) {
                     // #188: no modo sangrado o pé da capa dissolve na cor da
                     // página (o mesmo degradê do banner do player e da playlist),
@@ -4098,7 +4150,7 @@ internal fun AlbumArtworkBackground(
                                                         colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                                                             val t = i / FADE_CURVE_STOPS.toFloat()
                                                             t to palette.background.copy(
-                                                                alpha = albumBleedFootAlpha(t),
+                                                                alpha = albumBleedFootAlpha(t) * albumBleedT,
                                                             )
                                                         },
                                                         startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
@@ -4184,7 +4236,7 @@ internal fun AlbumArtworkBackground(
                             CanvasArtworkPlayer(
                                 canvas = clip,
                                 isPlaying = true,
-                                bottomFade = if (albumFullBleed) ALBUM_BLEED_VIDEO_FADE else 0f,
+                                bottomFade = if (albumFullBleed) ALBUM_BLEED_VIDEO_FADE * albumBleedT else 0f,
                                 onCoverChanged = { canvasCover = it },
                                 onRenderedChanged = { rendered ->
                                     if (rendered) onPortraitFrameReady()
@@ -4224,7 +4276,7 @@ internal fun AlbumArtworkBackground(
                                     colorStops = Array(FADE_CURVE_STOPS * 2 + 1) { i ->
                                         val t = i / (FADE_CURVE_STOPS * 2).toFloat()
                                         t to palette.background.copy(
-                                            alpha = 1f - smootherStep(t),
+                                            alpha = (1f - smootherStep(t)) * albumBleedT,
                                         )
                                     },
                                 ),
