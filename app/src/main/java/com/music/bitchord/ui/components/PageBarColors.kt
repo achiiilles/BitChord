@@ -271,12 +271,12 @@ fun rememberPageBarColors(
             else -> PAGE_BAR_SHARE_LIGHT
         },
     )
-    // #266: no claro colorido o chrome cede ao azul fixo: sobe de luz o
-    // mínimo até o azul da aba dar 3:1. Barra, mini player e botões saem
-    // todos deste mesmo container.
+    // #273: só o claro colorido de verdade clareia (página clara, tinta
+    // escura). No tema claro com página escura (tinta branca, #231) o chrome
+    // segue a cor da página, como antes do #266.
     val containerColor = chromeForSelectedBlue(
         container = chrome,
-        lightColoredPage = !dark && liftedLight,
+        lightColoredPage = !dark && liftedLight && !whiteInk,
     )
     return PageBarColors(
         container = containerColor,
