@@ -575,7 +575,25 @@ private class AlbumCredits(
     /** #193: o detentor dos direitos fonográficos (ex. "RECORDS Label, LLC") e o ano do ℗. */
     val copyright: String? = null,
     val copyrightYear: String? = null,
-)
+) {
+    /**
+     * #270: o album só vale como definitivo quando tem as faixas e os campos
+     * que a página mostra: gênero, data e ℗ (detentor/selo ou ano). Um
+     * registro antigo do disco só com as faixas não conta como completo.
+     */
+    fun isComplete(): Boolean =
+        tracks.isNotEmpty() &&
+            !genre.isNullOrBlank() &&
+            !date.isNullOrBlank() &&
+            hasCopyright()
+
+    private fun hasCopyright(): Boolean {
+        val phono = copyright?.trim().orEmpty()
+        if (phono.isNotEmpty() && !isNoLabelPlaceholder(phono)) return true
+        if (labels.any { it.isNotBlank() && !isNoLabelPlaceholder(it) }) return true
+        return yearOf(copyrightYear) != null || yearOf(year) != null
+    }
+}
 
     /** O pedido do álbum inteiro: o título e o artista com que a release é procurada. */
     private class AlbumRequest(val key: String, val title: String, var artist: String) {
@@ -764,12 +782,16 @@ private class AlbumCredits(
             val artist = album.str("artist").orEmpty()
             // #163: a chave antiga era só o título; migra para título + artista.
             val migrated = if (key.contains("|") || artist.isBlank()) key else albumKey(key, artist)
+            // #270: registro antigo sem gênero/data/℗ não é definitivo; ignora
+            // para o álbum ser buscado de novo (o parcial não fica no cache).
+            val loaded = albumCreditsOf(album)
+            if (!loaded.isComplete()) return@forEach
             synchronized(albumCache) {
                 val current = albumCache[migrated]
                 if (!(migrated in pinned && current != null) &&
                     (current == null || current.tracks.isEmpty())
                 ) {
-                    albumCache[migrated] = albumCreditsOf(album)
+                    albumCache[migrated] = loaded
                     trimAlbumCacheLocked()
                 }
             }
@@ -949,7 +971,7 @@ private class AlbumCredits(
     private fun cachedContains(videoId: String): Boolean = synchronized(cache) { cache.containsKey(videoId) }
 
     private fun albumCacheHas(key: String): Boolean =
-        synchronized(albumCache) { albumCache[key]?.tracks?.isNotEmpty() == true }
+        synchronized(albumCache) { albumCache[key]?.isComplete() == true }
 
     /** #247: tira do cache em memoria os mais antigos que nao sao de album baixado. */
     private fun trimAlbumCacheLocked() {
@@ -1005,7 +1027,7 @@ private class AlbumCredits(
             return
         }
         val key = albumKey(title, lead)
-        val album = albumFor(title, lead)?.takeIf { it.tracks.isNotEmpty() }
+        val album = albumFor(title, lead)?.takeIf { it.isComplete() }
         if (album != null) {
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
             if (unmatched.isNotEmpty()) prefetch(unmatched)
@@ -1052,7 +1074,7 @@ private class AlbumCredits(
                 if (title.isEmpty() || lead.isEmpty()) continue
                 val key = albumKey(title, lead)
                 if (albumRequests.containsKey(key)) continue
-                if (albumFor(title, lead)?.tracks?.isNotEmpty() == true) continue
+                if (albumFor(title, lead)?.isComplete() == true) continue
                 if (activeAlbumKey == key) continue
                 if (backgroundAlbums.contains(key) || foregroundAlbums.contains(key)) continue
                 if (albumRequests.size >= MAX_BACKGROUND_ALBUMS) break
@@ -1965,7 +1987,7 @@ private class AlbumCredits(
         val itunesJob = scope.async { fillAlbumFromItunesFast(title, lead) }
         val cached = if (force) null else albumFor(title, lead)
         var mbOutcome: AlbumOutcome
-        if (cached != null && cached.tracks.isNotEmpty()) {
+        if (cached != null && cached.isComplete()) {
             mbOutcome = AlbumOutcome.DONE
             assignFromAlbum(cached, songs.filter { eligible(it) })
         } else {
