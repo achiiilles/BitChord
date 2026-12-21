@@ -386,8 +386,15 @@ private fun albumBleedFootAlpha(t: Float): Float {
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
-/** #265: véu leve na cor da página só nos primeiros 28dp da capa (alfa 0,90 no topo → 0 no fim). */
-private val ALBUM_TOP_FADE = 28.dp
+/** #265/#275: cauda do véu abaixo da barra de notificações (quase invisível). */
+private val ALBUM_TOP_FADE = 8.dp
+
+/**
+ * #275: força do véu na cor da página atrás da barra de notificações. Ele
+ * garante a leitura dos ícones (que escolhem tinta clara/escura pela cor da
+ * página) sem apagar a capa: 0,55 é uma leve camada, não uma faixa.
+ */
+private const val ALBUM_TOP_VEIL_ALPHA = 0.55f
 
 /**
  * #236: altura do degradê que apaga o brilho abaixo do pé da capa até a cor
@@ -4184,20 +4191,35 @@ internal fun AlbumArtworkBackground(
                         }
                     }
                 }
-                // #265: véu leve na cor da página nos primeiros 28dp da capa:
-                // alfa 0,90 no topo → 0, linear. Sem faixa sólida.
+                // #265/#275: véu leve na cor da página atrás da barra de
+                // notificações (para os ícones continuarem legíveis) e uma
+                // cauda de 8dp que já cai para zero em smootherStep: abaixo
+                // dos ícones é quase transparente, só uma leve cor.
                 if (albumFullBleed) {
+                    val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+                    val veilHeight = statusTop + ALBUM_TOP_FADE
+                    val barFraction = if (veilHeight > 0.dp) statusTop / veilHeight else 1f
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(ALBUM_TOP_FADE)
+                            .height(veilHeight)
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        palette.background.copy(alpha = 0.90f * albumBleedT),
-                                        palette.background.copy(alpha = 0f),
-                                    ),
+                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                        val fade = if (t <= barFraction) {
+                                            1f
+                                        } else {
+                                            1f - smootherStep(
+                                                ((t - barFraction) / (1f - barFraction))
+                                                    .coerceIn(0f, 1f),
+                                            )
+                                        }
+                                        t to palette.background.copy(
+                                            alpha = ALBUM_TOP_VEIL_ALPHA * fade * albumBleedT,
+                                        )
+                                    },
                                 ),
                             ),
                     )
