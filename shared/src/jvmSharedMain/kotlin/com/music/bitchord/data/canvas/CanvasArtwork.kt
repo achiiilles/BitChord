@@ -50,7 +50,7 @@ data class CanvasArtwork(
      */
     fun matches(wantTitle: String, wantArtist: String, wantAlbum: String?): Boolean {
         val titleOk = title == null || wantTitle.isBlank() ||
-            title.normalizeForMatch() == wantTitle.normalizeForMatch()
+            title.releaseTitleKey() == wantTitle.releaseTitleKey()
 
         val titleArtists = splitArtists(wantArtist)
         val ourArtists = splitArtists(artist.orEmpty())
@@ -59,7 +59,7 @@ data class CanvasArtwork(
                 titleArtists.all { want -> ourArtists.any { it == want } })
 
         val albumOk = album.isNullOrBlank() || wantAlbum.isNullOrBlank() ||
-            album.normalizeForMatch() == wantAlbum.normalizeForMatch()
+            album.releaseTitleKey() == wantAlbum.releaseTitleKey()
 
         return titleOk && artistOk && albumOk
     }
@@ -77,6 +77,31 @@ fun String.normalizeForMatch(): String =
         .replace(Regex("[^a-z0-9\\s]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+
+/**
+ * #275: the title without the packaging each catalogue service appends to a
+ * release, for comparing a canvas's album with the page's.
+ *
+ * The same album is written "Erótica" on Apple Music, "Erotica PA" on
+ * YouTube Music ("PA" is the parental-advisory tag) and "Get Up - EP" on
+ * Apple against "Get Up" here. Only the trailing edition markers come off,
+ * one at a time, and never down to nothing: a song actually called "Clean"
+ * or "Single" keeps its name. "Live" is NOT a marker: a live album is a
+ * different album and must not borrow the studio one's canvas.
+ */
+fun String.releaseTitleKey(): String {
+    var key = normalizeForMatch()
+    while (true) {
+        val next = key.replace(TRAILING_RELEASE_MARKER, "").trim()
+        if (next == key || next.isEmpty()) return key
+        key = next
+    }
+}
+
+private val TRAILING_RELEASE_MARKER = Regex(
+    "\\s(?:pa|ep|single|album|deluxe|expanded|remaster|remastered|explicit|clean|" +
+        "edited|bonus|edition|version|anniversary)$",
+)
 
 /**
  * One credit string into its individual artists. Every service picks its own
