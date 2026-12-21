@@ -235,6 +235,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.matchesSearch
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
@@ -959,8 +961,9 @@ fun DetailScreen(
             if (signature != null) return@LaunchedEffect
         }
     }
+    val pageCover = offlineAlbumCover(page)
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
+        imageUrl = appleArt?.heroUrl ?: pageCover,
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
     )
@@ -1043,12 +1046,22 @@ fun DetailScreen(
     // #163 (item 22): a linha de selo do pé ("℗ 2024 Selo"), lida do mesmo
     // pedido do álbum que já traz o selo para Fontes. Só quando existe.
     val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+    val offlineRecord = remember(page.browseId, offlineVersion) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
     val labelAlbumTitle = if (page.type == BrowseType.ALBUM) {
-        page.originals?.title ?: page.title
+        offlineRecord?.title?.takeIf { it.isNotBlank() } ?: (page.originals?.title ?: page.title)
     } else {
         ""
     }
-    val labelAlbumArtist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+    val recordedAlbumArtist = if (page.type == BrowseType.ALBUM) {
+        offlineRecord?.artist?.takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
+    val labelAlbumArtist = recordedAlbumArtist
+        ?: page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
         ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
         ?: page.subtitle
         ?: credit
@@ -1193,7 +1206,7 @@ fun DetailScreen(
                 // cheia" ligada. Sem capa (álbum local sem imagem) continua a
                 // capa emoldurada de hoje.
                 val albumBleed = page.type == BrowseType.ALBUM &&
-                    fullBleedSleeve && page.thumbnailUrl != null
+                    fullBleedSleeve && pageCover != null
                 val albumPortraitCanvas = visibleCanvas?.let { artwork ->
                     artwork.portraitUrl?.let { portraitUrl ->
                         artwork.copy(url = portraitUrl, fallbackUrl = null)
@@ -1240,6 +1253,7 @@ fun DetailScreen(
                 } else if (page.type == BrowseType.ALBUM) {
                     AlbumArtworkBackground(
                         page = page,
+                        coverUrl = pageCover?.takeIf { it != page.thumbnailUrl },
                         palette = palette,
                         canvas = visibleCanvas,
                         canvasLookupFinished = canvasLookupFinished,
@@ -1912,22 +1926,32 @@ internal fun AlbumHeaderBlock(
     val photoArtistName = artist?.artist ?: credit.substringBefore(',').trim()
     // #228: os artistas do álbum, na ordem, até 4. Artista único segue o
     // caminho de sempre; 2+ viram o agrupamento compacto de fotos.
-    val artistPhotoNames = remember(page.browseId, artistChoices, photoArtistName) {
+    val offlinePhotoVersion by AppleArtistPhotos.updates.collectAsStateWithLifecycle()
+    val offlineRecord = remember(page.browseId, offlinePhotoVersion) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
+    val artistPhotoNames = remember(page.browseId, artistChoices, photoArtistName, offlineRecord?.artists) {
         val fromChoices = artistChoices
             .map { it.name.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-        (if (fromChoices.isNotEmpty()) fromChoices else listOf(photoArtistName))
-            .filter { it.isNotBlank() }
-            .take(ARTIST_CLUSTER_MAX)
+        val fromOffline = offlineRecord?.artists.orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val source = when {
+            fromChoices.isNotEmpty() -> fromChoices
+            fromOffline.isNotEmpty() -> fromOffline
+            else -> listOf(photoArtistName)
+        }
+        source.filter { it.isNotBlank() }.take(ARTIST_CLUSTER_MAX)
     }
     val singleArtistPhoto = artistPhotoNames.size == 1
     var artistPhotoUrls by remember(page.browseId, artistPhotoNames) {
-        // #183: o que já está no cache (memória ou disco) entra no primeiro
-        // quadro; só quem nunca foi buscado espera a rede.
+        // #183/#247: o que já está no cache (memória ou disco) entra no primeiro
+        // quadro; a cópia local guardada com o download vence a URL remota.
         mutableStateOf(
             artistPhotoNames.mapNotNull { name ->
-                AppleArtistPhotos.cached(name)?.let { url -> name to url }
+                AppleArtistPhotos.displayPhoto(name)?.let { url -> name to url }
             }.toMap(),
         )
     }
@@ -1937,8 +1961,20 @@ internal fun AlbumHeaderBlock(
     var artistPhotoErrors by remember(page.browseId, artistPhotoNames) {
         mutableStateOf(emptySet<String>())
     }
+    LaunchedEffect(offlinePhotoVersion, artistPhotoNames) {
+        if (offlinePhotoVersion == 0L) return@LaunchedEffect
+        val fresh = artistPhotoNames.mapNotNull { name ->
+            AppleArtistPhotos.localPhoto(name)?.let { local -> name to local }
+        }.toMap()
+        if (fresh.isNotEmpty()) artistPhotoUrls = artistPhotoUrls + fresh
+    }
+    val shownPhotoUrls = remember(artistPhotoUrls, offlinePhotoVersion) {
+        artistPhotoUrls.mapValues { (name, url) ->
+            AppleArtistPhotos.localPhoto(name) ?: url
+        }
+    }
     val artistPhotoUrl = if (singleArtistPhoto) {
-        artistPhotoNames.firstOrNull()?.let { artistPhotoUrls[it] }
+        artistPhotoNames.firstOrNull()?.let { shownPhotoUrls[it] }
     } else {
         null
     }
@@ -1951,7 +1987,10 @@ internal fun AlbumHeaderBlock(
                 if (artistPhotoUrls[name] == null) {
                     photoScope.launch {
                         AppleArtistPhotos.photoFor(name, catalogue = { listOf(page.title) })
-                            ?.let { url -> artistPhotoUrls = artistPhotoUrls + (name to url) }
+                            ?.let { url ->
+                                artistPhotoUrls = artistPhotoUrls +
+                                    (name to (AppleArtistPhotos.localPhoto(name) ?: url))
+                            }
                     }
                 }
             }
@@ -1971,7 +2010,10 @@ internal fun AlbumHeaderBlock(
                 if (artistPhotoUrls[name] == null) {
                     photoScope.launch {
                         AppleArtistPhotos.photoFor(name, { titles }, forceRefresh = true)
-                            ?.let { url -> artistPhotoUrls = artistPhotoUrls + (name to url) }
+                            ?.let { url ->
+                                artistPhotoUrls = artistPhotoUrls +
+                                    (name to (AppleArtistPhotos.localPhoto(name) ?: url))
+                            }
                     }
                 }
             }
@@ -2351,7 +2393,7 @@ Column {
                         emptyList()
                     } else {
                         artistPhotoNames.mapNotNull { name ->
-                            val url = artistPhotoUrls[name] ?: return@mapNotNull null
+                            val url = shownPhotoUrls[name] ?: return@mapNotNull null
                             if (url in artistPhotoErrors) return@mapNotNull null
                             ArtistClusterPhoto(name = name, url = url)
                         }
@@ -2710,15 +2752,30 @@ private fun ReleaseHeader(
      */
     onTitleAnchor: ((AlbumTitleAnchor) -> Unit)? = null,
 ) {
-        // #151: o genero do album sai do mesmo pedido de creditos do #150;
-        // quando a release chega, o updates muda e a linha se refaz.
+        // #151/#247: genero do album; o registro do download guarda os mesmos
+        // campos e e a reserva sem rede.
         val mbUpdates by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+        val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+        val offlineRecord = remember(page.browseId, offlineVersion) {
+            OfflineAlbums.recordFor(page.browseId)
+        }
+        val recordedTitle = if (page.type == BrowseType.ALBUM) {
+            offlineRecord?.title?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val recordedArtist = if (page.type == BrowseType.ALBUM) {
+            offlineRecord?.artist?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         val genreAlbumTitle = if (page.type == BrowseType.ALBUM) {
-            page.originals?.title ?: page.title
+            recordedTitle ?: (page.originals?.title ?: page.title)
         } else {
             ""
         }
-        val genreAlbumArtist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+        val genreAlbumArtist = recordedArtist
+            ?: page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
             ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
             ?: page.subtitle
         val albumGenre = remember(mbUpdates, genreAlbumTitle, genreAlbumArtist) {
@@ -2775,10 +2832,11 @@ private fun ReleaseHeader(
             }
         }
     }
-    var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
+    val headerCover = offlineAlbumCover(page)
+    var artFailed by remember(headerCover) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
-    val bleed = fullBleed && page.thumbnailUrl != null && !artFailed
+    val bleed = fullBleed && headerCover != null && !artFailed
 
     Column(
         modifier = Modifier
@@ -2829,7 +2887,7 @@ private fun ReleaseHeader(
             ) {
                 var canvasCover by remember(canvas) { mutableStateOf(0f) }
                 AsyncImage(
-                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    model = headerCover.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -2891,7 +2949,7 @@ private fun ReleaseHeader(
             // placeholder sleeve rather than an empty square. Not shown while a
             // real one is still on its way, so a loading cover doesn't flash
             // a glyph first.
-            if (page.thumbnailUrl == null || artFailed) {
+            if (headerCover == null || artFailed) {
                 CoverPlaceholder(
                     icon = page.placeholderIcon(),
                     base = palette.elevated,
@@ -2900,8 +2958,8 @@ private fun ReleaseHeader(
                 )
             }
             // Instant underlay from the tapped card's copy, as on the album sleeve.
-            page.thumbnailUrl.artworkAt(CARD_ART_PX)
-                ?.takeIf { it != page.thumbnailUrl.artworkAt(HEADER_ART_PX) }
+            headerCover.artworkAt(CARD_ART_PX)
+                ?.takeIf { it != headerCover.artworkAt(HEADER_ART_PX) }
                 ?.let { instant ->
                     AsyncImage(
                         model = instant,
@@ -2911,7 +2969,7 @@ private fun ReleaseHeader(
                     )
                 }
             AsyncImage(
-                model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                model = headerCover.artworkAt(HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -7380,3 +7438,23 @@ internal fun AlbumTrackRow(
     )
 }
 
+@Composable
+private fun offlineAlbumCover(page: DetailPage): String? {
+    if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
+    val collections by Downloads.collections.collectAsStateWithLifecycle()
+    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+    val record = remember(page.browseId, offlineVersion) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
+    val local = remember(page.browseId, collections, offlineVersion) {
+        record?.coverLocal?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
+            ?: collections[page.browseId]?.thumbnailUrl
+                ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
+    }
+    val sameAsCached = record?.coverUrl != null && record.coverUrl == page.thumbnailUrl
+    return when {
+        local == null -> page.thumbnailUrl
+        page.thumbnailUrl == null || sameAsCached -> local
+        else -> page.thumbnailUrl
+    }
+}

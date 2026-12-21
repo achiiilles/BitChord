@@ -3,6 +3,11 @@ package com.music.bitchord.data
 import com.music.bitchord.data.DebugLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -73,6 +78,14 @@ object AppleArtistPhotos {
      * Mesma ideia do cache da paleta (#163).
      */
     private const val DISK_FILE = "artist-photos.tsv"
+    /** #247: bytes das fotos guardadas com os albuns baixados (filesDir, fora do cacheDir). */
+    private const val PHOTO_FILES_FILE = "artist-photo-files.tsv"
+    @Volatile private var photoDir: File? = null
+    private val photoFiles = ConcurrentHashMap<String, String>()
+    private val photoDiskLock = Any()
+    private val _updates = MutableStateFlow(0L)
+    /** Muda quando uma foto local e gravada; a tela observa. */
+    val updates: StateFlow<Long> = _updates.asStateFlow()
     @Volatile private var diskFile: File? = null
     @Volatile private var diskInstalled = false
     private val diskLock = Any()
@@ -117,6 +130,147 @@ object AppleArtistPhotos {
             }
         }
     }
+
+    /** #247: chamar uma vez com a pasta das fotos guardadas (filesDir). */
+    fun installPhotoDir(directoryOf: () -> File) {
+        if (photoDir != null) return
+        val directory = runCatching { directoryOf() }.getOrNull() ?: return
+        if (!directory.exists()) runCatching { directory.mkdirs() }
+        photoDir = directory
+        val file = File(directory, PHOTO_FILES_FILE)
+        if (!file.exists()) return
+        runCatching {
+            file.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab <= 0) return@forEachLine
+                val key = line.substring(0, tab)
+                val path = line.substring(tab + 1)
+                if (key.startsWith(KEY_PREFIX) && path.isNotEmpty() && File(path).isFile) {
+                    photoFiles.putIfAbsent(key, path)
+                }
+            }
+        }
+    }
+
+    private fun savePhotoFiles() {
+        val directory = photoDir ?: return
+        synchronized(photoDiskLock) {
+            runCatching {
+                val text = buildString {
+                    photoFiles.forEach { (key, path) ->
+                        append(key)
+                        append('\t')
+                        append(path)
+                        append('\n')
+                    }
+                }
+                directory.mkdirs()
+                val file = File(directory, PHOTO_FILES_FILE)
+                val temporary = File(directory, PHOTO_FILES_FILE + ".tmp")
+                temporary.writeText(text)
+                if (!temporary.renameTo(file)) {
+                    file.writeText(text)
+                    temporary.delete()
+                }
+            }
+        }
+    }
+
+    /** #247: file:// da foto guardada no aparelho, ou null se nao ha copia local. */
+    fun localPhoto(artistName: String): String? {
+        val name = artistName.matchKey()
+        if (name.isEmpty()) return null
+        val path = photoFiles[KEY_PREFIX + name] ?: return null
+        val file = File(path)
+        if (!file.isFile || file.length() == 0L) return null
+        return "file://${file.absolutePath}"
+    }
+
+    /** #247: a local vence a remota (abre sem rede); sem local, a URL de sempre. */
+    fun displayPhoto(artistName: String): String? = localPhoto(artistName) ?: cached(artistName)
+
+    private fun persistPhotoBytes(key: String, url: String): Boolean {
+        val directory = photoDir ?: return false
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val target = File(directory, "$hash.jpg")
+        if (target.isFile && target.length() > 0L) {
+            photoFiles[key] = target.absolutePath
+            return true
+        }
+        return try {
+            val request = Request.Builder().url(portraitUrl(url)).header("User-Agent", USER_AGENT).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return false
+                val bytes = response.body?.bytes() ?: return false
+                if (bytes.isEmpty()) return false
+                if (!directory.exists() && !directory.mkdirs()) return false
+                val temporary = File(directory, ".$hash-${System.nanoTime()}.part")
+                try {
+                    temporary.writeBytes(bytes)
+                    if (!temporary.renameTo(target)) {
+                        temporary.copyTo(target, overwrite = true)
+                        temporary.delete()
+                    }
+                } finally {
+                    temporary.delete()
+                }
+                photoFiles[key] = target.absolutePath
+                savePhotoFiles()
+                _updates.value = _updates.value + 1
+                true
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "could not save photo bytes for $key: $e")
+            false
+        }
+    }
+
+    enum class OfflinePhotoResult { SAVED, NONE, FAILED }
+
+    /**
+     * #247: garante a foto do artista guardada em bytes para abrir sem rede.
+     * SAVED = arquivo pronto; NONE = a Apple nao tem foto (nao tenta de novo);
+     * FAILED = rede/servidor falhou (fica pendente para tentar quando voltar).
+     */
+    suspend fun prepareOffline(artistName: String, titles: Collection<String>): OfflinePhotoResult =
+        withContext(Dispatchers.IO) {
+            val name = artistName.matchKey()
+            if (name.isEmpty()) return@withContext OfflinePhotoResult.NONE
+            val key = KEY_PREFIX + name
+            known[key]?.let { url ->
+                if (url.isEmpty()) return@withContext OfflinePhotoResult.NONE
+                if (localPhoto(artistName) != null) return@withContext OfflinePhotoResult.SAVED
+                return@withContext if (persistPhotoBytes(key, url)) OfflinePhotoResult.SAVED
+                else OfflinePhotoResult.FAILED
+            }
+            val lock = synchronized(locks) { locks.getOrPut(key) { Mutex() } }
+            lock.withLock {
+                known[key]?.let { url ->
+                    if (url.isEmpty()) return@withLock OfflinePhotoResult.NONE
+                    if (localPhoto(artistName) != null) return@withLock OfflinePhotoResult.SAVED
+                    return@withLock if (persistPhotoBytes(key, url)) OfflinePhotoResult.SAVED
+                    else OfflinePhotoResult.FAILED
+                }
+                val keys = AppleCatalogue.keys(runCatching { titles }.getOrDefault(emptyList()))
+                if (keys.isEmpty()) return@withLock OfflinePhotoResult.FAILED
+                val found = try {
+                    lookup(artistName, name, keys)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.d(TAG, "offline photo lookup failed for $artistName: $e")
+                    return@withLock OfflinePhotoResult.FAILED
+                }
+                val value = found.orEmpty()
+                known[key] = value
+                saveDisk()
+                if (value.isEmpty()) return@withLock OfflinePhotoResult.NONE
+                if (persistPhotoBytes(key, value)) OfflinePhotoResult.SAVED
+                else OfflinePhotoResult.FAILED
+            }
+        }
 
     private fun saveDisk() {
         val file = diskFile ?: return
@@ -265,7 +419,10 @@ object AppleArtistPhotos {
         val url = "https://itunes.apple.com/search?term=${URLEncoder.encode(artistName, "UTF-8")}" +
             "&entity=musicArtist&limit=5"
         val body = client.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build())
-            .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return null
+            .execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("iTunes search HTTP ${response.code}")
+                response.body?.string() ?: throw java.io.IOException("iTunes search: empty body")
+            }
         val results = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray ?: return null
         val links = results.asSequence()
             .map { it.jsonObject }
@@ -296,7 +453,7 @@ object AppleArtistPhotos {
     /** The page's `og:image`, read off its head and the download dropped as soon as it's found. */
     private fun ogImage(pageUrl: String, requirePortrait: Boolean): String? =
         client.newCall(Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT).build()).execute().use { response ->
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) throw java.io.IOException("Apple page HTTP ${response.code}")
             val source = response.body?.source() ?: return null
             val buffer = Buffer()
             val head = StringBuilder()

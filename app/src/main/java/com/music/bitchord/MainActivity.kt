@@ -282,6 +282,7 @@ import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.MediaTagger
 import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.ui.components.BrowseActionsMenu
 import com.music.bitchord.ui.components.BrowseTarget
 import com.music.bitchord.ui.components.ConfirmationAlert
@@ -2862,11 +2863,24 @@ private fun BitChordApp(
         // nothing on disk for it to group.
         if (from != null && !blocked) {
             Downloads.rememberCollection(from, requested)
-            // A collection cover is not part of any audio file. Cache the
-            // header image separately so its Downloads card still has artwork
-            // with no connection, then atomically replace the remote URL in
-            // the persisted collection record.
-            if (!from.thumbnailUrl.isNullOrBlank()) {
+            if (!from.playlist) {
+                // #247: guarda creditos, fotos e capa junto do album baixado.
+                OfflineAlbums.start(
+                    context.applicationContext,
+                    OfflineAlbums.Request(
+                        albumId = from.id,
+                        title = from.title,
+                        artist = requested.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
+                            ?: AppleArtistPhotos.artistNameFromSubtitle(from.subtitle),
+                        coverUrl = from.thumbnailUrl,
+                        songs = requested,
+                    ),
+                )
+            } else if (!from.thumbnailUrl.isNullOrBlank()) {
+                // A collection cover is not part of any audio file. Cache the
+                // header image separately so its Downloads card still has artwork
+                // with no connection, then atomically replace the remote URL in
+                // the persisted collection record.
                 scope.launch(Dispatchers.IO) {
                     MediaTagger.cacheArtwork(context.applicationContext, from.thumbnailUrl)
                         ?.let { Downloads.rememberCollectionArtwork(from.id, it) }
@@ -4360,6 +4374,21 @@ private fun BitChordApp(
                                         if (page.browseId !in albumDownloadsPreparing) {
                                             albumDownloadsPreparing =
                                                 albumDownloadsPreparing + page.browseId
+                                            val albumOfflineTitle = page.originals?.title ?: page.title
+                                            val albumOfflineArtist =
+                                                page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+                                                    ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+                                                    ?: page.subtitle
+                                            OfflineAlbums.start(
+                                                context.applicationContext,
+                                                OfflineAlbums.Request(
+                                                    albumId = page.browseId,
+                                                    title = albumOfflineTitle,
+                                                    artist = albumOfflineArtist,
+                                                    coverUrl = page.thumbnailUrl,
+                                                    songs = (page.songs as? UiState.Success)?.data.orEmpty(),
+                                                ),
+                                            )
                                             val target = DownloadTarget(
                                                 id = page.browseId,
                                                 title = page.title,

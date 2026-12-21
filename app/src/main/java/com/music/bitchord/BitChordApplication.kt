@@ -47,6 +47,8 @@ import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.PlaylistSync
+import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.download.OfflineAlbums
 import androidx.work.Configuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -233,6 +235,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
         }
         recordInit.join()
+        // #247: creditos, fotos e capa dos albuns baixados, lidos do filesDir
+        // antes da primeira composicao: a pagina abre sem rede com genero,
+        // data, ℗ e foto. As pendencias sao retomadas em segundo plano.
+        OfflineAlbums.install(this)
+        AppleArtistPhotos.installPhotoDir { java.io.File(filesDir, "artist-photos") }
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
         // what lets it read a record that is already loaded rather than racing
