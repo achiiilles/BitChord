@@ -512,8 +512,8 @@ private const val ALBUM_SLEEVE_FRACTION = 0.66f
 private val ALBUM_GAP_CAPA_TITULO = 18.dp
 private val ALBUM_TITLE_ARTIST_GAP = 10.dp
 private val ALBUM_ARTIST_META_GAP = 7.dp
-private val ALBUM_META_ACTIONS_GAP = 8.dp
-private val ALBUM_ACTIONS_DESCRIPTION_GAP = 8.dp
+private val ALBUM_META_ACTIONS_GAP = 4.dp
+private val ALBUM_ACTIONS_DESCRIPTION_GAP = 4.dp
 
 /**
  * O #118: o respiro entre a barra e a capa da página do álbum desce de 16dp
@@ -3136,6 +3136,7 @@ private fun ReleaseHeader(
                     text = visibleDescription,
                     palette = albumDividerPalette(palette),
                     actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
+                    descriptionTopPadding = 0.dp,
                 )
             }
     }
@@ -5142,6 +5143,8 @@ internal fun AlbumEditorialDescription(
     moreStyle: TextStyle? = null,
     /** Com toque, o texto abre a edição em vez de abrir e recolher. */
     editable: (() -> Unit)? = null,
+    /** #241: respiro de cima; 8dp mantém todo o resto igual. O álbum passa 0dp. */
+    topPadding: Dp = 8.dp,
 ) {
     var expanded by remember(text) { mutableStateOf(false) }
     // O mesmo gesto de sempre, só que entregue a quem edita quando há edição.
@@ -5190,7 +5193,7 @@ internal fun AlbumEditorialDescription(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .padding(top = 8.dp, bottom = 8.dp),
+            .padding(top = topPadding, bottom = 8.dp),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val measurer = rememberTextMeasurer()
@@ -5494,6 +5497,8 @@ internal fun AboutSection(
      * a página de informações passa o dela.
      */
     editable: (() -> Unit)? = null,
+    /** #241: repassado ao AlbumEditorialDescription; 8dp mantém todo o resto igual. */
+    descriptionTopPadding: Dp = 8.dp,
     /** Drawn under the text. */
     stats: (@Composable () -> Unit)? = null,
     /** Drawn last, under the stats. */
@@ -5533,6 +5538,7 @@ internal fun AboutSection(
                     descriptionStyle = descriptionStyle,
                     moreStyle = moreStyle,
                     editable = editable,
+                    topPadding = descriptionTopPadding,
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = horizontalPadding),
@@ -6866,6 +6872,8 @@ internal fun AlbumDescriptionBlock(
     palette: ArtworkPalette,
     onEdit: (() -> Unit)? = null,
     actionsGap: Dp = 16.dp,
+    /** #241: respiro de cima da descrição; 8dp mantém a página de informações igual. */
+    descriptionTopPadding: Dp = 8.dp,
     /** #170: a cor do "Adicionar descrição"; o padrao palette.accent mantem a pagina igual. */
     highlightColor: Color = palette.accent,
 ) {
@@ -6902,6 +6910,7 @@ internal fun AlbumDescriptionBlock(
                     color = palette.onBackground,
                 ),
                 editable = onEdit,
+                descriptionTopPadding = descriptionTopPadding,
             )
         } else if (onEdit != null) {
             HorizontalDivider(
