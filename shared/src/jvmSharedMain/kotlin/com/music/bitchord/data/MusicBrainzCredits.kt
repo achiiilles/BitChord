@@ -83,11 +83,6 @@ private val VARIANT_WORDS = listOf(
     "edit", "extended",
 )
 
-/** #259: palavras que, no próprio título do álbum, autorizam release com tipo secundário (Live/Compilation/DJ-mix). */
-private val SECONDARY_TITLE_CUES = listOf(
-    "live", "ao vivo", "tour", "compilation", "compilacao", "greatest hits",
-    "remix", "dj mix", "dj-mix", "karaoke",
-)
 
 private val BRACKET_TAG = Regex("\\([^)]*\\)|\\[[^]]*]")
 private val DASH_SUFFIX = Regex("\\s+[-\\u2013\\u2014]\\s+.*$")
@@ -1442,10 +1437,6 @@ private class AlbumCredits(
         return if (artist.isBlank()) base else base + " AND artist:\"${sanitizeQuery(artist)}\""
     }
 
-    private fun wantsSecondaryRelease(albumTitle: String): Boolean {
-        val key = fold(albumTitle)
-        return SECONDARY_TITLE_CUES.any { key.contains(it) }
-    }
 
     /**
      * #150: o álbum inteiro em duas consultas: a release do álbum na busca e o
@@ -1563,36 +1554,47 @@ private class AlbumCredits(
         return AlbumOutcome.DONE
     }
 
-    /** A release do álbum na busca: oficial, de álbum/single/EP, com o título e o artista certos. */
+    /**
+     * #263: nível da release na escolha do álbum.
+     * 0 = principal: oficial, Album/Single/EP sem tipo secundário;
+     * 1 = reserva: oficial, Album/Single/EP com qualquer tipo secundário
+     *     (Compilation, Live, DJ-mix, Remix, Mixtape, Demo, Soundtrack...);
+     * 2 = último recurso: oficial Other, ou primário não principal com secundário;
+     * -1 = não serve.
+     */
+    private fun releaseTier(release: JsonObject): Int {
+        if (!isOfficial(release)) return -1
+        val group = release["release-group"] as? JsonObject
+        val primary = group?.str("primary-type").orEmpty().lowercase(Locale.ROOT)
+        val secondaries = (group?.get("secondary-types") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) }
+            .orEmpty()
+        val main = primary == "album" || primary == "single" || primary == "ep"
+        if (main) return if (secondaries.isEmpty()) 0 else 1
+        if (secondaries.isNotEmpty() || primary == "other") return 2
+        return -1
+    }
+
+    /** #263: principal primeiro, secundária como reserva, Other por último; título exato antes do aproximado. */
     private fun pickAlbumRelease(albumTitle: String, artist: String, search: JsonObject): JsonObject? {
         val releases = (search["releases"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
             .orEmpty()
         val ours = listOf(artist)
-        val allowSecondary = wantsSecondaryRelease(albumTitle)
-        fun eligible(release: JsonObject, mainOnly: Boolean): Boolean =
-            releaseIsMain(release, allowSecondary = allowSecondary && !mainOnly) &&
+        fun eligible(release: JsonObject): Boolean =
+            releaseTier(release) >= 0 &&
                 (artist.isBlank() || artistMatches(ours, artistCreditText(release)))
         val title = fold(albumTitle)
         fun exact(release: JsonObject) = fold(release.str("title").orEmpty()) == title
         fun loose(release: JsonObject) = titleMatches(albumTitle, release.str("title").orEmpty())
-        return releases.firstOrNull { eligible(it, mainOnly = true) && exact(it) }
-            ?: releases.firstOrNull { eligible(it, mainOnly = false) && exact(it) }
-            ?: releases.firstOrNull { eligible(it, mainOnly = true) && loose(it) }
-            ?: releases.firstOrNull { eligible(it, mainOnly = false) && loose(it) }
-    }
-
-    /** A release é álbum, single ou EP oficial; com allowSecondary aceita Live/Compilation/DJ-mix. */
-    private fun releaseIsMain(release: JsonObject, allowSecondary: Boolean = false): Boolean {
-        if (!isOfficial(release)) return false
-        val group = release["release-group"] as? JsonObject
-        val primary = group?.str("primary-type").orEmpty().lowercase(Locale.ROOT)
-        if (primary != "album" && primary != "single" && primary != "ep") return false
-        if (allowSecondary) return true
-        val secondaries = (group?.get("secondary-types") as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) }
-            .orEmpty()
-        return secondaries.none { it == "compilation" || it == "live" || it == "dj-mix" }
+        fun pick(match: (JsonObject) -> Boolean): JsonObject? {
+            for (tier in 0..2) {
+                releases.firstOrNull { eligible(it) && match(it) && releaseTier(it) == tier }
+                    ?.let { return it }
+            }
+            return null
+        }
+        return pick { exact(it) } ?: pick { loose(it) }
     }
 
     /**
@@ -1610,7 +1612,7 @@ private class AlbumCredits(
             .orEmpty()
         val album = song.albumName?.let(::fold)?.takeIf { it.length >= 4 }.orEmpty()
         if (album.isNotEmpty() && releases.any { release ->
-                releaseIsMain(release) &&
+                releaseTier(release) in 0..1 &&
                     fold(release.str("title").orEmpty()).let { title ->
                         title.isNotEmpty() &&
                             (title == album || title.contains(album) || album.contains(title))
@@ -1619,7 +1621,7 @@ private class AlbumCredits(
         ) {
             rank += 80
         }
-        if (releases.any(::releaseIsMain)) rank += 30
+        if (releases.any { releaseTier(it) in 0..1 }) rank += 30
         if (candidate.str("video").equals("true", ignoreCase = true)) rank -= 50
         val disambiguation = fold(candidate.str("disambiguation").orEmpty())
         if (VARIANT_WORDS.any { disambiguation.contains(it) }) rank -= 30
