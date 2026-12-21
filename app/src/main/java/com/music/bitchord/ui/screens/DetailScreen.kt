@@ -6504,16 +6504,6 @@ private fun ArtistShelfGridPage(
 }
 
 /**
- * Splits the one subtitle a browse row hands over — "Album • Travis Scott •
- * 2023", or sometimes just "Travis Scott" — into the credit line and the
- * metadata line the header shows separately.
- *
- * Everything is optional, because every caller supplies a different amount of
- * it: the player knows an album's artist but not its year, search knows both,
- * and a home card frequently knows neither.
- */
-@Composable
-/**
  * #259: identidade de catálogo do álbum — título e artista ANTES das edições de
  * metadados. É o que o MusicBrainz e o Canvas conhecem; o valor editado vale
  * só para desenhar a tela.
@@ -6536,6 +6526,16 @@ internal fun DetailPage.catalogueAlbumArtist(): String {
         ?: subtitle
 }
 
+/**
+ * Splits the one subtitle a browse row hands over — "Album • Travis Scott •
+ * 2023", or sometimes just "Travis Scott" — into the credit line and the
+ * metadata line the header shows separately.
+ *
+ * Everything is optional, because every caller supplies a different amount of
+ * it: the player knows an album's artist but not its year, search knows both,
+ * and a home card frequently knows neither.
+ */
+@Composable
 internal fun DetailPage.headerLines(
     trackCount: Int,
     playtime: String? = null,
