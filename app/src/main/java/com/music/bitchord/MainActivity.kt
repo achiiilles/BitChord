@@ -72,7 +72,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -107,7 +106,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -331,10 +329,6 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.ArtworkTopBar
-import com.music.bitchord.ui.components.ArtworkBarVeil
-import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
-import com.music.bitchord.ui.components.AlbumMorphTitle
-import com.music.bitchord.ui.screens.AlbumTitleAnchor
 import com.music.bitchord.ui.components.ArtworkTopBarAction
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
 import com.music.bitchord.ui.components.LastfmLoginAlert
@@ -449,7 +443,6 @@ import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
 import com.music.bitchord.ui.theme.SystemBarIcons
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
-import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import dev.chrisbanes.haze.HazeState
@@ -1584,24 +1577,10 @@ private fun BitChordApp(
     // A device folder's tab and selection, kept the same way and for the same
     // reason: an album opened from the folder replaces its page until Back.
     val localFolderStates = remember { mutableMapOf<String, LocalFolderState>() }
-    // #199/#207: topo, altura e corpo do título grande de cada página de
-    // álbum, em dp a partir do topo da lista, escritos pelo AlbumHeaderBlock
-    // da página. O AlbumMorphTitle lê para o mesmo título sair do cabeçalho e
-    // pousar na barra; guardado por página para a que sai na transição não
-    // apagar o da que entra, e limpo junto com os estados acima quando a
-    // página fecha.
-    val albumTitleAnchors = remember { mutableStateMapOf<String, AlbumTitleAnchor>() }
-    // #236: a mola de cada página (IosOverscroll) para o título da barra
-    // somar o puxão (appliedOffsetY) e descer junto com a capa e o resto. A
-    // página entrega a mola dela; o desenho do AlbumMorphTitle lê o valor, sem
-    // recompor nada por quadro.
-    val detailOverscrollEffects = remember { mutableMapOf<String, OverscrollEffect>() }
     LaunchedEffect(detailStack.map { it.browseId }) {
         val open = detailStack.mapTo(HashSet()) { it.browseId }
         detailListStates.keys.retainAll(open)
         localFolderStates.keys.retainAll(open)
-        albumTitleAnchors.keys.retainAll(open)
-        detailOverscrollEffects.keys.retainAll(open)
     }
     // Each pushed page's saved state (see the page switcher below), held while
     // the page is on the stack and dropped as it leaves it, so the next visit
@@ -4510,30 +4489,6 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
-                                // #199/#207: topo, altura e corpo do título
-                                // grande desta página, para o desenho único que
-                                // sai do cabeçalho e pousa na barra. Só a página
-                                // que está de fato à vista escreve (detail);
-                                // com rota por cima, folha aberta ou outra
-                                // página em cima, o título dela fica como está.
-                                onAlbumTitleAnchor = if (
-                                    page.type == BrowseType.ALBUM &&
-                                    page.browseId == detail?.browseId &&
-                                    detailActiveShelf == null
-                                ) {
-                                    { anchor ->
-                                        if (albumTitleAnchors[page.browseId] != anchor) {
-                                            albumTitleAnchors[page.browseId] = anchor
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                // #236: a mola da lista desta página, para o
-                                // título da barra acompanhar o puxão.
-                                onPageOverscroll = { effect ->
-                                    detailOverscrollEffects[page.browseId] = effect
-                                },
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -5054,37 +5009,6 @@ private fun BitChordApp(
                             .coerceIn(0f, 1f)
                     }
                 }
-                // #207: medidas do título grande da página do álbum (topo,
-                // altura e corpo) para o AlbumMorphTitle, que desenha o mesmo
-                // texto do cabeçalho até a barra.
-                val albumTitleAnchor = topDetail?.browseId?.let { albumTitleAnchors[it] }
-
-                // #268: o véu só chega a 100% quando o título grande encosta
-                // no pé da barra (o mesmo ponto em que AlbumMorphTitle começa
-                // a morfar). A rampa é a distância do título até lá; sem a
-                // medida do título ainda, usa a reserva de 180dp.
-                val albumBarVeilDensity = LocalDensity.current
-                val albumBarVeilBarBottomPx = with(albumBarVeilDensity) {
-                    (topBarHeight() - TopBarContentHeight + ArtworkTopBarContentHeight).toPx()
-                }
-                val albumBarVeilStartPx = albumTitleAnchor?.let { anchor ->
-                    with(albumBarVeilDensity) { anchor.topDp.dp.toPx() } - albumBarVeilBarBottomPx
-                }?.takeIf { it > 1f }
-                val albumBarVeilFallbackPx = with(albumBarVeilDensity) { ALBUM_BAR_VEIL_RAMP.toPx() }
-                val albumBarVeil by remember(
-                    detailListState,
-                    albumChrome,
-                    albumBarVeilStartPx,
-                    albumBarVeilFallbackPx,
-                ) {
-                    derivedStateOf {
-                        if (!albumChrome) return@derivedStateOf 0f
-                        val list = detailListState ?: return@derivedStateOf 0f
-                        if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
-                        val ramp = albumBarVeilStartPx ?: albumBarVeilFallbackPx
-                        (list.firstVisibleItemScrollOffset / ramp).coerceIn(0f, 1f)
-                    }
-                }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -5197,15 +5121,24 @@ private fun BitChordApp(
                                 ),
                         )
                     }
-                    // #271: o véu do chrome da página atrás das duas barras
-                    // (título e seleção): status + 56dp, cheio até status +
-                    // 24dp, fade de 32dp, material de PageBarColors.
-                    ArtworkBarVeil(
-                        colors = pageBarColors,
-                        progress = { albumBarVeil },
-                        hazeState = hazeState,
-                        modifier = Modifier.align(Alignment.TopStart),
-                    )
+                    // #163: degradê do topo só para a barra da seleção
+                    // (AlbumTrackSelectionTopBar), que não é o ArtworkTopBar.
+                    if (albumTrackSelection.active) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(topBarHeight() + 4.dp)
+                                .graphicsLayer { alpha = albumBarScrim }
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to chromePageColor.copy(alpha = 0.94f),
+                                        0.70f to chromePageColor.copy(alpha = 0.72f),
+                                        1f to Color.Transparent,
+                                    ),
+                                ),
+                        )
+                    }
                 }
 
 
@@ -5289,34 +5222,6 @@ private fun BitChordApp(
                         // #207: o título único da página do álbum (entre o véu
                         // e os círculos); null em Informações do álbum, no
                         // editor e com Reduzir animação.
-                        morphTitle = if (albumChrome && !reducePlayerMotion) {
-                            val morphPage = detail
-                            val morphAnchor = albumTitleAnchor
-                            if (
-                                morphPage != null &&
-                                morphPage.type == BrowseType.ALBUM &&
-                                morphAnchor != null
-                            ) {
-                                {
-                                    AlbumMorphTitle(
-                                        title = morphPage.title,
-                                        anchor = morphAnchor,
-                                        listState = detailListState,
-                                        color = detailPalette.onBackground,
-                                        // #236: soma o puxão da mola, como a
-                                        // capa e o degrau (#224).
-                                        pullOffset = {
-                                            detailOverscrollEffects[morphPage.browseId]
-                                                ?.appliedOffsetYOrZero() ?: 0f
-                                        },
-                                    )
-                                }
-                            } else {
-                                null
-                            }
-                        } else {
-                            null
-                        },
                         onAction = {
                             when (artworkAction) {
                                 ArtworkTopBarAction.More -> {
@@ -8804,12 +8709,6 @@ private val ALBUM_CIRCLE_FADE_START = 8.dp
 /** Rolagem em que ele chega ao alfa cheio e para de crescer. */
 private val ALBUM_CIRCLE_FADE_END = 64.dp
 
-/**
- * #200/#236: rolagem em que o véu da barra do álbum chega a 100%. Era 48dp
- * (chegava cedo demais); 180dp acompanha a rolagem junto com o título, que
- * usa a mesma distância (ALBUM_MORPH_DISTANCE, no FrostedTopBar).
- */
-private val ALBUM_BAR_VEIL_RAMP = 180.dp
 
 /**
  * Altura do degradê do rodapé. Era maior no app antigo; 96dp cobre a barra e
