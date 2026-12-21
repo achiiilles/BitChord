@@ -76,6 +76,18 @@ data class ArtworkPalette(
      * piso de 4,55:1 contra [background]; capa neutra usa a tinta do tema.
      */
     val onBackgroundTint: Color = onBackgroundVariant,
+    /**
+     * #255: a tintura única dos textos secundários da página do álbum —
+     * linha de metadados, descrição, números/minutos/⋮ da tracklist, rodapé,
+     * a linha do artista (feat) e o artista nas prateleiras de recomendação.
+     * Derivada da cor da página: na tinta branca é o fundo + 0,55 por canal
+     * (a linha do Keep It Together, #FFB6F8); na tinta escura é o matiz da
+     * página em L 0,36, croma até 0,06 (o #583129 do Soap); o tom é caminhado
+     * até o piso de 4,5:1 contra [background]. Capa neutra usa a tinta neutra
+     * de sempre. Fora da página do álbum o padrão devolve
+     * [onBackgroundVariant], então nada mais muda.
+     */
+    val onBackgroundDetail: Color = onBackgroundVariant,
 ) {
     /** Escolhe preto ou branco pelo maior contraste com a cor de destaque. */
     val onAccent: Color
@@ -155,6 +167,9 @@ fun rememberArtworkPalette(
         onBackground = animateColorAsState(target.onBackground, spec, label = "tintOn").value,
         onBackgroundVariant = animateColorAsState(
             target.onBackgroundVariant, spec, label = "tintOnVariant",
+        ).value,
+        onBackgroundDetail = animateColorAsState(
+            target.onBackgroundDetail, spec, label = "tintOnDetail",
         ).value,
         divider = animateColorAsState(target.divider, spec, label = "tintDivider").value,
     )
@@ -529,6 +544,72 @@ private const val PAGE_LIGHT_TEXT_THRESHOLD = 0.40f
 private const val DARK_PAGE_LIGHTNESS = 0.30f
 private const val DARK_CHROMA_SCALE = 0.78f
 
+/** #255: quanto a tintura clara sobe do fundo, por canal (a cor da linha do Keep It Together). */
+private const val ALBUM_DETAIL_LIFT = 0.55f
+/** #255: piso WCAG da tintura única dos textos secundários da página do álbum. */
+private const val ALBUM_DETAIL_CONTRAST = 4.5f
+/** #255: luz e teto de croma da tintura no lado escuro (o #583129 do Soap). */
+private const val ALBUM_DETAIL_DARK_LIGHTNESS = 0.36f
+private const val ALBUM_DETAIL_DARK_CHROMA = 0.06f
+
+private fun Color.liftedChannels(amount: Float): Color = Color(
+    red = (red + amount).coerceAtMost(1f),
+    green = (green + amount).coerceAtMost(1f),
+    blue = (blue + amount).coerceAtMost(1f),
+)
+
+/**
+ * #255: a tintura única dos textos secundários da página do álbum.
+ *
+ * A mesma regra em qualquer matiz: na tinta branca parte do fundo + 0,55 por
+ * canal (a linha rosa do Keep It Together), na tinta escura parte do matiz da
+ * página em L 0,36, croma até 0,06 (o marrom do Soap); capa neutra devolve o
+ * cinza de sempre. O tom é caminhado na luz (na mesma direção da tinta) até
+ * passar de 4,5:1 contra a página; quando o próprio lado da tinta não alcança
+ * o piso (o branco sobre o brat claro dá 2,44:1, sobre a página do Positions
+ * 4,44:1), cai no lado oposto, com o matiz da página, até 4,5:1.
+ */
+private fun albumDetailTint(
+    background: Oklch,
+    backgroundColor: Color,
+    tint: Float,
+    hue: Float,
+    whiteInk: Boolean,
+    neutralSecondary: Color,
+): Color {
+    val lightBase = Oklch.fromColor(backgroundColor.liftedChannels(ALBUM_DETAIL_LIFT))
+    if (tint == 0f) {
+        return if (whiteInk) lightBase.toColor() else neutralSecondary
+    }
+    val darkBase = Oklch(
+        ALBUM_DETAIL_DARK_LIGHTNESS,
+        tint.coerceAtMost(ALBUM_DETAIL_DARK_CHROMA),
+        hue,
+    )
+    val lightReachesFloor = Oklch(1f, 0f, hue).contrastAgainst(background) >= ALBUM_DETAIL_CONTRAST
+    return if (whiteInk && lightReachesFloor) {
+        lightBase.withContrastToward(background, ALBUM_DETAIL_CONTRAST, towardLight = true).toColor()
+    } else {
+        darkBase.withContrastToward(background, ALBUM_DETAIL_CONTRAST, towardLight = false).toColor()
+    }
+}
+
+/** Caminha a luz até [minimum] contra [background], sem trocar de lado. */
+private fun Oklch.withContrastToward(
+    background: Oklch,
+    minimum: Float,
+    towardLight: Boolean,
+): Oklch {
+    var candidate = clampedToGamut()
+    if (candidate.contrastAgainst(background) >= minimum) return candidate
+    val step = if (towardLight) 0.01f else -0.01f
+    while (candidate.lightness + step in 0f..1f) {
+        candidate = copy(lightness = candidate.lightness + step).clampedToGamut()
+        if (candidate.contrastAgainst(background) >= minimum) return candidate
+    }
+    return if (towardLight) Oklch(1f, 0f, candidate.hue) else Oklch(0f, 0f, candidate.hue)
+}
+
 /**
  * The album page's colours, all from the sleeve's most recognisable hue.
  *
@@ -582,6 +663,16 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         val onBackgroundTint = Oklch(0.845f, tint.coerceAtMost(0.075f), hue)
             .clampedToGamut()
             .withContrastAgainst(background, minimum = 4.55f)
+        // #255: no escuro a tintura única é o fundo + 0,55 (capa neutra fica
+        // no cinza de sempre).
+        val onBackgroundDetail = albumDetailTint(
+            background = background,
+            backgroundColor = background.toColor(),
+            tint = tint,
+            hue = hue,
+            whiteInk = true,
+            neutralSecondary = onBackgroundVariant.toColor(),
+        )
         return ArtworkPalette(
             background = background.toColor(),
             wash = wash.toColor(),
@@ -591,6 +682,7 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
             onBackgroundVariant = onBackgroundVariant.toColor(),
             divider = Color.White.copy(alpha = 0.12f),
             onBackgroundTint = onBackgroundTint.toColor(),
+            onBackgroundDetail = onBackgroundDetail,
         )
     }
 
@@ -617,6 +709,8 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         divider = Color.Black.copy(alpha = 0.10f),
         // #191: capa neutra clara não tem matiz; fica a tinta do tema.
         onBackgroundTint = Color.Black,
+        // #255: na capa neutra clara a tintura fica no cinza de sempre (#484848).
+        onBackgroundDetail = onBackgroundVariant.toColor(),
     )
     }
 
@@ -673,6 +767,16 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     } else {
         Oklch(0.96f, (tint * 0.15f).coerceAtMost(0.02f), hue).clampedToGamut().toColor()
     }
+    // #255: a tintura única da página do álbum (o tom claro no fundo escuro ou
+    // médio, o tom escuro tintado no fundo claro), presa a 4,5:1.
+    val onBackgroundDetail = albumDetailTint(
+        background = background,
+        backgroundColor = background.toColor(),
+        tint = tint,
+        hue = hue,
+        whiteInk = !lightPage,
+        neutralSecondary = onBackgroundVariant,
+    )
     return ArtworkPalette(
         background = background.toColor(),
         wash = wash.toColor(),
@@ -682,6 +786,7 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         onBackgroundVariant = onBackgroundVariant,
         divider = if (lightPage) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.12f),
         onBackgroundTint = onBackgroundTint,
+        onBackgroundDetail = onBackgroundDetail,
     )
 }
 

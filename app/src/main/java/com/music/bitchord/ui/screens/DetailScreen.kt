@@ -422,43 +422,23 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * #206/#238: a telha do E no claro da página do álbum. No claro colorido
- * (tinta escura) é o tom fundo tintado da página (palette.onBackgroundTint,
- * o mesmo do rodapé/número do #206); a letra continua sendo o FURO do
- * ExplicitBadge (letterColor = null), então mostra a cor da página atrás e
- * o contraste E x telha é o da paleta contra a página (>= 4,55:1). No
- * escuro e na capa neutra devolve null: o E segue o caminho de antes (#194:
- * branco a 55% somado no escuro; tinta do tema na neutra clara).
+ * #206/#238/#255: a telha do E no claro da página do álbum. No claro colorido
+ * (tinta escura) é a tintura única da página (palette.onBackgroundDetail);
+ * a letra continua sendo o FURO do ExplicitBadge (letterColor = null), então
+ * mostra a cor da página atrás e o contraste E x telha é o da paleta contra a
+ * página (>= 4,5:1). No escuro e na capa neutra devolve null: o E segue o
+ * caminho de antes (#194: branco a 55% somado no escuro; tinta do tema na
+ * neutra clara). [tint] permite à página de informações manter o tom que ela
+ * já tinha (#219).
  */
-private fun albumExplicitBadgeSurface(palette: ArtworkPalette): Color? =
+private fun albumExplicitBadgeSurface(
+    palette: ArtworkPalette,
+    tint: Color = palette.onBackgroundDetail,
+): Color? =
     if (palette.onBackground == Color.White || palette.onBackground == Color.Black) {
         null
     } else {
-        palette.onBackgroundTint
-    }
-
-/**
- * #219/#238: o tom de detalhe da página do álbum, derivado do selo E.
- *
- * Escuro: o E é branco a 55% somado sobre a página (BlendMode.Plus), então a
- * cor sólida equivalente é a página + 55% de branco canal a canal — o mesmo
- * azul-claro da telha (#8EBDDB sobre o #02314F; #8CCDF3 sobre o #004167).
- * Claro: o E e os detalhes usam o tom fundo tintado da página
- * (palette.onBackgroundTint: mesmo matiz, L 0,36, croma até 0,06, preso a
- * >= 4,55:1 contra a página) em vez do cinza #4D4D4D do #206. A capa neutra
- * clara (onBackgroundTint = Color.Black, sem matiz) fica no cinza de antes.
- */
-private fun albumExplicitDetailTint(palette: ArtworkPalette): Color =
-    if (palette.onBackground == Color.White) {
-        Color(
-            red = (palette.background.red + 0.55f).coerceAtMost(1f),
-            green = (palette.background.green + 0.55f).coerceAtMost(1f),
-            blue = (palette.background.blue + 0.55f).coerceAtMost(1f),
-        )
-    } else if (palette.onBackgroundTint == Color.Black) {
-        palette.onBackgroundVariant
-    } else {
-        palette.onBackgroundTint
+        tint
     }
 
 /**
@@ -1572,7 +1552,7 @@ fun DetailScreen(
                             releaseCover = page.thumbnailUrl,
                             palette = palette,
                             artistBadgeSurface = if (numbered) albumExplicitBadgeSurface(palette) else null,
-                            detailTint = if (numbered) albumExplicitDetailTint(palette) else null,
+                            detailTint = if (numbered) palette.onBackgroundDetail else null,
                             trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
@@ -1692,6 +1672,7 @@ fun DetailScreen(
                         song = song,
                         palette = palette,
                         artistMetadataChrome = page.type == BrowseType.ALBUM && palette.onBackground == Color.White,
+                        artistNameTint = if (page.type == BrowseType.ALBUM) palette.onBackgroundDetail else null,
                         badgeSurface = if (page.type == BrowseType.ALBUM) albumExplicitBadgeSurface(palette) else null,
                         albumPage = page.type == BrowseType.ALBUM,
                         onClick = { onSongClick(suggested, index) },
@@ -1803,6 +1784,11 @@ fun DetailScreen(
                                     ),
                                     titleFontWeight = if (isAlbumPage) FontWeight.SemiBold else null,
                                     subtitleFontWeight = if (isAlbumPage) FontWeight.Medium else null,
+                                    subtitleColor = if (isAlbumPage) {
+                                        palette.onBackgroundDetail
+                                    } else {
+                                        palette.onBackgroundVariant
+                                    },
                                     reserveSecondTitleLine = !isAlbumPage,
                                     cardShape = if (isAlbumPage) ALBUM_SLEEVE_SHAPE else null,
                                     edgeColor = if (isAlbumPage) pageBar.edge else null,
@@ -2878,7 +2864,7 @@ private fun ReleaseHeader(
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit
                     ?: songs.any { it.isExplicit == true },
                 textColor = palette.onBackground,
-                secondaryTextColor = albumExplicitDetailTint(palette),
+                secondaryTextColor = palette.onBackgroundDetail,
                 artistColor = palette.onBackground,
                 onArtistClick = onArtistClick,
                 albumScale = true,
@@ -3239,6 +3225,7 @@ private fun ReleaseHeader(
                     palette = albumDividerPalette(palette),
                     actionsGap = ALBUM_ACTIONS_DESCRIPTION_GAP,
                     descriptionTopPadding = 0.dp,
+                    descriptionColor = palette.onBackgroundDetail,
                 )
             }
     }
@@ -5592,7 +5579,7 @@ internal fun AlbumEditorialDescription(
                             Text(
                                 text = "Fonte: Wikipedia",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                color = palette.onBackgroundVariant.copy(alpha = 0.75f),
+                                color = bodyColor.copy(alpha = 0.75f),
                             )
                             Text(
                                 text = lessLabel,
@@ -5903,6 +5890,8 @@ private fun SuggestedSongRow(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     albumPage: Boolean = false,
+    /** #255: nome do artista na tintura única da página do álbum; null mantém o de hoje. */
+    artistNameTint: Color? = null,
 ) {
     val suggestionActionColor = if (albumPage) palette.onBackground else palette.accent
     Row(
@@ -5936,12 +5925,13 @@ private fun SuggestedSongRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            val artistColor = if (artistMetadataChrome) {
-                Color.White.copy(alpha = 0.55f)
-            } else {
-                palette.onBackgroundVariant
+            val chromeArtistColor = Color.White.copy(alpha = 0.55f)
+            val artistColor = when {
+                artistNameTint != null -> artistNameTint
+                artistMetadataChrome -> chromeArtistColor
+                else -> palette.onBackgroundVariant
             }
-            val artistChromeModifier = if (artistMetadataChrome) {
+            val chromeModifier = if (artistMetadataChrome) {
                 Modifier.additiveChrome(enabled = true)
             } else {
                 Modifier
@@ -5952,8 +5942,8 @@ private fun SuggestedSongRow(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
                 color = titleColor,
-                badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: artistColor) else (badgeSurface ?: titleColor),
-                badgeModifier = if (badgeChromeSurface != null) Modifier else artistChromeModifier,
+                badgeColor = if (artistMetadataChrome) (badgeChromeSurface ?: chromeArtistColor) else (badgeSurface ?: titleColor),
+                badgeModifier = if (badgeChromeSurface != null) Modifier else chromeModifier,
                 badgeLetterColor = badgeChromeSurface?.let { titleColor },
             )
             Spacer(Modifier.height(2.dp))
@@ -5963,7 +5953,7 @@ private fun SuggestedSongRow(
                 color = artistColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (artistMetadataChrome) artistChromeModifier else Modifier,
+                modifier = if (artistMetadataChrome && artistNameTint == null) chromeModifier else Modifier,
             )
         }
         if (downloadedTint != null) {
@@ -6316,6 +6306,8 @@ private fun SectionCard(
     onLongPress: (() -> Unit)? = null,
     titleFontWeight: FontWeight? = null,
     subtitleFontWeight: FontWeight? = null,
+    /** #255: cor do artista/subtítulo; o padrão mantém todas as outras telas iguais. */
+    subtitleColor: Color = palette.onBackgroundVariant,
     reserveSecondTitleLine: Boolean = true,
     /** #186: raio da capa do card; null mantém os 10dp de sempre. */
     cardShape: Shape? = null,
@@ -6331,7 +6323,7 @@ private fun SectionCard(
             onLongPress = onLongPress,
             modifier = modifier,
             titleColor = palette.onBackground,
-            subtitleColor = palette.onBackgroundVariant,
+            subtitleColor = subtitleColor,
             placeholderColor = palette.elevated,
         )
         return
@@ -6374,7 +6366,7 @@ private fun SectionCard(
                 text = item.subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = subtitleFontWeight,
-                color = palette.onBackgroundVariant,
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -7077,6 +7069,8 @@ internal fun AlbumDescriptionBlock(
     descriptionTopPadding: Dp = 8.dp,
     /** #170: a cor do "Adicionar descrição"; o padrao palette.accent mantem a pagina igual. */
     highlightColor: Color = palette.accent,
+    /** #255: cor do corpo da descrição; o padrão mantém a página de informações igual. */
+    descriptionColor: Color = palette.onBackgroundTint,
 ) {
     // #163 (itens 2, 7 e 11): o mesmo estilo nos dois lugares; #208: 15,5
     // SemiBold/21 no tom tintado da Apple, só o fio de baixo, e o MAIS/MENOS
@@ -7102,7 +7096,7 @@ internal fun AlbumDescriptionBlock(
                 descriptionStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.5.sp,
                     lineHeight = 21.sp,
-                    color = palette.onBackgroundTint,
+                    color = descriptionColor,
                 ),
                 moreFontWeight = FontWeight.SemiBold,
                 moreStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -7209,9 +7203,9 @@ internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
  * MusicBrainz o bloco começa na contagem; sem selo, termina nela. A altura
  * anima quando a data e o ℗ chegam do MusicBrainz, em vez de a página pular.
  *
- * Tipografia (#191/#219): as três linhas em 15sp SemiBold, todas em
- * albumExplicitDetailTint(palette) (o tom do selo E: azul-claro no escuro,
- * cinza #4D4D4D no claro; #484848 na capa neutra); o ℗ no corpo do texto.
+ * Tipografia (#191/#219/#255): as três linhas em 15sp SemiBold, todas em
+ * palette.onBackgroundDetail (a tintura única da página do álbum, >= 4,5:1);
+ * o ℗ no corpo do texto.
  */
 @Composable
 private fun AlbumTracklistFooter(
@@ -7298,8 +7292,8 @@ private fun AlbumTracklistFooter(
         fontSize = ALBUM_FOOTER_LINE_SIZE.sp,
         fontWeight = FontWeight.SemiBold,
     )
-    // #219: data, contagem e ℗ no mesmo tom de detalhe do E.
-    val footerTint = albumExplicitDetailTint(palette)
+    // #255: data, contagem e ℗ na mesma tintura única da página.
+    val footerTint = palette.onBackgroundDetail
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -7417,11 +7411,17 @@ internal fun AlbumTrackRow(
         compactAlbumTracklist = numbered,
         artistMetadataChrome = numbered && palette.onBackground == Color.White,
         artistBadgeSurface = artistBadgeSurface,
-        artistBadgeColor = if (numbered) albumExplicitBadgeSurface(palette) else null,
-        // #200/#219: a linha do artista (o feat) segue na secundária da página
-        // (palette.onBackgroundVariant); o número, o ⋮, a duração e o baixado
-        // usam o tom do E (detail), sem o blend aditivo do chrome.
-        artistLineColor = if (numbered) palette.onBackgroundVariant else null,
+        // #255: na página do álbum a telha do E usa a tintura única; a página
+        // de informações (detail == null) mantém o tom de antes.
+        artistBadgeColor = if (numbered) {
+            albumExplicitBadgeSurface(palette, tint = detail ?: palette.onBackgroundTint)
+        } else {
+            null
+        },
+        // #255: a linha do artista (o feat), o número, o ⋮, a duração e o
+        // baixado usam a mesma tintura única da página (detail), sem o blend
+        // aditivo do chrome; a página de informações fica no de antes.
+        artistLineColor = if (numbered) (detail ?: palette.onBackgroundVariant) else null,
         trackTitleFontWeight = if (numbered) FontWeight.SemiBold else null,
         trackSubtitleFontWeight = if (numbered) FontWeight.Medium else null,
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
