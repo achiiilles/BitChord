@@ -38,6 +38,9 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.File
 import java.text.Normalizer
 import java.util.Locale
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import okhttp3.Request
 
 /** Nota mínima do MusicBrainz para aceitar um candidato como a mesma gravação. */
 private const val MIN_SCORE = 80
@@ -47,6 +50,17 @@ private val SOURCE_LABEL_TYPES = setOf("phonographic copyright", "publishing", "
 
 /** #156: marca o phonographic copyright em Fontes ("℗ Olivia Rodrigo"), como no Apple Music. */
 private const val PHONOGRAPHIC_MARK = "℗ "
+/** #237: endpoint, limites e regex da reserva do iTunes (Search API). */
+private const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
+private const val ITUNES_SEARCH_LIMIT = 10
+private const val ITUNES_TIMEOUT_MS = 6_000L
+private const val ITUNES_CONNECT_TIMEOUT_MS = 3_000L
+private const val ITUNES_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
+private val ITUNES_COUNTRIES = listOf("US", "BR")
+private val ISO_FULL_DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
+private val PHONO_YEAR = Regex("℗\\s*((?:19|20)\\d{2})")
+private val ANY_YEAR = Regex("\\b(?:19|20)\\d{2}\\b")
 
 /**
  * Quantos candidatos a busca pede. Com 5 ficava de fora a própria gravação de
@@ -506,7 +520,7 @@ object MusicBrainzCredits {
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
-    private const val DISK_VERSION = 4
+    private const val DISK_VERSION = 5
     private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
@@ -867,6 +881,7 @@ private class AlbumCredits(
         if (album != null) {
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
             if (unmatched.isNotEmpty()) prefetch(unmatched)
+            scheduleItunesFallback(key, title, lead)
             return
         }
         val want = songs.filter { eligible(it) && !cachedContains(it.videoId) }
@@ -1330,6 +1345,7 @@ private class AlbumCredits(
             )
         }
         bump()
+        scheduleItunesFallback(request.key, request.title, request.artist)
         return AlbumOutcome.DONE
     }
 
@@ -1443,6 +1459,221 @@ private class AlbumCredits(
         val labels = labelsOf(detail)
         synchronized(releaseCache) { releaseCache[releaseId] = labels }
         return labels
+    }
+    // ---- #237: o iTunes como reserva do MusicBrainz ------------------------
+
+    /**
+     * #237: quando o MusicBrainz não trouxe gênero, a data completa ou o ℗,
+     * a mesma release é procurada no iTunes Search API (o mesmo endpoint que
+     * o AppleArtistPhotos já usa). O que o MusicBrainz deu nunca é
+     * sobrescrito: o iTunes só completa o campo que ficou vazio. A consulta
+     * roda em segundo plano, uma por vez, e qualquer falha (rede fora, erro
+     * do servidor, JSON estranho) termina calada: o álbum fica como veio do
+     * MusicBrainz, sem nova tentativa na mesma sessão.
+     */
+    private class ItunesAlbum(
+        val genre: String?,
+        val date: String?,
+        val copyrightHolder: String?,
+        val copyrightYear: String?,
+    )
+
+    private class ItunesCopyright(val holder: String?, val year: String?)
+
+    /** Chaves de álbum que já pediram a reserva do iTunes nesta sessão. */
+    private val itunesTried = HashSet<String>()
+    private val itunesLock = Any()
+    private val itunesMutex = Mutex()
+
+    private val itunesClient by lazy {
+        Http.transportClient.newBuilder()
+            .callTimeout(ITUNES_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .connectTimeout(ITUNES_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    /** Dispara a reserva do iTunes se faltar algum campo; uma vez por álbum na sessão. */
+    private fun scheduleItunesFallback(key: String, albumTitle: String, artist: String) {
+        val album = synchronized(albumCache) { albumCache[key] } ?: return
+        if (!needsItunesFallback(album)) return
+        synchronized(itunesLock) {
+            if (!itunesTried.add(key)) return
+        }
+        scope.launch {
+            itunesMutex.withLock {
+                fillFromItunes(key, albumTitle, artist)
+            }
+        }
+    }
+
+    private fun fillFromItunes(key: String, albumTitle: String, artist: String) {
+        val album = synchronized(albumCache) { albumCache[key] } ?: return
+        if (!needsItunesFallback(album)) return
+        val itunes = itunesAlbum(albumTitle, artist) ?: return
+        var changed = false
+        synchronized(albumCache) {
+            val current = albumCache[key] ?: return
+            val merged = mergedWithItunes(current, itunes) ?: return
+            albumCache[key] = merged
+            changed = true
+        }
+        if (changed) bump()
+    }
+
+    /** O que falta no álbum do MusicBrainz e o iTunes pode completar. */
+    private fun needsItunesFallback(album: AlbumCredits): Boolean =
+        album.genre.isNullOrBlank() ||
+            !isFullReleaseDate(album.date) ||
+            itunesMissingHolder(album) ||
+            itunesMissingYear(album)
+
+    private fun itunesMissingHolder(album: AlbumCredits): Boolean {
+        val phono = album.copyright?.trim().orEmpty()
+        val hasPhono = phono.isNotEmpty() && !isNoLabelPlaceholder(phono)
+        val hasLabel = album.labels.any { it.isNotBlank() && !isNoLabelPlaceholder(it) }
+        return !hasPhono && !hasLabel
+    }
+
+    private fun itunesMissingYear(album: AlbumCredits): Boolean =
+        yearOf(album.copyrightYear) == null && yearOf(album.year) == null
+
+    /** #237: data ISO completa é "AAAA-MM-DD"; "AAAA-MM" e "AAAA" são parciais. */
+    private fun isFullReleaseDate(date: String?): Boolean {
+        val text = date?.trim().orEmpty()
+        return text.length == 10 && ISO_FULL_DATE.matches(text)
+    }
+
+    /**
+     * #237: junta o iTunes ao MusicBrainz sem apagar nada do MusicBrainz.
+     * A data parcial do MusicBrainz só é completada quando o iTunes começa
+     * por ela ("2016" + "2016-05-20" = "2016-05-20"); se discordar, fica a
+     * do MusicBrainz. Devolve null quando o iTunes não acrescentou nada.
+     */
+    private fun mergedWithItunes(album: AlbumCredits, itunes: ItunesAlbum): AlbumCredits? {
+        val genre = album.genre?.takeIf { it.isNotBlank() } ?: itunes.genre
+        val date = completedReleaseDate(album.date, itunes.date)
+        val copyright = if (itunesMissingHolder(album)) {
+            itunes.copyrightHolder ?: album.copyright
+        } else {
+            album.copyright
+        }
+        val copyrightYear = if (itunesMissingYear(album)) {
+            itunes.copyrightYear ?: album.copyrightYear
+        } else {
+            album.copyrightYear
+        }
+        if (genre == album.genre && date == album.date &&
+            copyright == album.copyright && copyrightYear == album.copyrightYear
+        ) {
+            return null
+        }
+        return AlbumCredits(
+            artist = album.artist,
+            tracks = album.tracks,
+            genre = genre,
+            labels = album.labels,
+            year = album.year,
+            date = date,
+            copyright = copyright,
+            copyrightYear = copyrightYear,
+        )
+    }
+
+    private fun completedReleaseDate(mbDate: String?, itunesDate: String?): String? {
+        val ours = mbDate?.trim()?.takeIf { it.isNotEmpty() }
+        if (isFullReleaseDate(ours)) return ours
+        val theirs = itunesDate?.trim()?.takeIf { it.isNotEmpty() } ?: return ours
+        if (ours == null) return theirs
+        return if (theirs.startsWith(ours)) theirs else ours
+    }
+
+    /**
+     * #237: a release no iTunes pelo nome do artista + título do álbum. Tenta
+     * a loja dos EUA (a mesma do AppleArtistPhotos) e, se não achar, a do
+     * Brasil; um erro de rede para na primeira. Nunca lança.
+     */
+    private fun itunesAlbum(albumTitle: String, artist: String): ItunesAlbum? {
+        for (country in ITUNES_COUNTRIES) {
+            val found = try {
+                itunesSearch(albumTitle, artist, country)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return null
+            }
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun itunesSearch(albumTitle: String, artist: String, country: String): ItunesAlbum? {
+        val term = "${artist.trim()} ${albumTitle.trim()}".trim()
+        if (term.isEmpty()) return null
+        val url = "$ITUNES_SEARCH_URL?term=${URLEncoder.encode(term, "UTF-8")}" +
+            "&entity=album&limit=$ITUNES_SEARCH_LIMIT&country=$country"
+        val request = Request.Builder().url(url).header("User-Agent", ITUNES_USER_AGENT).build()
+        val body = itunesClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.body?.string()
+        } ?: return null
+        val results = runCatching {
+            val root = Json.parseToJsonElement(body) as? JsonObject
+            root?.get("results") as? JsonArray
+        }.getOrNull() ?: return null
+        val row = pickItunesAlbum(albumTitle, artist, results) ?: return null
+        val genre = row.str("primaryGenreName")?.trim()?.takeIf { it.isNotEmpty() }
+        val date = isoDateOfItunes(row.str("releaseDate"))
+        val copyright = parseItunesCopyright(row.str("copyright"))
+        if (genre == null && date == null && copyright.holder == null && copyright.year == null) {
+            return null
+        }
+        return ItunesAlbum(genre, date, copyright.holder, copyright.year)
+    }
+
+    /** O resultado do iTunes que é o mesmo álbum: título e artista batem. */
+    private fun pickItunesAlbum(albumTitle: String, artist: String, results: JsonArray): JsonObject? {
+        val wantTitle = fold(albumTitle)
+        val wantSingle = wantTitle.endsWith("single")
+        val matches = results.mapNotNull { it as? JsonObject }.filter { row ->
+            val wrapper = row.str("wrapperType").orEmpty()
+            val kind = row.str("collectionType").orEmpty()
+            val collection = row.str("collectionName").orEmpty()
+            (wrapper.isEmpty() || wrapper.equals("collection", ignoreCase = true)) &&
+                (kind.isEmpty() || kind.equals("Album", ignoreCase = true)) &&
+                (wantSingle || !fold(collection).endsWith("single")) &&
+                artistMatches(listOf(artist), row.str("artistName").orEmpty()) &&
+                titleMatches(albumTitle, collection)
+        }
+        return matches.firstOrNull { fold(it.str("collectionName").orEmpty()) == wantTitle }
+            ?: matches.firstOrNull()
+    }
+
+    /** "2016-05-20T07:00:00Z" -> "2016-05-20" (o formato ISO que albumReleaseDate já usa). */
+    private fun isoDateOfItunes(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val head = text.take(10)
+        return if (ISO_FULL_DATE.matches(head)) head else null
+    }
+
+    /**
+     * O copyright do iTunes ("℗ 2026 Interscope Records") vira detentor e ano.
+     * Sem ano, só vale quando vem com o ℗; senão ignora o texto.
+     */
+    private fun parseItunesCopyright(raw: String?): ItunesCopyright {
+        val text = raw?.replace('\u00A0', ' ')?.trim().orEmpty()
+        if (text.isEmpty()) return ItunesCopyright(null, null)
+        val match = PHONO_YEAR.find(text)
+        val year = match?.groupValues?.getOrNull(1) ?: ANY_YEAR.find(text)?.value
+        if (year == null) {
+            if (!text.startsWith("℗")) return ItunesCopyright(null, null)
+            val holder = text.removePrefix("℗").trim().takeIf { it.isNotEmpty() }
+            return ItunesCopyright(holder, null)
+        }
+        val yearAt = text.indexOf(year)
+        val after = if (yearAt >= 0) text.substring(yearAt + year.length) else ""
+        val holder = after.trim().trimStart('℗', '(', ')', '-', ':', ',', ' ').trim()
+        return ItunesCopyright(holder.takeIf { it.isNotEmpty() }, year)
     }
 }
 
