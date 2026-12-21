@@ -401,30 +401,31 @@ private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
 internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * #206: a telha do E no claro da página do álbum, como na Apple (no print
- * claro do #194, telha #444041 e letra na cor do fundo). No claro colorido
- * devolve o cinza neutro da paleta (palette.onBackgroundVariant, croma 0); a
- * letra continua sendo o FURO do ExplicitBadge (letterColor = null), então
- * ela mostra a cor da página atrás, sem cor própria. No escuro e na capa
- * neutra devolve null: o E segue exatamente o caminho de antes (#194: branco
- * a 55% somado no escuro; tinta do tema na neutra clara).
+ * #206/#238: a telha do E no claro da página do álbum. No claro colorido
+ * (tinta escura) é o tom fundo tintado da página (palette.onBackgroundTint,
+ * o mesmo do rodapé/número do #206); a letra continua sendo o FURO do
+ * ExplicitBadge (letterColor = null), então mostra a cor da página atrás e
+ * o contraste E x telha é o da paleta contra a página (>= 4,55:1). No
+ * escuro e na capa neutra devolve null: o E segue o caminho de antes (#194:
+ * branco a 55% somado no escuro; tinta do tema na neutra clara).
  */
 private fun albumExplicitBadgeSurface(palette: ArtworkPalette): Color? =
     if (palette.onBackground == Color.White || palette.onBackground == Color.Black) {
         null
     } else {
-        palette.onBackgroundVariant
+        palette.onBackgroundTint
     }
 
 /**
- * #219: o tom de detalhe da página do álbum, derivado do selo E.
+ * #219/#238: o tom de detalhe da página do álbum, derivado do selo E.
  *
  * Escuro: o E é branco a 55% somado sobre a página (BlendMode.Plus), então a
  * cor sólida equivalente é a página + 55% de branco canal a canal — o mesmo
  * azul-claro da telha (#8EBDDB sobre o #02314F; #8CCDF3 sobre o #004167).
- * Claro: é o cinza neutro do E novo (#4D4D4D, palette.onBackgroundVariant do
- * #206; #484848 na capa neutra), nunca o #2E2E2F antigo — com contraste
- * >= 4,55:1 contra a página (a paleta já trava esse piso).
+ * Claro: o E e os detalhes usam o tom fundo tintado da página
+ * (palette.onBackgroundTint: mesmo matiz, L 0,36, croma até 0,06, preso a
+ * >= 4,55:1 contra a página) em vez do cinza #4D4D4D do #206. A capa neutra
+ * clara (onBackgroundTint = Color.Black, sem matiz) fica no cinza de antes.
  */
 private fun albumExplicitDetailTint(palette: ArtworkPalette): Color =
     if (palette.onBackground == Color.White) {
@@ -433,8 +434,10 @@ private fun albumExplicitDetailTint(palette: ArtworkPalette): Color =
             green = (palette.background.green + 0.55f).coerceAtMost(1f),
             blue = (palette.background.blue + 0.55f).coerceAtMost(1f),
         )
-    } else {
+    } else if (palette.onBackgroundTint == Color.Black) {
         palette.onBackgroundVariant
+    } else {
+        palette.onBackgroundTint
     }
 
 /**
