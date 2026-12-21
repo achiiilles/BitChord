@@ -1176,7 +1176,9 @@ fun DetailScreen(
             // #236: o título da barra (no MainActivity) também lê esta mola
             // para descer junto no puxão, como a capa e o degrau.
             val reportOverscroll = onPageOverscroll
-            SideEffect { reportOverscroll?.invoke(pageOverscroll) }
+            SideEffect {
+                pageOverscroll?.let { effect -> reportOverscroll?.invoke(effect) }
+            }
             PullToRefresh(
                 refreshing = refreshing,
                 onRefresh = onRefresh,
@@ -2102,9 +2104,7 @@ internal fun AlbumHeaderBlock(
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
                                     .padding(top = topoDaCapa)
-                            // #240: o brilho acompanha a caixa da capa (mesma
-                            // mola) para o halo não ficar parado no quadrado.
-                            .height(pageWidth * ALBUM_SLEEVE_FRACTION * albumCoverScale),
+                                    .aspectRatio(1f),
                             ) {
                                 coverGlow(Modifier.matchParentSize())
                             }
@@ -3912,7 +3912,9 @@ internal fun AlbumArtworkBackground(
                                     },
                                 )
                             }
-                            .aspectRatio(1f),
+                            // #240: o brilho acompanha a caixa da capa (mesma
+                            // mola) para o halo não ficar parado no quadrado.
+                            .height(pageWidth * ALBUM_SLEEVE_FRACTION * albumCoverScale),
                         sinkAlpha = {
                             if (sinkEnabled) {
                                 1f - albumCoverFade(albumCoverSides(listState, coverSidePx))

@@ -1353,6 +1353,7 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
         nowPlaying = spec.nowPlaying,
         maxVideoWidthPx = spec.maxVideoWidthPx,
         maxVideoHeightPx = spec.maxVideoHeightPx,
+        minPortraitHeightPx = spec.minPortraitHeightPx,
         requirePortrait3x4 = spec.requirePortrait3x4,
         albumMotionBlur = spec.albumMotionBlur,
     )

@@ -437,6 +437,8 @@ class CanvasVideoSpec(
     val organicReveal: CanvasOrganicReveal? = null,
     val maxVideoWidthPx: Int? = null,
     val maxVideoHeightPx: Int? = null,
+    /** Piso de altura (px) para a faixa 3:4 do album; ver CanvasArtworkPlayer. */
+    val minPortraitHeightPx: Int = 1080,
     val requirePortrait3x4: Boolean = false,
     val albumMotionBlur: Boolean = false,
 )
@@ -504,6 +506,7 @@ fun CanvasArtworkPlayer(
     organicReveal: CanvasOrganicReveal? = null,
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
+    minPortraitHeightPx: Int = 1080,
     requirePortrait3x4: Boolean = false,
     albumMotionBlur: Boolean = false,
 ) {
@@ -535,6 +538,7 @@ fun CanvasArtworkPlayer(
             organicReveal = organicReveal,
             maxVideoWidthPx = maxVideoWidthPx,
             maxVideoHeightPx = maxVideoHeightPx,
+            minPortraitHeightPx = minPortraitHeightPx,
             requirePortrait3x4 = requirePortrait3x4,
             albumMotionBlur = albumMotionBlur,
         ),
