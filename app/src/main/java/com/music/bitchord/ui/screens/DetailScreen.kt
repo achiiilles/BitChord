@@ -1682,10 +1682,11 @@ fun DetailScreen(
                     if (isAlbumPage) shelf.items
                     else shelf.items.take(ARTIST_ROW_MAX_ITEMS)
                 }
-                // #207: no álbum o vão rodapé -> prateleira cai de 32dp
-                // (22 + 10 do heading) para 18dp (8 + 10); fora do álbum segue
-                // 22dp.
-                Column(Modifier.padding(top = if (isAlbumPage) 8.dp else 22.dp)) {
+                // #235: no álbum o respiro de cima já está no rodapé (16dp
+                // abaixo do ℗, onde o degrau começa); a prateleira encosta no
+                // degrau e o heading põe 6dp de respiro antes do texto.
+                // Fora do álbum segue 22 + 10 = 32dp, como antes.
+                Column(Modifier.padding(top = if (isAlbumPage) 0.dp else 22.dp)) {
                     SectionHeading(
                         title = shelf.title,
                         palette = palette,
@@ -1696,6 +1697,7 @@ fun DetailScreen(
                         },
                         horizontalPadding = if (isAlbumPage) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
                         titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
+                        topPadding = if (isAlbumPage) 6.dp else 10.dp,
                     )
                     key(isAlbumPage) {
                         val carouselState = rememberLazyListState()
@@ -7034,10 +7036,11 @@ private fun AlbumTracklistFooter(
             .padding(
                 start = ABOUT_GUTTER,
                 end = ABOUT_GUTTER,
-                // #207: era 14dp (15dp com o fio) colado na última faixa; 36dp
-                // dá +22dp de respiro entre a tracklist e o bloco data/
-                // contagem/℗, e o bloco desce para perto das seções de baixo.
-                top = 36.dp,
+                // #235: #207 tinha posto 36dp em cima; sobe 12dp para 24dp e
+                // ganha 16dp embaixo: o degrau do fundo começa no fim deste
+                // item, então fica 16dp abaixo do ℗, sem encostar no texto.
+                top = 24.dp,
+                bottom = 16.dp,
             ),
         verticalArrangement = Arrangement.spacedBy(ALBUM_FOOTER_LINE_GAP),
     ) {
