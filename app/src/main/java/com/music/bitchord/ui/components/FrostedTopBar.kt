@@ -697,9 +697,11 @@ private fun ArtworkBarVeil(
                 .fillMaxWidth()
                 .height(veilHeight)
                 .graphicsLayer {
-                    // #236: o véu sobe com a mesma curva do título
-                    // (smootherStep: começa e termina sem estalo).
-                    alpha = smootherStep(progress().coerceIn(0f, 1f))
+                    // #268: duas passadas de smootherStep: começa bem
+                    // devagar e só fica cheio quando o título chega à barra.
+                    val veilT = progress().coerceIn(0f, 1f)
+                    val veilEased = smootherStep(veilT)
+                    alpha = veilEased * veilEased
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
@@ -739,11 +741,12 @@ private fun ArtworkBarVeil(
     }
 }
 
-/** #207: cheio até aqui a partir do topo da barra (status + 44dp = pé dos círculos). */
-private val ARTWORK_BAR_VEIL_FULL_UNTIL = 44.dp
+/** #268: sólido até aqui a partir do topo da barra (status + 24dp = logo
+ *  acima do meio dos botões de 48dp, que caem em 28dp). */
+private val ARTWORK_BAR_VEIL_FULL_UNTIL = 24.dp
 
-/** #207: cauda do degradê abaixo da barra (28dp), onde ele zera na página. */
-private val ARTWORK_BAR_VEIL_TAIL = 28.dp
+/** #268: sem cauda abaixo da barra; o fade (32dp) zera no pé dela. */
+private val ARTWORK_BAR_VEIL_TAIL = 0.dp
 
 /** #207: passos do degradê em smootherStep, para não bandear no escuro. */
 private const val ARTWORK_BAR_VEIL_FADE_STOPS = 12

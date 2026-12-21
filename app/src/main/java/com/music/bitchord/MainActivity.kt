@@ -331,6 +331,7 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.ArtworkTopBar
+import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
 import com.music.bitchord.ui.components.AlbumMorphTitle
 import com.music.bitchord.ui.screens.AlbumTitleAnchor
 import com.music.bitchord.ui.components.ArtworkTopBarAction
@@ -5052,28 +5053,37 @@ private fun BitChordApp(
                             .coerceIn(0f, 1f)
                     }
                 }
-                // #200: o véu da barra do álbum (ArtworkBarVeil, dentro do
-                // ArtworkTopBar) sobe com o dedo de 0 a 1 em 48dp de rolagem:
-                // no topo é 0 (só os círculos, como hoje); depois é 1 e o
-                // conteúdo some atrás da barra inteira.
-                val albumBarVeilRamp = with(LocalDensity.current) { ALBUM_BAR_VEIL_RAMP.toPx() }
+                // #207: medidas do título grande da página do álbum (topo,
+                // altura e corpo) para o AlbumMorphTitle, que desenha o mesmo
+                // texto do cabeçalho até a barra.
+                val albumTitleAnchor = topDetail?.browseId?.let { albumTitleAnchors[it] }
+
+                // #268: o véu só chega a 100% quando o título grande encosta
+                // no pé da barra (o mesmo ponto em que AlbumMorphTitle começa
+                // a morfar). A rampa é a distância do título até lá; sem a
+                // medida do título ainda, usa a reserva de 180dp.
+                val albumBarVeilDensity = LocalDensity.current
+                val albumBarVeilBarBottomPx = with(albumBarVeilDensity) {
+                    (topBarHeight() - TopBarContentHeight + ArtworkTopBarContentHeight).toPx()
+                }
+                val albumBarVeilStartPx = albumTitleAnchor?.let { anchor ->
+                    with(albumBarVeilDensity) { anchor.topDp.dp.toPx() } - albumBarVeilBarBottomPx
+                }?.takeIf { it > 1f }
+                val albumBarVeilFallbackPx = with(albumBarVeilDensity) { ALBUM_BAR_VEIL_RAMP.toPx() }
                 val albumBarVeil by remember(
                     detailListState,
                     albumChrome,
-                    albumBarVeilRamp,
+                    albumBarVeilStartPx,
+                    albumBarVeilFallbackPx,
                 ) {
                     derivedStateOf {
                         if (!albumChrome) return@derivedStateOf 0f
                         val list = detailListState ?: return@derivedStateOf 0f
                         if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
-                        (list.firstVisibleItemScrollOffset / albumBarVeilRamp)
-                            .coerceIn(0f, 1f)
+                        val ramp = albumBarVeilStartPx ?: albumBarVeilFallbackPx
+                        (list.firstVisibleItemScrollOffset / ramp).coerceIn(0f, 1f)
                     }
                 }
-                // #207: medidas do título grande da página do álbum (topo,
-                // altura e corpo) para o AlbumMorphTitle, que desenha o mesmo
-                // texto do cabeçalho até a barra.
-                val albumTitleAnchor = topDetail?.browseId?.let { albumTitleAnchors[it] }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
