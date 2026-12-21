@@ -841,7 +841,7 @@ fun DetailScreen(
      * outras páginas; a cópia (Informações do álbum) não passa, e o título
      * dela não mexe na barra.
      */
-    onAlbumTitleAnchor: ((Float, Float) -> Unit)? = null,
+    onAlbumTitleAnchor: ((AlbumTitleAnchor) -> Unit)? = null,
 ) {
     val localPull = rememberPullToRefreshState()
     // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
@@ -2670,10 +2670,17 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
     isShuffleActive: Boolean = false,
-    /** #199: estado da lista, para o título grande apagar ao entrar na barra. Null fora da página do álbum. */
+    /**
+     * #199/#207: estado da lista. Nulo na cópia (Informações do álbum), na
+     * seleção da tracklist e nas outras telas; aí o título fica como está.
+     */
     titleScrollState: LazyListState? = null,
-    /** #199: topo e altura do título grande (dp), para o título compacto da barra. */
-    onTitleAnchor: ((Float, Float) -> Unit)? = null,
+    /**
+     * #207: topo, altura e corpo do título grande, para o desenho único
+     * (AlbumMorphTitle) sair do cabeçalho e pousar na barra. Null na cópia e
+     * nas outras telas.
+     */
+    onTitleAnchor: ((AlbumTitleAnchor) -> Unit)? = null,
 ) {
         // #151: o genero do album sai do mesmo pedido de creditos do #150;
         // quando a release chega, o updates muda e a linha se refaz.
@@ -3751,6 +3758,9 @@ internal fun AlbumArtworkBackground(
         // é a régua de tudo (as medidas são em "lados de capa" rolados), e o
         // brilho acompanha a capa no mesmo atraso, encolhimento e fade. Com
         // "Reduzir animação" ligado nada disso vale: a capa rola como hoje.
+        // Guardado aqui: mais adiante, dentro dos lambdas de Modifier, o
+        // receiver do BoxWithConstraints não está mais implícito (#211).
+        val pageWidth = maxWidth
         val coverSidePx = with(LocalDensity.current) {
             (maxWidth * if (albumFullBleed) 1f else ALBUM_SLEEVE_FRACTION).toPx()
         }
@@ -3858,7 +3868,7 @@ internal fun AlbumArtworkBackground(
                             // (maxWidth * bleedCoverScale), para o pé da capa e o
                             // título andarem idênticos em cada quadro da mola.
                             if (albumFullBleed) {
-                                Modifier.height(maxWidth * albumCoverScale)
+                                Modifier.height(pageWidth * albumCoverScale)
                             } else {
                                 Modifier.aspectRatio(1f)
                             },
@@ -6842,7 +6852,7 @@ internal fun AlbumDescriptionBlock(
                 descriptionStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.5.sp,
                     lineHeight = 21.sp,
-                    color = footerTint,
+                    color = palette.onBackgroundTint,
                 ),
                 moreFontWeight = FontWeight.SemiBold,
                 moreStyle = MaterialTheme.typography.bodyLarge.copy(
