@@ -5499,22 +5499,23 @@ internal fun AlbumEditorialDescription(
                             drawContent()
                             if (!clipped) return@drawWithContent
                             val fraction = expand.value.coerceIn(0f, 1f)
-                            // 1) #208/#245: ponta da segunda linha, antes do
-                            // MAIS. O DstIn só começa em fadeStart; a parte
+                            // 1) #208/#245/#269: ponta da segunda linha, antes
+                            // do MAIS. O DstIn só começa em fadeStart; a parte
                             // esquerda da linha nunca é multiplicada por alfa
                             // (era isso que a apagava por um instante e dava a
                             // piscada preta ao fechar no #208). A rampa vai de
-                            // 1 (mantém) até (1 - fração) em fadeEnd e fica
-                            // nesse valor até a borda: recolhida apaga a cauda
-                            // toda, aberta não toca em nada, e no meio eles
-                            // cruzam em fade com o MAIS.
+                            // 1 (mantém) até `fraction` em fadeEnd e fica nesse
+                            // valor até a borda: recolhida (fraction 0) apaga a
+                            // cauda toda 10dp antes do MAIS, aberta não toca em
+                            // nada, e no meio o texto sob o MAIS e o MAIS
+                            // (alfa 1 - fração) cruzam em fade.
                             if (secondLineHeightPx > 0f && fraction < 1f) {
                                 val fade = DESCRIPTION_MORE_FADE.toPx()
                                 val fadeEnd = (size.width - moreReservePx).coerceAtLeast(0f)
                                 val fadeStart = (fadeEnd - fade).coerceAtLeast(0f)
                                 if (fadeEnd > 0f && size.width > fadeStart) {
                                     val width = size.width - fadeStart
-                                    val tailAlpha = 1f - fraction
+                                    val tailAlpha = fraction
                                     drawRect(
                                         brush = Brush.horizontalGradient(
                                             colorStops = arrayOf(
