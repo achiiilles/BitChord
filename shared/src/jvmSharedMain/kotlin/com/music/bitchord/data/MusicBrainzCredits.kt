@@ -1554,6 +1554,14 @@ private class AlbumCredits(
         return AlbumOutcome.DONE
     }
 
+    /** O melhor candidato da busca que parece a mesma música, ou null. */
+    private fun bestMatch(song: Song, search: JsonObject): JsonObject? =
+        (search["recordings"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filter { plausible(song, it) }
+            ?.maxByOrNull { candidateRank(song, it) }
+
+
     /**
      * #263: nível da release na escolha do álbum.
      * 0 = principal: oficial, Album/Single/EP sem tipo secundário;
