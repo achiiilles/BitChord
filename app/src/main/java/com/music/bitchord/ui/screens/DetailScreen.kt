@@ -522,6 +522,11 @@ private val ALBUM_ACTIONS_DESCRIPTION_GAP = 4.dp
 private val ALBUM_NO_DESCRIPTION_META_ACTIONS_GAP = 19.dp
 private val ALBUM_NO_DESCRIPTION_ACTIONS_GAP = 12.dp
 
+/** #257: nos álbuns COM descrição, o offset de 10dp do cabeçalho come ~7dp do vão
+ *  de cima; com 15dp o play fica a ~8dp ópticos da linha de metadados, igual aos
+ *  ~8dp (4dp do spacer + ~4dp da caixa da 1ª linha) até a descrição. */
+private val ALBUM_META_ACTIONS_DESCRIPTION_GAP = 15.dp
+
 /**
  * O #118: o respiro entre a barra e a capa da página do álbum desce de 16dp
  * (ArtworkTopBarContentGap) para 8dp; capa, título, artista, linha e botões
@@ -3073,7 +3078,7 @@ private fun ReleaseHeader(
                 Modifier.height(
                     when {
                         albumWithoutDescription -> ALBUM_NO_DESCRIPTION_META_ACTIONS_GAP
-                        page.type == BrowseType.ALBUM -> ALBUM_META_ACTIONS_GAP
+                        page.type == BrowseType.ALBUM -> ALBUM_META_ACTIONS_DESCRIPTION_GAP
                         else -> 18.dp
                     },
                 ),
