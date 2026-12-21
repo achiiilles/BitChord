@@ -451,6 +451,10 @@ private const val ALBUM_FOOTER_LINE_SIZE = 15f
 /** #181: respiro entre as linhas do pé da tracklist (data, contagem, ℗). */
 private val ALBUM_FOOTER_LINE_GAP = 2.dp
 
+/** #258: os dois lados do degrau das prateleiras, 32dp cada: do fim do
+ *  rodapé (℗) até o começo do degrau, e do degrau até o primeiro título. */
+private val ALBUM_SHELF_STEP_GAP = 32.dp
+
 /**
  * #181: a data de lançamento do álbum por extenso, no idioma do app. O
  * MusicBrainz guarda a data em ISO e ela pode vir parcial: "2016-05-20" vira
@@ -1669,9 +1673,9 @@ fun DetailScreen(
                         title = stringResource(R.string.suggested),
                         palette = palette,
                         horizontalPadding = if (albumPageRows) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
-                        // #207: no álbum o vão rodapé -> Sugestões cai de 10
-                        // para 6dp; nas outras telas continua 10dp.
-                        topPadding = if (albumPageRows) 6.dp else 10.dp,
+                        // #258: no álbum o primeiro título depois do degrau
+                        // ganha o respiro de 32dp; fora dele continua 10dp.
+                        topPadding = if (albumPageRows) ALBUM_SHELF_STEP_GAP else 10.dp,
                     )
                 }
                 val isSuggestedCurrent = playingRowMatcher(suggested, currentSong)
@@ -1728,7 +1732,7 @@ fun DetailScreen(
                 key = { index, _ ->
                     if (albumShelfKeys) "$ALBUM_SHELF_KEY_PREFIX$index" else index
                 },
-            ) { _, shelf ->
+            ) { index, shelf ->
                 val isAlbumPage = albumShelfKeys
                 val canShowAll = !isAlbumPage &&
                     shelf.items.size > ARTIST_ROW_MAX_ITEMS
@@ -1736,10 +1740,11 @@ fun DetailScreen(
                     if (isAlbumPage) shelf.items
                     else shelf.items.take(ARTIST_ROW_MAX_ITEMS)
                 }
-                // #235: no álbum o respiro de cima já está no rodapé (16dp
-                // abaixo do ℗, onde o degrau começa); a prateleira encosta no
-                // degrau e o heading põe 6dp de respiro antes do texto.
-                // Fora do álbum segue 22 + 10 = 32dp, como antes.
+                // #258: no álbum o respiro de cima já está no rodapé (32dp
+                // abaixo do ℗, onde o degrau começa); a primeira prateleira
+                // (quando não há "Sugestões" antes dela) põe 32dp de respiro
+                // entre o degrau e o título. As seguintes ficam com 6dp, como
+                // antes. Fora do álbum segue 22 + 10 = 32dp, como antes.
                 Column(Modifier.padding(top = if (isAlbumPage) 0.dp else 22.dp)) {
                     SectionHeading(
                         title = shelf.title,
@@ -1751,7 +1756,11 @@ fun DetailScreen(
                         },
                         horizontalPadding = if (isAlbumPage) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
                         titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
-                        topPadding = if (isAlbumPage) 6.dp else 10.dp,
+                        topPadding = if (isAlbumPage) {
+                            if (index == 0 && suggested.isEmpty()) ALBUM_SHELF_STEP_GAP else 6.dp
+                        } else {
+                            10.dp
+                        },
                     )
                     key(isAlbumPage) {
                         val carouselState = rememberLazyListState()
@@ -7329,11 +7338,11 @@ private fun AlbumTracklistFooter(
             .padding(
                 start = ABOUT_GUTTER,
                 end = ABOUT_GUTTER,
-                // #235: #207 tinha posto 36dp em cima; sobe 12dp para 24dp e
-                // ganha 16dp embaixo: o degrau do fundo começa no fim deste
-                // item, então fica 16dp abaixo do ℗, sem encostar no texto.
-                top = 24.dp,
-                bottom = 16.dp,
+                // #258: topo 16dp (rodapé mais perto da divisória que fecha a
+                // tracklist) e pé 32dp: o degrau do fundo começa no fim deste
+                // item, então desce para 32dp abaixo do ℗.
+                top = 16.dp,
+                bottom = ALBUM_SHELF_STEP_GAP,
             ),
         verticalArrangement = Arrangement.spacedBy(ALBUM_FOOTER_LINE_GAP),
     ) {
