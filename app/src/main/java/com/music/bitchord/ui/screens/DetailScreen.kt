@@ -2747,6 +2747,16 @@ private fun ReleaseHeader(
                 MusicBrainzCredits.albumGenre(genreAlbumTitle, genreAlbumArtist)
             }
         }
+        // #251: a identidade que a tela exibe muda quando a página carrega
+        // (originals chegam) ou quando um metadado é editado, e o pedido feito
+        // ao abrir usou a do card. Sem este pedido para a chave certa, o gênero
+        // (e o ano/selo do rodapé) apareciam com a primeira chave e sumiam ao
+        // trocar para a segunda. Pedir a exata faz a informação voltar e ficar.
+        LaunchedEffect(page.browseId, genreAlbumTitle, genreAlbumArtist) {
+            if (page.type == BrowseType.ALBUM && genreAlbumTitle.isNotBlank()) {
+                MusicBrainzCredits.prefetchAlbum(genreAlbumTitle, genreAlbumArtist)
+            }
+        }
         val (credit, meta) = page.headerLines(
             songs.size,
             songs.playtime(),
