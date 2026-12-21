@@ -973,14 +973,25 @@ private fun SongRowContent(
     // letra pintada na cor do título; sem ela o E continua como era (a linha do
     // artista não muda).
     val badgeChromeSurface = if (artistMetadataChrome) artistBadgeSurface else null
-    val trackTitleStyle = trackTitleFontWeight?.let {
+    // #234: na tracklist do álbum, a linha com artista (o feat) fica mais
+    // justa: entrelinha menor no título e no artista e 0dp entre os dois
+    // (vão visual ~2,5dp). Só com subtítulo; o resto igual.
+    val tightAlbumSubtitle = compactAlbumTracklist && hasSubtitle
+    val trackTitleStyle = (trackTitleFontWeight?.let {
         MaterialTheme.typography.titleMedium.copy(fontWeight = it)
-    } ?: MaterialTheme.typography.titleMedium
+    } ?: MaterialTheme.typography.titleMedium).let {
+        if (tightAlbumSubtitle) it.copy(lineHeight = 19.sp) else it
+    }
+    val trackSubtitleStyle = if (tightAlbumSubtitle) {
+        MaterialTheme.typography.bodyMedium.copy(lineHeight = 16.sp)
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
     Row(
         modifier = modifier
             .then(
                 if (compactAlbumTracklist) {
-                    Modifier.heightIn(min = if (hasSubtitle) 56.dp else 44.dp)
+                    Modifier.heightIn(min = if (hasSubtitle) 48.dp else 44.dp)
                 } else {
                     Modifier
                 },
@@ -1291,7 +1302,7 @@ private fun SongRowContent(
                 )
             }
             if (!compactAlbumTracklist || hasSubtitle) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(if (tightAlbumSubtitle) 0.dp else 2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (quality != null) {
                         SourceQualityBadge(
@@ -1335,7 +1346,7 @@ private fun SongRowContent(
                             if (subtitlePrefix.isNotEmpty()) {
                                 Text(
                                     text = subtitlePrefix,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = trackSubtitleStyle,
                                     fontWeight = trackSubtitleFontWeight,
                                     color = subtitleColor,
                                     maxLines = 1,
@@ -1346,7 +1357,7 @@ private fun SongRowContent(
                                 if (index > 0) {
                                     Text(
                                         text = ", ",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = trackSubtitleStyle,
                                         fontWeight = trackSubtitleFontWeight,
                                         color = artistLineText,
                                         maxLines = 1,
@@ -1355,7 +1366,7 @@ private fun SongRowContent(
                                 val id = artist.browseId
                                 Text(
                                     text = artist.name,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = trackSubtitleStyle,
                                     fontWeight = trackSubtitleFontWeight,
                                     color = artistLineText,
                                     maxLines = 1,
@@ -1372,7 +1383,7 @@ private fun SongRowContent(
                             if (suffix.isNotEmpty()) {
                                 Text(
                                     text = suffix,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = trackSubtitleStyle,
                                     fontWeight = trackSubtitleFontWeight,
                                     color = subtitleColor,
                                     maxLines = 1,
@@ -1383,7 +1394,7 @@ private fun SongRowContent(
                     } else {
                         Text(
                             text = subtitleText,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = trackSubtitleStyle,
                             fontWeight = trackSubtitleFontWeight,
                             color = subtitleColor,
                             maxLines = 1,
