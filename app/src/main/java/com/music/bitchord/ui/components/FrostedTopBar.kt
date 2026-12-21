@@ -93,6 +93,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -695,7 +697,9 @@ private fun ArtworkBarVeil(
                 .fillMaxWidth()
                 .height(veilHeight)
                 .graphicsLayer {
-                    alpha = progress().coerceIn(0f, 1f)
+                    // #236: o véu sobe com a mesma curva do título
+                    // (smootherStep: começa e termina sem estalo).
+                    alpha = smootherStep(progress().coerceIn(0f, 1f))
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
@@ -753,16 +757,33 @@ private const val ALBUM_MORPH_TITLE_END_SP = 17f
 private const val ALBUM_MORPH_LINE_END_SP = 22f
 
 /**
- * #207: o título da página do álbum num desenho só, do cabeçalho até a barra.
+ * #236: faixa de rolagem em que o título vai do cabeçalho até pousar na
+ * barra, depois que o topo encosta no pé dela. Antes era a própria altura do
+ * título (36-80dp); 180dp (o mesmo número do ALBUM_BAR_VEIL_RAMP) deixa o ir
+ * e voltar progressivo, numa curva só e reversível.
+ */
+private val ALBUM_MORPH_DISTANCE = 180.dp
+
+/**
+ * #207/#236: o título da página do álbum num desenho só, do cabeçalho até a
+ * barra.
  *
  * O AlbumHeaderBlock continua dono do lugar (o Text dele fica invisível e
  * segue medindo): este recebe topo, altura e corpo medidos e desenha o mesmo
- * texto uma vez só. Enquanto a lista rola, ele sobe 1:1 com o conteúdo (o
- * #175). Quando o topo encosta na barra, a mesma fração de rolagem (em
- * smootherStep, sem tempo e sem duração, reversível a cada quadro) leva o
- * texto do corpo do cabeçalho a 17sp centrado entre os círculos, com "…" se
- * não couber. Rolar só invalida o desenho (o Canvas lê o LazyListState no
- * draw); não recompõe o resto da página. Com Reduzir movimento não é chamado.
+ * texto. Enquanto a lista rola, ele sobe 1:1 com o conteúdo (o #175) e soma o
+ * puxão da mola ([pullOffset]), como a capa e o degrau. Quando o topo encosta
+ * no pé da barra, a fração de rolagem (em smootherStep, sem tempo e sem
+ * duração, reversível a cada quadro) leva o texto até 17sp centrado entre os
+ * círculos, com "…" se não couber, ao longo de [ALBUM_MORPH_DISTANCE].
+ *
+ * Os textos são medidos UMA vez cada (drawWithCache), nunca por quadro: o
+ * desenho só aplica translação e escala ao layout já medido. Título de uma
+ * linha é o mesmo layout encolhendo continuamente (sem remedir, sem tremer).
+ * Título de duas ou mais linhas faz o bloco grande encolher e subir enquanto
+ * a linha compacta (uma linha com "…") entra no mesmo lugar, num crossfade
+ * contínuo preso à rolagem, sem o corte de maxLines que dava o pulo. Rolar só
+ * invalida o desenho (o LazyListState é lido no draw); não recompõe a página.
+ * Com Reduzir movimento não é chamado.
  */
 @Composable
 internal fun AlbumMorphTitle(
@@ -771,6 +792,8 @@ internal fun AlbumMorphTitle(
     listState: LazyListState,
     color: Color,
     modifier: Modifier = Modifier,
+    /** #236: o puxão da mola da lista, em px (o mesmo que a capa já soma). */
+    pullOffset: () -> Float = { 0f },
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -785,41 +808,107 @@ internal fun AlbumMorphTitle(
     val insetPx = with(density) { ARTWORK_TITLE_INSET.toPx() }
     val topPx = with(density) { anchor.topDp.dp.toPx() }
     val heightPx = with(density) { anchor.heightDp.dp.toPx() }
+    val morphPx = with(density) { ALBUM_MORPH_DISTANCE.toPx() }
     val startSp = anchor.sizeSp
     val rawLineSp = baseStyle.lineHeight.value
     val startLineSp = if (rawLineSp.isFinite() && rawLineSp > 0f) rawLineSp else startSp * 1.25f
-    Canvas(modifier = modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val widthPx = size.width
-        if (widthPx <= 0f || heightPx <= 0f || startSp <= 0f) return@Canvas
-        val offTop = listState.firstVisibleItemIndex > 0
-        val scrolled = if (offTop) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
-        val start = topPx - barBottomPx
-        val fraction = if (offTop) 1f else ((scrolled - start) / heightPx).coerceIn(0f, 1f)
-        val eased = smootherStep(fraction)
-        val sizeSp = startSp + (ALBUM_MORPH_TITLE_END_SP - startSp) * eased
-        val lineSp = startLineSp + (ALBUM_MORPH_LINE_END_SP - startLineSp) * eased
-        val gutter = gutterPx + (insetPx - gutterPx) * eased
-        val maxWidthPx = (widthPx - gutter * 2f).roundToInt().coerceAtLeast(1)
-        val settled = fraction >= 1f
-        val layout = textMeasurer.measure(
-            text = title,
-            style = baseStyle.copy(fontSize = sizeSp.sp, lineHeight = lineSp.sp),
-            overflow = TextOverflow.Ellipsis,
-            maxLines = if (settled) 1 else 2,
-            softWrap = true,
-            constraints = Constraints(maxWidth = maxWidthPx),
-        )
-        val targetTop = barCenterPx - layout.size.height / 2f
-        val naturalTop = if (offTop) targetTop else topPx - scrolled
-        val y = if (settled) targetTop else naturalTop + (targetTop - naturalTop) * eased
-        val centeredLeft = (widthPx - layout.size.width) / 2f
-        val x = if (eased <= 0f) gutter else gutter + (centeredLeft - gutter) * eased
-        drawText(
-            textLayoutResult = layout,
-            color = color,
-            topLeft = Offset(x, y),
-        )
-    }
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .clearAndSetSemantics { }
+            .drawWithCache {
+                val widthPx = size.width
+                if (widthPx <= 0f || heightPx <= 0f || startSp <= 0f) {
+                    onDrawBehind { }
+                } else {
+                    val big = textMeasurer.measure(
+                        text = title,
+                        style = baseStyle.copy(fontSize = startSp.sp, lineHeight = startLineSp.sp),
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        softWrap = true,
+                        constraints = Constraints(
+                            maxWidth = (widthPx - gutterPx * 2f).roundToInt().coerceAtLeast(1),
+                        ),
+                    )
+                    val compact = if (big.lineCount <= 1) {
+                        null
+                    } else {
+                        textMeasurer.measure(
+                            text = title,
+                            style = baseStyle.copy(
+                                fontSize = ALBUM_MORPH_TITLE_END_SP.sp,
+                                lineHeight = ALBUM_MORPH_LINE_END_SP.sp,
+                            ),
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 1,
+                            softWrap = true,
+                            constraints = Constraints(
+                                maxWidth = (widthPx - insetPx * 2f).roundToInt().coerceAtLeast(1),
+                            ),
+                        )
+                    }
+                    val endScale = ALBUM_MORPH_TITLE_END_SP / startSp
+                    val distance = if (morphPx > heightPx) morphPx else heightPx
+                    onDrawBehind {
+                        val offTop = listState.firstVisibleItemIndex > 0
+                        val scrolled = if (offTop) {
+                            Float.MAX_VALUE
+                        } else {
+                            listState.firstVisibleItemScrollOffset.toFloat()
+                        }
+                        val pull = if (offTop) 0f else pullOffset()
+                        val start = topPx - barBottomPx
+                        val fraction = if (offTop) {
+                            1f
+                        } else {
+                            ((scrolled - start) / distance).coerceIn(0f, 1f)
+                        }
+                        val eased = smootherStep(fraction)
+                        val naturalTop = if (offTop) barCenterPx else topPx - scrolled + pull
+                        val bigScale = 1f + (endScale - 1f) * eased
+                        val startCenterX = gutterPx + big.size.width / 2f
+                        val startCenterY = naturalTop + big.size.height / 2f
+                        val centerX = startCenterX + (widthPx / 2f - startCenterX) * eased
+                        val centerY = startCenterY + (barCenterPx - startCenterY) * eased
+                        if (compact == null) {
+                            val left = centerX - big.size.width * bigScale / 2f
+                            val top = centerY - big.size.height * bigScale / 2f
+                            withTransform({
+                                translate(left = left, top = top)
+                                scale(scaleX = bigScale, scaleY = bigScale, pivot = Offset.Zero)
+                            }) {
+                                drawText(textLayoutResult = big, color = color, topLeft = Offset.Zero)
+                            }
+                        } else {
+                            if (eased < 1f) {
+                                val left = centerX - big.size.width * bigScale / 2f
+                                val top = centerY - big.size.height * bigScale / 2f
+                                withTransform({
+                                    translate(left = left, top = top)
+                                    scale(scaleX = bigScale, scaleY = bigScale, pivot = Offset.Zero)
+                                }) {
+                                    drawText(
+                                        textLayoutResult = big,
+                                        color = color.copy(alpha = color.alpha * (1f - eased)),
+                                        topLeft = Offset.Zero,
+                                    )
+                                }
+                            }
+                            if (eased > 0f) {
+                                val left = centerX - compact.size.width / 2f
+                                val top = centerY - compact.size.height / 2f
+                                drawText(
+                                    textLayoutResult = compact,
+                                    color = color.copy(alpha = color.alpha * eased),
+                                    topLeft = Offset(left, top),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+    )
 }
 
 @Composable

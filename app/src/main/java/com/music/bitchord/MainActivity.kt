@@ -72,6 +72,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -443,6 +444,7 @@ import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
 import com.music.bitchord.ui.theme.SystemBarIcons
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
+import com.music.bitchord.ui.utils.appliedOffsetYOrZero
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import dev.chrisbanes.haze.HazeState
@@ -1588,11 +1590,17 @@ private fun BitChordApp(
     // apagar o da que entra, e limpo junto com os estados acima quando a
     // página fecha.
     val albumTitleAnchors = remember { mutableStateMapOf<String, AlbumTitleAnchor>() }
+    // #236: a mola de cada página (IosOverscroll) para o título da barra
+    // somar o puxão (appliedOffsetY) e descer junto com a capa e o resto. A
+    // página entrega a mola dela; o desenho do AlbumMorphTitle lê o valor, sem
+    // recompor nada por quadro.
+    val detailOverscrollEffects = remember { mutableMapOf<String, OverscrollEffect>() }
     LaunchedEffect(detailStack.map { it.browseId }) {
         val open = detailStack.mapTo(HashSet()) { it.browseId }
         detailListStates.keys.retainAll(open)
         localFolderStates.keys.retainAll(open)
         albumTitleAnchors.keys.retainAll(open)
+        detailOverscrollEffects.keys.retainAll(open)
     }
     // Each pushed page's saved state (see the page switcher below), held while
     // the page is on the stack and dropped as it leaves it, so the next visit
@@ -4491,6 +4499,11 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                // #236: a mola da lista desta página, para o
+                                // título da barra acompanhar o puxão.
+                                onPageOverscroll = { effect ->
+                                    detailOverscrollEffects[page.browseId] = effect
+                                },
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -5263,6 +5276,12 @@ private fun BitChordApp(
                                         anchor = morphAnchor,
                                         listState = detailListState,
                                         color = detailPalette.onBackground,
+                                        // #236: soma o puxão da mola, como a
+                                        // capa e o degrau (#224).
+                                        pullOffset = {
+                                            detailOverscrollEffects[morphPage.browseId]
+                                                ?.appliedOffsetYOrZero() ?: 0f
+                                        },
                                     )
                                 }
                             } else {
@@ -8783,8 +8802,12 @@ private val ALBUM_CIRCLE_FADE_START = 8.dp
 /** Rolagem em que ele chega ao alfa cheio e para de crescer. */
 private val ALBUM_CIRCLE_FADE_END = 64.dp
 
-/** #200: rolagem em que o véu da barra do álbum chega a 100%. */
-private val ALBUM_BAR_VEIL_RAMP = 48.dp
+/**
+ * #200/#236: rolagem em que o véu da barra do álbum chega a 100%. Era 48dp
+ * (chegava cedo demais); 180dp acompanha a rolagem junto com o título, que
+ * usa a mesma distância (ALBUM_MORPH_DISTANCE, no FrostedTopBar).
+ */
+private val ALBUM_BAR_VEIL_RAMP = 180.dp
 
 /**
  * Altura do degradê do rodapé. Era maior no app antigo; 96dp cobre a barra e

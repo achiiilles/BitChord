@@ -48,6 +48,7 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.rememberOverscrollEffect
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
@@ -369,6 +370,14 @@ private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
 /** #212: altura do degradê que mistura o bloco do topo (cor da página) com o começo da capa em tela cheia. */
 private val ALBUM_TOP_FADE = 28.dp
+
+/**
+ * #236: altura do degradê que apaga o brilho abaixo do pé da capa até a cor
+ * exata da página. Antes o halo do AlbumCoverGlow terminava (raio 1,05 do
+ * lado da capa) em cima da fileira de botões, com a borda visível; 120dp em
+ * smootherStep levam a cor do fundo pura para bem antes dos botões.
+ */
+private val ALBUM_GLOW_FOOT_FADE = 120.dp
 
 /** Shuffle and the library/download action either side of the release page's Play pill. */
 private val RELEASE_SIDE_BUTTON = 50.dp
@@ -842,6 +851,11 @@ fun DetailScreen(
      * dela não mexe na barra.
      */
     onAlbumTitleAnchor: ((AlbumTitleAnchor) -> Unit)? = null,
+    /**
+     * #236: a mola (IosOverscroll) da lista desta página, entregue ao chamador
+     * para o título da barra somar o puxão. Null mantém só a mola local.
+     */
+    onPageOverscroll: ((OverscrollEffect) -> Unit)? = null,
 ) {
     val localPull = rememberPullToRefreshState()
     // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
@@ -1142,6 +1156,10 @@ fun DetailScreen(
             // A mola desta lista, guardada para a capa ler o mesmo número que o
             // conteúdo dela. Ver AlbumArtworkBackground.
             val pageOverscroll = rememberOverscrollEffect()
+            // #236: o título da barra (no MainActivity) também lê esta mola
+            // para descer junto no puxão, como a capa e o degrau.
+            val reportOverscroll = onPageOverscroll
+            SideEffect { reportOverscroll?.invoke(pageOverscroll) }
             PullToRefresh(
                 refreshing = refreshing,
                 onRefresh = onRefresh,
@@ -3813,6 +3831,33 @@ internal fun AlbumArtworkBackground(
                                 1f
                             }
                         },
+                    )
+                    // #236: o brilho aprovado em volta da capa não muda; abaixo
+                    // do pé dela, um véu na cor EXATA da página, em
+                    // smootherStep, o dissolve ao longo de ALBUM_GLOW_FOOT_FADE
+                    // (120dp) e segue opaco até o fim da camada: o halo não
+                    // termina mais em arco sobre os botões, nem deixa faixa de
+                    // outro tom.
+                    val glowFoot = coverTopPadding + pageWidth * ALBUM_SLEEVE_FRACTION
+                    val glowFadePx = with(LocalDensity.current) {
+                        ALBUM_GLOW_FOOT_FADE.toPx()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height((artHeight - glowFoot).coerceAtLeast(0.dp))
+                            .offset(y = glowFoot)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                        t to palette.background.copy(alpha = smootherStep(t))
+                                    },
+                                    startY = 0f,
+                                    endY = glowFadePx,
+                                ),
+                            ),
                     )
                 }
                 Box(
