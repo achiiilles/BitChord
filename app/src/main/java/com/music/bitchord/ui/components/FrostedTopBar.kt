@@ -640,7 +640,7 @@ fun ArtworkTopBar(
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-private fun ArtworkBarVeil(
+internal fun ArtworkBarVeil(
     colors: PageBarColors,
     progress: () -> Float,
     hazeState: HazeState?,

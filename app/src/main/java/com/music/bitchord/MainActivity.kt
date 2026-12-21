@@ -331,6 +331,7 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.ArtworkTopBar
+import com.music.bitchord.ui.components.ArtworkBarVeil
 import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
 import com.music.bitchord.ui.components.AlbumMorphTitle
 import com.music.bitchord.ui.screens.AlbumTitleAnchor
@@ -5196,27 +5197,15 @@ private fun BitChordApp(
                                 ),
                         )
                     }
-                    // #200: a barra normal da página do álbum ganhou o próprio
-                    // véu (ArtworkBarVeil, no ArtworkTopBar), que cobre status
-                    // + 56dp e sobe em 48dp de rolagem. Este degradê do #163
-                    // fica só para a barra da seleção (AlbumTrackSelectionTopBar),
-                    // que não é o ArtworkTopBar, para ela não mudar.
-                    if (albumTrackSelection.active) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(topBarHeight() + 4.dp)
-                                .graphicsLayer { alpha = albumBarScrim }
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to chromePageColor.copy(alpha = 0.94f),
-                                        0.70f to chromePageColor.copy(alpha = 0.72f),
-                                        1f to Color.Transparent,
-                                    ),
-                                ),
-                        )
-                    }
+                    // #271: o véu do chrome da página atrás das duas barras
+                    // (título e seleção): status + 56dp, cheio até status +
+                    // 24dp, fade de 32dp, material de PageBarColors.
+                    ArtworkBarVeil(
+                        colors = pageBarColors,
+                        progress = { albumBarVeil },
+                        hazeState = hazeState,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
                 }
 
 
@@ -5397,15 +5386,7 @@ private fun BitChordApp(
                         solidCircleColor = pageBarColors.container,
                         circleEdgeColor = if (artworkTopBarRoute) pageBarColors.edge else Color.Unspecified,
                         circleEdgeWidth = if (artworkTopBarRoute) pageBarColors.edgeWidth else 0.dp,
-                        // #200: o véu da barra só na página do álbum (não em
-                        // Informações do álbum nem no editor). A fração é lida
-                        // no draw, dentro do graphicsLayer do véu.
-                        barVeilColors = if (albumChrome) pageBarColors else null,
-                        barVeilProgress = if (albumChrome) {
-                            { albumBarVeil }
-                        } else {
-                            null
-                        },
+                        // #271: o véu da barra fica no appChrome, atrás das duas barras.
                         actionModifier = if (artworkAction == ArtworkTopBarAction.More) {
                             Modifier.menuAnchor()
                         } else {

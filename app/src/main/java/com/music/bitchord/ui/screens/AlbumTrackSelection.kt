@@ -189,7 +189,8 @@ fun AlbumTrackSelectionTopBar(
                     imageVector = SelectionClose,
                     contentDescription = stringResource(R.string.album_selection_exit),
                     tint = contentColor,
-                    modifier = Modifier.size(24.dp),
+                    // #271: o mesmo +2dp do círculo, para o X ficar centrado nele.
+                    modifier = Modifier.size(24.dp).offset(x = ARTWORK_BACK_CIRCLE_INWARD),
                 )
             }
             Box(
