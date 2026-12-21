@@ -174,6 +174,16 @@ object CanvasRepository {
      * requests and a better match than picking a song and hoping it sits on
      * the right edition.
      */
+    /** #240: janela de qualidade do 3:4 do álbum, medida na tela real. */
+    data class AlbumPortraitQuality(val heightRange: IntRange, val maxWidthPx: Int)
+
+    fun albumPortraitQuality(displayWidthPx: Int): AlbumPortraitQuality {
+        val screenHeight = (displayWidthPx * 4 / 3).coerceAtLeast(1)
+        val ceiling = maxOf(screenHeight, 1440).coerceAtMost(2732)
+        val floor = maxOf(960, screenHeight * 9 / 10).coerceAtMost(ceiling)
+        return AlbumPortraitQuality(floor..ceiling, ceiling * 3 / 4)
+    }
+
     suspend fun canvasForAlbum(
         album: String,
         artist: String,
@@ -219,15 +229,15 @@ object CanvasRepository {
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.searchAlbum(name, credit) },
                 ) { it.matches(name, credit, name) && (!requirePortrait || !it.portraitUrl.isNullOrBlank()) }
             }
-            // #210: o álbum só usa capa animada se o master 3:4 tiver uma faixa
-            // nessa qualidade; senão fica a estática quadrada.
-            if (requirePortrait && found != null &&
-                !portraitMasterHasTrack(found.portraitUrl.orEmpty(), portraitHeightRange)
-            ) {
-                null
+            // #240: o master 3:4 precisa ter uma faixa na janela de qualidade.
+            // Só recusa quando o manifesto foi lido e não tem; se o GET falhou
+            // (rede), não grava "não tem": o filtro do player ainda decide.
+            val masterOk = if (requirePortrait && found != null) {
+                portraitMasterHasTrack(found.portraitUrl.orEmpty(), portraitHeightRange)
             } else {
-                found
+                true
             }
+            if (requirePortrait && found != null && masterOk == false) null else found
         }
     }
 
@@ -265,9 +275,9 @@ object CanvasRepository {
      * e a estática quadrada fica de pé. Roda dentro do Dispatchers.IO do
      * resolve(), então o GET bloqueante não trava a principal.
      */
-    private fun portraitMasterHasTrack(url: String, heightRange: IntRange): Boolean {
+    private fun portraitMasterHasTrack(url: String, heightRange: IntRange): Boolean? {
         if (url.isBlank() || heightRange.first > heightRange.last) return false
-        val body = canvasGet(url) ?: return false
+        val body = canvasGet(url, mapOf("User-Agent" to CANVAS_UA)) ?: return null
         val resolution = Regex("""RESOLUTION=(\d+)x(\d+)""")
         return body.lineSequence().any { line ->
             resolution.findAll(line).any { match ->

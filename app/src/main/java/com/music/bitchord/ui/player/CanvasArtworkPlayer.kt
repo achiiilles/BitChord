@@ -236,6 +236,7 @@ internal fun AndroidCanvasArtworkPlayer(
     nowPlaying: Boolean = false,
     maxVideoWidthPx: Int? = null,
     maxVideoHeightPx: Int? = null,
+    minPortraitHeightPx: Int = 1080,
     requirePortrait3x4: Boolean = false,
     albumMotionBlur: Boolean = false,
 ) {
@@ -277,13 +278,14 @@ internal fun AndroidCanvasArtworkPlayer(
     val player = if (nowPlaying) {
         owned?.player ?: return
     } else {
-        remember(maxVideoWidthPx, maxVideoHeightPx, requirePortrait3x4, albumMotionBlur) {
+        remember(maxVideoWidthPx, maxVideoHeightPx, minPortraitHeightPx, requirePortrait3x4, albumMotionBlur) {
             newCanvasDecoder(
                 context,
                 maxVideoWidthPx,
                 maxVideoHeightPx,
                 requirePortrait3x4,
                 albumMotionBlur,
+                minPortraitHeightPx,
             )
         }
     }
@@ -1141,6 +1143,7 @@ internal fun newCanvasDecoder(
     maxVideoHeightPx: Int? = null,
     requirePortrait3x4: Boolean = false,
     albumMotionBlur: Boolean = false,
+    minPortraitHeightPx: Int = 1080,
 ): ExoPlayer {
     val trackSelector = DefaultTrackSelector(context)
     trackSelector.setParameters(
@@ -1169,7 +1172,7 @@ internal fun newCanvasDecoder(
         player.volume = 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
         if (maxVideoWidthPx != null && maxVideoHeightPx != null) {
-            installAlbumCanvasTrackFilter(player, requirePortrait3x4, maxVideoWidthPx, maxVideoHeightPx)
+            installAlbumCanvasTrackFilter(player, requirePortrait3x4, maxVideoWidthPx, maxVideoHeightPx, minPortraitHeightPx)
         }
         if (albumMotionBlur) {
             try {
@@ -1203,6 +1206,7 @@ private fun installAlbumCanvasTrackFilter(
     requirePortrait3x4: Boolean,
     maxWidth: Int,
     maxHeight: Int,
+    minPortraitHeight: Int = 1080,
 ) {
     player.addListener(object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -1228,10 +1232,10 @@ private fun installAlbumCanvasTrackFilter(
                         if (!displayAspect.isFinite() ||
                             kotlin.math.abs(displayAspect - 0.75f) > 0.01f
                         ) continue
-                        // #210: o 3:4 do álbum só vale de 1080p de altura para
-                        // cima (nada de 720p/486x648). O teto é o máximo que o
-                        // chamador passou (largura do display × 4/3): nada de 4K.
-                        if (height < 1080) continue
+                        // #240: piso vem da tela (960 numa tela de 720; 1296
+                        // numa de 1080), não mais 1080 fixo. O teto continua no
+                        // maxHeight (1440 = classe 1080p; nunca 4K).
+                        if (height < minPortraitHeight) continue
                     }
 
                     // Dimensões desconhecidas e faixas acima do teto são
