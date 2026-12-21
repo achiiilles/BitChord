@@ -368,6 +368,24 @@ private const val FULL_BLEED_MAX_HEIGHT = 0.62f
 /** How much of a full-bleed sleeve's foot dissolves into the page — the player's banner's share. */
 private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
+/** #253: quanto da capa em tela cheia do ALBUM se dissolve no pe. A playlist
+ *  continua com FULL_BLEED_FADE_FRACTION (0.42). */
+private const val ALBUM_BLEED_FOOT_FADE = 0.30f
+
+/** #253: fracao do video (curva smootherStep propria do player) que poe o 50%
+ *  na mesma altura que albumBleedFootAlpha. */
+private const val ALBUM_BLEED_VIDEO_FADE = 0.18f
+
+/**
+ * #253: alfa de palette.background no pe da capa em tela cheia. t=0 no topo do
+ * esfumado, t=1 no pe da capa. t*t antes do smootherStep mantem a capa limpa
+ * ate perto do titulo e concentra o forte nos ultimos ~20% acima do pe.
+ */
+private fun albumBleedFootAlpha(t: Float): Float {
+    val c = t.coerceIn(0f, 1f)
+    return smootherStep(c * c)
+}
+
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
@@ -4043,20 +4061,23 @@ internal fun AlbumArtworkBackground(
                                     }
                                     .then(
                                         if (albumFullBleed) {
+                                            // #253: o degrade e palette.background
+                                            // do comeco ao fim (alfa 0 -> 1),
+                                            // pintado por cima da capa: nenhum
+                                            // outro tom e nada de DstIn.
                                             Modifier.drawWithContent {
                                                 drawContent()
                                                 drawRect(
                                                     brush = Brush.verticalGradient(
                                                         colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                                                             val t = i / FADE_CURVE_STOPS.toFloat()
-                                                            t to Color.Black.copy(
-                                                                alpha = 1f - smootherStep(t),
+                                                            t to palette.background.copy(
+                                                                alpha = albumBleedFootAlpha(t),
                                                             )
                                                         },
-                                                        startY = size.height * (1f - FULL_BLEED_FADE_FRACTION),
+                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
                                                         endY = size.height,
                                                     ),
-                                                    blendMode = BlendMode.DstIn,
                                                 )
                                             }
                                         } else {
@@ -4137,7 +4158,7 @@ internal fun AlbumArtworkBackground(
                             CanvasArtworkPlayer(
                                 canvas = clip,
                                 isPlaying = true,
-                                bottomFade = if (albumFullBleed) FULL_BLEED_FADE_FRACTION else 0f,
+                                bottomFade = if (albumFullBleed) ALBUM_BLEED_VIDEO_FADE else 0f,
                                 onCoverChanged = { canvasCover = it },
                                 onRenderedChanged = { rendered ->
                                     if (rendered) onPortraitFrameReady()
