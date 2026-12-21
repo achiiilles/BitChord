@@ -5181,8 +5181,8 @@ private fun BitChordApp(
                                     albumSelectionMenuAnchor = MenuAnchor.consume()
                                     albumSelectionMenuOpen = true
                                 },
-                                contentColor = detailPalette.onBackground,
-                                circleColor = detailPalette.background,
+                                contentColor = pageBarColors.title,
+                                circleColor = pageBarColors.container,
                                 circleProgress = { albumCircleProgress },
                                 circleEdgeColor = pageBarColors.edge,
                                 circleEdgeWidth = pageBarColors.edgeWidth,
@@ -5281,9 +5281,9 @@ private fun BitChordApp(
                             albumInfoDraft != null -> albumInfoDraft.saving
                             else -> false
                         },
-                        contentColor = detailPalette.onBackground,
-                        inactiveActionColor = detailPalette.onBackgroundVariant,
-                        circleColor = detailPalette.background,
+                        contentColor = pageBarColors.title,
+                        inactiveActionColor = pageBarColors.secondary,
+                        circleColor = pageBarColors.container,
                         // #143: álbum, Informações do álbum e editor da faixa
                         // entram com o círculo cheio desde o topo.
                         circleProgress = { 1f },

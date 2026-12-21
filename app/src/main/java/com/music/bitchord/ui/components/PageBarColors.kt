@@ -4,9 +4,10 @@
  * Na página de álbum, a pílula da barra de baixo e o mini player partem de uma
  * base por tema (o preto do vidro no escuro, o branco do fundo no claro),
  * recebem uma fração do tom da página por cima e ganham um fio de 1dp em volta.
- * Os cinco ícones e os cinco rótulos seguem o texto da página: brancos no
- * escuro, pretos no claro. A aba selecionada usa o azul fixo; no claro
- * colorido é o chrome que sobe de luz o mínimo até o azul dar 3:1 (#266).
+ * Os cinco ícones e os cinco rótulos seguem o material do chrome: brancos no
+ * escuro, escuros no claro (na página de tinta branca, a tinta escura do
+ * tema). A aba selecionada usa o azul fixo; no claro o chrome é sempre a cor
+ * da página lavada para perto de branco, e o azul lê em qualquer página (#274).
  *
  * Fora da página de álbum nada muda: as duas peças ficam com o vidro (ou o
  * frost, ou a cor cheia) e as cores do tema, como hoje.
@@ -49,13 +50,13 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 
 /**
  * O azul fixo da aba selecionada na barra. Não muda com a página nem com o
- * chrome; no claro colorido quem se adapta é o chrome (#266).
+ * chrome; no claro quem se adapta é o chrome, sempre claro e lavado (#274).
  */
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
- * #266: piso de contraste do azul fixo da aba selecionada contra o chrome claro.
- * 3:1 é o mínimo do WCAG 2.2 (1.4.11) para componentes de interface.
+ * #266/#274: piso de contraste do azul fixo da aba selecionada contra o chrome
+ * claro. 3:1 é o mínimo do WCAG 2.2 (1.4.11) para componentes de interface.
  */
 internal const val MIN_SELECTED_TAB_CONTRAST = 3.0f
 
@@ -67,23 +68,28 @@ private fun contrastRatio(foreground: Color, background: Color): Float {
 }
 
 /**
- * #266: o chrome claro colorido que precisa ceder ao azul fixo da aba.
+ * #274: quanto da cor do chrome se mistura com branco no tema claro.
  *
- * Fora do claro colorido, ou quando [SELECTED_TAB_BLUE] já tem 3:1 contra
- * [container], devolve [container] sem tocar. Se o azul briga, mantém matiz e
- * saturação do container e sobe só a luz (HSL) o mínimo para o azul alcançar
- * 3:1 — nunca gira a cor. Ex.: #5690C0 com o azul #0A84FF dá 1,07:1 e sobe
- * para #E0EBF3 (3,01:1); #C4E3F9 (2,73:1) sobe para #D7ECFB (3,00:1).
+ * A receita da Apple para o chrome da página do álbum: a cor do álbum fica no
+ * conteúdo; o chrome (barra, mini player e botões circulares do topo) é
+ * sempre um material claro e lavado da mesma cor, nunca o tom médio saturado
+ * da página. 0,75 de branco deixa o matiz e um resquício de croma da página
+ * (luz HSL ~0,88 no tom médio) e o azul fixo da aba sempre legível. Abaixo de
+ * 0,70 o croma da página ainda domina; 1,0 apagaria a cor.
  */
-internal fun chromeForSelectedBlue(
-    container: Color,
-    lightColoredPage: Boolean,
-): Color {
-    if (!lightColoredPage) return container
-    if (contrastRatio(SELECTED_TAB_BLUE, container) >= MIN_SELECTED_TAB_CONTRAST) {
-        return container
-    }
+private const val PAGE_BAR_LIGHT_WASH = 0.75f
 
+/**
+ * #274: o chrome do tema claro, lavado para perto de branco.
+ *
+ * Sobe a luz no HSL em [PAGE_BAR_LIGHT_WASH] do que falta até o branco - que
+ * é a mistura com branco conservando matiz e saturação. Se o azul fixo
+ * [SELECTED_TAB_BLUE] ficar abaixo de 3:1 (o piso do #266, WCAG 1.4.11), sobe
+ * só a luz o mínimo, com o mesmo matiz e saturação: o mesmo que misturar mais
+ * branco. Ex.: #5690C0 -> mistura #D5E3EF (2,79:1) -> piso #E0EBF3 (3,01:1);
+ * #EED09C -> #FBF3E6 (3,31:1); #F9D4CD -> #FDF4F3 (3,37:1).
+ */
+internal fun washedLightChrome(container: Color): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(container.toArgb(), hsl)
     val hue = hsl[0]
@@ -92,8 +98,18 @@ internal fun chromeForSelectedBlue(
     fun at(lightness: Float): Color =
         Color(ColorUtils.HSLToColor(floatArrayOf(hue, saturation, lightness)))
 
-    // Branco contra #0A84FF dá 3,65:1, então o teto (1f) sempre passa.
-    var low = baseLightness
+    // #274: misturar com branco no HSL conserva matiz e saturação e sobe só
+    // a luz. 0,75 de branco: o tom médio (L 0,545) vai a L 0,886.
+    val washedLightness = baseLightness + PAGE_BAR_LIGHT_WASH * (1f - baseLightness)
+    val washed = at(washedLightness)
+    if (contrastRatio(SELECTED_TAB_BLUE, washed) >= MIN_SELECTED_TAB_CONTRAST) {
+        return washed
+    }
+
+    // Abaixo de 3:1, sobe só a luz o mínimo, com o mesmo matiz e saturação -
+    // o mesmo que misturar mais branco. Branco contra #0A84FF dá 3,65:1,
+    // então o teto (1f) sempre passa.
+    var low = washedLightness
     var high = 1f
     repeat(20) {
         val mid = (low + high) / 2f
@@ -194,15 +210,15 @@ internal const val PAGE_BAR_BLUR_TINT_ALPHA = 0.32f
  */
 @Immutable
 data class PageBarColors(
-    /** O contêiner opaco da página: base + 55% do tom, clareado o mínimo no claro colorido se o azul brigar (#266). Entra com alfa conforme [paint]. */
+    /** O contêiner opaco do chrome: no escuro base + 70% do tom; no claro a mesma base lavada 75% para perto de branco, com o piso de 3:1 do azul fixo (#274). Entra com alfa conforme [paint]. */
     val container: Color,
-    /** Título e glifos: a cor do texto do tema, branca na página. */
+    /** Título e glifos: no escuro branco; no claro a tinta escura do chrome (#274). */
     val title: Color,
-    /** Artista, selo e o resto do texto secundário: branco a 70% na página. */
+    /** Artista, selo e o resto do texto secundário: no escuro branco a 70%; no claro a tinta secundária escura do chrome. */
     val secondary: Color,
-    /** A aba selecionada: sempre o azul fixo [SELECTED_TAB_BLUE] (#266). */
+    /** A aba selecionada: sempre o azul fixo [SELECTED_TAB_BLUE]. */
     val selectedTab: Color,
-    /** As outras abas: onSurfaceVariant do tema, branco na página. */
+    /** As outras abas: no escuro brancas; no claro a tinta escura do chrome. */
     val tab: Color,
     /** A pílula atrás da aba selecionada. */
     val indicator: Color,
@@ -244,7 +260,14 @@ fun rememberPageBarColors(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val white = Color.White
-    val whiteInk = dark || palette.onBackground == Color.White
+    // #274: o material do chrome é escuro só no tema escuro. No claro ele é
+    // sempre a página lavada para perto de branco, então a tinta do chrome é
+    // escura mesmo na página de tinta branca (#231) - a cor do álbum fica no
+    // conteúdo. Na página de tinta escura, a tinta continua sendo a dela.
+    val whiteInk = dark
+    val pageInkDark = palette.onBackground.luminance() < 0.5f
+    val titleInk = if (pageInkDark) palette.onBackground else scheme.onBackground
+    val secondaryInk = if (pageInkDark) palette.onBackgroundVariant else scheme.onSurfaceVariant
 
     // O tom que a pílula recebe é o "elevated" da paleta nos dois temas: no
     // escuro é o degrau acima do fundo; no claro neutro é um pouco mais
@@ -271,48 +294,48 @@ fun rememberPageBarColors(
             else -> PAGE_BAR_SHARE_LIGHT
         },
     )
-    // #273: só o claro colorido de verdade clareia (página clara, tinta
-    // escura). No tema claro com página escura (tinta branca, #231) o chrome
-    // segue a cor da página, como antes do #266.
-    val containerColor = chromeForSelectedBlue(
-        container = chrome,
-        lightColoredPage = !dark && liftedLight && !whiteInk,
-    )
+    // #274: no claro o chrome é sempre a cor da página lavada para perto de
+    // branco (mistura 75% com branco e o piso de 3:1 do azul fixo). Barra,
+    // mini player e botões circulares saem todos deste mesmo container. No
+    // escuro, igual ao de hoje.
+    val containerColor = if (dark) chrome else washedLightChrome(chrome)
     return PageBarColors(
         container = containerColor,
-        // Texto: no escuro branco, como hoje; no claro a cor do texto da
-        // página, que é a que a tracklist já usa.
+        // Texto: no escuro branco, como hoje; no claro a tinta escura do
+        // chrome - a da página quando ela tem tinta escura, senão a do tema.
         title = if (whiteInk) {
             lerp(scheme.onBackground, white, presence)
         } else {
-            lerp(scheme.onBackground, palette.onBackground, presence)
+            lerp(scheme.onBackground, titleInk, presence)
         },
         // Secundário (artista, selo): no escuro branco a 70%; no claro o
-        // onBackgroundVariant, o mesmo par da tracklist.
+        // onBackgroundVariant da página, ou o do tema na página de tinta branca.
         secondary = if (whiteInk) {
             lerp(scheme.onSurfaceVariant, white.copy(alpha = 0.70f), presence)
         } else {
-            lerp(scheme.onSurfaceVariant, palette.onBackgroundVariant, presence)
+            lerp(scheme.onSurfaceVariant, secondaryInk, presence)
         },
         selectedTab = SELECTED_TAB_BLUE,
-        // Aba não selecionada: no escuro branca; no claro a cor do texto da
-        // página - é o par do title, como hoje o branco é.
+        // Aba não selecionada: no escuro branca; no claro a tinta escura do
+        // chrome - é o par do title.
         tab = if (whiteInk) {
             lerp(scheme.onSurfaceVariant, white, presence)
         } else {
-            lerp(scheme.onSurfaceVariant, palette.onBackground, presence)
+            lerp(scheme.onSurfaceVariant, titleInk, presence)
         },
-        indicator = lerp(
-            if (whiteInk) white.copy(alpha = 0.14f) else scheme.primary.copy(alpha = 0.14f),
-            white.copy(alpha = 0.14f),
-            presence,
-        ),
+        // No claro o chrome é claro como a barra normal do tema, e a pílula da
+        // aba é a do tema (primary a 14%); no escuro, o branco a 14% de hoje.
+        indicator = if (whiteInk) {
+            white.copy(alpha = 0.14f)
+        } else {
+            scheme.primary.copy(alpha = 0.14f)
+        },
         edge = if (whiteInk) {
             lerp(GLASS_EDGE_COLOR, white.copy(alpha = PAGE_BAR_EDGE_ALPHA_DARK), presence)
         } else {
             lerp(
                 GLASS_EDGE_COLOR,
-                palette.onBackground.copy(alpha = PAGE_BAR_EDGE_ALPHA_LIGHT),
+                titleInk.copy(alpha = PAGE_BAR_EDGE_ALPHA_LIGHT),
                 presence,
             )
         },
