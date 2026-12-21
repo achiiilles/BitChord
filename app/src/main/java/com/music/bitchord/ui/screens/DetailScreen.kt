@@ -1226,7 +1226,7 @@ fun DetailScreen(
                 // #188: a página do álbum com "Capa de álbum/playlist em tela
                 // cheia" ligada. Sem capa (álbum local sem imagem) continua a
                 // capa emoldurada de hoje.
-                val albumBleed = page.type == BrowseType.ALBUM &&
+                val albumBleedByKey = page.type == BrowseType.ALBUM &&
                     fullBleedSleeve && pageCover != null
                 val albumPortraitCanvas = visibleCanvas?.let { artwork ->
                     artwork.portraitUrl?.let { portraitUrl ->
@@ -1247,12 +1247,15 @@ fun DetailScreen(
                 val albumPortraitReady = albumPortraitCanvas != null &&
                     albumPortraitCanvas.url != failedPortraitCanvasUrl &&
                     albumPortraitFrameReady
+                // #260: a capa ANIMADA 3:4 usa sempre a geometria da capa cheia
+                // (largura toda, de statusTop, 4/3), com a chave "capa em tela
+                // cheia" ligada ou não; só a capa estática segue a chave.
+                val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
+                    pageCover != null &&
+                    albumPortraitReady &&
+                    maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
+                val albumBleed = albumBleedByKey || albumPortraitBleedReady
                 val albumPortraitBleed = albumBleed && albumPortraitReady
-                // #240: no modo capa pequena o 3:4 também vale: capa e
-                // cabeçalho crescem por 4/3 quando o primeiro quadro chega.
-                val albumPortraitSmall = !albumBleed &&
-                    page.type == BrowseType.ALBUM &&
-                    albumPortraitReady
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1336,8 +1339,8 @@ fun DetailScreen(
                         page = page,
                         palette = palette,
                         sleeveSize = sleeveSize,
-                        fullBleed = fullBleedSleeve,
-                        portraitCover = albumPortraitBleed || albumPortraitSmall,
+                        fullBleed = if (page.type == BrowseType.ALBUM) albumBleed else fullBleedSleeve,
+                        portraitCover = albumPortraitBleed,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
