@@ -170,8 +170,11 @@ class TrackEditDraft(
     val currentAlbum: String?,
     val currentAlbumId: String?,
     val durationMs: Long,
-    /** #213: reserva da capa (a do cabeçalho do álbum) quando a escolhida não carrega. */
-    val fallbackCover: String? = null,
+    /**
+     * #229: a herança do álbum em ordem: capa editada do álbum -> miniatura
+     * da faixa -> capa do cabeçalho da página. Sem vazio e sem repetir.
+     */
+    private val albumCoverChain: List<String> = emptyList(),
 ) {
     val originalNames: List<String> = originalArtists.map { it.name }
 
@@ -197,6 +200,21 @@ class TrackEditDraft(
 
     /** A capa que a página desenha agora. */
     val cover: String? get() = picked?.toString() ?: initial?.cover ?: originalCover
+
+    /**
+     * #229: todas as fontes da capa em ordem de prioridade, para o
+     * TrackCoverRow tentar uma depois da outra: a foto escolhida nesta sessão,
+     * a capa salva da faixa e a herança do álbum (capa editada do álbum ->
+     * miniatura da faixa -> capa do cabeçalho da página). Fonte em branco não
+     * entra e URL repetida só aparece uma vez.
+     */
+    val coverSources: List<String>
+        get() = (
+            listOfNotNull(
+                picked?.toString()?.takeIf { it.isNotBlank() },
+                initial?.cover?.takeIf { it.isNotBlank() },
+            ) + albumCoverChain
+        ).distinct()
 
     /** O Título é o único campo obrigatório desta tela. */
     val titleMissing: Boolean get() = title.isBlank()
@@ -303,8 +321,13 @@ fun trackEditDraftOf(
         currentAlbum = song.albumName,
         currentAlbumId = song.albumId,
         durationMs = song.durationMillis(),
-        fallbackCover = effectiveAlbumCover
-            ?: album?.cover?.takeIf { it.isNotBlank() },
+        // #229: a herança do álbum em ordem, sem vazio e sem repetir:
+        // capa editada do álbum -> miniatura da faixa -> capa do cabeçalho.
+        albumCoverChain = listOfNotNull(
+            album?.cover?.takeIf { it.isNotBlank() },
+            song.thumbnailUrl?.takeIf { it.isNotBlank() },
+            effectiveAlbumCover,
+        ).distinct(),
     )
 }
 
@@ -319,7 +342,6 @@ private val EDITOR_GUTTER = ABOUT_GUTTER
 
 /** A capa do topo e o raio dos cards, os mesmos da página de álbum. */
 private val COVER_THUMB = 120.dp
-private const val COVER_THUMB_PX = 320
 
 /** A folga entre a capa e a coluna de texto ao lado dela. */
 private val COVER_GAP = 16.dp
@@ -412,8 +434,7 @@ fun TrackEditorPage(
                 }
             }
             TrackCoverRow(
-                cover = draft.cover,
-                fallbackCover = draft.fallbackCover,
+                sources = draft.coverSources,
                 onOpen = { coverSheet = true },
             )
             Spacer(Modifier.height(SECTION_GAP))
@@ -524,14 +545,15 @@ fun TrackEditorPage(
 /** A capa do topo: miniatura tocável e o texto ao lado. */
 @Composable
 private fun TrackCoverRow(
-    cover: String?,
-    fallbackCover: String? = null,
+    sources: List<String>,
     onOpen: () -> Unit,
 ) {
-    // #213: a miniatura pode vir vazia ou não carregar; quando falha, cai na
-    // reserva (a capa do cabeçalho do álbum) em vez de deixar o quadrado vazio.
-    var failed by remember(cover) { mutableStateOf(false) }
-    val shown = if (failed && fallbackCover != null) fallbackCover else cover
+    // #229: as fontes chegam em ordem (foto escolhida / capa da faixa / capa
+    // editada do álbum / miniatura da faixa / capa do cabeçalho), sem vazio
+    // nem repetida. A que falha sai da frente e a próxima entra; se todas
+    // falharem, fica o ícone de reserva, nunca o quadrado liso.
+    var failed by remember(sources) { mutableStateOf(emptySet<String>()) }
+    val shown = sources.firstOrNull { it !in failed }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -546,23 +568,41 @@ private fun TrackCoverRow(
                 .clip(SLEEVE_SHAPE)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
+            // #229: o mesmo ícone de reserva das outras páginas, por baixo:
+            // enquanto a capa carrega, ou se nenhuma fonte carregar, o
+            // quadrado mostra o símbolo da música em vez de ficar liso.
+            CoverPlaceholder(
+                icon = SfIcons.MusicNote,
+                base = MaterialTheme.colorScheme.surfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.matchParentSize(),
+            )
             // #163 (item 15): a miniatura cruza em 200ms quando a capa troca.
             Crossfade(
                 targetState = shown,
                 animationSpec = tween(200),
                 label = "trackCoverCrossfade",
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier.fillMaxSize(),
             ) { url ->
                 if (url != null) {
+                    val source = url
                     AsyncImage(
-                        model = url.artworkAt(COVER_THUMB_PX),
+                        // #229: a mesma URL (720px) que o cabeçalho da página
+                        // do álbum pede, pelo mesmo loader do app; file:// de
+                        // capa editada passa igual.
+                        model = source.artworkAt(HEADER_ART_PX),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         onState = { state ->
-                            if (state is AsyncImagePainter.State.Error) failed = true
-                            if (state is AsyncImagePainter.State.Success) failed = false
+                            if (state is AsyncImagePainter.State.Error) {
+                                failed = failed + source
+                            }
                         },
-                        modifier = Modifier.matchParentSize(),
+                        // #229: fillMaxSize, NUNCA matchParentSize. Dentro do
+                        // Crossfade o conteúdo mora num Box que ele mesmo mede;
+                        // um filho matchParentSize deixa esse Box em 0x0 — era
+                        // isso que fazia a capa não aparecer em nenhuma faixa.
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
