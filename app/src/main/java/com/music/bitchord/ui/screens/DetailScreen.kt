@@ -389,8 +389,8 @@ private fun albumBleedFootAlpha(t: Float): Float {
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
-/** #252: sólido só na metade de cima da barra de status; da metade dos ícones para baixo a cor da página esfuma ao longo de 56dp até sumir. */
-private val ALBUM_TOP_FADE = 56.dp
+/** #265: véu leve na cor da página só nos primeiros 28dp da capa (alfa 0,90 no topo → 0 no fim). */
+private val ALBUM_TOP_FADE = 28.dp
 
 /**
  * #236: altura do degradê que apaga o brilho abaixo do pé da capa até a cor
@@ -2092,9 +2092,7 @@ internal fun AlbumHeaderBlock(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
             val alturaAntiga = maxWidth * (4f / 3f)
-            // #212: em tela cheia a capa começa abaixo da barra de status, e
-            // não atrás dela; a mesma altura que a barra ocupa.
-            val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+            // #265: em tela cheia a capa começa em y=0 (sem statusTop).
 
             // A capa quadrada começa abaixo da barra. Na página de álbum tem
             // 66% da largura da tela, centrada (o mesmo quadrado desenhado em
@@ -2113,10 +2111,9 @@ internal fun AlbumHeaderBlock(
                 else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
             val topoDaCapa = when {
-                // #212: o bloco da cor da página ocupa a barra de status; a
-                // capa (3:4 animada ou quadrada) começa logo abaixo dele.
-                fullBleed -> albumArtworkTopBarContentPadding() +
-                    (statusTop - albumArtworkTopBarContentPadding()) * bleedT
+                // #265: em tela cheia a capa começa em y=0; na mola da capa
+                // pequena (bleedT 0→1) desce de albumArtworkTopBarContentPadding() até 0.
+                fullBleed -> albumArtworkTopBarContentPadding() * (1f - bleedT)
                 albumScale -> albumArtworkTopBarContentPadding()
                 else -> artworkTopBarContentPadding()
             }
@@ -3864,10 +3861,7 @@ internal fun AlbumArtworkBackground(
         portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
-    // #212: em tela cheia a capa começa abaixo da barra de status; o bloco
-    // acima dela é a cor da página e o topo da capa dissolve nessa cor.
-    val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
-    val topBlock = statusTop * albumBleedT
+    // #265: a capa começa em y=0; nada de bloco/offset no topo.
     // #210: o teto do 3:4 é o que a tela pede (largura do display × 4/3); o
     // piso de 1080p está no filtro do player e na checagem do master (C1).
     val displayWidthPx = LocalContext.current.resources.displayMetrics.widthPixels
@@ -3967,16 +3961,14 @@ internal fun AlbumArtworkBackground(
         Box(
             Modifier
                 .fillMaxWidth()
-                // #212: em tela cheia o bloco do topo entra na altura da
-                // camada; o conteúdo continua com a altura de artHeight.
-                .height(artHeight + topBlock)
+                // #265: camada começa em y=0, altura artHeight, sem padding de topo.
+                .height(artHeight)
                 .offset {
                     IntOffset(
                         0,
                         (listState.headerTop(artHeight.toPx()) + pullOffset()).roundToInt(),
                     )
-                }
-                .then(if (albumFullBleed) Modifier.padding(top = topBlock) else Modifier),
+                },
         ) {
             if (showSquareArtwork) {
                 // #130: o brilho entra antes da capa na mesma Box (mesmo
@@ -4261,24 +4253,20 @@ internal fun AlbumArtworkBackground(
                         }
                     }
                 }
-                // #252: sólido só até a metade da barra de status
-                // (topBlock/2); dali para baixo o degradê longo de
-                // ALBUM_TOP_FADE leva a cor da página até zero, sem borda.
+                // #265: véu leve na cor da página nos primeiros 28dp da capa:
+                // alfa 0,90 no topo → 0, linear. Sem faixa sólida.
                 if (albumFullBleed) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .offset(y = -(topBlock / 2))
                             .fillMaxWidth()
                             .height(ALBUM_TOP_FADE)
                             .background(
                                 Brush.verticalGradient(
-                                    colorStops = Array(FADE_CURVE_STOPS * 2 + 1) { i ->
-                                        val t = i / (FADE_CURVE_STOPS * 2).toFloat()
-                                        t to palette.background.copy(
-                                            alpha = (1f - smootherStep(t)) * albumBleedT,
-                                        )
-                                    },
+                                    colors = listOf(
+                                        palette.background.copy(alpha = 0.90f * albumBleedT),
+                                        palette.background.copy(alpha = 0f),
+                                    ),
                                 ),
                             ),
                     )
