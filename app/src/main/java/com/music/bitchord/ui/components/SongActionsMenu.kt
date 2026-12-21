@@ -537,9 +537,6 @@ fun SongActionsMenu(
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true
         }
-        onEditMetadata?.let {
-            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
-        }
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.

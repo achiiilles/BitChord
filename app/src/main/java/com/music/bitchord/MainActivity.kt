@@ -6331,11 +6331,6 @@ private fun BitChordApp(
             // o player, a fila e as outras listas mantêm o cartão de sempre.
             val albumTrackMenu =
                 !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM
-            // #217: faixa curtida libera o editor sem o álbum na biblioteca; a
-            // tracklist do álbum com o álbum salvo mantém o que já valia.
-            val songEditable = !fromPlayer && !fromQueue &&
-                (likeStatusOf(song) == LikeStatus.LIKE || (albumTrackMenu && albumInLibrary)) &&
-                (detail?.songs as? UiState.Success)?.data?.any { it.videoId == song.videoId } == true
             SongActionsMenu(
                 song = song,
                 fromQueue = fromQueue,
@@ -6552,18 +6547,6 @@ private fun BitChordApp(
                     {
                         songActions = null
                         trackInfoSheetSong = song
-                    }
-                } else {
-                    null
-                },
-                // #217: a faixa editável (curtida, ou com o álbum na biblioteca)
-                // abre o editor direto do menu, inclusive na página Curtidas.
-                onEditMetadata = if (songEditable) {
-                    {
-                        songActions = null
-                        trackEditorAlbumId = if (albumTrackMenu) detail?.browseId else song.albumId
-                        trackEditorAlbumCover = if (albumTrackMenu) detail?.thumbnailUrl else song.thumbnailUrl
-                        navigator.push(AppRoute.TrackEditor(song.videoId))
                     }
                 } else {
                     null
