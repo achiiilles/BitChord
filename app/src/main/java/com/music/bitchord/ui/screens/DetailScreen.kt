@@ -485,7 +485,7 @@ internal val GAP_CAPA_TITULO = 12.dp
  * título virar uma peça só até a barra. O topo e a altura vêm do bloco do
  * título (item 0 da lista, em dp); sizeSp é o corpo atual do Text do cabeçalho.
  */
-internal data class AlbumTitleAnchor(
+data class AlbumTitleAnchor(
     val topDp: Float,
     val heightDp: Float,
     val sizeSp: Float,
