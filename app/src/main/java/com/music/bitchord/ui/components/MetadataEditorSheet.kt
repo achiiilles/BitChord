@@ -916,9 +916,9 @@ private val TRACK_SHEET_DRAG_BAR_WIDTH = 36.dp
 private val TRACK_SHEET_DRAG_BAR_HEIGHT = 3.dp
 private const val TRACK_SHEET_DRAG_BAR_ALPHA = 0.26f
 
-/** O check do canto: o mesmo tamanho e o mesmo alvo do check da barra do topo. */
+/** O check do canto: alvo de 44dp; glifo proporcional ao título da folha (#232). */
 private val TRACK_SHEET_CHECK_TARGET = 44.dp
-private val TRACK_SHEET_CHECK_SIZE = 30.dp
+private val TRACK_SHEET_CHECK_SIZE = 22.dp
 
 /** O fio da folha: o mesmo do mini player na página de álbum (PageBarColors.kt). */
 private val TRACK_SHEET_EDGE_WIDTH = 1.dp
@@ -996,7 +996,7 @@ private fun TrackSheet(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                // O check da barra do topo, no mesmo tamanho e no mesmo alvo.
+                // #232: alvo de 44dp, glifo de 22dp na linha do título.
                 IconButton(
                     // #163 (item 15): a folha desce antes de fechar, como o resto do app.
                     onClick = {
@@ -1337,7 +1337,10 @@ private fun ArtistsField(
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = if (artists.isNotEmpty() || !adding) 6.dp else 0.dp)
+                .padding(
+                    top = if (artists.isNotEmpty() || !adding) 6.dp else 0.dp,
+                    bottom = if (!adding) 10.dp else 0.dp,
+                )
                 .animateContentSize(
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                 ),
@@ -1613,6 +1616,9 @@ private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
 /** Quantos resultados da busca cabem na folha; a função devolve até 8. */
 private const val MAX_ARTIST_RESULTS = 4
 
+/** #232: a altura das duas cápsulas de artista (24dp do avatar + 3+3 do fio). */
+private val ARTIST_CHIP_HEIGHT = 30.dp
+
 /** A cápsula de um artista já na faixa: foto, nome e o x que o tira. */
 @Composable
 private fun ArtistChip(
@@ -1623,6 +1629,7 @@ private fun ArtistChip(
 ) {
     Row(
         modifier = Modifier
+            .heightIn(min = ARTIST_CHIP_HEIGHT)
             .widthIn(max = 220.dp)
             .editorChromeSurface(shape = RoundedCornerShape(percent = 50), colors = colors)
             .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
@@ -1661,17 +1668,17 @@ private fun AddArtistChip(colors: PageBarColors, onClick: () -> Unit) {
     val shape = RoundedCornerShape(percent = 50)
     Row(
         modifier = Modifier
+            .heightIn(min = ARTIST_CHIP_HEIGHT)
             .editorChromeSurface(shape = shape, colors = colors)
             .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(R.string.metadata_add_artist),
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
     }
