@@ -1053,21 +1053,35 @@ fun DetailScreen(
         ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
         ?: page.subtitle
         ?: credit
-    val albumCopyright = remember(mbVersion, labelAlbumTitle, labelAlbumArtist) {
+    // #275: le a identidade de catalogo e, se nao houver nada, a atual (a
+    // editada): o que ja foi guardado sob o titulo editado continua a vista
+    // sem precisar apagar a edicao. Nada e gravado na chave editada.
+    val altAlbumArtist = page.subtitle.ifBlank { labelAlbumArtist }
+    val albumCopyright = remember(mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist) {
         if (labelAlbumTitle.isBlank()) {
             null
         } else {
             MusicBrainzCredits.albumCopyright(labelAlbumTitle, labelAlbumArtist)
+                ?: if (page.title.isNotBlank() && page.title != labelAlbumTitle) {
+                    MusicBrainzCredits.albumCopyright(page.title, altAlbumArtist)
+                } else {
+                    null
+                }
         }
     }
     // #181: a data do álbum (do mesmo pedido que traz o selo) e a soma das
     // durações para o pé da tracklist; o playtime() do cabeçalho faz a mesma
     // conta sobre a mesma lista, então os dois nunca discordam.
-    val albumReleaseDate = remember(mbVersion, labelAlbumTitle, labelAlbumArtist) {
+    val albumReleaseDate = remember(mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist) {
         if (labelAlbumTitle.isBlank()) {
             null
         } else {
             MusicBrainzCredits.albumReleaseDate(labelAlbumTitle, labelAlbumArtist)
+                ?: if (page.title.isNotBlank() && page.title != labelAlbumTitle) {
+                    MusicBrainzCredits.albumReleaseDate(page.title, altAlbumArtist)
+                } else {
+                    null
+                }
         }
     }
     val albumTotalMillis = remember(songs) { songs.sumOf { it.durationMillis() } }
@@ -2740,11 +2754,19 @@ private fun ReleaseHeader(
             ?: recordedArtist
             ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
             ?: page.subtitle
-        val albumGenre = remember(mbUpdates, genreAlbumTitle, genreAlbumArtist) {
+        // #275: mesma leitura dupla do rodape: catalogo primeiro, a identidade
+        // editada como reserva (sem gravar nada nela).
+        val altGenreArtist = page.subtitle.ifBlank { genreAlbumArtist }
+        val albumGenre = remember(mbUpdates, genreAlbumTitle, genreAlbumArtist, page.title, altGenreArtist) {
             if (genreAlbumTitle.isBlank()) {
                 null
             } else {
                 MusicBrainzCredits.albumGenre(genreAlbumTitle, genreAlbumArtist)
+                    ?: if (page.title.isNotBlank() && page.title != genreAlbumTitle) {
+                        MusicBrainzCredits.albumGenre(page.title, altGenreArtist)
+                    } else {
+                        null
+                    }
             }
         }
         // #251: a identidade que a tela exibe muda quando a página carrega

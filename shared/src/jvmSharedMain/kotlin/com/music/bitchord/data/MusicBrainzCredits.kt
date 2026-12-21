@@ -1766,7 +1766,11 @@ private class AlbumCredits(
         if (!needsItunesFallback(album)) return true
         val lookup = itunesAlbum(albumTitle, artist)
         val answer = lookup as? ItunesLookup.Answer ?: return false
-        val itunes = answer.album ?: return true
+        // #275: "não achei" também libera a chave: o iTunes pode não ter
+        // respondido o álbum na primeira vez (rede, catálogo mudando) e a
+        // sessão inteira ficava sem tentar de novo. Só "já está completo"
+        // mantém a chave marcada.
+        val itunes = answer.album ?: return false
         var changed = false
         synchronized(albumCache) {
             val current = albumCache[key] ?: return true
