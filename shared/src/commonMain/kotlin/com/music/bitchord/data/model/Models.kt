@@ -642,6 +642,11 @@ data class LibraryPage(
      * [com.music.bitchord.data.LikeState]; never stored as page state.
      */
     val likedContinuation: String? = null,
+    /**
+     * #248: a prateleira de albuns nao veio da rede (a busca dela falhou). A
+     * biblioteca entao completa os albuns baixados a partir do disco.
+     */
+    val albumsFeedFailed: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty()

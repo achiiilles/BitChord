@@ -644,14 +644,21 @@ object YtMusicRepository {
             // see [syncLikedMusic] and MainViewModel's fetchLibrary.
             val liked = async { browseSongs(LIKED_MUSIC).getOrNull() }
             val added = async { runCatching { songsPaged(LIBRARY_SONGS) }.getOrDefault(emptyList()) }
-            val shelves = LIBRARY_FEEDS
+            // #248: cada prateleira guarda o seu Result para a biblioteca saber
+            // que a de albuns falhou (sem rede) e poder completa-la do disco.
+            val feeds = LIBRARY_FEEDS
                 .map { (title, browseId) ->
-                    async {
-                        HomeShelf(title, runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList()))
-                    }
+                    async { title to runCatching { libraryItemsPaged(browseId) } }
                 }
                 .awaitAll()
-                .filter { it.items.isNotEmpty() }
+            val shelves = feeds.mapNotNull { (title, result) ->
+                result.getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { HomeShelf(title, it) }
+            }
+            val albumsFeedFailed = feeds.any { (title, result) ->
+                title == ALBUMS_SHELF && result.isFailure
+            }
 
             val likedPage = liked.await()
             val likedSongs = likedPage?.songs.orEmpty()
@@ -665,6 +672,7 @@ object YtMusicRepository {
                 librarySongs = added.await().filterNot { it.videoId in likedIds },
                 shelves = shelves,
                 likedContinuation = likedPage?.continuation,
+                albumsFeedFailed = albumsFeedFailed,
             )
         }
     }
@@ -1189,9 +1197,15 @@ object YtMusicRepository {
      */
     const val PLAYLISTS_SHELF = "Playlists"
 
+    /**
+     * #248: a prateleira de albuns salvos; e nela que os baixados do disco
+     * entram quando a rede nao a trouxe.
+     */
+    const val ALBUMS_SHELF = "Albums"
+
     private val LIBRARY_FEEDS = listOf(
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
-        "Albums" to "FEmusic_liked_albums",
+        ALBUMS_SHELF to "FEmusic_liked_albums",
         "Artists" to "FEmusic_library_corpus_track_artists",
         "Subscriptions" to "FEmusic_library_corpus_artists",
         "Podcasts" to "FEmusic_library_non_music_audio_list",

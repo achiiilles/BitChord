@@ -78,6 +78,7 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -2127,6 +2128,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchLibrary(identity: String?) {
+        // #248: sem rede a biblioteca nao fica vazia nem em erro; os albuns
+        // baixados, lidos do disco, entram na prateleira "Albums".
+        val offlineAlbums = offlineAlbumShelfItems()
         val next = YtMusicRepository.library().fold(
             onSuccess = { page ->
                 // Liked Music is published with just its first page on the tab;
@@ -2134,12 +2138,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // this ViewModel's scope, so it is cancelled with the screen and
                 // a liked track past the first page still reads as liked.
                 page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
-                if (page.isEmpty) UiState.Error(text(R.string.library_empty))
-                else UiState.Success(page.copy(likedContinuation = null))
+                val merged =
+                    if (page.albumsFeedFailed || page.isEmpty) {
+                        page.withOfflineAlbums(offlineAlbums)
+                    } else {
+                        page
+                    }
+                if (merged.isEmpty) UiState.Error(text(R.string.library_empty))
+                else UiState.Success(merged.copy(likedContinuation = null))
             },
-            onFailure = { UiState.Error(it.friendly()) },
+            onFailure = { failure ->
+                if (offlineAlbums.isNotEmpty()) {
+                    UiState.Success(
+                        LibraryPage(
+                            likedSongs = emptyList(),
+                            librarySongs = emptyList(),
+                            shelves = listOf(
+                                HomeShelf(YtMusicRepository.ALBUMS_SHELF, offlineAlbums),
+                            ),
+                        ),
+                    )
+                } else {
+                    UiState.Error(failure.friendly())
+                }
+            },
         )
         if (identity == listenerKey()) _library.value = next
+    }
+
+    /**
+     * #248: os albuns baixados como cartoes da prateleira "Albums" da
+     * biblioteca. Le do disco (registro do download e o registro offline do
+     * #247), sem rede, e deixa as edicoes de metadados por cima.
+     */
+    private fun offlineAlbumShelfItems(): List<ShelfItem> =
+        Downloads.savedReleases()
+            .filterNot { it.playlist }
+            .map { release ->
+                val record = OfflineAlbums.recordFor(release.id)
+                val cover = record?.coverLocal
+                    ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
+                    ?: release.thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: record?.coverUrl
+                MetadataOverrides.shelfItem(
+                    ShelfItem(
+                        title = release.title.ifBlank { record?.title.orEmpty() },
+                        subtitle = release.subtitle.ifBlank { record?.artist.orEmpty() },
+                        thumbnailUrl = cover,
+                        videoId = null,
+                        browseId = release.id,
+                    ),
+                )
+            }
+
+    /** #248: completa a prateleira "Albums" com os baixados que faltam. */
+    private fun LibraryPage.withOfflineAlbums(offline: List<ShelfItem>): LibraryPage {
+        if (offline.isEmpty()) return this
+        val current = shelves.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+        val known = current?.items?.mapNotNull { it.browseId }?.toSet().orEmpty()
+        val missing = offline.filter { it.browseId != null && it.browseId !in known }
+        if (missing.isEmpty()) return this
+        val albums = HomeShelf(YtMusicRepository.ALBUMS_SHELF, current?.items.orEmpty() + missing)
+        val merged = if (current != null) {
+            shelves.map { if (it.title == YtMusicRepository.ALBUMS_SHELF) albums else it }
+        } else {
+            shelves + albums
+        }
+        return copy(shelves = merged)
     }
 
     /**
@@ -2864,6 +2929,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?.takeIf { !it.playlist }
                     ?.let { BrowseType.ALBUM }
                     ?: BrowseType.PLAYLIST
+            // #248: o album baixado abre pela propria pagina (id real); quando
+            // o id nao segue o prefixo do YouTube, o registro do download diz
+            // se e album ou playlist.
+            Downloads.collections.value[browseId] != null ->
+                if (Downloads.collections.value[browseId]?.playlist == true) {
+                    BrowseType.PLAYLIST
+                } else {
+                    BrowseType.ALBUM
+                }
+
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
             browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith("UC") -> BrowseType.ARTIST
@@ -2931,6 +3006,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         thumbnailUrl: String? = null,
         type: BrowseType = BrowseType.OTHER,
     ) {
+        // #248: album baixado tem uma pagina so, a do album (id real), que e a
+        // que le as edicoes, o estado de baixado e os dados guardados do #247.
+        // Um id "local:playlist:<album>" que ainda chegue (estado salvo, rota
+        // antiga, "Tocando de") e redirecionado para ela.
+        val downloadedAlbumId = Downloads.recordIdOf(browseId)?.takeIf { id ->
+            Downloads.collections.value[id]?.playlist == false
+        }
+        if (downloadedAlbumId != null) {
+            openDetail(
+                browseId = downloadedAlbumId,
+                title = title,
+                subtitle = subtitle,
+                thumbnailUrl = thumbnailUrl,
+                type = BrowseType.ALBUM,
+            )
+            return
+        }
         // A fast double tap used to push two identical loading pages and launch
         // two identical browse requests. Besides wasting the connection, both
         // completions then raced to update every matching browse id in the
@@ -3013,8 +3105,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             if (onDevice.isNotEmpty()) {
+                // #248: a copia baixada ja sobe completa. No album, o cabecalho
+                // tambem entra aqui com as edicoes por cima; sem rede a pagina
+                // nao volta ao titulo/capa do catalogo.
+                val releaseEdit =
+                    if (resolved == BrowseType.ALBUM) MetadataOverrides.albumEdit(browseId) else null
+                val release = Downloads.collections.value[browseId]
+                val record =
+                    if (resolved == BrowseType.ALBUM) OfflineAlbums.recordFor(browseId) else null
+                val earlyTitle = releaseEdit?.originalTitle
+                    ?: title.takeIf { it.isNotBlank() }
+                    ?: record?.title?.takeIf { it.isNotBlank() }
+                    ?: release?.title.orEmpty()
+                val earlySubtitle = releaseEdit?.originalArtist
+                    ?: subtitle.takeIf { it.isNotBlank() }
+                    ?: record?.artist?.takeIf { it.isNotBlank() }
+                    ?: release?.subtitle.orEmpty()
+                val earlyCover = releaseEdit?.originalCover
+                    ?: thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: record?.coverLocal?.takeIf { it.isNotBlank() }
+                    ?: release?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: record?.coverUrl
                 _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId && it.songs is UiState.Loading) it.copy(songs = UiState.Success(LocalTrackRows.withRows(browseId, onDevice))) else it
+                    if (it.browseId == browseId && it.songs is UiState.Loading) {
+                        val localSongs = UiState.Success(LocalTrackRows.withRows(browseId, onDevice))
+                        if (resolved != BrowseType.ALBUM) {
+                            it.copy(songs = localSongs)
+                        } else {
+                            it.copy(
+                                songs = localSongs,
+                                originals = it.originals ?: DetailOriginals(
+                                    title = earlyTitle,
+                                    subtitle = earlySubtitle,
+                                    thumbnailUrl = earlyCover,
+                                    artists = it.artists,
+                                ),
+                                metadataVersion = if (releaseEdit != null) {
+                                    MetadataOverrides.version
+                                } else {
+                                    it.metadataVersion
+                                },
+                                title = releaseEdit?.title ?: earlyTitle,
+                                subtitle = releaseEdit?.artist ?: earlySubtitle,
+                                thumbnailUrl = releaseEdit?.cover ?: earlyCover,
+                                artists = releaseEdit?.let { edit ->
+                                    edit.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
+                                } ?: it.artists,
+                            )
+                        }
+                    } else {
+                        it
+                    }
                 }
             }
             if (localPlaylist != null) {
@@ -3338,6 +3479,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [reloadLocalDetail] keeps it current from there, like any `local:` page.
      */
     fun openLocalGroup(group: LocalGroup) {
+        // #248: album baixado do grupo da pasta Downloads abre a mesma pagina
+        // do album (id real), com edicoes e dados guardados; so o que nao e
+        // album baixado segue com a pagina de lista local.
+        val downloadedAlbum = group.downloadId
+            ?.takeIf { group.type == BrowseType.ALBUM }
+            ?.takeIf { Downloads.collections.value[it]?.playlist == false }
+        if (downloadedAlbum != null) {
+            openDetail(
+                browseId = downloadedAlbum,
+                title = group.title,
+                subtitle = group.subtitle,
+                thumbnailUrl = group.thumbnailUrl,
+                type = BrowseType.ALBUM,
+            )
+            return
+        }
         if (_detailStack.value.lastOrNull()?.browseId == group.browseId) return
         _detailStack.value += DetailPage(
             browseId = group.browseId,

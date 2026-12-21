@@ -113,7 +113,10 @@ fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfIte
             subtitle = release.subtitle.ifBlank { if (release.playlist) downloadedPlaylist else "" },
             thumbnailUrl = release.thumbnailUrl,
             videoId = null,
-            browseId = Downloads.pageIdFor(release.id),
+            // #248: album baixado abre a pagina do proprio album (id real);
+            // so a playlist baixada tem pagina propria no prefixo
+            // local:playlist:.
+            browseId = if (release.playlist) Downloads.pageIdFor(release.id) else release.id,
         )
     }
 }

@@ -130,7 +130,9 @@ object LocalGroups {
     ): List<LocalGroup> {
         val asked = collections.map { collection ->
             LocalGroup(
-                browseId = Downloads.pageIdFor(collection.id),
+                // #248: o album baixado mantem o id real (abre a pagina do
+                // album); a playlist baixada segue na pagina local dela.
+                browseId = if (collection.playlist) Downloads.pageIdFor(collection.id) else collection.id,
                 title = collection.title,
                 // A playlist's tracks are off forty releases, so the first
                 // one's artist is no credit for it.

@@ -702,10 +702,10 @@ object Downloads {
      *
      * Built for playlists, which is why the word is in the prefix: a playlist's
      * tracks are off forty different releases and no tag on any of them names
-     * it, so it is the one that needs a page. A downloaded album opens through
-     * it as well, from its card on the Library's On Device shelf — the record
-     * is the same either way — though the Albums tab still groups one up on
-     * its own.
+     * it, so it is the one that needs a page. A downloaded album no longer
+     * opens through it (#248): it opens the album's own page by its real id,
+     * with its edits and downloaded state. Only a downloaded playlist keeps
+     * this page of its own.
      */
     const val PLAYLIST_PREFIX = "local:playlist:"
 
