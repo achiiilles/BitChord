@@ -368,8 +368,8 @@ private const val FULL_BLEED_FADE_FRACTION = 0.42f
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
-/** #212: altura do degradê que mistura o bloco do topo (cor da página) com o começo da capa em tela cheia. */
-private val ALBUM_TOP_FADE = 28.dp
+/** #212/#239: degradê curto logo abaixo da barra de status (era 28dp e passava dos ícones). */
+private val ALBUM_TOP_FADE = 10.dp
 
 /**
  * #236: altura do degradê que apaga o brilho abaixo do pé da capa até a cor
