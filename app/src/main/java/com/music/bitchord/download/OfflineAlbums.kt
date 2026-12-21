@@ -36,6 +36,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -59,6 +60,11 @@ data class OfflineAlbumRecord(
     val metadataDone: Boolean = false,
     val metadataJson: String = "",
     val coverDone: Boolean = false,
+    /** #251: tipo e ano do cabecalho ("EP", "2023"), genero e ultima sincronizacao com a rede. */
+    val releaseType: String = "",
+    val year: String = "",
+    val genre: String = "",
+    val refreshedAt: Long = 0L,
 ) {
     val complete: Boolean get() = metadataDone && pendingArtists.isEmpty() && coverDone
 }
@@ -78,6 +84,9 @@ object OfflineAlbums {
     private const val MAX_PHOTO_TITLES = 40
     private const val PHOTO_PARALLELISM = 4
     private const val METADATA_TIMEOUT_MS = 25_000L
+    /** #251: tempo que os dados dos baixados ficam sem re-sincronizar com a rede. */
+    private const val REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000L
+    private val HEADER_KINDS = setOf("album", "single", "ep", "compilation", "álbum")
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val listSerializer = ListSerializer(OfflineAlbumRecord.serializer())
@@ -100,9 +109,10 @@ object OfflineAlbums {
         val artist: String,
         val coverUrl: String?,
         val songs: List<Song> = emptyList(),
+        val subtitle: String = "",
     )
 
-    private data class MetadataAttempt(val done: Boolean, val snapshot: String?)
+    private data class MetadataAttempt(val done: Boolean, val snapshot: String?, val genre: String = "")
     private data class CoverAttempt(val done: Boolean, val localUrl: String?)
 
     fun install(context: Context) {
@@ -122,9 +132,117 @@ object OfflineAlbums {
             loaded.forEach { restoreMetadata(it) }
         }
         retryPendingInBackground()
+        // #251: ao abrir o app, sincroniza com a rede o que os baixados guardam.
+        scope.launch { refresh(app) }
     }
 
     fun recordFor(albumId: String): OfflineAlbumRecord? = synchronized(lock) { records[albumId] }
+
+    /** #251: "EP", "2023" etc. do subtitulo ("Artista • EP • 2023"). */
+    private fun headerParts(subtitle: String): Pair<String, String> {
+        val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
+        val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in HEADER_KINDS }.orEmpty()
+        val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }.orEmpty()
+        return kind to year
+    }
+
+    /**
+     * #251: a linha do cabecalho como a pagina online a mostra — artista, tipo
+     * (EP/Album/Single) e ano. O que ja vier na linha fica; o que faltar vem do
+     * subtitulo da colecao baixada, do registro e, por ultimo, do ano da data do
+     * MusicBrainz. Sem tipo nem ano devolve a linha como veio.
+     */
+    fun headerSubtitle(albumId: String, artistLine: String, collectionSubtitle: String): String {
+        val line = headerParts(artistLine)
+        if (line.first.isNotBlank() && line.second.isNotBlank()) return artistLine
+        val saved = headerParts(collectionSubtitle)
+        val record = recordFor(albumId)
+        val kind = line.first.ifBlank { saved.first }.ifBlank { record?.releaseType.orEmpty() }
+        val year = line.second.ifBlank { saved.second }.ifBlank { record?.year.orEmpty() }
+            .ifBlank {
+                record?.let { MusicBrainzCredits.albumReleaseDate(it.title, it.artist)?.take(4) }.orEmpty()
+            }
+        if (kind.isBlank() && year.isBlank()) return artistLine
+        return listOfNotNull(
+            artistLine.takeIf { it.isNotBlank() },
+            kind.takeIf { it.isNotBlank() },
+            year.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+    }
+
+    /** #251: o cabecalho da pagina online atualiza tipo e ano guardados. */
+    fun rememberHeader(albumId: String, subtitle: String) {
+        val (kind, year) = headerParts(subtitle)
+        if (kind.isBlank() && year.isBlank()) return
+        var changed = false
+        synchronized(lock) {
+            val record = records[albumId] ?: return
+            val next = record.copy(
+                releaseType = kind.ifBlank { record.releaseType },
+                year = year.ifBlank { record.year },
+            )
+            if (next != record) {
+                records[albumId] = next
+                persistLocked()
+                changed = true
+            }
+        }
+        if (changed) _updates.value = _updates.value + 1
+    }
+
+    /**
+     * #251: com rede, os dados guardados dos baixados acompanham o que a
+     * biblioteca e a pagina tem de mais recente. Tipo e ano vem do subtitulo
+     * atual da colecao; genero, data, P e creditos sao re-buscados no
+     * MusicBrainz; capa nova e baixada; foto que falta volta para a fila.
+     * Edicoes (MetadataOverrides) sao aplicadas na leitura e nao se guardam aqui.
+     * Chamado ao abrir o app (install) e quando a biblioteca sincroniza.
+     */
+    fun refresh(context: Context) {
+        if (appContext == null) install(context)
+        val collections = Downloads.collections.value
+        val now = System.currentTimeMillis()
+        val due = ArrayList<String>()
+        var changed = false
+        synchronized(lock) {
+            records.values.forEach { record ->
+                val release = collections[record.albumId]
+                val (kind, year) = headerParts(release?.subtitle.orEmpty())
+                // So a URL remota: rememberCollectionArtwork troca a colecao pela
+                // copia local (file:), e isso nao e capa nova.
+                val coverUrl = release?.thumbnailUrl?.takeIf {
+                    it.isNotBlank() && !it.startsWith("file:") && !it.startsWith("content:")
+                }
+                val coverChanged = coverUrl != null && coverUrl != record.coverUrl
+                val missingPhotos = record.artists.filter { name ->
+                    name !in record.pendingArtists && AppleArtistPhotos.localPhoto(name) == null
+                }
+                val next = record.copy(
+                    title = release?.title?.takeIf { it.isNotBlank() } ?: record.title,
+                    releaseType = kind.ifBlank { record.releaseType },
+                    year = year.ifBlank { record.year },
+                    genre = record.genre.ifBlank {
+                        MusicBrainzCredits.albumGenre(record.title, record.artist).orEmpty()
+                    },
+                    coverUrl = coverUrl ?: record.coverUrl,
+                    coverLocal = if (coverChanged) null else record.coverLocal,
+                    coverDone = if (coverChanged) false else record.coverDone,
+                    pendingArtists = record.pendingArtists + missingPhotos,
+                )
+                if (next != record) {
+                    records[record.albumId] = next
+                    changed = true
+                }
+                if (!next.complete || now - next.refreshedAt >= REFRESH_INTERVAL_MS) {
+                    due += record.albumId
+                }
+            }
+            if (changed) persistLocked()
+        }
+        if (due.isEmpty()) return
+        _updates.value = _updates.value + 1
+        due.forEach { albumId -> launchProcessing(albumId, refresh = true) }
+    }
 
     /**
      * Primeiro passo no toque em BAIXAR: cria/atualiza o registro e dispara a
@@ -132,6 +250,7 @@ object OfflineAlbums {
      */
     fun start(context: Context, request: Request) {
         if (appContext == null) install(context)
+        val (headerKind, headerYear) = headerParts(request.subtitle)
         val record = synchronized(lock) {
             val existing = records[request.albumId]
             val title = existing?.title?.takeIf { it.isNotBlank() } ?: request.title.trim()
@@ -159,6 +278,10 @@ object OfflineAlbums {
                 metadataDone = existing?.metadataDone ?: false,
                 metadataJson = existing?.metadataJson.orEmpty(),
                 coverDone = existing?.coverDone ?: false,
+                releaseType = existing?.releaseType?.takeIf { it.isNotBlank() } ?: headerKind,
+                year = existing?.year?.takeIf { it.isNotBlank() } ?: headerYear,
+                genre = existing?.genre.orEmpty(),
+                refreshedAt = existing?.refreshedAt ?: 0L,
             )
             records[request.albumId] = next
             persistLocked()
@@ -235,9 +358,9 @@ object OfflineAlbums {
         }.onFailure { Log.w(TAG, "could not persist offline albums: ${it.message}") }
     }
 
-    private fun launchProcessing(albumId: String) {
+    private fun launchProcessing(albumId: String, refresh: Boolean = false) {
         if (running[albumId]?.isActive == true) return
-        val job = scope.launch { process(albumId) }
+        val job = scope.launch { process(albumId, refresh) }
         running[albumId] = job
         job.invokeOnCompletion { running.remove(albumId, job) }
     }
@@ -263,18 +386,22 @@ object OfflineAlbums {
         return synchronized(lock) { records.values.all { it.complete } }
     }
 
-    private suspend fun process(albumId: String) {
+    private suspend fun process(albumId: String, refresh: Boolean = false) {
         val context = appContext ?: return
         val mutex = albumLocks.getOrPut(albumId) { Mutex() }
         mutex.withLock {
             val record = recordFor(albumId) ?: return@withLock
-            if (record.complete) {
+            if (record.complete && !refresh) {
                 cancelWork(context, albumId)
                 return@withLock
             }
             coroutineScope {
                 val coverJob = if (record.coverDone) null else async { fetchCover(context, record) }
-                val metadataJob = if (record.metadataDone) null else async { fetchMetadata(record) }
+                val metadataJob = if (record.metadataDone && !refresh) {
+                    null
+                } else {
+                    async { fetchMetadata(record, refresh) }
+                }
                 val photosJob = if (record.pendingArtists.isEmpty()) null else async { fetchPhotos(record) }
                 val coverAttempt = coverJob?.await() ?: CoverAttempt(true, record.coverLocal)
                 val metadataResult = metadataJob?.await()
@@ -290,6 +417,12 @@ object OfflineAlbums {
                             metadataDone = current.metadataDone || metadataResult?.done == true,
                             metadataJson = metadataResult?.snapshot?.takeIf { it.isNotBlank() }
                                 ?: current.metadataJson,
+                            genre = metadataResult?.genre?.takeIf { it.isNotBlank() } ?: current.genre,
+                            refreshedAt = if (metadataResult?.done == true) {
+                                System.currentTimeMillis()
+                            } else {
+                                current.refreshedAt
+                            },
                             pendingArtists = remaining,
                         )
                         records[albumId] = next
@@ -305,18 +438,20 @@ object OfflineAlbums {
         }
     }
 
-    private suspend fun fetchMetadata(record: OfflineAlbumRecord): MetadataAttempt {
+    private suspend fun fetchMetadata(record: OfflineAlbumRecord, refresh: Boolean = false): MetadataAttempt {
         val outcome = MusicBrainzCredits.fetchAlbumForOffline(
             albumTitle = record.title,
             artist = record.artist,
             songs = record.toSongs(),
             timeoutMs = METADATA_TIMEOUT_MS,
+            force = refresh,
         )
         val snapshot = MusicBrainzCredits.albumSnapshotJson(record.title, record.artist)
+        val genre = MusicBrainzCredits.albumGenre(record.title, record.artist).orEmpty()
         return when (outcome) {
-            MusicBrainzCredits.AlbumFetchOutcome.READY -> MetadataAttempt(true, snapshot)
-            MusicBrainzCredits.AlbumFetchOutcome.NOT_FOUND -> MetadataAttempt(true, snapshot)
-            MusicBrainzCredits.AlbumFetchOutcome.FAILED -> MetadataAttempt(false, snapshot)
+            MusicBrainzCredits.AlbumFetchOutcome.READY -> MetadataAttempt(true, snapshot, genre)
+            MusicBrainzCredits.AlbumFetchOutcome.NOT_FOUND -> MetadataAttempt(true, snapshot, genre)
+            MusicBrainzCredits.AlbumFetchOutcome.FAILED -> MetadataAttempt(false, snapshot, genre)
         }
     }
 

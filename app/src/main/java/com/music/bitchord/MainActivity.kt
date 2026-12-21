@@ -2873,6 +2873,7 @@ private fun BitChordApp(
                         artist = requested.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
                             ?: AppleArtistPhotos.artistNameFromSubtitle(from.subtitle),
                         coverUrl = from.thumbnailUrl,
+                        subtitle = from.subtitle,
                         songs = requested,
                     ),
                 )
@@ -4386,6 +4387,7 @@ private fun BitChordApp(
                                                     title = albumOfflineTitle,
                                                     artist = albumOfflineArtist,
                                                     coverUrl = page.thumbnailUrl,
+                                                    subtitle = page.subtitle,
                                                     songs = (page.songs as? UiState.Success)?.data.orEmpty(),
                                                 ),
                                             )

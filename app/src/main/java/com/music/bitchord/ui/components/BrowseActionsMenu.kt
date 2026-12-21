@@ -373,7 +373,8 @@ fun BrowseActionsMenu(
             // not from any record of the release itself. Empty for a card whose
             // page was never opened, which is not an answer either way.
             val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
-            val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+            val downloaded = target.downloadId != null ||
+                (!waiting && ids.isNotEmpty() && ids.all { it in saved })
 
             // A fração do release inteiro, para o anel do tile do card: salvas
             // contam 1, rodando contam a fração dela, o resto 0.

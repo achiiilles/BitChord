@@ -2138,6 +2138,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // this ViewModel's scope, so it is cancelled with the screen and
                 // a liked track past the first page still reads as liked.
                 page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
+                // #251: a biblioteca sincronizou com rede: os baixados acompanham.
+                OfflineAlbums.refresh(getApplication())
                 val merged =
                     if (page.albumsFeedFailed || page.isEmpty) {
                         page.withOfflineAlbums(offlineAlbums)
@@ -3117,10 +3119,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: title.takeIf { it.isNotBlank() }
                     ?: record?.title?.takeIf { it.isNotBlank() }
                     ?: release?.title.orEmpty()
-                val earlySubtitle = releaseEdit?.originalArtist
+                val earlyCredit = releaseEdit?.originalArtist
                     ?: subtitle.takeIf { it.isNotBlank() }
                     ?: record?.artist?.takeIf { it.isNotBlank() }
                     ?: release?.subtitle.orEmpty()
+                // #251: sem rede, o tipo (EP/Album/Single) e o ano guardados entram
+                // na linha do cabecalho como no subtitulo que a pagina online recebe.
+                val earlySubtitle = if (resolved == BrowseType.ALBUM && releaseEdit == null) {
+                    OfflineAlbums.headerSubtitle(browseId, earlyCredit, release?.subtitle.orEmpty())
+                } else {
+                    earlyCredit
+                }
                 val earlyCover = releaseEdit?.originalCover
                     ?: thumbnailUrl?.takeIf { it.isNotBlank() }
                     ?: record?.coverLocal?.takeIf { it.isNotBlank() }
@@ -3222,6 +3231,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 // directly below the artist on the album page.
                                 if (resolved == BrowseType.ALBUM && header.subtitle.isNotBlank()) {
                                     credit = header.subtitle
+                                    OfflineAlbums.rememberHeader(browseId, header.subtitle)
                                 } else if (subtitle.isBlank()) {
                                     credit = header.subtitle
                                 }

@@ -1843,13 +1843,14 @@ private class AlbumCredits(
         artist: String,
         songs: List<Song> = emptyList(),
         timeoutMs: Long = 25_000L,
+        force: Boolean = false,
     ): AlbumFetchOutcome {
         val title = albumTitle.trim()
         val lead = primaryArtist(artist)
         if (title.isEmpty() || lead.isEmpty()) return AlbumFetchOutcome.NOT_FOUND
         val key = albumKey(title, lead)
         val itunesJob = scope.async { fillAlbumFromItunesFast(title, lead) }
-        val cached = albumFor(title, lead)
+        val cached = if (force) null else albumFor(title, lead)
         var mbOutcome: AlbumOutcome
         if (cached != null && cached.tracks.isNotEmpty()) {
             mbOutcome = AlbumOutcome.DONE
