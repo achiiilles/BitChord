@@ -1931,6 +1931,12 @@ internal fun AlbumHeaderBlock(
             }.toMap(),
         )
     }
+    // #246: foto que falhou (rede fraca/offline) não deixa buraco no
+    // cabeçalho: o URL vem do cache em disco, o bitmap não chega, e o vão
+    // de 24dp (ou o do aglomerado) ficava vazio antes do nome.
+    var artistPhotoErrors by remember(page.browseId, artistPhotoNames) {
+        mutableStateOf(emptySet<String>())
+    }
     val artistPhotoUrl = if (singleArtistPhoto) {
         artistPhotoNames.firstOrNull()?.let { artistPhotoUrls[it] }
     } else {
@@ -2296,9 +2302,11 @@ Column {
                     // #163 (item 5): a foto entra no espaço dela com a mola e
                     // um fade, sem empurrar o nome num quadro; sem foto o
                     // crédito continua começando na margem.
+                    val showSinglePhoto = artistPhotoUrl != null &&
+                        artistPhotoUrl !in artistPhotoErrors &&
+                        !(artistEditor != null && artistEditing)
                     AnimatedVisibility(
-                        visible = artistPhotoUrl != null &&
-                            !(artistEditor != null && artistEditing),
+                        visible = showSinglePhoto,
                         enter = expandHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             expandFrom = Alignment.Start,
@@ -2325,10 +2333,16 @@ Column {
                             },
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            onState = { state ->
+                                val url = artistPhotoUrl
+                                if (state is AsyncImagePainter.State.Error && url != null) {
+                                    artistPhotoErrors = artistPhotoErrors + url
+                                }
+                            },
                             modifier = imageModifier,
                         )
                     }
-                    if (artistPhotoUrl != null && !(artistEditor != null && artistEditing)) {
+                    if (showSinglePhoto) {
                         Spacer(Modifier.width(8.dp))
                     }
                     // #228: 2+ artistas com foto: agrupamento compacto no lugar
@@ -2338,6 +2352,7 @@ Column {
                     } else {
                         artistPhotoNames.mapNotNull { name ->
                             val url = artistPhotoUrls[name] ?: return@mapNotNull null
+                            if (url in artistPhotoErrors) return@mapNotNull null
                             ArtistClusterPhoto(name = name, url = url)
                         }
                     }
@@ -2353,7 +2368,12 @@ Column {
                             shrinkTowards = Alignment.Start,
                         ) + fadeOut(tween(120)),
                     ) {
-                        ArtistPhotoCluster(photos = clusterPhotos)
+                        ArtistPhotoCluster(
+                            photos = clusterPhotos,
+                            onPhotoError = { url ->
+                                artistPhotoErrors = artistPhotoErrors + url
+                            },
+                        )
                     }
                     if (clusterPhotos.isNotEmpty() && !(artistEditor != null && artistEditing)) {
                         Spacer(Modifier.width(8.dp))
@@ -2499,6 +2519,7 @@ private data class ArtistClusterPhoto(
 @Composable
 private fun ArtistPhotoCluster(
     photos: List<ArtistClusterPhoto>,
+    onPhotoError: (String) -> Unit = {},
 ) {
     val count = photos.size.coerceIn(1, ARTIST_CLUSTER_MAX)
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
@@ -2539,6 +2560,9 @@ private fun ArtistPhotoCluster(
                 model = AppleArtistPhotos.portraitUrl(photo.url),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Error) onPhotoError(photo.url)
+                },
                 modifier = Modifier
                     .offset(x = x, y = y)
                     .size(ARTIST_CLUSTER_PHOTO)
