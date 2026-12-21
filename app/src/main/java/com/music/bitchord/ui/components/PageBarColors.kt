@@ -181,6 +181,7 @@ fun rememberPageBarColors(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val white = Color.White
+    val whiteInk = dark || palette.onBackground == Color.White
 
     // O tom que a pílula recebe é o "elevated" da paleta nos dois temas: no
     // escuro é o degrau acima do fundo; no claro neutro é um pouco mais
@@ -210,14 +211,14 @@ fun rememberPageBarColors(
         ),
         // Texto: no escuro branco, como hoje; no claro a cor do texto da
         // página, que é a que a tracklist já usa.
-        title = if (dark) {
+        title = if (whiteInk) {
             lerp(scheme.onBackground, white, presence)
         } else {
             lerp(scheme.onBackground, palette.onBackground, presence)
         },
         // Secundário (artista, selo): no escuro branco a 70%; no claro o
         // onBackgroundVariant, o mesmo par da tracklist.
-        secondary = if (dark) {
+        secondary = if (whiteInk) {
             lerp(scheme.onSurfaceVariant, white.copy(alpha = 0.70f), presence)
         } else {
             lerp(scheme.onSurfaceVariant, palette.onBackgroundVariant, presence)
@@ -225,17 +226,17 @@ fun rememberPageBarColors(
         selectedTab = SELECTED_TAB_BLUE,
         // Aba não selecionada: no escuro branca; no claro a cor do texto da
         // página - é o par do title, como hoje o branco é.
-        tab = if (dark) {
+        tab = if (whiteInk) {
             lerp(scheme.onSurfaceVariant, white, presence)
         } else {
             lerp(scheme.onSurfaceVariant, palette.onBackground, presence)
         },
         indicator = lerp(
-            scheme.primary.copy(alpha = 0.14f),
+            if (whiteInk) white.copy(alpha = 0.14f) else scheme.primary.copy(alpha = 0.14f),
             white.copy(alpha = 0.14f),
             presence,
         ),
-        edge = if (dark) {
+        edge = if (whiteInk) {
             lerp(GLASS_EDGE_COLOR, white.copy(alpha = PAGE_BAR_EDGE_ALPHA_DARK), presence)
         } else {
             lerp(

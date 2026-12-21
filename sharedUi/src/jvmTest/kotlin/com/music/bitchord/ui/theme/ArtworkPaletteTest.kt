@@ -69,29 +69,58 @@ class ArtworkPaletteTest {
     }
 
     @Test
-    fun albumPageRespectsTheRequestedMode() {
+    fun albumPageTextFollowsPageLuminance() {
         val seed = Color(red = 200, green = 30, blue = 90)
         val dark = albumPaletteFromSeed(seed, dark = true)
         val light = albumPaletteFromSeed(seed, dark = false)
+        // #231: o escuro fica em L 0,30 e branco; este seed rende uma página
+        // clara (no sentido de tema) funda (#A71F4C, lum 0,097), então o texto
+        // também é BRANCO, como manda a claridade da página e não o modo.
+        assertTrue(Oklch.fromColor(dark.background).lightness in 0.27f..0.33f)
         assertEquals(Color.White, dark.onBackground)
-        assertTrue(light.onBackground != Color.White)
-        // #206: o escuro (#190) fica com L 0,27 e branco; o claro colorido
-        // passa a ser a versão CLARA da mesma cor (L 0,815), croma baixo,
-        // tinta escura com 7:1 ou mais e o secundário num cinza sem croma.
-        assertTrue(Oklch.fromColor(dark.background).lightness in 0.22f..0.32f)
-        assertTrue(Oklch.fromColor(light.background).lightness in 0.76f..0.88f)
+        assertEquals(Color.White, light.onBackground)
+        assertTrue(Oklch.fromColor(light.background).lightness in 0.44f..0.56f)
+        assertTrue(Oklch.fromColor(light.background).chroma in 0.15f..0.19f)
         assertEquals(
             Oklch.fromColor(dark.background).hue,
             Oklch.fromColor(light.background).hue,
             1.5f,
         )
-        assertTrue(Oklch.fromColor(light.background).chroma in 0.02f..0.07f)
-        assertTrue(Oklch.fromColor(light.onBackground).lightness < 0.35f)
         assertTrue(
             Oklch.fromColor(light.onBackground)
-                .contrastAgainst(Oklch.fromColor(light.background)) >= 7f,
+                .contrastAgainst(Oklch.fromColor(light.background)) >= 4.5f,
         )
-        assertTrue(Oklch.fromColor(light.onBackgroundVariant).chroma < 0.01f)
+        assertTrue(
+            Oklch.fromColor(light.onBackgroundVariant)
+                .contrastAgainst(Oklch.fromColor(light.background)) >= 4.5f,
+        )
+    }
+
+    @Test
+    fun pastelAlbumPageKeepsDarkInk() {
+        // #231: Soap aprovado (#DEB9B1) - página clara de verdade, tinta escura.
+        val light = albumPaletteFromSeed(Color(red = 222, green = 185, blue = 177), dark = false)
+        val bg = Oklch.fromColor(light.background)
+        assertTrue(bg.lightness in 0.78f..0.82f)
+        assertTrue(light.onBackground != Color.White)
+        assertTrue(Oklch.fromColor(light.onBackground).contrastAgainst(bg) >= 7f)
+        assertTrue(Oklch.fromColor(light.onBackgroundVariant).contrastAgainst(bg) >= 4.5f)
+    }
+
+    @Test
+    fun bratGreenLightPageMatchesApple() {
+        // #231: o verde do "brat" (#8ACE00) - a Apple usa #80B62A (L 0,713,
+        // C 0,173, h 129) com texto BRANCO (2,4:1 no título).
+        val brat = Color(red = 138, green = 206, blue = 0)
+        val light = albumPaletteFromSeed(brat, dark = false)
+        val bg = Oklch.fromColor(light.background)
+        assertTrue(bg.lightness in 0.69f..0.73f)
+        assertTrue(bg.chroma in 0.16f..0.19f)
+        assertEquals(129.4f, bg.hue, 1.5f)
+        assertEquals(Color.White, light.onBackground)
+        assertTrue(Oklch.fromColor(light.onBackground).contrastAgainst(bg) in 2.3f..2.6f)
+        assertTrue(Oklch.fromColor(light.onBackgroundVariant).contrastAgainst(bg) >= 4.5f)
+        assertTrue(Oklch.fromColor(light.onBackgroundTint).contrastAgainst(bg) >= 2f)
     }
 
     @Test

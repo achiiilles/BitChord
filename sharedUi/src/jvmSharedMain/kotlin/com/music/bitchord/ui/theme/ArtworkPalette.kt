@@ -509,6 +509,26 @@ private fun Seed.toAlbumPalette(dark: Boolean): ArtworkPalette = albumPaletteFro
 /** Below this chroma the artwork is neutral and the page must not invent a hue. */
 private const val ALBUM_NEUTRAL_CHROMA = 0.02f
 
+/** #231: abaixo de 0,06 o ganho de croma do claro não sobe; em 0,20 chega ao máximo. */
+private const val LIGHT_SAT_START = 0.06f
+private const val LIGHT_SAT_SPAN = 0.14f
+/** #231: teto do croma do claro (brat fica em ~0,176) e faixa de luz da página clara colorida. */
+private const val LIGHT_MAX_CHROMA = 0.18f
+private const val LIGHT_MIN_LIGHTNESS = 0.44f
+private const val LIGHT_MAX_LIGHTNESS = 0.815f
+/** #231: quanto a luz do claro desce por unidade de croma do seed acima de LIGHT_SAT_START. */
+private const val LIGHT_CHROMA_DARKEN = 0.44f
+/**
+ * #231: limiar de luminância relativa da página para escolher a tinta.
+ * Abaixo dele (página escura/média) o texto é branco; de 0,40 para cima, escuro.
+ * Prints Apple: branco até 0,382 (#80B62A do brat claro), escuro a partir de
+ * 0,498 (#D8B3AB do Soap claro).
+ */
+private const val PAGE_LIGHT_TEXT_THRESHOLD = 0.40f
+/** #231: luz e escala de croma do escuro nos prints Apple (L 0,299-0,305, C ~0,78 do seed). */
+private const val DARK_PAGE_LIGHTNESS = 0.30f
+private const val DARK_CHROMA_SCALE = 0.78f
+
 /**
  * The album page's colours, all from the sleeve's most recognisable hue.
  *
@@ -534,18 +554,19 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
         // 0,36, o que puxava marrom, azul e roxo para fora da família). A
         // capa neutra fica no quase-preto de antes.
         val colored = tint > 0f
+        val darkChroma = (tint * DARK_CHROMA_SCALE).coerceAtMost(0.22f)
         val background = if (colored) {
-            Oklch(0.27f, (tint * 1.90f).coerceAtMost(0.22f), hue).clampedToGamut()
+            Oklch(DARK_PAGE_LIGHTNESS, darkChroma, hue).clampedToGamut()
         } else {
             Oklch(0.185f, 0f, hue).clampedToGamut()
         }
         val wash = if (colored) {
-            Oklch(0.32f, (tint * 1.40f).coerceAtMost(0.20f), hue).clampedToGamut()
+            Oklch(DARK_PAGE_LIGHTNESS + 0.045f, darkChroma * 0.80f, hue).clampedToGamut()
         } else {
             Oklch(0.265f, 0f, hue).clampedToGamut()
         }
         val elevated = if (colored) {
-            Oklch(0.40f, (tint * 1.70f).coerceAtMost(0.21f), hue).clampedToGamut()
+            Oklch(DARK_PAGE_LIGHTNESS + 0.100f, darkChroma * 0.90f, hue).clampedToGamut()
         } else {
             Oklch(0.325f, 0f, hue).clampedToGamut()
         }
@@ -599,39 +620,68 @@ internal fun albumPaletteFromSeed(seedColor: Color, dark: Boolean): ArtworkPalet
     )
     }
 
-    // #206: o claro colorido é a versão CLARA da mesma cor da capa — L 0,815
-    // (a do "Soap" da Apple, #DEB9B1), croma baixo (0,75 do tint, teto 0,055)
-    // — com TINTA ESCURA (onBackground quase preto, 9,6 a 9,8:1), secundário
-    // em cinza-escuro neutro (piso 4,55:1) e o rodapé/número no tom ESCURO
-    // tintado (onBackgroundTint, L 0,36, ~6,2:1). O matiz é o do seed, sem
-    // mover; o croma do seed também não muda — só a luz e a tinta do tema
-    // claro mudaram. O escuro (#190) e a capa neutra ficam como estavam.
-    val background = Oklch(0.815f, (tint * 0.75f).coerceAtMost(0.055f), hue).clampedToGamut()
-    val wash = Oklch(0.86f, (tint * 0.60f).coerceAtMost(0.045f), hue).clampedToGamut()
-    val elevated = Oklch(0.915f, (tint * 0.70f).coerceAtMost(0.05f), hue).clampedToGamut()
+    // #231: o claro colorido segue a luz e o croma do próprio seed, como nos
+    // prints Apple (brat #80B62A L 0,713 C 0,173; Soap #D8B3AB L 0,797 C 0,045;
+    // Rose #2B58B5 L 0,483 C 0,156). Ganho de croma 0,75 até tint 0,06 e 0,85
+    // a partir de 0,20 (teto 0,18); luz = luz do seed menos 0,44 do excesso de
+    // croma acima de 0,06, presa entre 0,44 e 0,815 (o Soap aprovado). Matiz é
+    // o do seed, sem mover; capa neutra e ramo HSL não mudam.
+    val tintGain = 0.75f + 0.10f * ((tint - LIGHT_SAT_START) / LIGHT_SAT_SPAN).coerceIn(0f, 1f)
+    val lightChroma = (tint * tintGain).coerceAtMost(LIGHT_MAX_CHROMA)
+    val lightLightness = (seed.lightness - LIGHT_CHROMA_DARKEN * (tint - LIGHT_SAT_START).coerceAtLeast(0f))
+        .coerceIn(LIGHT_MIN_LIGHTNESS, LIGHT_MAX_LIGHTNESS)
+    val background = Oklch(lightLightness, lightChroma, hue).clampedToGamut()
+    val wash = Oklch(lightLightness + 0.045f, lightChroma * 0.80f, hue).clampedToGamut()
+    val elevated = Oklch(lightLightness + 0.100f, lightChroma * (0.70f / 0.75f), hue).clampedToGamut()
     val accent = Oklch(
         lightness = 0.50f,
         chroma = accentChroma.coerceAtMost(0.16f),
         hue = hue,
     ).clampedToGamut().withContrastAgainst(background, minimum = 4.55f)
-    val onBackground = Oklch(0.22f, (tint * 0.30f).coerceAtMost(0.03f), hue).clampedToGamut()
-    val onBackgroundVariant = Oklch(0.42f, 0f, hue)
-        .clampedToGamut()
-        .withContrastAgainst(background, minimum = 4.55f)
-    // #206: no claro o rodapé e o número da faixa são o tom ESCURO tintado da
-    // capa (o #563129 do print do "Soap"), não mais o tom claro do #191.
-    val onBackgroundTint = Oklch(0.36f, tint.coerceAtMost(0.06f), hue)
-        .clampedToGamut()
-        .withContrastAgainst(background, minimum = 4.55f)
+
+    // #231: a tinta segue a claridade da página, não o modo do tema.
+    val lightPage = background.relativeLuminance() >= PAGE_LIGHT_TEXT_THRESHOLD
+    val onBackground: Color = if (lightPage) {
+        Oklch(0.22f, (tint * 0.30f).coerceAtMost(0.03f), hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 7f)
+            .toColor()
+    } else {
+        Color.White
+    }
+    // No claro de tinta escura o secundário é o cinza neutro #4D4D4D de antes;
+    // na página média (tinta branca) é o tom claro tintado, preso a 4,55:1 -
+    // no brat claro, onde nem o branco passa de 2,44:1, resolve para #2E3E1B.
+    val onBackgroundVariant: Color = if (lightPage) {
+        Oklch(0.42f, 0f, hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 4.55f)
+            .toColor()
+    } else {
+        Oklch(0.80f, (tint * 0.50f).coerceAtMost(0.06f), hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 4.55f)
+            .toColor()
+    }
+    // Rodapé/número: tom ESCURO tintado na página clara (#583129 no Soap) e,
+    // seguindo a Apple, branco levemente tintado na página média (#EDF5E7 no brat).
+    val onBackgroundTint: Color = if (lightPage) {
+        Oklch(0.36f, tint.coerceAtMost(0.06f), hue)
+            .clampedToGamut()
+            .withContrastAgainst(background, minimum = 4.55f)
+            .toColor()
+    } else {
+        Oklch(0.96f, (tint * 0.15f).coerceAtMost(0.02f), hue).clampedToGamut().toColor()
+    }
     return ArtworkPalette(
         background = background.toColor(),
         wash = wash.toColor(),
         elevated = elevated.toColor(),
         accent = accent.toColor(),
-        onBackground = onBackground.toColor(),
-        onBackgroundVariant = onBackgroundVariant.toColor(),
-        divider = Color.Black.copy(alpha = 0.14f),
-        onBackgroundTint = onBackgroundTint.toColor(),
+        onBackground = onBackground,
+        onBackgroundVariant = onBackgroundVariant,
+        divider = if (lightPage) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.12f),
+        onBackgroundTint = onBackgroundTint,
     )
 }
 
