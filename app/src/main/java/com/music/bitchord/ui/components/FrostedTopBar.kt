@@ -921,15 +921,25 @@ internal fun AlbumMorphTitle(
                         } else {
                             ((scrolled - start) / distance).coerceIn(0f, 1f)
                         }
-                        // #254: a mesma curva do "+" do arrasto (sem overshoot).
+                        // #254/#267: a mesma curva do "+" do arrasto, presa à fração.
                         val eased = albumMorphCurve(fraction)
                         val naturalTop = if (offTop) barCenterPx else topPx - scrolled + pull
                         val bigScale = 1f + (endScale - 1f) * eased
+                        // #267: no morph o ponto de partida é FIXO: onde o título
+                        // está na fração 0 (topo no pé da barra). Interpolar do
+                        // naturalTop (que segue subindo com a rolagem e passa da
+                        // barra) com o alvo barCenter fazia o título passar da
+                        // linha da barra e voltar; agora ele só sobe até ela.
+                        val pinned = fraction > 0f
                         if (compact == null) {
                             val startCenterX = gutterPx + big.size.width / 2f
-                            val startCenterY = naturalTop + big.size.height / 2f
+                            val anchorCenterY = barBottomPx + big.size.height / 2f
                             val centerX = startCenterX + (widthPx / 2f - startCenterX) * eased
-                            val centerY = startCenterY + (barCenterPx - startCenterY) * eased
+                            val centerY = when {
+                                offTop -> barCenterPx
+                                pinned -> anchorCenterY + (barCenterPx - anchorCenterY) * eased
+                                else -> naturalTop + big.size.height / 2f
+                            }
                             val left = centerX - big.size.width * bigScale / 2f
                             val top = centerY - big.size.height * bigScale / 2f
                             withTransform({
@@ -947,9 +957,13 @@ internal fun AlbumMorphTitle(
                             for (i in lineLayouts.indices) {
                                 val line = lineLayouts[i]
                                 val lineCenterX = gutterPx + big.getLineLeft(i) + line.size.width / 2f
-                                val lineCenterY = naturalTop + lineCenters[i]
+                                val anchorLineCenterY = barBottomPx + lineCenters[i]
                                 val centerX = lineCenterX + (widthPx / 2f - lineCenterX) * eased
-                                val centerY = lineCenterY + (barCenterPx - lineCenterY) * eased
+                                val centerY = when {
+                                    offTop -> barCenterPx
+                                    pinned -> anchorLineCenterY + (barCenterPx - anchorLineCenterY) * eased
+                                    else -> naturalTop + lineCenters[i]
+                                }
                                 val left = centerX - line.size.width * bigScale / 2f
                                 val top = centerY - line.size.height * bigScale / 2f
                                 withTransform({
