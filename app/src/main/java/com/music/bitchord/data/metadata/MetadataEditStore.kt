@@ -2,13 +2,7 @@ package com.music.bitchord.data.metadata
 
 import android.content.Context
 import android.content.SharedPreferences
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,8 +10,10 @@ import org.json.JSONObject
  * As sobrescritas de metadados em disco: SharedPreferences com um JSON único,
  * o mesmo molde do [com.music.bitchord.data.OfflinePlaylists].
  *
- * Escritas conflacionadas: dez edições seguidas viram uma ou duas escritas, e
- * a cada uma vale sempre o estado mais novo. Nada aqui espera o disco.
+ * Escritas síncronas: cada edição é gravada no disco antes de retornar
+ * (commit, não apply). O app é reinstalado a cada build, e uma gravação
+ * assíncrona pendente sumia quando o processo morria logo depois de fechar o
+ * editor (#250).
  *
  * O bloco "o" de cada entrada guarda o valor original no momento da edição:
  * é ele que faz o "Restaurar" funcionar sem rede e que permite reaplicar a
@@ -28,7 +24,6 @@ object MetadataEditStore {
     private const val KEY_JSON = "overrides_json"
 
     private lateinit var prefs: SharedPreferences
-    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val state = MutableStateFlow(MetadataSnapshot())
 
     /** Lê o disco e publica na camada. Uma vez, no início do processo. */
@@ -38,9 +33,6 @@ object MetadataEditStore {
         val loaded = decode(prefs.getString(KEY_JSON, null))
         state.value = loaded
         MetadataOverrides.publish(loaded)
-        io.launch {
-            state.filter { it !== loaded }.conflate().collect { persist(it) }
-        }
     }
 
     /** edit null apaga a sobrescrita daquela faixa. */
@@ -100,6 +92,7 @@ object MetadataEditStore {
             val next = change(state.value)
             state.value = next
             MetadataOverrides.publish(next)
+            persist(next)
         }
     }
 
@@ -152,7 +145,7 @@ object MetadataEditStore {
             .put("version", 2)
             .put("albums", albums)
             .put("tracks", tracks)
-        prefs.edit().putString(KEY_JSON, root.toString()).apply()
+        prefs.edit().putString(KEY_JSON, root.toString()).commit()
     }
 
     private fun decode(raw: String?): MetadataSnapshot {

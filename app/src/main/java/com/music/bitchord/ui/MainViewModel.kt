@@ -3128,7 +3128,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: record?.coverUrl
                 _detailStack.value = _detailStack.value.map {
                     if (it.browseId == browseId && it.songs is UiState.Loading) {
-                        val localSongs = UiState.Success(LocalTrackRows.withRows(browseId, onDevice))
+                        val localSongs = UiState.Success(
+                            LocalTrackRows.withRows(browseId, MetadataOverrides.songs(onDevice, browseId)),
+                        )
                         if (resolved != BrowseType.ALBUM) {
                             it.copy(songs = localSongs)
                         } else {

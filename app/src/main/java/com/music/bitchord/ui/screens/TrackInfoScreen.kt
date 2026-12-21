@@ -559,6 +559,10 @@ fun TrackInfoSheet(
     LaunchedEffect(song.videoId) { MusicBrainzCredits.prefetchFirst(song) }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
+    // #250: o cabeçalho usa a faixa com a edição por cima, como o resto do app.
+    val shownSong = remember(song, album?.browseId, MetadataOverrides.version) {
+        MetadataOverrides.song(song, album?.browseId)
+    }
     val extras = edit?.extras
 
     // CRÉDITOS. Quando o MusicBrainz tem créditos para a faixa, eles substituem
@@ -570,22 +574,22 @@ fun TrackInfoSheet(
     val ytCredits = info?.credits.orEmpty()
     val fromMusicBrainz = !mbCredits.isNullOrEmpty()
     val credits = if (fromMusicBrainz) mbCredits.orEmpty() else ytCredits
-    val headerArtists = song.artists.map { it.name }
-        .ifEmpty { listOf(song.artist) }
+    val headerArtists = shownSong.artists.map { it.name }
+        .ifEmpty { listOf(shownSong.artist) }
         .filter { it.isNotBlank() }
     val sections = creditSections(credits, extras?.composer, headerArtists)
     val artistLine = headerArtists.joinToString(", ")
     // #205: material das cápsulas do chrome da página (container + fio 1dp).
     val capsuleColor = rememberPageBarColors(palette = palette, active = true).container
-    val artistIds = remember(song.videoId, song.artists, song.artistId) {
+    val artistIds = remember(shownSong.videoId, shownSong.artists, shownSong.artistId) {
         buildMap<String, String> {
-            song.artists.forEach { ref ->
+            shownSong.artists.forEach { ref ->
                 ref.browseId?.takeIf { it.isNotBlank() }?.let {
                     put(ref.name.trim().lowercase(Locale.ROOT), it)
                 }
             }
-            song.artistId?.takeIf { it.isNotBlank() }?.let {
-                put(song.artist.trim().lowercase(Locale.ROOT), it)
+            shownSong.artistId?.takeIf { it.isNotBlank() }?.let {
+                put(shownSong.artist.trim().lowercase(Locale.ROOT), it)
             }
         }
     }
@@ -733,7 +737,7 @@ fun TrackInfoSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = song.title,
+                            text = shownSong.title,
                             fontSize = HEADER_TITLE_SIZE.sp,
                             lineHeight = HEADER_TITLE_LINE.sp,
                             fontWeight = FontWeight.Bold,
