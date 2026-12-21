@@ -61,7 +61,8 @@ class LocalGroupsTest {
         )
         val albums = LocalGroups.albumsOf("local:downloads", tracks, listOf(downloaded))
         assertEquals(listOf("record", "Tagged"), albums.map { it.title })
-        assertEquals(Downloads.pageIdFor("MPREb_1"), albums[0].browseId)
+        // #248: o álbum baixado abre a página do álbum, pelo id real.
+        assertEquals("MPREb_1", albums[0].browseId)
         assertEquals("MPREb_1", albums[0].downloadId)
         assertEquals("Artist", albums[0].subtitle)
         assertNull(albums[1].downloadId)
