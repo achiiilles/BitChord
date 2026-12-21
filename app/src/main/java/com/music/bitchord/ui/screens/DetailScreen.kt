@@ -371,8 +371,8 @@ private const val FULL_BLEED_FADE_FRACTION = 0.42f
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
 private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 
-/** #212/#239: degradê curto logo abaixo da barra de status (era 28dp e passava dos ícones). */
-private val ALBUM_TOP_FADE = 10.dp
+/** #252: sólido só na metade de cima da barra de status; da metade dos ícones para baixo a cor da página esfuma ao longo de 56dp até sumir. */
+private val ALBUM_TOP_FADE = 56.dp
 
 /**
  * #236: altura do degradê que apaga o brilho abaixo do pé da capa até a cor
@@ -4162,19 +4162,20 @@ internal fun AlbumArtworkBackground(
                         }
                     }
                 }
-                // #212: o bloco do topo é a cor da página (o fundo de trás já
-                // pinta a barra de status) e o começo da capa dissolve nela em
-                // ALBUM_TOP_FADE: sem linha reta no topo, nem no puxão.
+                // #252: sólido só até a metade da barra de status
+                // (topBlock/2); dali para baixo o degradê longo de
+                // ALBUM_TOP_FADE leva a cor da página até zero, sem borda.
                 if (albumFullBleed) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .offset(y = -(topBlock / 2))
                             .fillMaxWidth()
                             .height(ALBUM_TOP_FADE)
                             .background(
                                 Brush.verticalGradient(
-                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                    colorStops = Array(FADE_CURVE_STOPS * 2 + 1) { i ->
+                                        val t = i / (FADE_CURVE_STOPS * 2).toFloat()
                                         t to palette.background.copy(
                                             alpha = 1f - smootherStep(t),
                                         )
