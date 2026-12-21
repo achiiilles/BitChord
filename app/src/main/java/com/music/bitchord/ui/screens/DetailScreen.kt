@@ -1065,7 +1065,7 @@ fun DetailScreen(
         OfflineAlbums.recordFor(page.browseId)
     }
     val labelAlbumTitle = if (page.type == BrowseType.ALBUM) {
-        offlineRecord?.title?.takeIf { it.isNotBlank() } ?: (page.originals?.title ?: page.title)
+        page.catalogueAlbumTitle().ifBlank { offlineRecord?.title.orEmpty() }
     } else {
         ""
     }
@@ -1074,8 +1074,8 @@ fun DetailScreen(
     } else {
         null
     }
-    val labelAlbumArtist = recordedAlbumArtist
-        ?: page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+    val labelAlbumArtist = page.catalogueAlbumArtist().takeIf { it.isNotBlank() }
+        ?: recordedAlbumArtist
         ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
         ?: page.subtitle
         ?: credit
@@ -1097,12 +1097,17 @@ fun DetailScreen(
         }
     }
     val albumTotalMillis = remember(songs) { songs.sumOf { it.durationMillis() } }
+    // #259: a capa animada é procurada pela identidade de catálogo (título e
+    // artista ORIGINAIS), não pelo que a tela mostra: editar o título/artista
+    // não muda mais a chave do cache nem a consulta ao Apple/Tidal/comunidade.
+    val catalogueTitle = page.catalogueAlbumTitle()
+    val catalogueArtist = page.catalogueAlbumArtist()
     var canvas by remember(page.browseId) {
         mutableStateOf<CanvasArtwork?>(
             if (canvasEnabled && page.type == BrowseType.ALBUM) {
                 CanvasRepository.cachedAlbum(
-                    album = page.title,
-                    artist = credit,
+                    album = catalogueTitle,
+                    artist = catalogueArtist,
                     requirePortrait = true,
                     portraitHeightRange = albumPortraitHeightRange,
                 )
@@ -1118,7 +1123,7 @@ fun DetailScreen(
         mutableStateOf<String?>(null)
     }
     LaunchedEffect(
-        page.browseId, page.title, credit, canvasEnabled,
+        page.browseId, catalogueTitle, catalogueArtist, canvasEnabled,
         prioritizeSpotifyCanvas, disableSpotifyCanvas, albumPortraitHeightRange,
     ) {
         // An artist's clip is set below, by the lookup that finds it.
@@ -1136,8 +1141,8 @@ fun DetailScreen(
         // pass comes back empty.
         if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
         canvas = CanvasRepository.canvasForAlbum(
-            page.title,
-            credit,
+            catalogueTitle,
+            catalogueArtist,
             requirePortrait = true,
             portraitHeightRange = albumPortraitHeightRange,
         ) ?: canvas
@@ -2795,12 +2800,12 @@ private fun ReleaseHeader(
             null
         }
         val genreAlbumTitle = if (page.type == BrowseType.ALBUM) {
-            recordedTitle ?: (page.originals?.title ?: page.title)
+            page.catalogueAlbumTitle().ifBlank { recordedTitle.orEmpty() }
         } else {
             ""
         }
-        val genreAlbumArtist = recordedArtist
-            ?: page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+        val genreAlbumArtist = page.catalogueAlbumArtist().takeIf { it.isNotBlank() }
+            ?: recordedArtist
             ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
             ?: page.subtitle
         val albumGenre = remember(mbUpdates, genreAlbumTitle, genreAlbumArtist) {
@@ -6453,6 +6458,29 @@ private fun ArtistShelfGridPage(
  * and a home card frequently knows neither.
  */
 @Composable
+/**
+ * #259: identidade de catálogo do álbum — título e artista ANTES das edições de
+ * metadados. É o que o MusicBrainz e o Canvas conhecem; o valor editado vale
+ * só para desenhar a tela.
+ */
+internal fun DetailPage.catalogueAlbumTitle(): String =
+    originals?.title?.takeIf { it.isNotBlank() } ?: title
+
+internal fun DetailPage.catalogueAlbumArtist(): String {
+    val originals = originals
+    originals?.artists?.firstOrNull()?.name?.takeIf { it.isNotBlank() }?.let { return it }
+    val parts = (originals?.subtitle ?: subtitle).split('•', '·')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val credit = parts.firstOrNull { part ->
+        part.lowercase(Locale.ROOT) !in KIND_WORDS &&
+            !(part.length == 4 && part.all(Char::isDigit))
+    }
+    return credit
+        ?: artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+        ?: subtitle
+}
+
 internal fun DetailPage.headerLines(
     trackCount: Int,
     playtime: String? = null,

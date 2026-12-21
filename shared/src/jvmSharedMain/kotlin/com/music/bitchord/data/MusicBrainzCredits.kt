@@ -83,6 +83,12 @@ private val VARIANT_WORDS = listOf(
     "edit", "extended",
 )
 
+/** #259: palavras que, no próprio título do álbum, autorizam release com tipo secundário (Live/Compilation/DJ-mix). */
+private val SECONDARY_TITLE_CUES = listOf(
+    "live", "ao vivo", "tour", "compilation", "compilacao", "greatest hits",
+    "remix", "dj mix", "dj-mix", "karaoke",
+)
+
 private val BRACKET_TAG = Regex("\\([^)]*\\)|\\[[^]]*]")
 private val DASH_SUFFIX = Regex("\\s+[-\\u2013\\u2014]\\s+.*$")
 private val DIACRITICS = Regex("\\p{M}+")
@@ -582,6 +588,8 @@ private class AlbumCredits(
         var attempts = 0
         /** #247: pedido do download: prioridade maxima e timeout curto. */
         var fast: Boolean = false
+        /** #259: o download pediu re-busca mesmo com album no cache (refresh forcado). */
+        var force: Boolean = false
         /** #247: quem espera o resultado (fetchAlbumForOffline). */
         val waiters = ArrayList<CompletableDeferred<Boolean>>()
     }
@@ -620,6 +628,8 @@ private class AlbumCredits(
     @Volatile private var diskDirOf: (() -> File)? = null
     @Volatile private var diskFile: File? = null
     private var saveJob: kotlinx.coroutines.Job? = null
+    @Volatile private var diskLoaded = false
+    @Volatile private var savePending = false
 
     private class Job(val tier: Int, val song: Song?, val album: AlbumRequest?)
 
@@ -723,6 +733,18 @@ private class AlbumCredits(
     }
 
     private fun loadDisk() {
+        try {
+            loadDiskIntoCache()
+        } finally {
+            diskLoaded = true
+        }
+        if (savePending) {
+            savePending = false
+            scheduleDiskSave()
+        }
+    }
+
+    private fun loadDiskIntoCache() {
         val directory = runCatching { diskDirOf?.invoke() }.getOrNull() ?: return
         val file = File(directory, DISK_FILE)
         diskFile = file
@@ -731,9 +753,13 @@ private class AlbumCredits(
             Json.parseToJsonElement(file.readText()) as? JsonObject
         }.getOrNull() ?: return
         val version = root.int("version")
-        if (version != 1 && version != DISK_VERSION) return
+        // #259: aceita qualquer versão conhecida (1..DISK_VERSION); um bump de
+        // versão não pode jogar fora gênero/data/℗ que já estavam gravados.
+        if (version == null || version > DISK_VERSION) return
         (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
-            if (value is JsonArray) synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+            if (value is JsonArray && !cachedContains(videoId)) {
+                synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+            }
         }
         (root["pinned"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.let { keys ->
             synchronized(albumCache) { pinned.addAll(keys) }
@@ -741,20 +767,27 @@ private class AlbumCredits(
         (root["albums"] as? JsonObject)?.forEach { (key, value) ->
             val album = value as? JsonObject ?: return@forEach
             val artist = album.str("artist").orEmpty()
-            // #163: a chave antiga era so o titulo; migra para titulo + artista.
+            // #163: a chave antiga era só o título; migra para título + artista.
             val migrated = if (key.contains("|") || artist.isBlank()) key else albumKey(key, artist)
             synchronized(albumCache) {
-                if (!(migrated in pinned && albumCache.containsKey(migrated))) {
+                val current = albumCache[migrated]
+                if (!(migrated in pinned && current != null) &&
+                    (current == null || current.tracks.isEmpty())
+                ) {
                     albumCache[migrated] = albumCreditsOf(album)
                     trimAlbumCacheLocked()
                 }
             }
         }
-        // Avisa quem ja esta na tela sem agendar outra gravacao do mesmo arquivo.
+        // Avisa quem já está na tela sem agendar outra gravação do mesmo arquivo.
         _updates.value = _updates.value + 1
     }
 
     private fun scheduleDiskSave() {
+        if (!diskLoaded) {
+            savePending = true
+            return
+        }
         if (diskFile == null) return
         saveJob?.cancel()
         saveJob = scope.launch {
@@ -809,6 +842,10 @@ private class AlbumCredits(
     }
 
     private fun saveDisk() {
+        if (!diskLoaded) {
+            savePending = true
+            return
+        }
         val file = diskFile ?: return
         val tracks = synchronized(cache) { cache.toMap() }
         val albums = synchronized(albumCache) { albumCache.toMap() }
@@ -836,6 +873,10 @@ private class AlbumCredits(
 
     private fun saveDiskNow() {
         saveJob?.cancel()
+        if (!diskLoaded) {
+            savePending = true
+            return
+        }
         if (diskFile == null) return
         saveDisk()
     }
@@ -864,13 +905,29 @@ private class AlbumCredits(
         }.getOrNull() ?: return
         val album = albumCreditsOf(obj)
         val key = albumKey(title, lead)
-        synchronized(albumCache) {
+        val merged = synchronized(albumCache) {
+            val current = albumCache[key]
+            val next = if (current == null) {
+                album
+            } else {
+                AlbumCredits(
+                    artist = album.artist.ifBlank { current.artist },
+                    tracks = album.tracks.ifEmpty { current.tracks },
+                    genre = album.genre?.takeIf { it.isNotBlank() } ?: current.genre,
+                    labels = album.labels.ifEmpty { current.labels },
+                    year = album.year ?: current.year,
+                    date = completedReleaseDate(album.date, current.date) ?: current.date,
+                    copyright = album.copyright?.takeIf { it.isNotBlank() } ?: current.copyright,
+                    copyrightYear = album.copyrightYear ?: current.copyrightYear,
+                )
+            }
             pinned.add(key)
-            albumCache[key] = album
+            albumCache[key] = next
             trimAlbumCacheLocked()
+            next
         }
-        if (songs.isNotEmpty() && album.tracks.isNotEmpty()) {
-            assignFromAlbum(album, songs.filter { eligible(it) })
+        if (songs.isNotEmpty() && merged.tracks.isNotEmpty()) {
+            assignFromAlbum(merged, songs.filter { eligible(it) })
         }
         _updates.value = _updates.value + 1
     }
@@ -961,7 +1018,6 @@ private class AlbumCredits(
             return
         }
         val want = songs.filter { eligible(it) && !cachedContains(it.videoId) }
-        if (songs.isNotEmpty() && want.isEmpty()) return
         synchronized(lock) {
             val existing = albumRequests[key]
             if (existing != null) {
@@ -1060,8 +1116,10 @@ private class AlbumCredits(
         if (downloadKey != null) {
             val request = albumRequests[downloadKey]
             if (request != null) {
-                if (albumCacheHas(downloadKey)) {
+                if (albumCacheHas(downloadKey) && !request.force) {
                     albumRequests.remove(downloadKey)
+                    request.waiters.forEach { it.complete(true) }
+                    request.waiters.clear()
                 } else {
                     activeAlbumKey = downloadKey
                     return@synchronized Job(TIER_DOWNLOAD, null, request)
@@ -1078,11 +1136,13 @@ private class AlbumCredits(
             while (job == null && foregroundAlbums.isNotEmpty()) {
                 val key = foregroundAlbums.removeFirst()
                 val request = albumRequests[key]
-                if (request != null && !albumCacheHas(key)) {
+                if (request != null && (!albumCacheHas(key) || request.force)) {
                     activeAlbumKey = key
                     job = Job(TIER_ALBUM, null, request)
                 } else if (request != null) {
                     albumRequests.remove(key)
+                    request.waiters.forEach { it.complete(true) }
+                    request.waiters.clear()
                 }
             }
             if (job == null) {
@@ -1097,11 +1157,13 @@ private class AlbumCredits(
                 while (job == null && backgroundAlbums.isNotEmpty()) {
                     val key = backgroundAlbums.removeFirst()
                     val request = albumRequests[key]
-                    if (request != null && !albumCacheHas(key)) {
+                    if (request != null && (!albumCacheHas(key) || request.force)) {
                         activeAlbumKey = key
                         job = Job(TIER_BACKGROUND, null, request)
                     } else if (request != null) {
                         albumRequests.remove(key)
+                        request.waiters.forEach { it.complete(true) }
+                        request.waiters.clear()
                     }
                 }
             }
@@ -1160,7 +1222,7 @@ private class AlbumCredits(
                 queue.addFirst(song)
             }
         } else if (album != null) {
-            if (!albumCacheHas(album.key) && albumRequests.containsKey(album.key)) {
+            if ((!albumCacheHas(album.key) || album.force) && albumRequests.containsKey(album.key)) {
                 val deque = when (job.tier) {
                     TIER_DOWNLOAD -> downloadAlbums
                     TIER_ALBUM -> foregroundAlbums
@@ -1194,6 +1256,9 @@ private class AlbumCredits(
         }
         val answered = outcome != AlbumOutcome.FAILED
         waiters.forEach { it.complete(answered) }
+        if (outcome != AlbumOutcome.DONE) {
+            scheduleItunesFallback(request.key, request.title, request.artist)
+        }
         if (album != null) {
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
             if (unmatched.isNotEmpty()) prefetch(unmatched)
@@ -1208,7 +1273,7 @@ private class AlbumCredits(
     /** O servidor/rede falhou: o pedido volta para a frente da fila, com teto de tentativas. */
     private fun retryAlbumLater(request: AlbumRequest, tier: Int) {
         synchronized(lock) {
-            if (albumCacheHas(request.key)) return
+            if (albumCacheHas(request.key) && !request.force) return
             if (request.attempts >= MAX_ALBUM_ATTEMPTS) return
             request.attempts++
             albumRequests[request.key] = request
@@ -1372,6 +1437,16 @@ private class AlbumCredits(
         return true
     }
 
+    private fun releaseQuery(title: String, artist: String): String {
+        val base = "release:\"${sanitizeQuery(title)}\""
+        return if (artist.isBlank()) base else base + " AND artist:\"${sanitizeQuery(artist)}\""
+    }
+
+    private fun wantsSecondaryRelease(albumTitle: String): Boolean {
+        val key = fold(albumTitle)
+        return SECONDARY_TITLE_CUES.any { key.contains(it) }
+    }
+
     /**
      * #150: o álbum inteiro em duas consultas: a release do álbum na busca e o
      * lookup dela com as gravações, as relações delas e de suas obras, os selos
@@ -1383,15 +1458,31 @@ private class AlbumCredits(
      * pedido tenta de novo mais tarde, sem espalhar buscas condenadas).
      */
     private suspend fun fetchAlbum(request: AlbumRequest, tier: Int): AlbumOutcome {
-        val query = "release:\"${sanitizeQuery(request.title)}\" AND artist:\"${sanitizeQuery(request.artist)}\""
         val search = mbGet(tier, "/release") {
-            parameter("query", query)
+            parameter("query", releaseQuery(request.title, request.artist))
             parameter("fmt", "json")
             parameter("limit", ALBUM_SEARCH_LIMIT)
         } ?: return AlbumOutcome.FAILED
         if (search["error"] != null) return AlbumOutcome.NOT_FOUND
-        val release = pickAlbumRelease(request.title, request.artist, search)
-            ?: return AlbumOutcome.NOT_FOUND
+        var release = pickAlbumRelease(request.title, request.artist, search)
+        if (release == null) {
+            val cleaned = request.title
+                .replace(BRACKET_TAG, " ")
+                .replace(DASH_SUFFIX, " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (cleaned.isNotEmpty() && cleaned != request.title) {
+                val retry = mbGet(tier, "/release") {
+                    parameter("query", releaseQuery(cleaned, request.artist))
+                    parameter("fmt", "json")
+                    parameter("limit", ALBUM_SEARCH_LIMIT)
+                } ?: return AlbumOutcome.FAILED
+                if (retry["error"] == null) {
+                    release = pickAlbumRelease(cleaned, request.artist, retry)
+                }
+            }
+        }
+        if (release == null) return AlbumOutcome.NOT_FOUND
         val releaseId = release.str("id") ?: return AlbumOutcome.NOT_FOUND
         val detail = mbGet(tier, "/release/$releaseId") {
             parameter(
@@ -1436,26 +1527,34 @@ private class AlbumCredits(
             }
         }
         if (tracks.isEmpty()) return AlbumOutcome.NOT_FOUND
+        val trackPhono = tracks.asSequence()
+            .flatMap { it.credits.asSequence() }
+            .filter { it.role == "editora" }
+            .flatMap { it.names.asSequence() }
+            .firstOrNull { it.startsWith(PHONOGRAPHIC_MARK) }
+            ?.removePrefix(PHONOGRAPHIC_MARK)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !isNoLabelPlaceholder(it) }
+        val existing = synchronized(albumCache) { albumCache[request.key] }
         val mb = AlbumCredits(
             artist = albumArtist,
             tracks = tracks,
             genre = genreOf(detail),
-            labels = labels,
-            copyright = phonographic?.holder,
+            labels = labels.ifEmpty { existing?.labels.orEmpty() },
+            copyright = phonographic?.holder ?: trackPhono,
             copyrightYear = phonographic?.year,
-            year = albumYear,
+            year = albumYear ?: existing?.year,
             date = albumDate,
         )
+        val merged = if (existing != null) {
+            mergedWithItunes(
+                mb,
+                ItunesAlbum(existing.genre, existing.date, existing.copyright, existing.copyrightYear),
+            ) ?: mb
+        } else {
+            mb
+        }
         synchronized(albumCache) {
-            val existing = albumCache[request.key]
-            val merged = if (existing != null && existing.tracks.isEmpty()) {
-                mergedWithItunes(
-                    mb,
-                    ItunesAlbum(existing.genre, existing.date, existing.copyright, existing.copyrightYear),
-                ) ?: mb
-            } else {
-                mb
-            }
             albumCache[request.key] = merged
             trimAlbumCacheLocked()
         }
@@ -1470,28 +1569,26 @@ private class AlbumCredits(
             ?.mapNotNull { it as? JsonObject }
             .orEmpty()
         val ours = listOf(artist)
-        val main = releases.filter { release ->
-            releaseIsMain(release) &&
+        val allowSecondary = wantsSecondaryRelease(albumTitle)
+        fun eligible(release: JsonObject, mainOnly: Boolean): Boolean =
+            releaseIsMain(release, allowSecondary = allowSecondary && !mainOnly) &&
                 (artist.isBlank() || artistMatches(ours, artistCreditText(release)))
-        }
         val title = fold(albumTitle)
-        return main.firstOrNull { fold(it.str("title").orEmpty()) == title }
-            ?: main.firstOrNull { titleMatches(albumTitle, it.str("title").orEmpty()) }
+        fun exact(release: JsonObject) = fold(release.str("title").orEmpty()) == title
+        fun loose(release: JsonObject) = titleMatches(albumTitle, release.str("title").orEmpty())
+        return releases.firstOrNull { eligible(it, mainOnly = true) && exact(it) }
+            ?: releases.firstOrNull { eligible(it, mainOnly = false) && exact(it) }
+            ?: releases.firstOrNull { eligible(it, mainOnly = true) && loose(it) }
+            ?: releases.firstOrNull { eligible(it, mainOnly = false) && loose(it) }
     }
 
-    /** O melhor candidato da busca que parece a mesma música, ou null. */
-    private fun bestMatch(song: Song, search: JsonObject): JsonObject? =
-        (search["recordings"] as? JsonArray)
-            ?.mapNotNull { it as? JsonObject }
-            ?.filter { plausible(song, it) }
-            ?.maxByOrNull { candidateRank(song, it) }
-
-    /** A release é álbum, single ou EP oficial: não coletânea, ao vivo ou DJ mix. */
-    private fun releaseIsMain(release: JsonObject): Boolean {
+    /** A release é álbum, single ou EP oficial; com allowSecondary aceita Live/Compilation/DJ-mix. */
+    private fun releaseIsMain(release: JsonObject, allowSecondary: Boolean = false): Boolean {
         if (!isOfficial(release)) return false
         val group = release["release-group"] as? JsonObject
         val primary = group?.str("primary-type").orEmpty().lowercase(Locale.ROOT)
         if (primary != "album" && primary != "single" && primary != "ep") return false
+        if (allowSecondary) return true
         val secondaries = (group?.get("secondary-types") as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) }
             .orEmpty()
@@ -1614,13 +1711,19 @@ private class AlbumCredits(
 
     /** Dispara a reserva do iTunes se faltar algum campo; uma vez por álbum na sessão. */
     private fun scheduleItunesFallback(key: String, albumTitle: String, artist: String) {
-        val album = synchronized(albumCache) { albumCache[key] } ?: return
-        if (!needsItunesFallback(album)) return
+        val title = albumTitle.trim()
+        val lead = primaryArtist(artist)
+        if (title.isEmpty() || lead.isEmpty()) return
+        val album = synchronized(albumCache) { albumCache[key] }
+        if (album != null && !needsItunesFallback(album)) return
         synchronized(itunesLock) {
             if (!itunesTried.add(key)) return
         }
         scope.launch {
-            val ok = itunesMutex.withLock { fillFromItunes(key, albumTitle, artist) }
+            val ok = itunesMutex.withLock {
+                val current = synchronized(albumCache) { albumCache[key] }
+                if (current != null) fillFromItunes(key, title, lead) else fillAlbumFromItunesFast(title, lead)
+            }
             if (!ok) synchronized(itunesLock) { itunesTried.remove(key) }
         }
     }
@@ -1861,6 +1964,7 @@ private class AlbumCredits(
                 val existingRequest = albumRequests[key]
                 if (existingRequest != null) {
                     existingRequest.fast = true
+                    existingRequest.force = existingRequest.force || force
                     existingRequest.waiters.add(waiter)
                     for (song in songs) {
                         if (eligible(song) && !cachedContains(song.videoId) &&
@@ -1878,6 +1982,7 @@ private class AlbumCredits(
                 } else {
                     val request = AlbumRequest(key, title, lead)
                     request.fast = true
+                    request.force = force
                     request.waiters.add(waiter)
                     request.songs.addAll(songs.filter { eligible(it) && !cachedContains(it.videoId) })
                     albumRequests[key] = request

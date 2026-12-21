@@ -3052,7 +3052,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // antes de a pagina (faixas e tudo) chegar; a pagina depois so
             // junta a tracklist ao mesmo pedido. Grupo do celular (local:)
             // nao tem pagina no MusicBrainz e fica de fora.
-            MusicBrainzCredits.prefetchAlbum(title, subtitle)
+            val prefetchEdit = MetadataOverrides.albumEdit(browseId)
+            MusicBrainzCredits.prefetchAlbum(
+                prefetchEdit?.originalTitle ?: title,
+                prefetchEdit?.originalArtist ?: subtitle,
+            )
             // #183: o mesmo toque ja pede a foto do artista e, quando ela
             // chega, deixa o bitmap no cache do Coil — o cabeçalho do álbum
             // abre com o avatar em vez de buscá-lo depois.

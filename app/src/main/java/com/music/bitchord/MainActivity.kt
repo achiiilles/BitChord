@@ -307,6 +307,8 @@ import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
 import com.music.bitchord.ui.components.captionTone
 import com.music.bitchord.ui.components.AlbumTrackCardPreview
 import com.music.bitchord.ui.screens.headerLines
+import com.music.bitchord.ui.screens.catalogueAlbumArtist
+import com.music.bitchord.ui.screens.catalogueAlbumTitle
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.HeldItem
@@ -998,12 +1000,8 @@ private fun BitChordApp(
     // creditos na hora, sem nenhum pedido novo.
     val albumCreditsPage = detail?.takeIf { it.type == BrowseType.ALBUM }
     val albumCreditsSongs = (albumCreditsPage?.songs as? UiState.Success)?.data
-    val albumCreditsTitle = albumCreditsPage?.let { it.originals?.title ?: it.title }.orEmpty()
-    val albumCreditsArtist = albumCreditsPage?.let { page ->
-        page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
-            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
-            ?: page.subtitle
-    }.orEmpty()
+    val albumCreditsTitle = albumCreditsPage?.let { it.catalogueAlbumTitle() }.orEmpty()
+    val albumCreditsArtist = albumCreditsPage?.let { it.catalogueAlbumArtist() }.orEmpty()
     LaunchedEffect(detail?.browseId, albumCreditsSongs, albumCreditsTitle, albumCreditsArtist) {
         if (albumCreditsTitle.isNotBlank()) {
             MusicBrainzCredits.prefetchAlbum(
@@ -3492,6 +3490,7 @@ private fun BitChordApp(
                 }
                 viewModel.remapDetail(draft.browseId)
                 viewModel.remapShelves()
+                MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                 draft.saving = false
                 albumInfoDiscardAsk = false
                 navigator.pop()
@@ -3509,6 +3508,7 @@ private fun BitChordApp(
                 CoverStore.delete(context, draft.browseId)
                 viewModel.remapDetail(draft.browseId)
                 viewModel.remapShelves()
+                MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                 draft.restoreOriginal()
                 draft.saving = false
                 albumInfoDiscardAsk = false
@@ -4375,11 +4375,8 @@ private fun BitChordApp(
                                         if (page.browseId !in albumDownloadsPreparing) {
                                             albumDownloadsPreparing =
                                                 albumDownloadsPreparing + page.browseId
-                                            val albumOfflineTitle = page.originals?.title ?: page.title
-                                            val albumOfflineArtist =
-                                                page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
-                                                    ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
-                                                    ?: page.subtitle
+                                            val albumOfflineTitle = page.catalogueAlbumTitle()
+                                            val albumOfflineArtist = page.catalogueAlbumArtist()
                                             OfflineAlbums.start(
                                                 context.applicationContext,
                                                 OfflineAlbums.Request(

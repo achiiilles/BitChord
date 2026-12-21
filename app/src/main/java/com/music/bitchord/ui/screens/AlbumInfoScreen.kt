@@ -814,11 +814,8 @@ private fun InfoHeaderBlock(
     val albumGlow = rememberAlbumCoverGlow(glowUrl)
     val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
     val infoGenre = remember(mbVersion, page.browseId, face.credit) {
-        val title = page.originals?.title ?: page.title
-        val artist = page.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
-            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
-            ?: page.subtitle
-            ?: face.credit
+        val title = page.catalogueAlbumTitle()
+        val artist = page.catalogueAlbumArtist().ifBlank { face.credit }
         MusicBrainzCredits.albumGenre(title, artist)
     }
 
