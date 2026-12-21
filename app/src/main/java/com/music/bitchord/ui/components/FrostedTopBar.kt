@@ -753,6 +753,10 @@ private val ARTWORK_BAR_VEIL_SHAPE = RoundedCornerShape(0.dp)
 /** #207: corpo final do título na barra (o mesmo 17sp do #199). */
 private const val ALBUM_MORPH_TITLE_END_SP = 17f
 
+/** #254: piso legível de título curto na barra (ex.: "Sticky"): só quando cabe
+ *  na largura da barra; título longo segue nos 17sp acima. */
+private const val ALBUM_MORPH_TITLE_SHORT_END_SP = 20f
+
 /** #207: entrelinha final do título na barra (a mesma 22sp do #199). */
 private const val ALBUM_MORPH_LINE_END_SP = 22f
 
@@ -764,26 +768,45 @@ private const val ALBUM_MORPH_LINE_END_SP = 22f
  */
 private val ALBUM_MORPH_DISTANCE = 180.dp
 
+/** #254: a partir desta fração o bloco de 2 linhas já está chegando na barra
+ *  e só então faz o fade discreto para a linha compacta com "…". */
+private const val ALBUM_MORPH_FADE_START = 0.72f
+
 /**
- * #207/#236: o título da página do álbum num desenho só, do cabeçalho até a
- * barra.
+ * #254: a curva do "+" que cresce no arrasto da faixa para o lado
+ * ("Adicionar à fila", Common.kt: queuePlusGrowth/QUEUE_PLUS_RESISTANCE =
+ * 0.55, a mesma resistência do puxe do app em IosOverscroll.rubberBandConstant).
+ * Cresce depressa no começo e pousa sem estalo; é monotônica de 0 a 1, então o
+ * título nunca infla nem volta.
+ */
+private const val ALBUM_MORPH_RESISTANCE = 0.55f
+
+private fun albumMorphCurve(t: Float): Float {
+    val c = ALBUM_MORPH_RESISTANCE
+    val x = t.coerceIn(0f, 1f)
+    val full = 1f - 1f / (1f + c)
+    return ((1f - 1f / (1f + c * x)) / full).coerceIn(0f, 1f)
+}
+
+/**
+ * #207/#236/#254: o título da página do álbum num desenho só, do cabeçalho até
+ * a barra.
  *
  * O AlbumHeaderBlock continua dono do lugar (o Text dele fica invisível e
  * segue medindo): este recebe topo, altura e corpo medidos e desenha o mesmo
  * texto. Enquanto a lista rola, ele sobe 1:1 com o conteúdo (o #175) e soma o
  * puxão da mola ([pullOffset]), como a capa e o degrau. Quando o topo encosta
- * no pé da barra, a fração de rolagem (em smootherStep, sem tempo e sem
- * duração, reversível a cada quadro) leva o texto até 17sp centrado entre os
- * círculos, com "…" se não couber, ao longo de [ALBUM_MORPH_DISTANCE].
+ * no pé da barra, a fração de rolagem leva o texto até a barra ao longo de
+ * [ALBUM_MORPH_DISTANCE], na curva do "+" do arrasto ([albumMorphCurve]), sem
+ * tempo, sem overshoot e reversível a cada quadro.
  *
- * Os textos são medidos UMA vez cada (drawWithCache), nunca por quadro: o
- * desenho só aplica translação e escala ao layout já medido. Título de uma
- * linha é o mesmo layout encolhendo continuamente (sem remedir, sem tremer).
- * Título de duas ou mais linhas faz o bloco grande encolher e subir enquanto
- * a linha compacta (uma linha com "…") entra no mesmo lugar, num crossfade
- * contínuo preso à rolagem, sem o corte de maxLines que dava o pulo. Rolar só
- * invalida o desenho (o LazyListState é lido no draw); não recompõe a página.
- * Com Reduzir movimento não é chamado.
+ * Título de uma linha é o mesmo layout encolhendo continuamente; curto para
+ * em 20sp quando cabe (piso legível), longo em 17sp. Título de duas ou mais
+ * linhas é o mesmo bloco subindo e encolhendo linha a linha até o centro da
+ * barra; o fade para a linha compacta (uma linha com "…") só entra no fim
+ * (ALBUM_MORPH_FADE_START), sem crossfade durante o trajeto e sem o corte de
+ * maxLines que dava o pulo. Rolar só invalida o desenho (o LazyListState é
+ * lido no draw); não recompõe a página. Com Reduzir movimento não é chamado.
  */
 @Composable
 internal fun AlbumMorphTitle(
@@ -848,7 +871,41 @@ internal fun AlbumMorphTitle(
                             ),
                         )
                     }
-                    val endScale = ALBUM_MORPH_TITLE_END_SP / startSp
+                    // #254: curto para em 20sp quando cabe na barra; longo em 17sp.
+                    val barContentWidthPx = (widthPx - insetPx * 2f).coerceAtLeast(1f)
+                    val baseEndScale = ALBUM_MORPH_TITLE_END_SP / startSp
+                    val shortEndScale = (ALBUM_MORPH_TITLE_SHORT_END_SP / startSp).coerceAtMost(1f)
+                    val endScale = if (
+                        big.lineCount <= 1 &&
+                        shortEndScale > baseEndScale &&
+                        big.size.width * shortEndScale <= barContentWidthPx
+                    ) {
+                        shortEndScale
+                    } else {
+                        baseEndScale
+                    }
+                    // #254: cada linha do bloco de 2+ linhas medida uma vez, e o
+                    // centro vertical de cada uma no layout grande.
+                    val lineLayouts = if (compact == null) {
+                        emptyList()
+                    } else {
+                        (0 until big.lineCount).map { i ->
+                            textMeasurer.measure(
+                                text = title.substring(big.getLineStart(i), big.getLineEnd(i)).trimEnd(),
+                                style = baseStyle.copy(fontSize = startSp.sp, lineHeight = startLineSp.sp),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                            )
+                        }
+                    }
+                    val lineCenters = if (compact == null) {
+                        emptyList()
+                    } else {
+                        (0 until big.lineCount).map { i ->
+                            (big.getLineTop(i) + big.getLineBottom(i)) / 2f
+                        }
+                    }
                     val distance = if (morphPx > heightPx) morphPx else heightPx
                     onDrawBehind {
                         val offTop = listState.firstVisibleItemIndex > 0
@@ -864,14 +921,15 @@ internal fun AlbumMorphTitle(
                         } else {
                             ((scrolled - start) / distance).coerceIn(0f, 1f)
                         }
-                        val eased = smootherStep(fraction)
+                        // #254: a mesma curva do "+" do arrasto (sem overshoot).
+                        val eased = albumMorphCurve(fraction)
                         val naturalTop = if (offTop) barCenterPx else topPx - scrolled + pull
                         val bigScale = 1f + (endScale - 1f) * eased
-                        val startCenterX = gutterPx + big.size.width / 2f
-                        val startCenterY = naturalTop + big.size.height / 2f
-                        val centerX = startCenterX + (widthPx / 2f - startCenterX) * eased
-                        val centerY = startCenterY + (barCenterPx - startCenterY) * eased
                         if (compact == null) {
+                            val startCenterX = gutterPx + big.size.width / 2f
+                            val startCenterY = naturalTop + big.size.height / 2f
+                            val centerX = startCenterX + (widthPx / 2f - startCenterX) * eased
+                            val centerY = startCenterY + (barCenterPx - startCenterY) * eased
                             val left = centerX - big.size.width * bigScale / 2f
                             val top = centerY - big.size.height * bigScale / 2f
                             withTransform({
@@ -881,26 +939,36 @@ internal fun AlbumMorphTitle(
                                 drawText(textLayoutResult = big, color = color, topLeft = Offset.Zero)
                             }
                         } else {
-                            if (eased < 1f) {
-                                val left = centerX - big.size.width * bigScale / 2f
-                                val top = centerY - big.size.height * bigScale / 2f
+                            // #254: o bloco de 2 linhas é o mesmo objeto subindo e
+                            // encolhendo; o fade para a linha compacta só entra no fim.
+                            val ending = ((eased - ALBUM_MORPH_FADE_START) /
+                                (1f - ALBUM_MORPH_FADE_START)).coerceIn(0f, 1f)
+                            val blockAlpha = 1f - ending
+                            for (i in lineLayouts.indices) {
+                                val line = lineLayouts[i]
+                                val lineCenterX = gutterPx + big.getLineLeft(i) + line.size.width / 2f
+                                val lineCenterY = naturalTop + lineCenters[i]
+                                val centerX = lineCenterX + (widthPx / 2f - lineCenterX) * eased
+                                val centerY = lineCenterY + (barCenterPx - lineCenterY) * eased
+                                val left = centerX - line.size.width * bigScale / 2f
+                                val top = centerY - line.size.height * bigScale / 2f
                                 withTransform({
                                     translate(left = left, top = top)
                                     scale(scaleX = bigScale, scaleY = bigScale, pivot = Offset.Zero)
                                 }) {
                                     drawText(
-                                        textLayoutResult = big,
-                                        color = color.copy(alpha = color.alpha * (1f - eased)),
+                                        textLayoutResult = line,
+                                        color = color.copy(alpha = color.alpha * blockAlpha),
                                         topLeft = Offset.Zero,
                                     )
                                 }
                             }
-                            if (eased > 0f) {
-                                val left = centerX - compact.size.width / 2f
-                                val top = centerY - compact.size.height / 2f
+                            if (ending > 0f) {
+                                val left = widthPx / 2f - compact.size.width / 2f
+                                val top = barCenterPx - compact.size.height / 2f
                                 drawText(
                                     textLayoutResult = compact,
-                                    color = color.copy(alpha = color.alpha * eased),
+                                    color = color.copy(alpha = color.alpha * ending),
                                     topLeft = Offset(left, top),
                                 )
                             }
