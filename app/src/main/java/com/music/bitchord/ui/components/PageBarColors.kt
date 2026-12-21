@@ -37,13 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.ui.graphics.ColorUtils
 import com.music.bitchord.ui.theme.ArtworkPalette
 
 
@@ -54,71 +52,9 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
- * #266: piso de contraste do azul fixo da aba selecionada contra o chrome claro.
- * 3:1 é o mínimo do WCAG 2.2 (1.4.11) para componentes de interface.
- */
-internal const val MIN_SELECTED_TAB_CONTRAST = 3.0f
-
-/** Razão de contraste WCAG entre duas cores opacas (1..21). */
-private fun contrastRatio(foreground: Color, background: Color): Float {
-    val fg = foreground.luminance()
-    val bg = background.luminance()
-    return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
-}
-
-/**
- * #266: o chrome claro colorido que precisa ceder ao azul fixo da aba.
- *
- * Fora do claro colorido, ou quando [SELECTED_TAB_BLUE] já tem 3:1 contra
- * [container], devolve [container] sem tocar. Se o azul briga, mantém matiz e
- * saturação do container e sobe só a luz (HSL) o mínimo para o azul alcançar
- * 3:1 — nunca gira a cor. Ex.: #5690C0 com o azul #0A84FF dá 1,07:1 e sobe
- * para #E0EBF3 (3,01:1); #C4E3F9 (2,73:1) sobe para #D7ECFB (3,00:1).
- */
-internal fun chromeForSelectedBlue(
-    container: Color,
-    lightColoredPage: Boolean,
-): Color {
-    if (!lightColoredPage) return container
-    if (contrastRatio(SELECTED_TAB_BLUE, container) >= MIN_SELECTED_TAB_CONTRAST) {
-        return container
-    }
-
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(container.toArgb(), hsl)
-    val hue = hsl[0]
-    val saturation = hsl[1]
-    val baseLightness = hsl[2]
-    fun at(lightness: Float): Color =
-        Color(ColorUtils.HSLToColor(floatArrayOf(hue, saturation, lightness)))
-
-    // Branco contra #0A84FF dá 3,65:1, então o teto (1f) sempre passa.
-    var low = baseLightness
-    var high = 1f
-    repeat(20) {
-        val mid = (low + high) / 2f
-        val passes = contrastRatio(SELECTED_TAB_BLUE, at(mid)) >= MIN_SELECTED_TAB_CONTRAST
-        if (passes) high = mid else low = mid
-    }
-    var lightness = high
-    var result = at(lightness)
-    // O HSL volta em 8 bits; se o arredondamento deixar a razão em 2,99,
-    // anda mais um passo para o claro até o valor medido passar de 3:1.
-    while (contrastRatio(SELECTED_TAB_BLUE, result) < MIN_SELECTED_TAB_CONTRAST) {
-        lightness = (lightness + 0.01f).coerceAtMost(1f)
-        val next = at(lightness)
-        if (next == result) break
-        result = next
-    }
-    return result
-}
-
-/**
  * Quanto do tom da página entra na base da pílula: 0,70 no escuro (#190;
- * antes 0,55) e 0,55 no claro NEUTRO. No claro COLORIDO (#206) o degrau é o
- * [PAGE_BAR_LIGHT_LIFT] sobre o [ArtworkPalette.elevated], que é mais claro
- * que a página: o chrome sobe um degrau, como a barra do "Soap" da Apple
- * (#DEB9B1 -> #F9D4CC).
+ * antes, 0,55) e 0,55 no claro. O tom é o [ArtworkPalette.elevated], o degrau
+ * ao lado do fundo; a barra fica na cor da página, como na Apple Music (#275).
  *
  * A base é o próprio fundo da página ([ArtworkPalette.background]) nos dois
  * temas desde o #177; o tom é sempre o [ArtworkPalette.elevated]. No escuro
@@ -139,22 +75,6 @@ internal fun chromeForSelectedBlue(
 private const val PAGE_BAR_SHARE_DARK = 0.70f
 private const val PAGE_BAR_SHARE_LIGHT = 0.55f
 
-/**
- * #206: no claro colorido a pílula sobe até o elevated (L 0,915 contra a
- * página L 0,815). 0,85 deixa o container em L ~0,90 — o mesmo degrau do
- * "Soap" da Apple. Abaixo de 0,70 o degrau some; 1,0 daria o próprio
- * elevated, claro demais para o fio de 10%.
- */
-private const val PAGE_BAR_LIGHT_LIFT = 0.85f
-
-/**
- * O fio em volta da pílula: branco a 14% no escuro, a cor do texto da página a
- * 20% no claro - numa pílula clara o fio branco sumiria e ela perderia a borda.
- * 20% no claro dá o mesmo contraste do escuro (~1,5:1): a 10% o fio sumia
- * (#223). A largura é 1dp nos dois, contra os 0,5dp do resto.
- *
- * Se preferir a barra sem fio nenhum no claro, é só pôr 0f no alfa claro.
- */
 private const val PAGE_BAR_EDGE_ALPHA_DARK = 0.14f
 private const val PAGE_BAR_EDGE_ALPHA_LIGHT = 0.20f
 private val PAGE_BAR_EDGE_WIDTH = 1.dp
@@ -247,13 +167,11 @@ fun rememberPageBarColors(
     val whiteInk = dark || palette.onBackground == Color.White
 
     // O tom que a pílula recebe é o "elevated" da paleta nos dois temas: no
-    // escuro é o degrau acima do fundo; no claro neutro é um pouco mais
-    // escuro que o fundo, como sempre foi; no claro colorido (#206) é mais
-    // claro que a página (L 0,915 contra 0,815), então o chrome sobe um
-    // degrau, como a barra do "Soap" da Apple. A página já anima a própria
-    // paleta quando a capa é nova e corta quando já a leu; esta é a transição
-    // que falta no segundo caso.
-    val liftedLight = !dark && palette.elevated.luminance() > palette.background.luminance()
+    // escuro é o degrau acima do fundo; no claro ele pode ser mais claro
+    // (#206) ou mais escuro que a página, e entra só como degrau (55%), sem
+    // clarear o chrome além da cor da página (#275). A página já anima a
+    // própria paleta quando a capa é nova e corta quando já a leu; esta é a
+    // transição que falta no segundo caso.
     val tone by animateColorAsState(
         targetValue = palette.elevated,
         animationSpec = colorSpec,
@@ -265,19 +183,11 @@ fun rememberPageBarColors(
     val chrome = lerp(
         palette.background,
         tone,
-        when {
-            dark -> PAGE_BAR_SHARE_DARK
-            liftedLight -> PAGE_BAR_LIGHT_LIFT
-            else -> PAGE_BAR_SHARE_LIGHT
-        },
+        if (dark) PAGE_BAR_SHARE_DARK else PAGE_BAR_SHARE_LIGHT,
     )
-    // #273: só o claro colorido de verdade clareia (página clara, tinta
-    // escura). No tema claro com página escura (tinta branca, #231) o chrome
-    // segue a cor da página, como antes do #266.
-    val containerColor = chromeForSelectedBlue(
-        container = chrome,
-        lightColoredPage = !dark && liftedLight && !whiteInk,
-    )
+    // #275: o chrome é a cor da página (o tom entra só como degrau), como nas
+    // referências da Apple Music; sem clarear para acomodar o azul fixo.
+    val containerColor = chrome
     return PageBarColors(
         container = containerColor,
         // Texto: no escuro branco, como hoje; no claro a cor do texto da
