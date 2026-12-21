@@ -6,7 +6,7 @@
  * recebem uma fração do tom da página por cima e ganham um fio de 1dp em volta.
  * Os cinco ícones e os cinco rótulos seguem o texto da página: brancos no
  * escuro, pretos no claro. A aba selecionada usa o azul fixo; no claro
- * colorido ele desce de luz o mínimo para manter 3:1 contra o chrome (#262).
+ * colorido é o chrome que sobe de luz o mínimo até o azul dar 3:1 (#266).
  *
  * Fora da página de álbum nada muda: as duas peças ficam com o vidro (ou o
  * frost, ou a cor cheia) e as cores do tema, como hoje.
@@ -48,14 +48,13 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 
 
 /**
- * O azul base da aba selecionada na barra. Quando o chrome claro colorido
- * briga com ele, [selectedTabBlueForChrome] devolve uma variante mais funda
- * só para o item selecionado (#262).
+ * O azul fixo da aba selecionada na barra. Não muda com a página nem com o
+ * chrome; no claro colorido quem se adapta é o chrome (#266).
  */
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
- * #262: piso de contraste do azul da aba selecionada contra o chrome claro.
+ * #266: piso de contraste do azul fixo da aba selecionada contra o chrome claro.
  * 3:1 é o mínimo do WCAG 2.2 (1.4.11) para componentes de interface.
  */
 internal const val MIN_SELECTED_TAB_CONTRAST = 3.0f
@@ -68,58 +67,45 @@ private fun contrastRatio(foreground: Color, background: Color): Float {
 }
 
 /**
- * #262: o azul da aba selecionada sobre o chrome claro colorido.
+ * #266: o chrome claro colorido que precisa ceder ao azul fixo da aba.
  *
- * Fora do claro colorido devolve [SELECTED_TAB_BLUE] sem tocar. No claro
- * colorido, se o azul já tem 3:1 contra [chrome], também devolve o azul base.
- * Se não tem, mantém matiz e saturação e caminha só a luz (HSL) para o lado
- * que alcança o piso com mais folga (preto ou branco, o que tiver mais
- * contraste contra o chrome) até a primeira cor que passa de 3:1.
- *
- * O chrome não é alterado: barra, mini player e botões continuam com a mesma
- * cor da página; só o tint do item selecionado (ícone + rótulo) desce de luz
- * o necessário para não sumir. Ex.: #0A84FF sobre #5690C0 dá 1,07:1 e vira
- * #004080 (3,01:1); sobre #C4E3F9 dá 2,73:1 e vira #007BF8 (3,03:1).
+ * Fora do claro colorido, ou quando [SELECTED_TAB_BLUE] já tem 3:1 contra
+ * [container], devolve [container] sem tocar. Se o azul briga, mantém matiz e
+ * saturação do container e sobe só a luz (HSL) o mínimo para o azul alcançar
+ * 3:1 — nunca gira a cor. Ex.: #5690C0 com o azul #0A84FF dá 1,07:1 e sobe
+ * para #E0EBF3 (3,01:1); #C4E3F9 (2,73:1) sobe para #D7ECFB (3,00:1).
  */
-internal fun selectedTabBlueForChrome(
-    chrome: Color,
+internal fun chromeForSelectedBlue(
+    container: Color,
     lightColoredPage: Boolean,
 ): Color {
-    if (!lightColoredPage) return SELECTED_TAB_BLUE
-    if (contrastRatio(SELECTED_TAB_BLUE, chrome) >= MIN_SELECTED_TAB_CONTRAST) {
-        return SELECTED_TAB_BLUE
+    if (!lightColoredPage) return container
+    if (contrastRatio(SELECTED_TAB_BLUE, container) >= MIN_SELECTED_TAB_CONTRAST) {
+        return container
     }
 
     val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(SELECTED_TAB_BLUE.toArgb(), hsl)
+    ColorUtils.colorToHSL(container.toArgb(), hsl)
     val hue = hsl[0]
     val saturation = hsl[1]
     val baseLightness = hsl[2]
     fun at(lightness: Float): Color =
         Color(ColorUtils.HSLToColor(floatArrayOf(hue, saturation, lightness)))
 
-    val towardLight = contrastRatio(Color.White, chrome) > contrastRatio(Color.Black, chrome)
-    var low = if (towardLight) baseLightness else 0f
-    var high = if (towardLight) 1f else baseLightness
+    // Branco contra #0A84FF dá 3,65:1, então o teto (1f) sempre passa.
+    var low = baseLightness
+    var high = 1f
     repeat(20) {
         val mid = (low + high) / 2f
-        val passes = contrastRatio(at(mid), chrome) >= MIN_SELECTED_TAB_CONTRAST
-        if (towardLight) {
-            if (passes) high = mid else low = mid
-        } else {
-            if (passes) low = mid else high = mid
-        }
+        val passes = contrastRatio(SELECTED_TAB_BLUE, at(mid)) >= MIN_SELECTED_TAB_CONTRAST
+        if (passes) high = mid else low = mid
     }
-    var lightness = if (towardLight) high else low
+    var lightness = high
     var result = at(lightness)
     // O HSL volta em 8 bits; se o arredondamento deixar a razão em 2,99,
-    // anda mais um passo para o mesmo lado até o valor medido passar de 3:1.
-    while (contrastRatio(result, chrome) < MIN_SELECTED_TAB_CONTRAST) {
-        lightness = if (towardLight) {
-            (lightness + 0.01f).coerceAtMost(1f)
-        } else {
-            (lightness - 0.01f).coerceAtLeast(0f)
-        }
+    // anda mais um passo para o claro até o valor medido passar de 3:1.
+    while (contrastRatio(SELECTED_TAB_BLUE, result) < MIN_SELECTED_TAB_CONTRAST) {
+        lightness = (lightness + 0.01f).coerceAtMost(1f)
         val next = at(lightness)
         if (next == result) break
         result = next
@@ -208,13 +194,13 @@ internal const val PAGE_BAR_BLUR_TINT_ALPHA = 0.32f
  */
 @Immutable
 data class PageBarColors(
-    /** O contêiner opaco da página: base + 55% do tom. Entra com alfa conforme [paint]. */
+    /** O contêiner opaco da página: base + 55% do tom, clareado o mínimo no claro colorido se o azul brigar (#266). Entra com alfa conforme [paint]. */
     val container: Color,
     /** Título e glifos: a cor do texto do tema, branca na página. */
     val title: Color,
     /** Artista, selo e o resto do texto secundário: branco a 70% na página. */
     val secondary: Color,
-    /** A aba selecionada: o azul base ou a variante protegida no claro colorido (#262). */
+    /** A aba selecionada: sempre o azul fixo [SELECTED_TAB_BLUE] (#266). */
     val selectedTab: Color,
     /** As outras abas: onSurfaceVariant do tema, branco na página. */
     val tab: Color,
@@ -276,7 +262,7 @@ fun rememberPageBarColors(
 
     val paint = rememberPageBarPaint()
 
-    val containerColor = lerp(
+    val chrome = lerp(
         palette.background,
         tone,
         when {
@@ -284,6 +270,13 @@ fun rememberPageBarColors(
             liftedLight -> PAGE_BAR_LIGHT_LIFT
             else -> PAGE_BAR_SHARE_LIGHT
         },
+    )
+    // #266: no claro colorido o chrome cede ao azul fixo: sobe de luz o
+    // mínimo até o azul da aba dar 3:1. Barra, mini player e botões saem
+    // todos deste mesmo container.
+    val containerColor = chromeForSelectedBlue(
+        container = chrome,
+        lightColoredPage = !dark && liftedLight,
     )
     return PageBarColors(
         container = containerColor,
@@ -301,10 +294,7 @@ fun rememberPageBarColors(
         } else {
             lerp(scheme.onSurfaceVariant, palette.onBackgroundVariant, presence)
         },
-        selectedTab = selectedTabBlueForChrome(
-            chrome = containerColor,
-            lightColoredPage = !dark && liftedLight,
-        ),
+        selectedTab = SELECTED_TAB_BLUE,
         // Aba não selecionada: no escuro branca; no claro a cor do texto da
         // página - é o par do title, como hoje o branco é.
         tab = if (whiteInk) {
