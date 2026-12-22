@@ -199,14 +199,30 @@ object OfflineAlbums {
         ).joinToString(" • ")
     }
 
-    /** #251: o cabecalho da pagina online atualiza tipo e ano guardados. */
-    fun rememberHeader(albumId: String, subtitle: String) {
+    /**
+     * #251/#280: o cabecalho da pagina online e a verdade do catalogo - ele
+     * atualiza o que o registro guarda (titulo, artista, tipo, ano e capa
+     * remota), para a copia baixada concordar com a pagina. As edicoes do
+     * usuario (MetadataOverrides) nao entram aqui: sao aplicadas na leitura.
+     */
+    fun rememberHeader(
+        albumId: String,
+        subtitle: String,
+        title: String? = null,
+        coverUrl: String? = null,
+    ) {
         val (kind, year) = headerParts(subtitle)
-        if (kind.isBlank() && year.isBlank()) return
+        val artistLine = subtitle.split("•", "·")
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && it != kind && it != year }
+            .orEmpty()
         var changed = false
         synchronized(lock) {
             val record = records[albumId] ?: return
             val next = record.copy(
+                title = title?.takeIf { it.isNotBlank() } ?: record.title,
+                artist = artistLine.ifBlank { record.artist },
+                coverUrl = coverUrl?.takeIf { it.isNotBlank() } ?: record.coverUrl,
                 releaseType = kind.ifBlank { record.releaseType },
                 year = year.ifBlank { record.year },
             )

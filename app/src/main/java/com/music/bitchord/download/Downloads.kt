@@ -634,6 +634,23 @@ object Downloads {
         }
     }
 
+    /**
+     * #280: a pagina online tambem atualiza o titulo e o credito guardados da
+     * colecao (so album; playlist se renomeia por fora). Assim o cartao da
+     * biblioteca e a pagina contam a mesma historia.
+     */
+    fun rememberCollectionHeader(id: String, title: String?, subtitle: String?) {
+        recordCollections { current ->
+            val existing = current[id] ?: return@recordCollections current
+            if (existing.playlist) return@recordCollections current
+            val next = existing.copy(
+                title = title?.takeIf { it.isNotBlank() } ?: existing.title,
+                subtitle = subtitle?.takeIf { it.isNotBlank() } ?: existing.subtitle,
+            )
+            if (next == existing) current else current + (id to next)
+        }
+    }
+
     /** Keep a collection's durable local copy of the artwork beside the remote one. */
     fun rememberCollectionArtwork(id: String, thumbnailUrl: String) {
         recordCollections { current ->

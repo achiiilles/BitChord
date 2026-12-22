@@ -3235,7 +3235,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 // directly below the artist on the album page.
                                 if (resolved == BrowseType.ALBUM && header.subtitle.isNotBlank()) {
                                     credit = header.subtitle
-                                    OfflineAlbums.rememberHeader(browseId, header.subtitle)
+                                    OfflineAlbums.rememberHeader(
+                                        browseId,
+                                        header.subtitle,
+                                        title = header.title,
+                                        coverUrl = header.thumbnailUrl,
+                                    )
+                                    Downloads.rememberCollectionHeader(
+                                        browseId,
+                                        header.title,
+                                        header.subtitle,
+                                    )
                                 } else if (subtitle.isBlank()) {
                                     credit = header.subtitle
                                 }
