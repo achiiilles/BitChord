@@ -781,6 +781,7 @@ object Downloads {
                         thumbnailUrl = record.thumbnailUrl ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl },
                         playlist = record.playlist,
                         songs = tracks,
+                        localArtwork = record.localArtwork,
                     )
                 }
             }
@@ -2033,6 +2034,8 @@ data class DownloadedCollection(
     val thumbnailUrl: String?,
     val playlist: Boolean,
     val songs: List<Song>,
+    /** A cópia local da arte (file:/content:), quando já foi guardada. */
+    val localArtwork: String? = null,
 )
 
 

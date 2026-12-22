@@ -7503,7 +7503,6 @@ internal fun AlbumTrackRow(
     )
 }
 
-@Composable
 /**
  * A capa que a paleta da página lê: a identidade remota do álbum, estável.
  * [offlineAlbumCover] troca para o arquivo baixado quando o download termina,
@@ -7517,6 +7516,7 @@ private fun albumPaletteCover(page: DetailPage, displayCover: String?): String? 
     return page.thumbnailUrl ?: displayCover
 }
 
+@Composable
 private fun offlineAlbumCover(page: DetailPage): String? {
     if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
     // #278: a capa editada vence a cópia local do download. Antes, com o
