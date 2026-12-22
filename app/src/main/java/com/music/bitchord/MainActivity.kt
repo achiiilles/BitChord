@@ -5134,6 +5134,18 @@ private fun BitChordApp(
                                 ),
                         )
                     }
+                    if (albumBleedChrome) {
+                        // Véu leve só atrás da barra de notificações: os ícones
+                        // ficam legíveis sobre a capa sem marcar a capa abaixo
+                        // dela (antes o véu se movia junto com a capa).
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(topBarHeight() - TopBarContentHeight)
+                                .background(chromePageColor.copy(alpha = 0.40f)),
+                        )
+                    }
                     // #163: degradê do topo só para a barra da seleção
                     // (AlbumTrackSelectionTopBar), que não é o ArtworkTopBar.
                     if (albumTrackSelection.active) {
