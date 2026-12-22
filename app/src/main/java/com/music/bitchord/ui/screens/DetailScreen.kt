@@ -7524,7 +7524,7 @@ private fun offlineAlbumCover(page: DetailPage): String? {
     }
     val local = remember(page.browseId, collections, offlineVersion) {
         record?.coverLocal?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
-            ?: collections[page.browseId]?.thumbnailUrl
+            ?: collections[page.browseId]?.localArtwork
                 ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
     }
     val sameAsCached = record?.coverUrl != null && record.coverUrl == page.thumbnailUrl

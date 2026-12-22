@@ -3189,7 +3189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (local is UiState.Success) {
                 val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
                 val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
+                if (thumbnailUrl == null) artwork = record?.localArtwork ?: record?.thumbnailUrl ?: group?.thumbnailUrl
                 if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
             }
             val state = when {

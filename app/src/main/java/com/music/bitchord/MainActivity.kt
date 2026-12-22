@@ -4118,12 +4118,19 @@ private fun BitChordApp(
                                 .toSet()
                             val recordedAlbumTrackIds =
                                 savedCollections[page.browseId]?.videoIds.orEmpty().toSet()
+                            // Uma regra só, como nas lojas: o álbum está
+                            // baixado quando a coleção registrada cobre a
+                            // página e cada faixa registrada está no disco
+                            // (ou é um arquivo do próprio aparelho). O fim da
+                            // lista não entra: álbum de duas páginas baixado
+                            // inteiro também conta.
                             val albumDownloaded =
                                 page.type == BrowseType.ALBUM &&
-                                    page.continuation == null &&
                                     albumTrackIds.isNotEmpty() &&
                                     recordedAlbumTrackIds.containsAll(albumTrackIds) &&
-                                    albumTrackIds.all { it in savedDownloads }
+                                    recordedAlbumTrackIds.all {
+                                        it in savedDownloads || LocalTrackRows.isLocal(it)
+                                    }
 
                             val requestedAlbumIds = requestedDownloads[page.browseId].orEmpty()
                             val albumHasActiveTracks = requestedAlbumIds.any { id ->

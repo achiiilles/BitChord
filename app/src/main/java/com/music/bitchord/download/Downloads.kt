@@ -192,7 +192,12 @@ object Downloads {
         }.getOrDefault(emptyMap())
         _collections.value = runCatching {
             json.decodeFromString(collectionSerializer, prefs.getString(KEY_SAVED_COLLECTIONS, null) ?: "{}")
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyMap()).mapValues { (_, collection) ->
+            // Instalações antigas guardavam a cópia local no próprio
+            // thumbnailUrl; ele volta a ser só a arte remota.
+            val legacy = collection.thumbnailUrl?.takeIf(::isLocalArtwork) ?: return@mapValues collection
+            collection.copy(thumbnailUrl = null, localArtwork = collection.localArtwork ?: legacy)
+        }
 
         val restored = DownloadJobCodec.decode(prefs.getString(KEY_PENDING_JOBS, null))
         if (restored.isNotEmpty()) {
@@ -615,11 +620,9 @@ object Downloads {
                 id = target.id,
                 title = target.title,
                 subtitle = target.subtitle,
-                // Once the remote cover has been cached, do not replace it with
-                // the YouTube URL when the same collection is downloaded again.
-                thumbnailUrl = existing?.thumbnailUrl?.takeIf(::isLocalArtwork)
-                    ?: target.thumbnailUrl
-                    ?: existing?.thumbnailUrl,
+                // A arte remota fica; a cópia local vive no localArtwork.
+                thumbnailUrl = target.thumbnailUrl ?: existing?.thumbnailUrl,
+                localArtwork = existing?.localArtwork,
                 playlist = target.playlist,
                 // A release fetched in pages can be downloaded twice from two
                 // different depths of the same page, so the two asks are merged
@@ -631,12 +634,12 @@ object Downloads {
         }
     }
 
-    /** Replace a collection's remote artwork URL with its durable local copy. */
+    /** Keep a collection's durable local copy of the artwork beside the remote one. */
     fun rememberCollectionArtwork(id: String, thumbnailUrl: String) {
         recordCollections { current ->
             val existing = current[id] ?: return@recordCollections current
-            if (existing.thumbnailUrl == thumbnailUrl) current
-            else current + (id to existing.copy(thumbnailUrl = thumbnailUrl))
+            if (existing.localArtwork == thumbnailUrl) current
+            else current + (id to existing.copy(localArtwork = thumbnailUrl))
         }
     }
 
@@ -1059,7 +1062,7 @@ object Downloads {
         metadata: Map<String, SavedSongMetadata> = _savedMetadata.value,
         collections: Map<String, SavedCollection> = _collections.value,
     ): Set<String> = (metadata.values.mapNotNull { it.thumbnailUrl } +
-        collections.values.mapNotNull { it.thumbnailUrl })
+        collections.values.flatMap { listOfNotNull(it.thumbnailUrl, it.localArtwork) })
         .asSequence()
         .filter { it.startsWith("file:") }
         .map { it.substringAfterLast('/') }
@@ -2013,7 +2016,10 @@ data class SavedCollection(
     val id: String,
     val title: String,
     val subtitle: String = "",
+    /** A arte remota, canônica: é ela que a página e a paleta leem. */
     val thumbnailUrl: String? = null,
+    /** A cópia local da arte (file:/content:), só para desenhar sem rede. */
+    val localArtwork: String? = null,
     val playlist: Boolean = false,
     /** In the order the page listed them, which is the order to play them in. */
     val videoIds: List<String> = emptyList(),

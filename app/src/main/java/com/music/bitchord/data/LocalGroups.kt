@@ -139,7 +139,7 @@ object LocalGroups {
                 subtitle = collection.subtitle.ifBlank {
                     if (collection.playlist) "" else collection.songs.firstOrNull()?.artist.orEmpty()
                 },
-                thumbnailUrl = collection.thumbnailUrl,
+                thumbnailUrl = collection.localArtwork ?: collection.thumbnailUrl,
                 type = if (collection.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM,
                 songs = collection.songs,
                 downloadId = collection.id,
