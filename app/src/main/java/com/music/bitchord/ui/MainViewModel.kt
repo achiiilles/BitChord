@@ -3272,7 +3272,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // cima e o "Restaurar" tem para onde voltar sem rede.
                     val originals = it.originals ?: DetailOriginals(
                         title = albumEdit?.originalTitle ?: (name ?: it.title),
-                        subtitle = credit ?: it.subtitle,
+                        // O cru de verdade: o crédito já é o subtítulo
+                        // desenhado; trocá-lo aqui perdia o ano que o
+                        // YouTube manda junto ("Album • 2024").
+                        subtitle = it.subtitle,
                         thumbnailUrl = albumEdit?.originalCover ?: artwork ?: it.thumbnailUrl,
                         artists = headerArtists ?: it.artists,
                     )

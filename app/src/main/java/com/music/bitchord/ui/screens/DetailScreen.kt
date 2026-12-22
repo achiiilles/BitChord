@@ -2797,6 +2797,7 @@ private fun ReleaseHeader(
             songs.playtime(),
             showTrackCount = page.type != BrowseType.ALBUM,
             genre = albumGenreName(albumGenre ?: offlineRecord?.genre?.takeIf { it.isNotBlank() }),
+        storedYear = offlineRecord?.year,
         )
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
@@ -6462,12 +6463,18 @@ internal fun DetailPage.headerLines(
     playtime: String? = null,
     showTrackCount: Boolean = true,
     genre: String? = null,
+    storedYear: String? = null,
 ): Pair<String, String> {
     val edit = MetadataOverrides.albumEdit(browseId)
-    val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
-    // O ano da edição vence o do subtítulo: salvar o artista troca o subtítulo
-    // inteiro pelo crédito (MainViewModel.remapDetail) e levaria o ano junto.
-    val year = edit?.year?.toString() ?: parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+    // O subtítulo atual pode ter sido reduzido ao crédito do artista; o cru
+    // guardado na página ainda tem o ano que o YouTube mandou.
+    val parts = listOf(subtitle, originals?.subtitle.orEmpty())
+        .joinToString(" • ")
+        .split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    // O ano da edição vence o do subtítulo, e o do registro baixado fecha a fila.
+    val year = edit?.year?.toString()
+        ?: parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+        ?: storedYear?.takeIf { it.length == 4 && it.all(Char::isDigit) }
     val kind = edit?.releaseType?.let { releaseTypeLabel(it) }
         ?: parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
