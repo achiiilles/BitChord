@@ -173,6 +173,7 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.CrashLog
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.useTrackTags
@@ -643,6 +644,18 @@ private fun BitChordApp(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    // #278: no build de desenvolvimento, o último crash salvo pelo CrashLog
+    // vai para a área de transferência na abertura, para colar num relatório.
+    // Release nunca vê; sem crash salvo, nada acontece.
+    if (BuildConfig.DEBUG) {
+        LaunchedEffect(Unit) {
+            CrashLog.last(context)?.let { trace ->
+                clipboard.setText(AnnotatedString(trace))
+                Toast.makeText(context, "Último crash copiado", Toast.LENGTH_LONG).show()
+                CrashLog.clear(context)
+            }
+        }
+    }
     val hazeState = remember { HazeState() }
     // Recording the backdrop layer costs a draw pass, so it only runs when a
     // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
