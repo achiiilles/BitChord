@@ -427,7 +427,7 @@ internal val ABOUT_GUTTER = PAGE_GUTTER + 6.dp
  * neutra clara). [tint] permite à página de informações manter o tom que ela
  * já tinha (#219).
  */
-private fun albumExplicitBadgeSurface(
+internal fun albumExplicitBadgeSurface(
     palette: ArtworkPalette,
     tint: Color = palette.onBackgroundDetail,
 ): Color? =
@@ -7143,11 +7143,8 @@ internal fun AlbumDescriptionBlock(
                 descriptionTopPadding = descriptionTopPadding,
             )
         } else if (onEdit != null) {
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-                thickness = 1.dp,
-                color = palette.divider,
-            )
+            // #280: só o fio de baixo, como na página do álbum (#208) - o de
+            // cima ficava colado no play e acima do texto.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -7489,7 +7486,8 @@ internal fun AlbumTrackRow(
         playingIndicatorColor = palette.onBackgroundVariant.takeIf { numbered },
         trackTitleColor = palette.onBackground.takeIf { numbered },
         alignAlbumTrackTrailing = numbered,
-        moreIcon = if (numbered && !inert) SfIcons.AlbumMoreHoriz else null,
+        // #280: o mesmo ••• horizontal da página, mesmo sem toque (inert).
+        moreIcon = if (numbered) SfIcons.AlbumMoreHoriz else null,
         albumHidden = hidden,
         hiddenIcon = if (hidden) SfIcons.AlbumMinusCircle else null,
         searchPlayingStyle = true,
