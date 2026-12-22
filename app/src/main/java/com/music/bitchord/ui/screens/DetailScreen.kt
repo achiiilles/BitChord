@@ -298,6 +298,7 @@ import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.components.AlbumDetailActionsSkeleton
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
@@ -3138,7 +3139,13 @@ private fun ReleaseHeader(
             )
         }
 
-        if (songs.isNotEmpty()) {
+        // Enquanto a tracklist não chega, o lugar da fileira de ações é do
+        // esqueleto: dentro do cabeçalho, antes da descrição, para a divisória
+        // cair depois dele - o mesmo desenho da página já carregada.
+        val albumActionsLoading = page.type == BrowseType.ALBUM &&
+            !page.browseId.startsWith("local:") &&
+            page.songs is UiState.Loading
+        if (songs.isNotEmpty() || albumActionsLoading) {
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write — see [onToggleLibrary].
             val library = page.library?.takeIf { onToggleLibrary != null }
@@ -3153,7 +3160,11 @@ private fun ReleaseHeader(
             )
             // A fileira do álbum, na função que a página de informações também
             // chama. As outras páginas seguem com a fileira de sempre.
-            if (page.type == BrowseType.ALBUM && !page.browseId.startsWith("local:")) {
+            if (albumActionsLoading) {
+                Box(Modifier.graphicsLayer { alpha = 0.4f }) {
+                    AlbumDetailActionsSkeleton()
+                }
+            } else if (page.type == BrowseType.ALBUM && !page.browseId.startsWith("local:")) {
                 AlbumActionRow(
                     palette = palette,
                     title = page.title,

@@ -341,15 +341,13 @@ fun LazyListScope.detailSkeleton(isArtist: Boolean, album: Boolean = false) {
         return
     }
     if (album) {
-        // #163 (item 6): o esqueleto do álbum com a mesma geometria da página:
-        // ações de 44/44/56 no recuo de 22dp e as linhas numeradas de 44dp,
-        // com o número reservado na coluna dele.
-        item(key = "skeleton:detail:actions") {
-            Box(Modifier.graphicsLayer { alpha = 0.4f }) { AlbumDetailActionsSkeleton() }
-        }
+        // #163 (item 6): as linhas numeradas de 44dp, com o número reservado na
+        // coluna dele. A fileira de ações não mora mais aqui: ela é desenhada
+        // DENTRO do cabeçalho (DetailScreen), antes da descrição, para a
+        // divisória cair depois dela - o mesmo lugar da página carregada.
         items(8, key = { "skeleton:detail:album-song:$it" }) { index ->
             Box(Modifier.graphicsLayer { alpha = 0.4f }) {
-                AlbumTrackRowSkeleton(index)
+                AlbumTrackRowSkeleton(index, withDivider = index < 7)
             }
         }
         item(key = "skeleton:detail:album-end") {
@@ -370,44 +368,62 @@ fun LazyListScope.detailSkeleton(isArtist: Boolean, album: Boolean = false) {
 
 /** A fileira de ações do álbum no desenho real: 44dp à esquerda, play de 56dp à direita. */
 @Composable
-private fun AlbumDetailActionsSkeleton() {
+fun AlbumDetailActionsSkeleton() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER + 6.dp)
+            // A fileira real recua 22dp e desloca os círculos 7dp à esquerda: o
+            // primeiro círculo começa em 15dp e o play termina a 22dp da borda.
+            .padding(start = 15.dp, end = PAGE_GUTTER + 6.dp)
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShimmerBox(Modifier.size(44.dp), CircleShape)
-        Spacer(Modifier.width(6.dp))
         ShimmerBox(Modifier.size(44.dp), CircleShape)
         Spacer(Modifier.weight(1f))
         ShimmerBox(Modifier.size(56.dp), CircleShape)
     }
 }
 
-/** Uma linha numerada da tracklist do álbum: 44dp, número em coluna fixa de 20dp. */
+/**
+ * Uma linha numerada da tracklist do álbum com as medidas de `SongRow`:
+ * 44dp, número em coluna fixa de 20dp, 6dp até o título, a minutagem em 32dp e
+ * a coluna do ⋮ (36dp depois de 12dp), fechada pela mesma divisória da página.
+ */
 @Composable
-private fun AlbumTrackRowSkeleton(index: Int) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 3.dp)
-            .heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-            ShimmerBox(Modifier.width(10.dp).height(12.dp), LineShape)
+private fun AlbumTrackRowSkeleton(index: Int, withDivider: Boolean = true) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PAGE_GUTTER, vertical = 3.dp)
+                .heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                ShimmerBox(Modifier.width(10.dp).height(12.dp), LineShape)
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f)) {
+                SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            ShimmerBox(Modifier.width(32.dp).height(11.dp), LineShape)
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) {
+                ShimmerBox(Modifier.size(4.dp), CircleShape)
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        ShimmerBox(Modifier.width(32.dp).height(11.dp), LineShape)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
-            ShimmerBox(Modifier.size(4.dp), CircleShape)
+        if (withDivider) {
+            ShimmerBox(
+                Modifier
+                    .padding(
+                        start = NUMBERED_ROW_DIVIDER_INSET,
+                        end = PAGE_GUTTER + 6.dp,
+                    )
+                    .fillMaxWidth()
+                    .height(1.dp),
+            )
         }
     }
 }
