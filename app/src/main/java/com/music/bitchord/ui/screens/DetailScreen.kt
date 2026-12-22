@@ -5334,9 +5334,11 @@ internal fun AlbumEditorialDescription(
         if (reduceMotion) {
             expand.snapTo(target)
         } else {
+            // #283: um toque mais Apple - mola um pouco mais macia e com
+            // leve assentamento, em vez da rigidez da mola de layout.
             expand.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
             )
         }
     }
