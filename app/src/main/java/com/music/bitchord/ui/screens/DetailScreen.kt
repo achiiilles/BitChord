@@ -451,6 +451,10 @@ private val ALBUM_FOOTER_LINE_GAP = 2.dp
  *  rodapé (℗) até o começo do degrau, e do degrau até o primeiro título. */
 private val ALBUM_SHELF_STEP_GAP = 32.dp
 
+/** #279: respiro antes das prateleiras seguintes (era 6dp, colado). A primeira
+ *  continua com ALBUM_SHELF_STEP_GAP do degrau. */
+private val ALBUM_SHELF_HEADING_GAP = 16.dp
+
 /**
  * #181: a data de lançamento do álbum por extenso, no idioma do app. O
  * MusicBrainz guarda a data em ISO e ela pode vir parcial: "2016-05-20" vira
@@ -1746,7 +1750,11 @@ fun DetailScreen(
                         horizontalPadding = if (isAlbumPage) ABOUT_GUTTER else ARTIST_CONTENT_GUTTER,
                         titleFontWeight = if (isAlbumPage) FontWeight.Bold else null,
                         topPadding = if (isAlbumPage) {
-                            if (index == 0 && suggested.isEmpty()) ALBUM_SHELF_STEP_GAP else 6.dp
+                            if (index == 0 && suggested.isEmpty()) {
+                                ALBUM_SHELF_STEP_GAP
+                            } else {
+                                ALBUM_SHELF_HEADING_GAP
+                            }
                         } else {
                             10.dp
                         },
