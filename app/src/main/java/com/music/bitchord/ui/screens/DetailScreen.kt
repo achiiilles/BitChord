@@ -1578,7 +1578,6 @@ fun DetailScreen(
                             localRow = localRow != null,
                             missing = missing,
                             hidden = hidden,
-                            onArtistClick = if (inSelection) null else onArtistClick,
                             onClick = {
                                 if (inSelection) {
                                     albumSelection?.toggle(song.videoId)
@@ -7440,7 +7439,6 @@ internal fun AlbumTrackRow(
     localRow: Boolean,
     missing: Boolean,
     hidden: Boolean = false,
-    onArtistClick: ((String, String) -> Unit)? = null,
     onClick: () -> Unit = {},
     onLongPress: (() -> Unit)? = null,
     onSwipe: (() -> Unit)? = null,
@@ -7506,7 +7504,9 @@ internal fun AlbumTrackRow(
         trackNumberFontWeight = if (numbered) FontWeight.Medium else null,
         reserveAlbumTrackStarSpace = numbered,
         trackLiked = liked,
-        onArtistClick = onArtistClick.takeIf { numbered },
+        // Os artistas abaixo do título da faixa são só leitura: a página do
+        // artista se abre por outro caminho, não tocando nesse nome.
+        onArtistClick = null,
         onClick = onClick,
         onLongPress = onLongPress,
         longPressSelects = longPressSelects,
