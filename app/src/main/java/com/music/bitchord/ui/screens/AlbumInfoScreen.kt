@@ -118,6 +118,7 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.HiddenTracksStore
@@ -350,7 +351,9 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             originalArtists = rawArtists,
             originalCover = initial?.originalCover ?: base?.thumbnailUrl
                 ?: page.thumbnailUrl,
-            originalYear = infoSubtitleYear(rawSubtitle),
+            // O mesmo ano que a página mostra: subtítulo cru + registro
+            // baixado, com a mesma leitura de headerLines.
+            originalYear = page.releaseYear(OfflineAlbums.recordFor(page.browseId)?.year)?.toIntOrNull(),
             originalType = infoSubtitleType(rawSubtitle),
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
@@ -393,12 +396,6 @@ private fun initialArtistsOf(
 }
 
 /** O ano que fecha o subtítulo da página, quando ele está lá ("… · 2024"). */
-private fun infoSubtitleYear(subtitle: String): Int? =
-    subtitle.split("•", "·")
-        .map { it.trim() }
-        .lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-        ?.toIntOrNull()
-
 /** O tipo que o subtítulo diz ("Single", "EP"), ou "album" quando ele não diz. */
 private fun infoSubtitleType(subtitle: String): String {
     val parts = subtitle.split("•", "·").map { it.trim().lowercase() }
@@ -980,7 +977,8 @@ private fun infoMetaSegments(
         // #163 (item 22): o gênero entra apagado e sem toque, como na página.
         segments += AlbumMetaSegment(text = genre, color = metaApagada)
     }
-    if (year.isNotEmpty()) {
+    // Sem ano conhecido o campo ainda existe no editor: é onde ele é posto.
+    if (year.isNotEmpty() || yearField != null) {
         val yearContent: @Composable () -> Unit = if (yearField != null) {
             yearField
         } else {

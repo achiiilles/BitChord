@@ -1189,10 +1189,16 @@ object InnertubeParser {
         // release year on album pages. Older headers put everything in one of
         // the two lines, which is covered as well.
         val lines = HEADER_CREDIT_LINES.map { header.o(it).a("runs").orEmpty() }
-        val subtitle = HEADER_CREDIT_LINES
+        // O ano nem sempre está no subtitle: o cabeçalho responsivo guarda a
+        // segunda linha em secondSubtitle (uma lista de textos - o ano, a
+        // contagem de faixas, a duração). Sem ela o ano sumia em vários álbuns.
+        val secondSubtitle = header.a("secondSubtitle").orEmpty()
+            .mapNotNull { (it as? JsonObject).runs().takeIf(String::isNotBlank) }
+            .joinToString(" • ")
+        val subtitle = (HEADER_CREDIT_LINES
             .map { header.o(it).runs() }
             .filter { it.isNotBlank() }
-            .distinct()
+            .distinct() + listOfNotNull(secondSubtitle.takeIf { it.isNotBlank() }))
             .joinToString(" • ")
         val artists = lines.asSequence()
             .map(::artistRefsFromRuns)

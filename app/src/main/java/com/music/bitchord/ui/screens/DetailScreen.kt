@@ -6457,6 +6457,26 @@ internal fun DetailPage.catalogueAlbumArtist(): String {
  * it: the player knows an album's artist but not its year, search knows both,
  * and a home card frequently knows neither.
  */
+/** As linhas de crédito da página: a atual e a crua guardada, sem repetições. */
+internal fun DetailPage.subtitleParts(): List<String> =
+    listOf(subtitle, originals?.subtitle.orEmpty())
+        .joinToString(" • ")
+        .split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+private val YEAR_TOKEN = Regex("(?<!\\d)(19|20)\\d{2}(?!\\d)")
+
+/**
+ * O ano de lançamento que a página conhece: um pedaço que é só o ano, um ano
+ * colado no texto, ou o que o registro do download guardou. Sem a edição - quem
+ * soma a edição é [headerLines].
+ */
+internal fun DetailPage.releaseYear(storedYear: String? = null): String? {
+    val parts = subtitleParts()
+    return parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+        ?: parts.firstNotNullOfOrNull { YEAR_TOKEN.find(it)?.value }
+        ?: storedYear?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+}
+
 @Composable
 internal fun DetailPage.headerLines(
     trackCount: Int,
@@ -6466,15 +6486,18 @@ internal fun DetailPage.headerLines(
     storedYear: String? = null,
 ): Pair<String, String> {
     val edit = MetadataOverrides.albumEdit(browseId)
-    // O subtítulo atual pode ter sido reduzido ao crédito do artista; o cru
-    // guardado na página ainda tem o ano que o YouTube mandou.
-    val parts = listOf(subtitle, originals?.subtitle.orEmpty())
-        .joinToString(" • ")
-        .split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val rawParts = subtitleParts()
     // O ano da edição vence o do subtítulo, e o do registro baixado fecha a fila.
-    val year = edit?.year?.toString()
-        ?: parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-        ?: storedYear?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    val year = edit?.year?.toString() ?: releaseYear(storedYear)
+    // O ano pode vir colado no texto ("Album1980", sem separador entre as runs):
+    // sai do pedaço para não virar crédito.
+    val parts = rawParts.map { part ->
+        if (year != null && part != year && part.contains(year)) {
+            part.replace(year, "").trim(' ', ',', '•', '·')
+        } else {
+            part
+        }
+    }.filter { it.isNotEmpty() }
     val kind = edit?.releaseType?.let { releaseTypeLabel(it) }
         ?: parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
