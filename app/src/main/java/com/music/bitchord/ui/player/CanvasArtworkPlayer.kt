@@ -541,21 +541,6 @@ internal fun AndroidCanvasArtworkPlayer(
 
     val reducedMotion = if (organicReveal?.allowSpatialMask == true) AppSettings.reduceAnimation.collectAsState() else null
     val systemMotion = if (organicReveal?.allowSpatialMask == true) rememberCoroutineScope().coroutineContext[MotionDurationScale] else null
-    // #276: no Android 11 e abaixo não há desfoque ao vivo: o círculo dos botões
-    // do topo lê um quadro minúsculo da capa a ~6 por segundo e o desenha
-    // borrado atrás do ícone. Só enquanto o vídeo está desenhado na tela.
-    LaunchedEffect(textureView, rendered) {
-        val view = textureView
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || view == null || !rendered) {
-            CanvasFrameBlur.clear()
-            return@LaunchedEffect
-        }
-        while (true) {
-            view.grabFrameBlur()?.let(CanvasFrameBlur::publish)
-            delay(160)
-        }
-    }
-    DisposableEffect(Unit) { onDispose { CanvasFrameBlur.clear() } }
     AndroidView(
         factory = { viewContext ->
             val texture = TextureView(viewContext).apply {

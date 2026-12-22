@@ -89,9 +89,6 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import com.music.bitchord.ui.screens.ABOUT_GUTTER
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.graphics.FilterQuality
-import com.music.bitchord.ui.player.CanvasFrameBlur
 
 /**
  * The bar's own height, above whatever inset it is sitting under.
@@ -741,43 +738,13 @@ internal fun ArtworkTopBarSurface(
     if (!visible) return
     val mode = rememberPageBarPaint()
     when (mode) {
-        PageBarPaint.Solid -> {
-            // #276: no Android 11 e abaixo o círculo mostra o quadro minúsculo
-            // da capa animada (borrado pelo escalonamento) atrás do tom, para
-            // acompanhar o vídeo. Sem quadro, é o desenho de hoje.
-            val frame by CanvasFrameBlur.frame.collectAsStateWithLifecycle()
-            val image = frame
-            val tint = solidColor ?: color
-            Box(
-                modifier = modifier
-                    .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
-                    .clip(shape)
-                    .then(
-                        if (image != null) {
-                            Modifier.drawBehind {
-                                drawImage(
-                                    image = image,
-                                    dstSize = IntSize(
-                                        size.width.roundToInt(),
-                                        size.height.roundToInt(),
-                                    ),
-                                    filterQuality = FilterQuality.Medium,
-                                )
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .background(
-                        if (image != null) {
-                            tint.copy(alpha = 0.55f)
-                        } else {
-                            solidColor ?: color.copy(alpha = solidAlpha)
-                        },
-                    )
-                    .then(Modifier.circleEdge(edgeWidth, edgeColor, shape)),
-            )
-        }
+        PageBarPaint.Solid -> Box(
+            modifier = modifier
+                .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+                .clip(shape)
+                .background(solidColor ?: color.copy(alpha = solidAlpha))
+                .then(Modifier.circleEdge(edgeWidth, edgeColor, shape)),
+        )
         PageBarPaint.BlurTint -> Box(
             modifier = modifier
                 .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
