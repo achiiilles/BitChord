@@ -2551,7 +2551,13 @@ private fun ArtistPhotoCluster(
     photos: List<ArtistClusterPhoto>,
     onPhotoError: (String) -> Unit = {},
 ) {
-    val count = photos.size.coerceIn(1, ARTIST_CLUSTER_MAX)
+    // #278: com a lista vazia não desenha nada. O coerceIn(1, ...) de antes
+    // transformava vazio em 1 e o laço estourava em photos[0] - era o crash ao
+    // abrir o álbum quando uma foto falhava e a lista esvaziava durante a
+    // animação de saída.
+    if (photos.isEmpty()) return
+    val shown = photos.take(ARTIST_CLUSTER_MAX)
+    val count = shown.size
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
     val height = if (count >= 3) ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP else ARTIST_CLUSTER_PHOTO
     Box(
@@ -2574,7 +2580,7 @@ private fun ArtistPhotoCluster(
     ) {
         // De trás para a frente: o primeiro artista fica por cima.
         for (index in (count - 1) downTo 0) {
-            val photo = photos[index]
+            val photo = shown[index]
             val (x, y) = when {
                 count == 1 -> 0.dp to 0.dp
                 count == 2 -> (if (index == 0) 0.dp else ARTIST_CLUSTER_STEP) to 0.dp
