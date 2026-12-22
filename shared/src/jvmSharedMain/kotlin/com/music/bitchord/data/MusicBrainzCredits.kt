@@ -1870,24 +1870,15 @@ private class AlbumCredits(
     }
 
     /**
-     * #237: junta o iTunes ao MusicBrainz sem apagar nada do MusicBrainz.
-     * A data parcial do MusicBrainz só é completada quando o iTunes começa
-     * por ela ("2016" + "2016-05-20" = "2016-05-20"); se discordar, fica a
-     * do MusicBrainz. Devolve null quando o iTunes não acrescentou nada.
+     * Junta as duas fontes com o iTunes na frente: gênero, data completa e ℗
+     * do iTunes vencem quando existem, e o MusicBrainz completa o que faltar
+     * (as faixas e os créditos nunca vêm daqui). Devolve null quando nada muda.
      */
     private fun mergedWithItunes(album: AlbumCredits, itunes: ItunesAlbum): AlbumCredits? {
-        val genre = album.genre?.takeIf { it.isNotBlank() } ?: itunes.genre
-        val date = completedReleaseDate(album.date, itunes.date)
-        val copyright = if (itunesMissingHolder(album)) {
-            itunes.copyrightHolder ?: album.copyright
-        } else {
-            album.copyright
-        }
-        val copyrightYear = if (itunesMissingYear(album)) {
-            itunes.copyrightYear ?: album.copyrightYear
-        } else {
-            album.copyrightYear
-        }
+        val genre = itunes.genre?.takeIf { it.isNotBlank() } ?: album.genre
+        val date = itunes.date?.takeIf { isFullReleaseDate(it) } ?: album.date
+        val copyright = itunes.copyrightHolder ?: album.copyright
+        val copyrightYear = itunes.copyrightYear ?: album.copyrightYear
         if (genre == album.genre && date == album.date &&
             copyright == album.copyright && copyrightYear == album.copyrightYear
         ) {
