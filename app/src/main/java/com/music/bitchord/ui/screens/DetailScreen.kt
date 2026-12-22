@@ -7522,6 +7522,11 @@ internal fun AlbumTrackRow(
 @Composable
 private fun offlineAlbumCover(page: DetailPage): String? {
     if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
+    // #278: a capa editada vence a cópia local do download. Antes, com o
+    // arquivo baixado, a imagem local (a original) podia ser desenhada
+    // enquanto a paleta do chrome vinha da capa editada - a capa "voltava" e
+    // os botões/barra/mini player ficavam na cor da editada.
+    MetadataOverrides.albumEdit(page.browseId)?.cover?.takeIf { it.isNotBlank() }?.let { return it }
     val collections by Downloads.collections.collectAsStateWithLifecycle()
     val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
     val record = remember(page.browseId, offlineVersion) {

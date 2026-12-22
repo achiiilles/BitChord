@@ -17,6 +17,7 @@ import coil3.svg.SvgDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.CrashLog
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.HiddenTracksStore
@@ -80,6 +81,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The shared data layer (lyrics, the YouTube Music client) logs to
         // logcat on debug builds only, as the app's own DebugLog always has.
         if (BuildConfig.DEBUG) {
+            // #278: só no build de desenvolvimento: guarda o último crash em
+            // filesDir/last-crash.txt (lido com CrashLog.last). Release não chama.
+            CrashLog.install(this)
             DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
                 when (level) {
                     'D' -> android.util.Log.d(tag, message, error)
