@@ -107,6 +107,16 @@ private class ResumeGate {
     var holdingStill = false
 }
 
+/**
+ * Onde o último clipe parou, de 1 entrada: reentrar no mesmo álbum continua de
+ * onde estava, em vez de recomeçar do zero. Só a posição - o vídeo já é cache
+ * em disco e a URL em memória, então nada é rebuscado.
+ */
+private object CanvasResumePosition {
+    var url: String? = null
+    var positionMs: Long = 0L
+}
+
 /** What a clip's player needs to leave the screen without blocking it. */
 private class Teardown {
     var disposed = false
@@ -359,6 +369,9 @@ internal fun AndroidCanvasArtworkPlayer(
             if (owned?.closed != true) player.removeListener(listener)
             teardown.disposed = true
             if (!nowPlaying) {
+                // Onde ele parou, para o mesmo clipe continuar na volta.
+                CanvasResumePosition.url = url
+                CanvasResumePosition.positionMs = player.currentPosition
                 // Unmanaged callers retain the deferred teardown. Now Playing
                 // holds its decoder lease until release() finishes.
                 player.stop()
@@ -381,8 +394,14 @@ internal fun AndroidCanvasArtworkPlayer(
         val item = MediaItem.Builder().setUri(url)
         mimeTypeOf(url)?.let { item.setMimeType(it) }
         // From where a still of this clip was taken, if there is one, so the
-        // first frame painted is that still and takes over from it unseen.
+        // first frame painted is that still and takes over from it unseen; or
+        // from where this same clip stopped last time.
         val startAt = currentStartPositionMs
+            .takeIf { it > 0L }
+            ?: CanvasResumePosition.positionMs.takeIf {
+                it > 0L && CanvasResumePosition.url == url
+            }
+            ?: 0L
         gate.holdingStill = startAt > 0L
         runCatching {
             player.setMediaItem(item.build(), startAt)
