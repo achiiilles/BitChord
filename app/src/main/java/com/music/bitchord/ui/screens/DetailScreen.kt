@@ -28,6 +28,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -2451,16 +2452,21 @@ Column {
                             ArtistClusterPhoto(name = name, url = url)
                         }
                     }
+                    // A pilha transborda a linha de propósito (ver o layout em
+                    // ArtistPhotoCluster): sem `clip`, a caixa animada não corta o
+                    // topo e o pé dos círculos enquanto ela entra.
                     AnimatedVisibility(
                         visible = clusterPhotos.isNotEmpty() &&
                             !(artistEditor != null && artistEditing),
                         enter = expandHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             expandFrom = Alignment.Start,
+                            clip = false,
                         ) + fadeIn(tween(150)),
                         exit = shrinkHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             shrinkTowards = Alignment.Start,
+                            clip = false,
                         ) + fadeOut(tween(120)),
                     ) {
                         ArtistPhotoCluster(
@@ -2621,6 +2627,7 @@ private fun ArtistPhotoCluster(
     // abrir o álbum quando uma foto falhava e a lista esvaziava durante a
     // animação de saída.
     if (photos.isEmpty()) return
+    val reduceMotionCluster by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val shown = photos.take(ARTIST_CLUSTER_MAX)
     val count = shown.size
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
@@ -2657,18 +2664,59 @@ private fun ArtistPhotoCluster(
                 else -> (if (index % 2 == 0) 0.dp else ARTIST_CLUSTER_STEP) to
                     (if (index >= 2) ARTIST_CLUSTER_STEP else 0.dp)
             }
-            AsyncImage(
-                model = AppleArtistPhotos.portraitUrl(photo.url),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { state ->
-                    if (state is AsyncImagePainter.State.Error) onPhotoError(photo.url)
-                },
-                modifier = Modifier
-                    .offset(x = x, y = y)
-                    .size(ARTIST_CLUSTER_PHOTO)
-                    .clip(CircleShape),
-            )
+            key(photo.url) {
+                // Cada círculo entra com a mola quando a foto chega: as fotos
+                // carregam uma a uma, então a pilha se monta sozinha.
+                var appeared by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { appeared = true }
+                val pop by animateFloatAsState(
+                    targetValue = if (appeared) 1f else 0f,
+                    animationSpec = if (reduceMotionCluster) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.55f, stiffness = 500f)
+                    },
+                    label = "artistClusterPhoto",
+                )
+                // O lugar de cada círculo na pilha muda quando mais uma foto
+                // chega: ele desliza até o novo lugar em vez de saltar.
+                val photoX by animateDpAsState(
+                    targetValue = x,
+                    animationSpec = if (reduceMotionCluster) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.8f, stiffness = 300f)
+                    },
+                    label = "artistClusterX",
+                )
+                val photoY by animateDpAsState(
+                    targetValue = y,
+                    animationSpec = if (reduceMotionCluster) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.8f, stiffness = 300f)
+                    },
+                    label = "artistClusterY",
+                )
+                AsyncImage(
+                    model = AppleArtistPhotos.portraitUrl(photo.url),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        if (state is AsyncImagePainter.State.Error) onPhotoError(photo.url)
+                    },
+                    modifier = Modifier
+                        .offset(x = photoX, y = photoY)
+                        .size(ARTIST_CLUSTER_PHOTO)
+                        .graphicsLayer {
+                            val scale = 0.6f + 0.4f * pop
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = pop
+                        }
+                        .clip(CircleShape),
+                )
+            }
         }
     }
 }
