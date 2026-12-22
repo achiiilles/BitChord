@@ -1023,7 +1023,6 @@ private fun InfoHeaderCrossfade(
  * faixas, como no #134), com o toque de quem se edita. A duração é o que as
  * faixas dizem, e não se toca.
  */
-@Composable
 /** Página vermelha/rosa/laranja: o AccentRed se misturaria com o fundo. */
 private fun Color.clashesWithRed(): Boolean {
     val hsv = FloatArray(3)
@@ -1031,6 +1030,7 @@ private fun Color.clashesWithRed(): Boolean {
     return hsv[1] > 0.35f && (hsv[0] < 45f || hsv[0] > 330f)
 }
 
+@Composable
 private fun infoMetaSegments(
     type: String,
     year: String,
