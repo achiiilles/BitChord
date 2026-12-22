@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -152,6 +153,7 @@ import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import java.util.Locale
@@ -788,7 +790,14 @@ fun AlbumInfoScreen(
                             Text(
                                 text = stringResource(R.string.metadata_restore),
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.error,
+                                // O mesmo vermelho do menu de edição da faixa;
+                                // numa página vermelha ele sumiria, então ali
+                                // fica a cor do texto.
+                                color = if (palette.background.clashesWithRed()) {
+                                    palette.onBackground
+                                } else {
+                                    AccentRed
+                                },
                             )
                         }
                     }
@@ -986,6 +995,13 @@ private fun InfoHeaderCrossfade(
  * faixas dizem, e não se toca.
  */
 @Composable
+/** Página vermelha/rosa/laranja: o AccentRed se misturaria com o fundo. */
+private fun Color.clashesWithRed(): Boolean {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(toArgb(), hsv)
+    return hsv[1] > 0.35f && (hsv[0] < 45f || hsv[0] > 330f)
+}
+
 private fun infoMetaSegments(
     type: String,
     year: String,
@@ -1041,7 +1057,7 @@ private fun infoMetaSegments(
             }
         }
         segments += AlbumMetaSegment(
-            text = year,
+            text = year.ifEmpty { "0000" },
             content = yearContent,
             color = palette.onBackground,
         )
@@ -1139,8 +1155,9 @@ private fun InfoYearSlot(
         if (isEditing) {
             InfoYearField(draft = draft, palette = palette, onDone = onDone)
         } else {
+            // Sem ano, o marcador: o campo fica visível e tocável.
             AnimatedMetaLabel(
-                text = year,
+                text = year.ifEmpty { "0000" },
                 color = palette.onBackground,
                 onTap = onYear,
                 restingMarkColor = palette.onBackground,
