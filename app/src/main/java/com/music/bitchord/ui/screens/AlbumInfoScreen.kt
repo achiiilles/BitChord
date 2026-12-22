@@ -928,6 +928,8 @@ private fun InfoHeaderBlock(
         onArtistClick = null,
         coverUrl = face.cover,
         coverBackground = palette.elevated,
+        // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.
+        coverFootFadeColor = palette.background,
         editing = AlbumHeaderEditing(
             title = face.title,
             onTitle = onTitle,

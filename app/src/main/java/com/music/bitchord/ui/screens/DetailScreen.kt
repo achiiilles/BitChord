@@ -1874,6 +1874,14 @@ internal fun AlbumHeaderBlock(
     /** O fundo do quadrado da capa enquanto a foto não chega. */
     coverBackground: Color = Color.Transparent,
     /**
+     * A cor em que o pé da capa sangrada se dissolve. A página do álbum pinta
+     * esse degradê em AlbumArtworkBackground; a cópia recebe aqui a mesma cor
+     * (palette.background) para a capa 3:4 do editor terminar igual à da
+     * página. Só desenha com [editing], [albumScale] e [fullBleed]; null
+     * mantém a capa inteira.
+     */
+    coverFootFadeColor: Color? = null,
+    /**
      * A página de álbum passa true: capa 66% centrada, título até 28sp,
      * artista 15sp, linha de informações 13sp e vãos mais curtos. Desde o #142
      * a página de informações também passa true (com [editing]); false mantém
@@ -2124,7 +2132,8 @@ internal fun AlbumHeaderBlock(
                         // mesmo lugar da capa da página do álbum (o Canvas
                         // desenha GLOW_SCALE vezes o lado, centrado, então
                         // passa das bordas da caixa sem clip).
-                        if (coverGlow != null && albumScale) {
+                        // Na sangria o brilho sai, como na página do álbum.
+                        if (coverGlow != null && albumScale && bleedT < 1f) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
@@ -2189,7 +2198,36 @@ internal fun AlbumHeaderBlock(
                                         SLEEVE_SHAPE
                                     },
                                 )
-                                .background(coverBackground)
+                                // Como na página: na sangria o fundo do card some
+                                // e só a foto fica.
+                                .background(coverBackground.copy(alpha = 1f - bleedT))
+                                // O pé se dissolve na cor da página com a MESMA
+                                // curva e os MESMOS stops do degradê de
+                                // AlbumArtworkBackground, para o título entrar
+                                // no esfumado e não sobre a foto crua.
+                                .then(
+                                    if (albumScale && fullBleed) {
+                                        coverFootFadeColor?.let { footFade ->
+                                            Modifier.drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    brush = Brush.verticalGradient(
+                                                        colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                            val t = i / FADE_CURVE_STOPS.toFloat()
+                                                            t to footFade.copy(
+                                                                alpha = albumBleedFootAlpha(t) * bleedT,
+                                                            )
+                                                        },
+                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
+                                                        endY = size.height,
+                                                    ),
+                                                )
+                                            }
+                                        } ?: Modifier
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clickable(
                                     interactionSource = coverInteraction,
                                     indication = null,
