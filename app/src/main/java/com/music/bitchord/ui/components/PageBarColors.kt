@@ -52,6 +52,34 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 internal val SELECTED_TAB_BLUE = Color(0xFF0A84FF)
 
 /**
+ * #277: no claro, o chrome escurece no máximo 8% quando o azul fixo da aba
+ * selecionada (#0A84FF) fica com menos de 3:1 contra ele. É o mínimo para o
+ * azul não brigar com a barra; a cor da página continua mandando (a matiz não
+ * muda, só desce a luz). Se já dá 3:1, fica exatamente como está. No escuro
+ * nada muda.
+ */
+private const val PAGE_BAR_LIGHT_DARKEN_MAX = 0.08f
+private const val MIN_TAB_CONTRAST = 3f
+
+private fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+private fun darkenedForTabBlue(container: Color): Color {
+    if (contrastRatio(SELECTED_TAB_BLUE, container) >= MIN_TAB_CONTRAST) return container
+    var result = container
+    var mix = 0f
+    while (mix < PAGE_BAR_LIGHT_DARKEN_MAX) {
+        mix += 0.01f
+        result = lerp(container, Color.Black, mix)
+        if (contrastRatio(SELECTED_TAB_BLUE, result) >= MIN_TAB_CONTRAST) break
+    }
+    return result
+}
+
+/**
  * Quanto do tom da página entra na base da pílula: 0,70 no escuro (#190;
  * antes, 0,55) e 0,55 no claro. O tom é o [ArtworkPalette.elevated], o degrau
  * ao lado do fundo; a barra fica na cor da página, como na Apple Music (#275).
@@ -187,7 +215,7 @@ fun rememberPageBarColors(
     )
     // #275: o chrome é a cor da página (o tom entra só como degrau), como nas
     // referências da Apple Music; sem clarear para acomodar o azul fixo.
-    val containerColor = chrome
+    val containerColor = if (dark) chrome else darkenedForTabBlue(chrome)
     return PageBarColors(
         container = containerColor,
         // Texto: no escuro branco, como hoje; no claro a cor do texto da

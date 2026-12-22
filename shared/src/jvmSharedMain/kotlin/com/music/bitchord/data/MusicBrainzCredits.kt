@@ -690,7 +690,37 @@ private class AlbumCredits(
      * #180: so a primeira letra sobe ("electropop" -> "Electropop", "k-pop" -> "K-pop"); o resto fica como veio do MusicBrainz, nao e Title Case ("uk garage" -> "Uk garage").
      */
     fun albumGenre(albumTitle: String, artist: String): String? =
-        albumFor(albumTitle, artist)?.genre?.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        albumInfoFor(albumTitle, artist)?.genre?.replaceFirstChar { it.titlecase(Locale.ROOT) }
+
+    /**
+     * #275: o registro do álbum para exibir: a chave exata e, quando ela não
+     * tem nada, o álbum mais recente do cache do MESMO artista cujo título
+     * contém (ou está contido no) procurado. É o que faz um "EP"/"PA" colado,
+     * ou um título editado antes e restaurado depois, não esconderem o gênero,
+     * a data e o ℗ já guardados. Não é usado para decidir se busca: lá vale a
+     * chave exata, para não deixar de pedir dados novos.
+     */
+    private fun albumInfoFor(albumTitle: String, artist: String): AlbumCredits? {
+        albumFor(albumTitle, artist)?.let { return it }
+        val want = fold(albumTitle)
+        val lead = fold(primaryArtist(artist))
+        if (want.length < 4 || lead.isEmpty()) return null
+        synchronized(albumCache) {
+            return albumCache.entries
+                .toList()
+                .asReversed()
+                .firstOrNull { (key, _) ->
+                    val bar = key.indexOf('|')
+                    if (bar <= 0) return@firstOrNull false
+                    val title = key.substring(0, bar)
+                    val entryLead = key.substring(bar + 1)
+                    entryLead == lead &&
+                        title.length >= 4 &&
+                        (title.contains(want) || want.contains(title))
+                }
+                ?.value
+        }
+    }
 
     /**
      * #163 (item 22): a linha de selo do pé da página ("℗ 2024 Selo"), do mesmo
@@ -698,7 +728,7 @@ private class AlbumCredits(
      * ou quando a release não tem selo.
      */
     fun albumCopyright(albumTitle: String, artist: String): String? {
-        val album = albumFor(albumTitle, artist) ?: return null
+        val album = albumInfoFor(albumTitle, artist) ?: return null
         val names = listOfNotNull(album.copyright) + album.labels
         val holder = names
             .firstOrNull { name -> name.trim().let { it.isNotEmpty() && !isNoLabelPlaceholder(it) } }
@@ -721,7 +751,7 @@ private class AlbumCredits(
      * escreve por extenso é a tela (DetailScreen, albumReleaseDateText).
      */
     fun albumReleaseDate(albumTitle: String, artist: String): String? {
-        val date = albumFor(albumTitle, artist)?.date?.trim()?.takeIf { it.isNotEmpty() }
+        val date = albumInfoFor(albumTitle, artist)?.date?.trim()?.takeIf { it.isNotEmpty() }
             ?: return null
         val year = date.take(4)
         return date.takeIf { year.length == 4 && year.all(Char::isDigit) }
