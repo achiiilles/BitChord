@@ -429,18 +429,6 @@ fun ArtworkTopBar(
     showRefreshPuck: Boolean = true,
     extraActions: (@Composable () -> Unit)? = null,
     /**
-     * Página do álbum (#118): chevron e ⋮ com a leitura óptica nivelada em
-     * torno da capa centrada (ver os três ARTWORK_*_ALBUM). Falso mantém as
-     * outras telas de arte idênticas.
-     */
-    albumOpticalBalance: Boolean = false,
-    /**
-     * #220: leitura óptica do círculo do voltar na página do álbum: só o
-     * círculo anda [ARTWORK_BACK_CIRCLE_INWARD] para dentro, sem mexer no
-     * chevron. Falso mantém Informações, editor e as outras telas iguais.
-     */
-    albumBackCircleInward: Boolean = false,
-    /**
      * Opacidade do tom no modo Solid quando não vem [solidCircleColor]. Null
      * mantém o 0,40. Não afeta BlurTint nem LiquidGlass.
      */
@@ -474,7 +462,7 @@ fun ArtworkTopBar(
                 .windowInsetsPadding(stableStatusBarInsets())
                 .height(ArtworkTopBarContentHeight),
         ) {
-            ArtworkTopBarButton(
+            ArtworkTopControl(
                 onClick = onBack,
                 contentDescription = stringResource(R.string.back),
                 icon = SfIcons.AlbumChevronBack,
@@ -482,13 +470,7 @@ fun ArtworkTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = BAR_GUTTER)
-                    .offset(
-                        x = if (albumOpticalBalance) {
-                            ARTWORK_BACK_OFFSET_ALBUM
-                        } else {
-                            ARTWORK_BACK_OFFSET
-                        },
-                    ),
+                    .offset(x = ARTWORK_BACK_INSET),
                 circleColor = circleColor,
                 circleProgress = circleProgress,
                 hazeState = hazeState,
@@ -496,11 +478,6 @@ fun ArtworkTopBar(
                 solidColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
-                circleOffsetX = if (albumBackCircleInward) {
-                    ARTWORK_BACK_CIRCLE_INWARD
-                } else {
-                    0.dp
-                },
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -522,24 +499,7 @@ fun ArtworkTopBar(
                             ArtworkTopBarAction.Edit -> SfIcons.AlbumPencil
                             ArtworkTopBarAction.Save -> SfIcons.AlbumCheck
                         }
-                        val edgeOffset = when (action) {
-                            ArtworkTopBarAction.More -> if (albumOpticalBalance) {
-                                ARTWORK_MORE_OFFSET_ALBUM
-                            } else {
-                                ARTWORK_MORE_OFFSET
-                            }
-                            ArtworkTopBarAction.Edit -> if (albumOpticalBalance) {
-                                ARTWORK_MORE_OFFSET_ALBUM
-                            } else {
-                                ARTWORK_PENCIL_OFFSET
-                            }
-                            ArtworkTopBarAction.Save -> if (albumOpticalBalance) {
-                                ARTWORK_MORE_OFFSET_ALBUM
-                            } else {
-                                ARTWORK_CHECK_OFFSET
-                            }
-                        }
-                        ArtworkTopBarButton(
+                        ArtworkTopControl(
                             onClick = onAction,
                             contentDescription = actionDescription,
                             icon = icon,
@@ -550,7 +510,7 @@ fun ArtworkTopBar(
                             },
                             enabled = actionEnabled,
                             saving = actionSaving,
-                            modifier = Modifier.offset(x = edgeOffset),
+                            modifier = Modifier.offset(x = ARTWORK_ACTION_INSET),
                             buttonModifier = actionModifier,
                             circleColor = circleColor,
                             circleProgress = circleProgress,
@@ -573,10 +533,10 @@ fun ArtworkTopBar(
 
 
 @Composable
-private fun ArtworkTopBarButton(
+internal fun ArtworkTopControl(
     onClick: () -> Unit,
-    contentDescription: String?,
     icon: ImageVector,
+    contentDescription: String?,
     tint: Color,
     modifier: Modifier = Modifier,
     buttonModifier: Modifier = Modifier,
@@ -589,7 +549,6 @@ private fun ArtworkTopBarButton(
     solidColor: Color? = null,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
-    circleOffsetX: Dp = 0.dp,
 ) {
     IconButton(
         onClick = onClick,
@@ -602,7 +561,6 @@ private fun ArtworkTopBarButton(
             color = circleColor,
             progress = circleProgress,
             hazeState = hazeState,
-            modifier = Modifier.offset(x = circleOffsetX),
             solidAlpha = solidCircleAlpha,
             solidColor = solidColor,
             edgeColor = circleEdgeColor,
@@ -1110,31 +1068,16 @@ private val TOP_CONTROL_SIZE = 44.dp
 private val ARTWORK_TOP_CONTROL_SIZE = 48.dp
 
 /** Margem do conteúdo dessas telas: ABOUT_GUTTER (DetailScreen.kt) = PAGE_GUTTER + 6dp. */
-private val ARTWORK_CONTENT_GUTTER = PAGE_GUTTER + 6.dp
-
-/** Quanto o alvo do voltar recua para o traço do chevron (x=6 no glifo de 24) cair em 22dp. */
-private val ARTWORK_BACK_OFFSET = (-12).dp
-
-/** Quanto o alvo da ação avança para o traço direito do glifo encostar em 22dp. */
-private val ARTWORK_MORE_OFFSET = 15.dp
-private val ARTWORK_PENCIL_OFFSET = 16.dp
-private val ARTWORK_CHECK_OFFSET = 15.5.dp
+internal val ARTWORK_CONTENT_GUTTER = PAGE_GUTTER + 6.dp
 
 /**
- * Página do álbum (#118): o chevron e o ⋮ nivelados em torno da capa a 66%.
- * Medido no print de 17/12 23:03 (720 px = 411dp): com os dois traços a 22dp
- * da borda, o vão chevron→capa ficava 36,5dp e o vão capa→⋮ 29,7dp; os dois
- * centros ópticos ficavam a 28,0dp e 31,6dp da borda. Cada um anda 1,5dp para
- * a direita: chevron em 23,5dp (centro 29,5dp) e ⋮ com margem de 20,5dp
- * (centro a 29,5dp da direita), média das margens de volta a 22dp.
- * No vertical os dois círculos ficam no mesmo centro da barra (#166): o
- * -1dp que subia o ⋮ inteiro deixava o círculo dele 1dp acima do voltar.
+ * Recuo do alvo do voltar e avanço do alvo da ação, os mesmos nas quatro telas do
+ * álbum (#279). Com BAR_GUTTER de 16dp: alvo de 5,5 a 53,5dp, círculo de 40dp de 9,5 a
+ * 49,5dp (centro 29,5dp), traço do chevron/X a 23,5dp e o do ⋮/check/lápis a 22dp da
+ * direita. Nenhum dos dois anda sozinho: o que muda de tela para tela é só o ícone.
  */
-private val ARTWORK_BACK_OFFSET_ALBUM = (-10.5).dp
-private val ARTWORK_MORE_OFFSET_ALBUM = 16.5.dp
-
-/** #220: quanto só o círculo do voltar anda para dentro (direita) na página do álbum. */
-internal val ARTWORK_BACK_CIRCLE_INWARD = 2.dp
+internal val ARTWORK_BACK_INSET = (-10.5).dp
+internal val ARTWORK_ACTION_INSET = 16.5.dp
 
 /**
  * #199: recuo simétrico do título compacto para caber entre os dois círculos.

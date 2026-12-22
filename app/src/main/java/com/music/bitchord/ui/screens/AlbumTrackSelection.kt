@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,14 +39,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
+import com.music.bitchord.ui.components.ArtworkTopControl
+import com.music.bitchord.ui.components.ARTWORK_ACTION_INSET
+import com.music.bitchord.ui.components.ARTWORK_BACK_INSET
+import com.music.bitchord.ui.components.ARTWORK_CONTENT_GUTTER
 import com.music.bitchord.ui.components.BAR_GUTTER
 import com.music.bitchord.ui.components.IosMenuQuickAction
 import com.music.bitchord.ui.components.IosMenuQuickActions
 import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuSeparator
-import com.music.bitchord.ui.components.PAGE_GUTTER
-import com.music.bitchord.ui.components.ARTWORK_BACK_CIRCLE_INWARD
-import com.music.bitchord.ui.components.ArtworkTopBarCircle
 import com.music.bitchord.ui.components.ArtworkTopBarSurface
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -85,23 +85,6 @@ class AlbumTrackSelection {
         keys = emptySet()
     }
 }
-
-/** Alvo dos ícones da barra do topo, o mesmo da ArtworkTopBar. */
-private val SELECTION_TOP_CONTROL_SIZE = 48.dp
-
-/** Margem óptica do ⋮: a mesma do ArtworkTopBar (ABOUT_GUTTER = PAGE_GUTTER + 6dp). */
-private val SELECTION_MORE_GUTTER = PAGE_GUTTER + 6.dp
-
-/**
- * #159: os recuos da barra normal da página do álbum (#118), não os genéricos
- * das outras telas de arte. Em FrostedTopBar.kt: ARTWORK_MORE_OFFSET_ALBUM =
- * 16,5dp e ARTWORK_BACK_OFFSET_ALBUM =
- * -10,5dp; a margem do ⋮ é a mesma SELECTION_MORE_GUTTER acima (PAGE_GUTTER +
- * 6dp, a ARTWORK_CONTENT_GUTTER). Com 15dp e -12dp o X caía 1,5dp à esquerda do
- * voltar e o ⋮ 1,5dp à esquerda; no vertical os dois círculos ficam no mesmo centro (#166).
- */
-private val SELECTION_MORE_OFFSET = 16.5.dp
-private val SELECTION_BACK_OFFSET = (-10.5).dp
 
 /** Altura da pílula da contagem: a mesma do círculo dos botões (40dp). */
 private val SELECTION_COUNT_PILL_HEIGHT = 40.dp
@@ -168,31 +151,23 @@ fun AlbumTrackSelectionTopBar(
                 .windowInsetsPadding(stableStatusBarInsets())
                 .height(ArtworkTopBarContentHeight),
         ) {
-            IconButton(
+            // #279: o MESMO botão circular das telas do álbum - alvo, círculo e margem.
+            ArtworkTopControl(
                 onClick = onExit,
+                icon = SelectionClose,
+                contentDescription = stringResource(R.string.album_selection_exit),
+                tint = contentColor,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = BAR_GUTTER)
-                    .offset(x = SELECTION_BACK_OFFSET)
-                    .size(SELECTION_TOP_CONTROL_SIZE),
-            ) {
-                ArtworkTopBarCircle(
-                    color = circleColor,
-                    progress = circleProgress,
-                    hazeState = hazeState,
-                    modifier = Modifier.offset(x = ARTWORK_BACK_CIRCLE_INWARD),
-                    solidColor = solidCircleColor,
-                    edgeColor = circleEdgeColor,
-                    edgeWidth = circleEdgeWidth,
-                )
-                Icon(
-                    imageVector = SelectionClose,
-                    contentDescription = stringResource(R.string.album_selection_exit),
-                    tint = contentColor,
-                    // #271: o mesmo +2dp do círculo, para o X ficar centrado nele.
-                    modifier = Modifier.size(24.dp).offset(x = ARTWORK_BACK_CIRCLE_INWARD),
-                )
-            }
+                    .offset(x = ARTWORK_BACK_INSET),
+                circleColor = circleColor,
+                circleProgress = circleProgress,
+                hazeState = hazeState,
+                solidColor = solidCircleColor,
+                circleEdgeColor = circleEdgeColor,
+                circleEdgeWidth = circleEdgeWidth,
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -230,30 +205,23 @@ fun AlbumTrackSelectionTopBar(
                     modifier = Modifier.padding(horizontal = SELECTION_COUNT_PILL_PADDING),
                 )
             }
-            IconButton(
+            ArtworkTopControl(
                 onClick = onActions,
+                icon = SfIcons.AlbumMoreHoriz,
+                contentDescription = stringResource(R.string.more),
+                tint = contentColor,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = SELECTION_MORE_GUTTER)
-                    .offset(x = SELECTION_MORE_OFFSET)
-                    .size(SELECTION_TOP_CONTROL_SIZE)
-                    .then(actionsModifier),
-            ) {
-                ArtworkTopBarCircle(
-                    color = circleColor,
-                    progress = circleProgress,
-                    hazeState = hazeState,
-                    solidColor = solidCircleColor,
-                    edgeColor = circleEdgeColor,
-                    edgeWidth = circleEdgeWidth,
-                )
-                Icon(
-                    imageVector = SfIcons.AlbumMoreHoriz,
-                    contentDescription = stringResource(R.string.more),
-                    tint = contentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+                    .padding(end = ARTWORK_CONTENT_GUTTER)
+                    .offset(x = ARTWORK_ACTION_INSET),
+                buttonModifier = actionsModifier,
+                circleColor = circleColor,
+                circleProgress = circleProgress,
+                hazeState = hazeState,
+                solidColor = solidCircleColor,
+                circleEdgeColor = circleEdgeColor,
+                circleEdgeWidth = circleEdgeWidth,
+            )
         }
     }
 }
