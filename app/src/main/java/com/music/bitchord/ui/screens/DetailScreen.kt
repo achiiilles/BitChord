@@ -5755,10 +5755,16 @@ internal fun AboutSection(
                         .let { m -> if (clipped || expanded) m.clickable { expanded = !expanded } else m },
                 )
                 if (clipped || expanded) {
+                    // #280: o MENOS/MAIS no mesmo estilo do MAIS da descrição
+                    // editorial (13sp SemiBold na cor da página), não labelLarge
+                    // no acento - os dois têm que ter o mesmo tamanho.
                     Text(
-                        text = stringResource(if (expanded) R.string.less else R.string.more),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
+                        text = stringResource(if (expanded) R.string.less else R.string.more).uppercase(),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = palette.onBackground,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding, vertical = 4.dp)
                             .clickable { expanded = !expanded },
