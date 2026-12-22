@@ -478,6 +478,9 @@ fun ArtworkTopBar(
                 solidColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
+                // #281: o chevron fica no limite do conteúdo; o círculo se
+                // centraliza nele, 2dp à esquerda.
+                circleShift = ARTWORK_BACK_CIRCLE_SHIFT,
             )
             if (action != null || extraActions != null) {
                 Row(
@@ -549,6 +552,8 @@ internal fun ArtworkTopControl(
     solidColor: Color? = null,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
+    /** Deslocamento óptico só do círculo (o glifo não sai do lugar). */
+    circleShift: Dp = 0.dp,
 ) {
     IconButton(
         onClick = onClick,
@@ -561,6 +566,7 @@ internal fun ArtworkTopControl(
             color = circleColor,
             progress = circleProgress,
             hazeState = hazeState,
+            modifier = Modifier.offset(x = circleShift),
             solidAlpha = solidCircleAlpha,
             solidColor = solidColor,
             edgeColor = circleEdgeColor,
@@ -1077,6 +1083,9 @@ internal val ARTWORK_CONTENT_GUTTER = PAGE_GUTTER + 6.dp
  * direita. Nenhum dos dois anda sozinho: o que muda de tela para tela é só o ícone.
  */
 internal val ARTWORK_BACK_INSET = (-10.5).dp
+
+/** #281: o círculo do voltar/X anda 2dp à esquerda para centrar no glifo. */
+internal val ARTWORK_BACK_CIRCLE_SHIFT = (-2).dp
 internal val ARTWORK_ACTION_INSET = 16.5.dp
 
 /**

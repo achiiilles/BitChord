@@ -42,6 +42,7 @@ import com.music.bitchord.ui.components.ArtworkTopBarContentHeight
 import com.music.bitchord.ui.components.ArtworkTopControl
 import com.music.bitchord.ui.components.ARTWORK_ACTION_INSET
 import com.music.bitchord.ui.components.ARTWORK_BACK_INSET
+import com.music.bitchord.ui.components.ARTWORK_BACK_CIRCLE_SHIFT
 import com.music.bitchord.ui.components.ARTWORK_CONTENT_GUTTER
 import com.music.bitchord.ui.components.BAR_GUTTER
 import com.music.bitchord.ui.components.IosMenuQuickAction
@@ -167,6 +168,7 @@ fun AlbumTrackSelectionTopBar(
                 solidColor = solidCircleColor,
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
+                circleShift = ARTWORK_BACK_CIRCLE_SHIFT,
             )
             Box(
                 modifier = Modifier
