@@ -3098,6 +3098,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var subscription: SubscriptionState? = null
             /** Header-run artist identities from the fetched page, when it carried a header. */
             var headerArtists: List<ArtistRef>? = null
+            /** A linha crua do cabeçalho ("Artista • Álbum • 2026"): é a dona do ano. */
+            var headerSubtitle: String? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
             val remote = remoteLibrary(browseId)
             // A release downloaded whole and opened by its YouTube id — the
@@ -3251,6 +3253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
                                 headerArtists = header.artists
+                                headerSubtitle = header.subtitle.takeIf { it.isNotBlank() }
                             }
                             description = page.description
                             if (page.songs.isEmpty()) {
@@ -3282,10 +3285,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // cima e o "Restaurar" tem para onde voltar sem rede.
                     val originals = it.originals ?: DetailOriginals(
                         title = albumEdit?.originalTitle ?: (name ?: it.title),
-                        // O cru de verdade: o crédito já é o subtítulo
-                        // desenhado; trocá-lo aqui perdia o ano que o
-                        // YouTube manda junto ("Album • 2024").
-                        subtitle = it.subtitle,
+                        // O cru de verdade, e o do cabeçalho quando ele veio:
+                        // é ele que traz o ano ("Album • 2024") que o cartão
+                        // não tinha.
+                        subtitle = headerSubtitle ?: it.subtitle,
                         thumbnailUrl = albumEdit?.originalCover ?: artwork ?: it.thumbnailUrl,
                         // A lista da própria página manda: o crédito do
                         // cabeçalho (que às vezes lista os convidados) só
@@ -3301,7 +3304,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             else it.metadataVersion,
                         thumbnailUrl = albumEdit?.cover ?: originals.thumbnailUrl,
                         title = albumEdit?.title ?: originals.title,
-                        subtitle = albumEdit?.artist ?: originals.subtitle,
+                        subtitle = albumEdit?.artist ?: headerSubtitle ?: originals.subtitle,
                         // A lista da própria página manda: o crédito do
                         // cabeçalho (que às vezes lista os convidados) só
                         // preenche quando ela não tem nada - senão a linha do
