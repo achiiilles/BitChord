@@ -209,12 +209,18 @@ class AlbumInfoDraft(
     /** Os artistas do cru: é para eles que o "Restaurar" volta. */
     private val originalArtists: List<EditArtist>,
     val originalCover: String?,
-    val originalYear: Int?,
-    val originalType: String,
+    startYear: Int?,
+    startType: String,
     val originalDescription: String,
     val originalExplicit: Boolean,
     val maxSide: Int,
 ) {
+    /** O ano e o tipo crus; podem chegar depois (download/MusicBrainz). */
+    var originalYear by mutableStateOf(startYear)
+        private set
+    var originalType by mutableStateOf(startType)
+        private set
+
     var title by mutableStateOf(initial?.title ?: originalTitle)
 
     /** Os artistas do álbum, na ordem das cápsulas. A página mostra todos. */
@@ -302,6 +308,17 @@ class AlbumInfoDraft(
      * valor que ele desenha muda de uma vez (AlbumInfoScreen,
      * InfoHeaderCrossfade).
      */
+    /** #280: o ano/tipo originais que chegam depois entram sem apagar o que ele editou. */
+    fun syncOriginals(year: Int?, type: String) {
+        if (year == originalYear && type == originalType) return
+        val yearTouched = this.year.trim() != (originalYear?.toString() ?: "")
+        val typeTouched = this.type != originalType
+        originalYear = year
+        originalType = type
+        if (!yearTouched) this.year = year?.toString().orEmpty()
+        if (!typeTouched) this.type = type
+    }
+
     fun restoreOriginal() {
         title = originalTitle
         artists = originalArtists
@@ -331,7 +348,24 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
     // saem o ano e o tipo originais, mesmo depois de uma edição de artista
     // ter trocado o subtítulo inteiro pelo crédito (MainViewModel.remapDetail).
     val base = page.originals
-    val rawSubtitle = base?.subtitle ?: page.subtitle
+    // #280: a MESMA leitura da página (DetailPage.releaseYear): os dois
+    // subtítulos juntos e, se nenhum trouxer o ano, o ano guardado do download
+    // ou o que o MusicBrainz já respondeu.
+    val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
+    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+    val offlineRecord = remember(page.browseId, offlineVersion) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
+    val storedYear = remember(
+        offlineRecord?.year, offlineRecord?.title, offlineRecord?.artist, mbVersion,
+    ) {
+        offlineRecord?.year?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: offlineRecord?.let { rec ->
+                MusicBrainzCredits.albumReleaseDate(rec.title, rec.artist)?.take(4)
+            }?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    }
+    val resolvedYear = page.releaseYear(storedYear)?.toIntOrNull()
+    val resolvedType = infoSubtitleType(listOf(page.subtitle, base?.subtitle.orEmpty()).joinToString(" • "))
     val rawArtists = (base?.artists ?: page.artists)
         .map { EditArtist(it.name, it.browseId) }
     // Fora do remember: headerLines é @Composable.
@@ -339,7 +373,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
         .ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     val described = AlbumDescriptionRepository.cached("${page.browseId}|$language")?.text
         ?: page.description.orEmpty()
-    return remember(page.browseId) {
+    val draft = remember(page.browseId) {
         val initial = MetadataOverrides.albumEdit(page.browseId)
         val originalArtist = initial?.originalArtist ?: credit
         AlbumInfoDraft(
@@ -351,15 +385,19 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             originalArtists = rawArtists,
             originalCover = initial?.originalCover ?: base?.thumbnailUrl
                 ?: page.thumbnailUrl,
-            // O mesmo ano que a página mostra: subtítulo cru + registro
-            // baixado, com a mesma leitura de headerLines.
-            originalYear = page.releaseYear(OfflineAlbums.recordFor(page.browseId)?.year)?.toIntOrNull(),
-            originalType = infoSubtitleType(rawSubtitle),
+            startYear = resolvedYear,
+            startType = resolvedType,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
             maxSide = initial?.extras?.coverMaxSide ?: 1000,
         )
     }
+    // #280: quando o registro baixado/MusicBrainz chegam, o ano e o tipo
+    // originais entram no rascunho (sem apagar o que ele já editou).
+    LaunchedEffect(resolvedYear, resolvedType) {
+        draft.syncOriginals(resolvedYear, resolvedType)
+    }
+    return draft
 }
 
 /**
@@ -661,30 +699,41 @@ fun AlbumInfoScreen(
                 if (editingDescription || draft.description.isBlank()) {
                     val reduceMotion by AppSettings.reduceAnimation
                         .collectAsStateWithLifecycle()
-                    AnimatedContent(
-                        targetState = editingDescription,
-                        transitionSpec = {
-                            val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
-                            val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
-                            (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
-                                fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
-                                .using(SizeTransform(clip = false))
-                        },
-                        label = "infoDescription",
-                    ) { open ->
-                        if (open) {
-                            InfoDescriptionField(
-                                draft = draft,
-                                palette = palette,
-                                focus = descriptionFocus,
-                                bring = descriptionBring,
-                            )
-                        } else {
-                            InfoDescriptionInvite(
-                                palette = palette,
-                                onClick = { field = InfoField.DESCRIPTION },
-                            )
+                    // #280: um Column de verdade empilha vão, convite/campo e o
+                    // fio. Nada entre os botões e a descrição; a única divisória
+                    // fica DEPOIS do convite/campo, em cima da 1ª faixa.
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
+                        AnimatedContent(
+                            targetState = editingDescription,
+                            transitionSpec = {
+                                val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
+                                val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
+                                (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
+                                    fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "infoDescription",
+                        ) { open ->
+                            if (open) {
+                                InfoDescriptionField(
+                                    draft = draft,
+                                    palette = palette,
+                                    focus = descriptionFocus,
+                                    bring = descriptionBring,
+                                )
+                            } else {
+                                InfoDescriptionInvite(
+                                    palette = palette,
+                                    onClick = { field = InfoField.DESCRIPTION },
+                                )
+                            }
                         }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                            thickness = 1.dp,
+                            color = palette.divider,
+                        )
                     }
                 } else {
                     AlbumDescriptionBlock(
@@ -1582,7 +1631,6 @@ private fun InfoDescriptionInvite(
     onClick: () -> Unit,
 ) {
     InfoFieldTheme(palette) {
-        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1598,11 +1646,6 @@ private fun InfoDescriptionInvite(
                 color = palette.onBackground,
             )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
-        )
     }
 }
 
@@ -1673,7 +1716,6 @@ private fun InfoDescriptionField(
         bring.bringIntoView()
     }
     InfoFieldTheme(palette) {
-        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
         BasicTextField(
             value = value,
             onValueChange = { next ->
@@ -1700,11 +1742,6 @@ private fun InfoDescriptionField(
                 }
                 inner()
             },
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-            thickness = 1.dp,
-            color = palette.divider,
         )
     }
 }

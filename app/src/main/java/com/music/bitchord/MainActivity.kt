@@ -5324,6 +5324,9 @@ private fun BitChordApp(
                         },
                         extraActions = if (
                             route != AppRoute.Downloads &&
+                            // #280: a edição perde o botão de download da barra,
+                            // como a página do álbum já não tem.
+                            route !is AppRoute.AlbumInfo &&
                             !(route == null &&
                                 detailActiveShelf == null &&
                                 detail != null &&
