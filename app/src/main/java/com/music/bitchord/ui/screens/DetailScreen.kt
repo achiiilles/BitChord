@@ -2412,8 +2412,27 @@ Column {
                             shrinkTowards = Alignment.Start,
                         ) + fadeOut(tween(120)),
                     ) {
+                        // A mesma mola da pilha: o círculo entra com escala e
+                        // fade quando a foto chega (e de novo se ela troca).
+                        var singleAppeared by remember(artistPhotoUrl) { mutableStateOf(false) }
+                        LaunchedEffect(artistPhotoUrl) { singleAppeared = true }
+                        val singlePop by animateFloatAsState(
+                            targetValue = if (singleAppeared) 1f else 0f,
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.55f, stiffness = 500f)
+                            },
+                            label = "artistPhoto",
+                        )
                         val imageModifier = Modifier
                             .size(24.dp)
+                            .graphicsLayer {
+                                val scale = 0.6f + 0.4f * singlePop
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = singlePop
+                            }
                             .clip(CircleShape)
                             .let { base ->
                                 if (photoOnClick != null) {
