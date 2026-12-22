@@ -77,6 +77,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -2127,9 +2128,9 @@ internal fun AlbumHeaderBlock(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                    .fillMaxWidth(sleeveFraction)
                                     .padding(top = topoDaCapa)
-                                    .aspectRatio(1f),
+                                    .requiredHeight(capaAltura),
                             ) {
                                 coverGlow(Modifier.matchParentSize())
                             }
@@ -2151,7 +2152,7 @@ internal fun AlbumHeaderBlock(
                                 .then(
                                     if (albumScale) {
                                         Modifier
-                                            .fillMaxWidth(ALBUM_SLEEVE_FRACTION)
+                                            .fillMaxWidth(sleeveFraction)
                                             .padding(top = topoDaCapa)
                                     } else {
                                         Modifier
@@ -2160,12 +2161,34 @@ internal fun AlbumHeaderBlock(
                                             .padding(bottom = gapCapaTitulo)
                                     },
                                 )
-                                .aspectRatio(1f)
+                                // A caixa desenhada usa a MESMA conta do espaço
+                                // reservado (largura da moldura × 4/3 quando é
+                                // retrato): antes ficava 1:1 e a foto 3:4 era
+                                // recortada dentro de um quadro quase quadrado.
+                                .then(
+                                    if (albumScale) {
+                                        // requiredHeight: o quadro reservado
+                                        // termina antes do pé (o título entra
+                                        // na sobreposição), mas a capa desenhada
+                                        // continua sendo 3:4 inteira.
+                                        Modifier.requiredHeight(capaAltura)
+                                    } else {
+                                        Modifier.aspectRatio(1f)
+                                    },
+                                )
                                 .graphicsLayer {
                                     scaleX = coverPressScale
                                     scaleY = coverPressScale
                                 }
-                                .clip(if (albumScale) ALBUM_SLEEVE_SHAPE else SLEEVE_SHAPE)
+                                .clip(
+                                    if (albumScale) {
+                                        // Como na página: o canto de 8dp some
+                                        // quando a capa sangra até as bordas.
+                                        RoundedCornerShape(8.dp * (1f - bleedT))
+                                    } else {
+                                        SLEEVE_SHAPE
+                                    },
+                                )
                                 .background(coverBackground)
                                 .clickable(
                                     interactionSource = coverInteraction,

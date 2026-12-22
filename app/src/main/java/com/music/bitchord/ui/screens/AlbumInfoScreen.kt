@@ -937,6 +937,9 @@ private fun InfoHeaderBlock(
         ),
         albumScale = true,
         portraitCover = portraitCover,
+        // O retrato no editor recebe o mesmo tratamento da página: sangra
+        // até a borda (largura toda em 3:4), em vez do cartão de 66%.
+        fullBleed = portraitCover,
         coverGlow = { glowModifier ->
             AlbumCoverGlow(
                 glow = albumGlow,
