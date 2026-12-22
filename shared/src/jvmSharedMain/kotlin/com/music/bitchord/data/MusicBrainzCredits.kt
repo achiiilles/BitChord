@@ -1506,7 +1506,9 @@ private class AlbumCredits(
             parameter("fmt", "json")
             parameter("limit", ALBUM_SEARCH_LIMIT)
         } ?: return AlbumOutcome.FAILED
-        if (search["error"] != null) return AlbumOutcome.NOT_FOUND
+        // "Busy" do servidor chega como erro no corpo: é falha passageira
+        // (volta para a fila e tenta de novo), não "o álbum não existe".
+        if (search["error"] != null) return AlbumOutcome.FAILED
         var release = pickAlbumRelease(request.title, request.artist, search)
         if (release == null) {
             val cleaned = request.title
@@ -1520,9 +1522,8 @@ private class AlbumCredits(
                     parameter("fmt", "json")
                     parameter("limit", ALBUM_SEARCH_LIMIT)
                 } ?: return AlbumOutcome.FAILED
-                if (retry["error"] == null) {
-                    release = pickAlbumRelease(cleaned, request.artist, retry)
-                }
+                if (retry["error"] != null) return AlbumOutcome.FAILED
+                release = pickAlbumRelease(cleaned, request.artist, retry)
             }
         }
         if (release == null) return AlbumOutcome.NOT_FOUND
@@ -1540,6 +1541,7 @@ private class AlbumCredits(
                 socketTimeoutMillis = limit
             }
         } ?: return AlbumOutcome.FAILED
+        if (detail["error"] != null) return AlbumOutcome.FAILED
         val labels = labelsOf(detail)
         val phonographic = phonographicCopyrightOf(detail, labels)
         val albumYear = detail.str("date")?.take(4)?.takeIf {
