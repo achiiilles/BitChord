@@ -238,9 +238,12 @@ class DownloadSessionTest {
         Downloads.rememberCollectionArtwork("VLPL1", "file:///data/user/0/app/files/download-artwork/cover.jpg")
         Downloads.rememberCollection(target, listOf(onDisk("a"), onDisk("b")))
 
+        // A arte remota fica no thumbnailUrl; a cópia local vive ao lado.
+        val collection = Downloads.collections.value.getValue("VLPL1")
+        assertEquals("https://example/cover.jpg", collection.thumbnailUrl)
         assertEquals(
             "file:///data/user/0/app/files/download-artwork/cover.jpg",
-            Downloads.collections.value.getValue("VLPL1").thumbnailUrl,
+            collection.localArtwork,
         )
     }
 
