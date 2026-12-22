@@ -3239,14 +3239,14 @@ private fun ReleaseHeader(
                     savedToLibrary = library?.saved == true,
                     libraryEnabled = library != null,
                     downloadState = when {
-                        // Until the track list lands, "downloaded" cannot be
-                        // computed (it is a check over those very tracks):
-                        // empty until known.
-                        page.songs is UiState.Loading && !albumDownloadInProgress ->
-                            DOWNLOAD_STATE_LOADING
                         albumDownloadInProgress -> DOWNLOAD_STATE_PROGRESS
+                        // O baixado responde antes do carregando: o registro
+                        // local já sabe o que a lista ainda vai confirmar.
                         albumDownloaded -> DOWNLOAD_STATE_DOWNLOADED
                         albumDownloadFailed -> DOWNLOAD_STATE_ERROR
+                        // Sem lista e sem registro local o estado é
+                        // desconhecido: glifo vazio até saber.
+                        page.songs is UiState.Loading -> DOWNLOAD_STATE_LOADING
                         else -> DOWNLOAD_STATE_DOWNLOAD
                     },
                     downloadProgress = albumDownloadProgress,

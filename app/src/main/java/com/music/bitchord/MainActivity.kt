@@ -4118,19 +4118,29 @@ private fun BitChordApp(
                                 .toSet()
                             val recordedAlbumTrackIds =
                                 savedCollections[page.browseId]?.videoIds.orEmpty().toSet()
+                            // O que já se sabe sem a página: a coleção foi
+                            // registrada e cada faixa dela está no disco (ou é
+                            // arquivo do aparelho). Enquanto a lista carrega é
+                            // isto que responde ao glifo - senão o botão nasce
+                            // "baixar" e vira "baixado" depois, um pulo que as
+                            // lojas não têm porque leem o banco local.
+                            val albumFilesOnDisk = recordedAlbumTrackIds.isNotEmpty() &&
+                                recordedAlbumTrackIds.all {
+                                    it in savedDownloads || LocalTrackRows.isLocal(it)
+                                }
                             // Uma regra só, como nas lojas: o álbum está
                             // baixado quando a coleção registrada cobre a
-                            // página e cada faixa registrada está no disco
-                            // (ou é um arquivo do próprio aparelho). O fim da
-                            // lista não entra: álbum de duas páginas baixado
-                            // inteiro também conta.
+                            // página e cada faixa registrada está no disco.
+                            // Sem a lista ainda, a coleção completa no disco
+                            // já basta. O fim da lista não entra: álbum de
+                            // duas páginas baixado inteiro também conta.
+                            val albumCoversPage = page.songs is UiState.Loading ||
+                                (albumTrackIds.isNotEmpty() &&
+                                    recordedAlbumTrackIds.containsAll(albumTrackIds))
                             val albumDownloaded =
                                 page.type == BrowseType.ALBUM &&
-                                    albumTrackIds.isNotEmpty() &&
-                                    recordedAlbumTrackIds.containsAll(albumTrackIds) &&
-                                    recordedAlbumTrackIds.all {
-                                        it in savedDownloads || LocalTrackRows.isLocal(it)
-                                    }
+                                    albumFilesOnDisk &&
+                                    albumCoversPage
 
                             val requestedAlbumIds = requestedDownloads[page.browseId].orEmpty()
                             val albumHasActiveTracks = requestedAlbumIds.any { id ->
