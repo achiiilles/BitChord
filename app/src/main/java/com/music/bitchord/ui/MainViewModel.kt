@@ -3277,7 +3277,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // YouTube manda junto ("Album • 2024").
                         subtitle = it.subtitle,
                         thumbnailUrl = albumEdit?.originalCover ?: artwork ?: it.thumbnailUrl,
-                        artists = headerArtists ?: it.artists,
+                        // A lista da própria página manda: o crédito do
+                        // cabeçalho (que às vezes lista os convidados) só
+                        // preenche quando ela não tem nada - senão a linha do
+                        // artista abria com quatro fotos e caía para uma.
+                        artists = it.artists.ifEmpty { headerArtists.orEmpty() },
                     )
                     it.copy(
                         songs = state,
@@ -3288,7 +3292,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         thumbnailUrl = albumEdit?.cover ?: originals.thumbnailUrl,
                         title = albumEdit?.title ?: originals.title,
                         subtitle = albumEdit?.artist ?: originals.subtitle,
-                        artists = headerArtists ?: it.artists,
+                        // A lista da própria página manda: o crédito do
+                        // cabeçalho (que às vezes lista os convidados) só
+                        // preenche quando ela não tem nada - senão a linha do
+                        // artista abria com quatro fotos e caía para uma.
+                        artists = it.artists.ifEmpty { headerArtists.orEmpty() },
                         suggestedSongs = suggested,
                         continuation = more,
                         library = library,

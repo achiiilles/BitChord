@@ -1952,9 +1952,13 @@ internal fun AlbumHeaderBlock(
             .map { it.name.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+        // Só quem o crédito do álbum sustenta: registros antigos guardaram
+        // também o elenco das faixas (mergeArtists somava as músicas), e isso
+        // voltava a cada abertura, como se fosse cache do álbum.
         val fromOffline = offlineRecord?.artists.orEmpty()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
+            .filter { name -> offlineRecord?.artist?.contains(name, ignoreCase = true) == true }
         val source = when {
             fromChoices.isNotEmpty() -> fromChoices
             fromOffline.isNotEmpty() -> fromOffline
@@ -2879,7 +2883,20 @@ private fun ReleaseHeader(
                 page = page,
                 credit = credit,
                 artist = artist,
-                artistChoices = page.artists.ifEmpty { artist?.artists.orEmpty() },
+                // O elenco das faixas não é o artista do álbum: a página
+                // abre antes dos artistas dela, e o aglomerado de fotos
+                // montava com os feats da tracklist. No álbum, só o
+                // principal; a playlist segue com a lista inteira.
+                artistChoices = page.artists.ifEmpty {
+                    if (page.type == BrowseType.ALBUM) {
+                        listOfNotNull(
+                            artist?.takeIf { it.artist.isNotBlank() }
+                                ?.let { ArtistRef(it.artist, it.artistId) },
+                        )
+                    } else {
+                        artist?.artists.orEmpty()
+                    }
+                },
                 metaSegments = albumMetaSegments(meta),
                 // O campo do álbum, quando ele mexeu, vence o que as faixas dizem.
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit

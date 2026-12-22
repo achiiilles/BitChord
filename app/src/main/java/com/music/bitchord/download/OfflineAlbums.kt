@@ -13,7 +13,6 @@ import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.creditedArtistsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -288,7 +287,7 @@ object OfflineAlbums {
             val coverUrl = existing?.coverUrl?.takeIf { it.isNotBlank() }
                 ?: request.coverUrl?.takeIf { it.isNotBlank() }
             val songs = mergeSongs(existing?.songs.orEmpty(), request.songs)
-            val artists = mergeArtists(existing?.artists.orEmpty(), artist, request.songs)
+            val artists = mergeArtists(existing?.artists.orEmpty(), artist)
             val knownArtists = existing?.artists.orEmpty()
             val pending = LinkedHashSet(existing?.pendingArtists.orEmpty())
             artists.forEach { name ->
@@ -357,7 +356,7 @@ object OfflineAlbums {
         return result
     }
 
-    private fun mergeArtists(existing: List<String>, artistLine: String, songs: List<Song>): List<String> {
+    private fun mergeArtists(existing: List<String>, artistLine: String): List<String> {
         val names = LinkedHashSet<String>()
         names.addAll(existing)
         fun add(name: String?) {
@@ -366,10 +365,6 @@ object OfflineAlbums {
         }
         add(artistLine)
         add(AppleArtistPhotos.artistNameFromSubtitle(artistLine))
-        songs.forEach { song ->
-            val credited = creditedArtistsOf(song).map { it.name }
-            if (credited.isEmpty()) add(song.artist) else credited.forEach { add(it) }
-        }
         return names.take(MAX_OFFLINE_ARTISTS)
     }
 
