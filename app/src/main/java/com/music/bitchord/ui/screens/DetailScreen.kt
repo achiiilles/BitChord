@@ -954,7 +954,7 @@ fun DetailScreen(
     }
     val pageCover = offlineAlbumCover(page)
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: pageCover,
+        imageUrl = appleArt?.heroUrl ?: albumPaletteCover(page, pageCover),
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
     )
@@ -7497,6 +7497,19 @@ internal fun AlbumTrackRow(
 }
 
 @Composable
+/**
+ * A capa que a paleta da página lê: a identidade remota do álbum, estável.
+ * [offlineAlbumCover] troca para o arquivo baixado quando o download termina,
+ * e a paleta é cacheada por URL - isso re-tingia a página inteira no meio do
+ * uso (e oscilava quando a coleção alternava entre as duas URLs). A capa
+ * editada continua vencendo (#278).
+ */
+private fun albumPaletteCover(page: DetailPage, displayCover: String?): String? {
+    if (page.type != BrowseType.ALBUM) return displayCover
+    MetadataOverrides.albumEdit(page.browseId)?.cover?.takeIf { it.isNotBlank() }?.let { return it }
+    return page.thumbnailUrl ?: displayCover
+}
+
 private fun offlineAlbumCover(page: DetailPage): String? {
     if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
     // #278: a capa editada vence a cópia local do download. Antes, com o
