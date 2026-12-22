@@ -136,6 +136,36 @@ object OfflineAlbums {
         scope.launch { refresh(app) }
     }
 
+    /**
+     * A que álbum pertence uma faixa já baixada: o registro do download manda
+     * (ele guarda a ordem do álbum) e a coleção cobre o resto. O índice é
+     * refeito só quando os registros ou as coleções mudam.
+     */
+    private var albumOfKey: Triple<Long, Any, Map<String, String>>? = null
+
+    fun albumOf(videoId: String?): String? {
+        if (videoId == null) return null
+        val collections = Downloads.collections.value
+        val version = updates.value
+        val cached = albumOfKey
+        val index = if (cached != null && cached.first == version && cached.second === collections) {
+            cached.third
+        } else {
+            val built = HashMap<String, String>()
+            synchronized(lock) {
+                records.values.forEach { record ->
+                    record.songs.forEach { built.putIfAbsent(it.videoId, record.albumId) }
+                }
+            }
+            collections.forEach { (id, collection) ->
+                collection.videoIds.forEach { built.putIfAbsent(it, id) }
+            }
+            albumOfKey = Triple(version, collections, built)
+            built
+        }
+        return index[videoId]
+    }
+
     fun recordFor(albumId: String): OfflineAlbumRecord? = synchronized(lock) { records[albumId] }
 
     /** #251: "EP", "2023" etc. do subtitulo ("Artista • EP • 2023"). */

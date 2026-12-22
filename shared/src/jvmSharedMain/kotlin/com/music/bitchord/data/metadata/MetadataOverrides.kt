@@ -150,6 +150,17 @@ object MetadataOverrides {
     }
 
     fun albumEdit(browseId: String?): AlbumEdit? = browseId?.let { snapshot.albums[it] }
+
+    /**
+     * Quem sabe a que álbum pertence uma faixa. O app instala com os registros
+     * de download: uma linha do feed chega só com o videoId, e sem o álbum a
+     * capa editada dele não teria a quem perguntar.
+     */
+    @Volatile private var trackAlbum: ((String) -> String?)? = null
+
+    fun installTrackAlbumResolver(resolver: (String) -> String?) {
+        trackAlbum = resolver
+    }
     fun trackEdit(videoId: String?): TrackEdit? = videoId?.let { snapshot.tracks[it] }
     fun numberFor(videoId: String?): Int? = trackEdit(videoId)?.number
 
@@ -161,7 +172,7 @@ object MetadataOverrides {
         // página de álbum não traz sempre o próprio álbum no crédito, e sem ele
         // a capa editada do álbum não teria a quem perguntar. O id que a linha
         // já tiver continua vencendo.
-        val album = albumEdit(s.albumId ?: albumId)
+        val album = albumEdit(s.albumId ?: albumId ?: trackAlbum?.invoke(s.videoId))
         if (e == null && album == null) return s
         val edited = e?.artists
         // A capa editada do álbum vale para todas as faixas dele; a capa
@@ -194,11 +205,14 @@ object MetadataOverrides {
         // videoId e sem browseId, um por linha de música. O card de álbum tem
         // browseId e nenhum videoId, então os dois caminhos não se atropelam.
         if (item.browseId == null) {
-            val e = trackEdit(item.videoId) ?: return item
+            val e = trackEdit(item.videoId)
+            // A capa editada do álbum vale para as linhas de faixa também.
+            val album = albumEdit(item.videoId?.let { trackAlbum?.invoke(it) })
+            if (e == null && album == null) return item
             return item.copy(
-                title = e.title ?: e.originalTitle ?: item.title,
-                subtitle = trackCreditReplaced(item.subtitle, e),
-                thumbnailUrl = e.cover ?: e.originalCover ?: item.thumbnailUrl,
+                title = e?.title ?: e?.originalTitle ?: item.title,
+                subtitle = e?.let { trackCreditReplaced(item.subtitle, it) } ?: item.subtitle,
+                thumbnailUrl = e?.cover ?: album?.cover ?: e?.originalCover ?: item.thumbnailUrl,
             )
         }
         val a = albumEdit(item.browseId) ?: return item

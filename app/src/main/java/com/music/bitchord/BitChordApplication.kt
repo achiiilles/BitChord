@@ -22,6 +22,7 @@ import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.MetadataEditStore
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.appcompat.app.AppCompatDelegate
@@ -243,6 +244,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // antes da primeira composicao: a pagina abre sem rede com genero,
         // data, ℗ e foto. As pendencias sao retomadas em segundo plano.
         OfflineAlbums.install(this)
+        MetadataOverrides.installTrackAlbumResolver { videoId -> OfflineAlbums.albumOf(videoId) }
         AppleArtistPhotos.installPhotoDir { java.io.File(filesDir, "artist-photos") }
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
