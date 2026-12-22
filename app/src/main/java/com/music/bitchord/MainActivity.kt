@@ -5157,8 +5157,8 @@ private fun BitChordApp(
                                     // hoje no topo e um fade contínuo até
                                     // zero, sem borda no fim.
                                     Brush.verticalGradient(
-                                        0f to chromePageColor.copy(alpha = 0.40f),
-                                        0.5f to chromePageColor.copy(alpha = 0.20f),
+                                        0f to chromePageColor.copy(alpha = 0.50f),
+                                        0.5f to chromePageColor.copy(alpha = 0.25f),
                                         1f to Color.Transparent,
                                     ),
                                 ),
