@@ -5145,12 +5145,23 @@ private fun BitChordApp(
                         // Véu leve só atrás da barra de notificações: os ícones
                         // ficam legíveis sobre a capa sem marcar a capa abaixo
                         // dela (antes o véu se movia junto com a capa).
+                        // #282: degradê para baixo, sem borda reta - a cor do
+                        // topo vai sumindo aos poucos, como a capa animada.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
                                 .height(topBarHeight() - TopBarContentHeight)
-                                .background(chromePageColor.copy(alpha = 0.40f)),
+                                .background(
+                                    // Sem trecho chapado: a opacidade de
+                                    // hoje no topo e um fade contínuo até
+                                    // zero, sem borda no fim.
+                                    Brush.verticalGradient(
+                                        0f to chromePageColor.copy(alpha = 0.40f),
+                                        0.5f to chromePageColor.copy(alpha = 0.20f),
+                                        1f to Color.Transparent,
+                                    ),
+                                ),
                         )
                     }
                     // #163: degradê do topo só para a barra da seleção
