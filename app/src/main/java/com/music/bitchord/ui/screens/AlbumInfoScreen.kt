@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -112,8 +113,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.MusicBrainzCredits
@@ -156,6 +159,7 @@ import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -213,6 +217,7 @@ class AlbumInfoDraft(
     val originalCover: String?,
     startYear: Int?,
     startType: String,
+    startCoverPortrait: Boolean = false,
     val originalDescription: String,
     val originalExplicit: Boolean,
     val maxSide: Int,
@@ -243,6 +248,9 @@ class AlbumInfoDraft(
     var type by mutableStateOf(initial?.releaseType ?: originalType)
     var explicit by mutableStateOf(initial?.explicit ?: originalExplicit)
     var description by mutableStateOf(initial?.description ?: originalDescription)
+
+    /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
+    var coverPortrait by mutableStateOf(startCoverPortrait)
 
     /** A foto escolhida nesta sessão, ainda não importada. */
     var picked by mutableStateOf<Uri?>(null)
@@ -493,6 +501,24 @@ fun AlbumInfoScreen(
     // As linhas do celular deste álbum e as que perderam o arquivo: a página
     // marca essas com "Sem arquivo", e a cópia marca igual.
     val context = LocalContext.current
+
+    // A proporção da capa escolhida vem da própria imagem: retrato (até 3:4)
+    // ganha o quadro alto, como a capa animada na página. Remota conta como
+    // quadrada - o formato é personalização da imagem que ele escolheu.
+    LaunchedEffect(cover) {
+        val local = cover?.takeIf {
+            it.startsWith("file:") || it.startsWith("content:") || it.startsWith("/")
+        }
+        draft.coverPortrait = local != null && withContext(Dispatchers.IO) {
+            runCatching {
+                val uri = if (local.startsWith("/")) Uri.fromFile(File(local)) else Uri.parse(local)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)
+                    ?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                bounds.outHeight > bounds.outWidth
+            }.getOrDefault(false)
+        }
+    }
     val localRowsHere = remember(page.browseId) { LocalTrackRows.inAlbum(page.browseId) }
     var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(localRowsHere) {
@@ -573,6 +599,7 @@ fun AlbumInfoScreen(
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
                         face = f,
+                        portraitCover = draft.coverPortrait,
                         type = draft.type,
                         year = draft.shownYear,
                         page = page,
@@ -842,6 +869,7 @@ private fun InfoHeaderRest.toFace(explicit: Boolean) =
 @Composable
 private fun InfoHeaderBlock(
     face: InfoHeaderFace,
+    portraitCover: Boolean,
     type: String,
     year: String,
     page: DetailPage,
@@ -908,6 +936,7 @@ private fun InfoHeaderBlock(
             onExplicit = onExplicit,
         ),
         albumScale = true,
+        portraitCover = portraitCover,
         coverGlow = { glowModifier ->
             AlbumCoverGlow(
                 glow = albumGlow,
