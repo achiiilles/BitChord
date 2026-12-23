@@ -97,6 +97,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -770,6 +771,7 @@ private fun QueueSwipeBackground(
     /** A cor do "+" desenhado aqui. */
     plusTint: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -781,7 +783,17 @@ private fun QueueSwipeBackground(
                     }
                 }
             }
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+            .drawBehind {
+                // 1dp além em cima e embaixo: a divisória (1dp, recuada nas
+                // pontas) encosta na faixa, e onde ela acaba a faixa não fica
+                // mais fina.
+                val bleed = 1.dp.toPx()
+                drawRect(
+                    color = bandColor,
+                    topLeft = Offset(0f, -bleed),
+                    size = Size(size.width, size.height + bleed * 2f),
+                )
+            },
         contentAlignment = Alignment.CenterEnd,
     ) {
         if (!growsWithDrag) {
