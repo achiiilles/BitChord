@@ -1111,9 +1111,10 @@ private fun infoMetaSegments(
         )
     }
     if (!playtime.isNullOrEmpty()) {
-        // #163 (item 11): a duração vai na cor dos vizinhos; quem não se edita
-        // é lido pela falta da marquinha de campo, não pelo cinza mais fraco.
-        segments += AlbumMetaSegment(text = playtime, color = palette.onBackground)
+        // #284: a duração não se edita, então vai apagada como os botões
+        // inertes - na secundária da paleta, a mesma do gênero, que #160
+        // garante acima do piso de contraste (o 38% dos botões não passava).
+        segments += AlbumMetaSegment(text = playtime, color = metaApagada)
     }
     return segments
 }
