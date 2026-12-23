@@ -7210,7 +7210,7 @@ internal fun AlbumActionRow(
                     contentDescription = null,
                     tint = palette.onBackground,
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(28.dp)
                         .graphicsLayer {
                             if (reduceMotion) return@graphicsLayer
                             rotationZ = (1f - pop) * -90f
@@ -7326,7 +7326,7 @@ internal fun AlbumActionRow(
                     action = downloadAction,
                     tint = palette.onBackground,
                     activeTint = palette.onBackground,
-                    size = 24.dp,
+                    size = 28.dp,
                     progressFraction = downloadProgress,
                 )
             }
@@ -7354,7 +7354,7 @@ internal fun AlbumActionRow(
                 contentDescription = stringResource(R.string.shuffle),
                 tint = palette.onBackground,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(28.dp)
                     .alpha(shuffleAlpha),
             )
         }
