@@ -977,6 +977,15 @@ private fun SongRowContent(
     // justa: entrelinha menor no título e no artista e 0dp entre os dois
     // (vão visual ~2,5dp). Só com subtítulo; o resto igual.
     val tightAlbumSubtitle = compactAlbumTracklist && hasSubtitle
+    // Na tracklist do álbum o selo de baixada deixa o título e ocupa a coluna
+    // da minutagem, encostado no ⋮: a duração por faixa sai da linha (o total
+    // do projeto continua no cabeçalho). A coluna fica reservada nas faixas
+    // não baixadas para o ⋮ não andar de uma para outra.
+    val markInTrailing = alignAlbumTrackTrailing &&
+        compactAlbumTracklist &&
+        showDownloadedMarkAfterTitle
+    val isDownloaded = downloadedTint != null &&
+        song.videoId in AppUi.host.downloadedIds()
     val trackTitleStyle = (trackTitleFontWeight?.let {
         MaterialTheme.typography.titleMedium.copy(fontWeight = it)
     } ?: MaterialTheme.typography.titleMedium).let {
@@ -1245,8 +1254,8 @@ private fun SongRowContent(
         )
         Column(Modifier.weight(1f)) {
             val downloadedMark = showDownloadedMarkAfterTitle &&
-                downloadedTint != null &&
-                song.videoId in AppUi.host.downloadedIds()
+                !markInTrailing &&
+                isDownloaded
             // A faixa que falhou troca o selo de baixada pelo mesmo desenho de
             // erro, no mesmo tamanho e no mesmo lugar (só a tracklist do álbum
             // passa downloadFailed; todo o resto fica com o de sempre).
@@ -1446,7 +1455,32 @@ private fun SongRowContent(
             // esquerda em vez de ser cortada.
             // A nota ocupa o lugar da minutagem: a mesma coluna, o mesmo estilo.
             val slot = trailingNote ?: song.durationText
-            if (slot != null) {
+            if (markInTrailing) {
+                // O selo de baixada herda a borda direita da minutagem: a
+                // distância até os pontinhos do ⋮ é a mesma que o "3:44"
+                // tinha, e a coluna existe mesmo sem o selo.
+                if (trailingNote != null) {
+                    Text(
+                        text = trailingNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = subtitleColor,
+                        maxLines = 1,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.width(ALBUM_DURATION_MIN_WIDTH),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        if (isDownloaded) {
+                            DownloadedTrackMark(
+                                color = subtitleColor,
+                                icon = downloadedMarkIcon,
+                                size = downloadedMarkSize ?: 14.dp,
+                            )
+                        }
+                    }
+                }
+            } else if (slot != null) {
                 Box(
                     modifier = if (trailingNote != null) {
                         Modifier
