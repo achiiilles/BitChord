@@ -61,6 +61,13 @@ data class AlbumEdit(
      * (miniaturas, mini player) continua quadrado.
      */
     val coverPortrait: Boolean = false,
+    /**
+     * O ponto focal da capa estática, 0..1 em cada eixo (0.5 = centro): é o
+     * que o arrasto na capa do editor escolhe e o recorte `Crop` usa, para
+     * nenhuma parte importante ficar fora do quadro.
+     */
+    val coverFocusX: Float = 0.5f,
+    val coverFocusY: Float = 0.5f,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,

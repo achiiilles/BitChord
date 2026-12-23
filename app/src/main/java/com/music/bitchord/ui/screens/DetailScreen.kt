@@ -1277,6 +1277,8 @@ fun DetailScreen(
                         page = page,
                         coverUrl = pageCover?.takeIf { it != page.thumbnailUrl },
                         animatedCover = page.animatedCover,
+                        coverFocusX = page.coverFocusX,
+                        coverFocusY = page.coverFocusY,
                         palette = palette,
                         canvas = visibleCanvas,
                         canvasLookupFinished = canvasLookupFinished,
@@ -1882,6 +1884,9 @@ internal fun AlbumHeaderBlock(
     /** A foto da capa dentro do próprio cabeçalho, no quadrado do editing.
      *  Null na página do álbum: lá a capa é a camada de trás (AlbumArtworkBackground). */
     coverUrl: String? = null,
+    /** O ponto focal da capa estática, 0..1 (0.5 = centro): o recorte do Crop. */
+    coverFocusX: Float = 0.5f,
+    coverFocusY: Float = 0.5f,
     /** O vídeo da capa animada, tocando em loop por cima da estática no mesmo
      *  quadro. Só o editor o desenha aqui; a página tem a camada dela. */
     animatedCover: String? = null,
@@ -2167,6 +2172,10 @@ internal fun AlbumHeaderBlock(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             label = "album info cover press",
                         )
+                        // O editing é recriado a cada recomposição: o detector de
+                        // arrasto lê o callback por estado atualizado para não
+                        // reiniciar (e matar o gesto) a cada quadro.
+                        val coverDrag by rememberUpdatedState(editing.onCoverDrag)
                         Box(
                             modifier = Modifier
                                 .align(
@@ -2250,13 +2259,31 @@ internal fun AlbumHeaderBlock(
                                     indication = null,
                                     onDoubleClick = editing.onCoverAspect,
                                     onClick = editing.onCover,
-                                ),
+                                )
+                                // O arrasto move o ponto focal da foto; ele
+                                // consome o gesto, então a lista não rola
+                                // quando o dedo começa na capa.
+                                .pointerInput(Unit) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        if (size.width > 0 && size.height > 0) {
+                                            coverDrag(
+                                                drag.x / size.width,
+                                                drag.y / size.height,
+                                            )
+                                        }
+                                    }
+                                },
                         ) {
                             if (coverUrl != null) {
                                 AsyncImage(
                                     model = coverUrl.artworkAt(HEADER_ART_PX),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment(
+                                        coverFocusX * 2f - 1f,
+                                        coverFocusY * 2f - 1f,
+                                    ),
                                     modifier = Modifier.matchParentSize(),
                                 )
                             }
@@ -3951,6 +3978,9 @@ internal fun AlbumArtworkBackground(
      * na mesma caixa e com o mesmo pé dissolvido. Null é a página de sempre.
      */
     animatedCover: String? = null,
+    /** O ponto focal da capa estática, 0..1 (0.5 = centro): o recorte do Crop. */
+    coverFocusX: Float = 0.5f,
+    coverFocusY: Float = 0.5f,
     /** O puxão da mola, em px, para a capa descer junto com o texto. */
     pullOffset: () -> Float = { 0f },
     /**
@@ -4340,6 +4370,10 @@ internal fun AlbumArtworkBackground(
                                 .build(),
                             contentDescription = page.title,
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment(
+                                coverFocusX * 2f - 1f,
+                                coverFocusY * 2f - 1f,
+                            ),
                             onState = { state ->
                                 when (state) {
                                     is AsyncImagePainter.State.Success -> {
@@ -6836,6 +6870,8 @@ internal class AlbumHeaderEditing(
     val onCover: () -> Unit,
     /** O duplo toque na capa: alterna o quadro 1:1 ↔ 3:4. */
     val onCoverAspect: () -> Unit,
+    /** O arrasto na capa, em fração do quadro: move o ponto focal. */
+    val onCoverDrag: (Float, Float) -> Unit,
     val onExplicit: () -> Unit,
 )
 

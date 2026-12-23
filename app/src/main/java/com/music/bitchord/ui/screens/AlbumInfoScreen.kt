@@ -269,7 +269,13 @@ class AlbumInfoDraft(
 
     /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
     private val startPortrait = startCoverPortrait
+    private val startFocusX = initial?.coverFocusX ?: 0.5f
+    private val startFocusY = initial?.coverFocusY ?: 0.5f
     var coverPortrait by mutableStateOf(startCoverPortrait)
+
+    /** O ponto focal da capa, 0..1; o centro é 0.5. */
+    var coverFocusX by mutableStateOf(initial?.coverFocusX ?: 0.5f)
+    var coverFocusY by mutableStateOf(initial?.coverFocusY ?: 0.5f)
 
     /**
      * Há uma edição salva: o quadro dela (3:4 ou 1:1, inclusive o forçado pelo
@@ -307,6 +313,8 @@ class AlbumInfoDraft(
             picked != null ||
                 pickedVideo != null ||
                 coverPortrait != startPortrait ||
+                coverFocusX != startFocusX ||
+                coverFocusY != startFocusY ||
                 title.trim() != originalTitle.trim() ||
                 artists.map { it.name } != originalArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
@@ -339,6 +347,8 @@ class AlbumInfoDraft(
             cover = importedCover ?: savedCover,
             animatedCover = importedVideo ?: savedVideo,
             coverPortrait = coverPortrait,
+            coverFocusX = coverFocusX,
+            coverFocusY = coverFocusY,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -379,6 +389,8 @@ class AlbumInfoDraft(
         picked = null
         savedCover = null
         coverPortrait = false
+        coverFocusX = 0.5f
+        coverFocusY = 0.5f
     }
 
     /** O menu da capa: remove só o vídeo da capa animada. */
@@ -399,6 +411,8 @@ class AlbumInfoDraft(
         pickedVideo = null
         savedVideo = null
         coverPortrait = false
+        coverFocusX = 0.5f
+        coverFocusY = 0.5f
         extras = null
         hasSavedEdit = false
     }
@@ -690,6 +704,11 @@ fun AlbumInfoScreen(
                         onArtist = { field = InfoField.ARTIST },
                         onCover = onCoverMenu,
                     onCoverAspect = { draft.coverPortrait = !draft.coverPortrait },
+                    onCoverDrag = { dx, dy ->
+                        // Arrastar a foto para a direita mostra o lado esquerdo.
+                        draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
+                        draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
+                    },
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },
@@ -1137,6 +1156,8 @@ private fun InfoHeaderBlock(
         artistColor = palette.onBackground,
         onArtistClick = null,
         coverUrl = face.cover,
+        coverFocusX = draft.coverFocusX,
+        coverFocusY = draft.coverFocusY,
         animatedCover = animatedCover,
         coverBackground = palette.elevated,
         // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.

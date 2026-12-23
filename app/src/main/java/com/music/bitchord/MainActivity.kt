@@ -3487,6 +3487,7 @@ private fun BitChordApp(
                 val edit = draft.toEdit(imported, importedVideo)
                 val empty = edit.title == null && edit.artist == null && edit.cover == null &&
                     edit.animatedCover == null && !edit.coverPortrait &&
+                    edit.coverFocusX == 0.5f && edit.coverFocusY == 0.5f &&
                     edit.year == null && edit.releaseType == null &&
                     edit.explicit == null && edit.description == null && edit.extras == null
                 if (empty) {

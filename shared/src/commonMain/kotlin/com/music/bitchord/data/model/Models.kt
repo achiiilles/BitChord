@@ -724,6 +724,9 @@ data class DetailPage(
     val animatedCover: String? = null,
     /** A capa estática é retrato: o cabeçalho do álbum abre em 3:4. */
     val coverPortrait: Boolean = false,
+    /** O ponto focal da capa estática, 0..1 (0.5 = centro), para o recorte. */
+    val coverFocusX: Float = 0.5f,
+    val coverFocusY: Float = 0.5f,
 )
 
 /**
