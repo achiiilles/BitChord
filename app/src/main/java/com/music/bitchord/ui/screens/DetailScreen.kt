@@ -4341,6 +4341,10 @@ internal fun AlbumArtworkBackground(
                                 bitmap = instantCover,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
+                                alignment = Alignment(
+                                    coverFocusX * 2f - 1f,
+                                    coverFocusY * 2f - 1f,
+                                ),
                                 modifier = Modifier.matchParentSize(),
                             )
                         } else if (instantCover == null) {
@@ -4357,6 +4361,10 @@ internal fun AlbumArtworkBackground(
                                             .build(),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
+                                        alignment = Alignment(
+                                            coverFocusX * 2f - 1f,
+                                            coverFocusY * 2f - 1f,
+                                        ),
                                         modifier = Modifier.matchParentSize(),
                                     )
                                 }
