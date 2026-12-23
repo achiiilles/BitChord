@@ -317,11 +317,14 @@ private fun DownloadProgressRing(
                 )
             }
         }
+        // O maior quadrado que ainda cabe dentro do anel (o canto a 0.58·√2/2
+        // não alcança o traço de 2dp): é o que mais se aproxima do tamanho do
+        // quadrado do estado de preparação, sem encostar na borda.
         Icon(
             imageVector = Icons.Rounded.Stop,
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(size * 0.52f),
+            modifier = Modifier.size(size * 0.58f),
         )
     }
 }
