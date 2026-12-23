@@ -368,6 +368,12 @@ private const val ALBUM_BACKDROP_FADE_FRACTION = 0.22f
  */
 private const val FULL_BLEED_MAX_HEIGHT = 0.62f
 
+/**
+ * Os álbuns cuja animação de entrada da capa já tocou neste processo: a
+ * primeira abertura de cada um anima o quadro; as próximas já nascem nele.
+ */
+private val portraitEntrancePlayed = mutableSetOf<String>()
+
 /** How much of a full-bleed sleeve's foot dissolves into the page — the player's banner's share. */
 private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
@@ -1255,6 +1261,11 @@ fun DetailScreen(
                 val albumBleed = albumBleedByKey || albumPortraitBleedReady
                 val albumPortraitBleed = albumBleed && albumHasPortrait
                 val portraitBleedFromSmall = albumPortraitBleedReady && !albumBleedByKey
+                // A entrada animada da capa toca uma vez por álbum nesta
+                // sessão: reabrir já nasce no quadro, sem repetir a animação.
+                val portraitEntrance = remember(page.browseId) {
+                    portraitEntrancePlayed.add(page.browseId)
+                }
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1289,6 +1300,7 @@ fun DetailScreen(
                         listState = listState,
                         fullBleed = albumBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
+                        portraitEntrance = portraitEntrance,
                         portraitFrameReady = albumPortraitFrameReady,
                         onPortraitFrameReady = { albumPortraitFrameReady = true },
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
@@ -1345,6 +1357,7 @@ fun DetailScreen(
                         fullBleed = if (page.type == BrowseType.ALBUM) albumBleed else fullBleedSleeve,
                         portraitCover = albumPortraitBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
+                        portraitEntrance = portraitEntrance,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
@@ -1955,6 +1968,8 @@ internal fun AlbumHeaderBlock(
      * #261: idem ReleaseHeader; padrão false mantém o desenho de hoje.
      */
     portraitBleedFromSmall: Boolean = false,
+    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
+    portraitEntrance: Boolean = true,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -2076,20 +2091,31 @@ internal fun AlbumHeaderBlock(
     // #210/#240: com a capa 3:4 (tela cheia ou capa pequena) o espaço da capa
     // cresce por 4/3; em tela cheia a sobreposição e o vão acompanham o mesmo
     // fator; na capa pequena o vão fixo basta e o título desce com o pé.
+    // A entrada animada da capa só na primeira abertura do álbum; no editor,
+    // onde o duplo toque alterna o quadro, anima sempre.
+    val animatePortrait = editing != null || (portraitEntrance && !reduceMotion)
     val coverPortraitScale by animateFloatAsState(
         targetValue = if (portraitCover) 4f / 3f else 1f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        animationSpec = if (animatePortrait) {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        } else {
+            tween(0)
+        },
         label = "album cover portrait scale",
     )
     // #261: 0 = capa pequena (66%, quadrada); 1 = capa sangrada (100%, 3:4).
     val bleedGrow by animateFloatAsState(
         targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        animationSpec = if (animatePortrait) {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        } else {
+            tween(0)
+        },
         label = "album portrait bleed",
     )
     val bleedT = when {
         !fullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
+        portraitBleedFromSmall && animatePortrait -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     Column {
@@ -2907,6 +2933,8 @@ private fun ReleaseHeader(
      * pela mesma mola. Padrão false mantém tudo como está.
      */
     portraitBleedFromSmall: Boolean = false,
+    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
+    portraitEntrance: Boolean = true,
     canvas: CanvasArtwork?,
     songs: List<Song>,
     isPlaying: Boolean,
@@ -3092,6 +3120,7 @@ private fun ReleaseHeader(
                 fullBleed = bleed,
                 portraitCover = portraitCover,
                 portraitBleedFromSmall = portraitBleedFromSmall,
+                portraitEntrance = portraitEntrance,
             )
 } else {
         if (bleed) {
@@ -3996,6 +4025,8 @@ internal fun AlbumArtworkBackground(
      * capa e topo vão da capa pequena (66%) à sangrada (100%) pela mesma mola.
      */
     portraitBleedFromSmall: Boolean = false,
+    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
+    portraitEntrance: Boolean = true,
     /**
      * #211: o clipe retrato 3:4 já tem o primeiro quadro na tela. Até lá o
      * layout fica no quadrado estático (o player já está montado, invisível,
@@ -4011,15 +4042,22 @@ internal fun AlbumArtworkBackground(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
+    // A entrada animada da capa só na primeira abertura do álbum: reabrir já
+    // nasce no quadro.
+    val animatePortrait = portraitEntrance && !reduceMotion
     // #261: 0 = capa pequena (66%, quadrada); 1 = sangrada (100%, 3:4).
     val bleedGrow by animateFloatAsState(
         targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        animationSpec = if (animatePortrait) {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        } else {
+            tween(0)
+        },
         label = "album portrait bleed",
     )
     val albumBleedT = when {
         !albumFullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
+        portraitBleedFromSmall && animatePortrait -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     // #265: a capa começa em y=0; nada de bloco/offset no topo.
@@ -4122,7 +4160,11 @@ internal fun AlbumArtworkBackground(
             } else {
                 1f
             },
-            animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+            animationSpec = if (animatePortrait) {
+                spring(dampingRatio = 0.85f, stiffness = 380f)
+            } else {
+                tween(0)
+            },
             label = "album cover scale",
         )
         Box(
