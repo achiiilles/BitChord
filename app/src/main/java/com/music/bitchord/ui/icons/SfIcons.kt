@@ -29,8 +29,10 @@ import com.composables.sfsymbols.monochrome.SFChartBar
 import com.composables.sfsymbols.monochrome.SFChartLineUptrendXyaxis
 import com.composables.sfsymbols.monochrome.SFCheckmark
 import com.composables.sfsymbols.monochrome.SFCheckmarkCircle
+import com.composables.sfsymbols.monochrome.SFCheckmarkCircleFill
 import com.composables.sfsymbols.monochrome.SFCheckmarkIcloud
 import com.composables.sfsymbols.monochrome.SFChevronBackward
+import com.composables.sfsymbols.monochrome.SFPlusCircle
 import com.composables.sfsymbols.monochrome.SFChevronRight
 import com.composables.sfsymbols.monochrome.SFCircleLefthalfFilled
 import com.composables.sfsymbols.monochrome.SFClock
@@ -404,6 +406,8 @@ object SfIcons {
     val Shuffle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFShuffle) }
     val SleepTimer: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMoonZzz) }
     val Sliders: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSliderHorizontal3) }
+    val CheckmarkCircleFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFCheckmarkCircleFill) }
+    val PlusCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlusCircle) }
     val Star: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStar) }
     val StarFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStarFill) }
     val ThumbsDown: ImageVector by lazy { bold(SfSymbols.Monochrome.SFHandThumbsdown) }

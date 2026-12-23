@@ -7184,18 +7184,41 @@ internal fun AlbumActionRow(
                 .semantics { contentDescription = libraryActionLabel },
             contentAlignment = Alignment.Center,
         ) {
+            // O + vira ✓ com a mola do app: o glifo novo entra girando e
+            // crescendo (o círculo preenche junto) e o antigo só some. O
+            // tamanho é o dos vizinhos: 24dp no alvo de 44dp.
             AnimatedContent(
                 targetState = savedToLibrary,
                 transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    fadeIn(tween(90)) togetherWith fadeOut(tween(160))
                 },
-                label = "albumLibraryStar",
+                label = "albumLibraryToggle",
             ) { saved ->
+                var entered by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { entered = true }
+                val pop by animateFloatAsState(
+                    targetValue = if (entered) 1f else 0f,
+                    animationSpec = if (reduceMotion) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.55f, stiffness = 500f)
+                    },
+                    label = "albumLibraryGlyph",
+                )
                 Icon(
-                    imageVector = if (saved) SfIcons.StarFill else SfIcons.Star,
+                    imageVector = if (saved) SfIcons.CheckmarkCircleFill else SfIcons.PlusCircle,
                     contentDescription = null,
                     tint = palette.onBackground,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            if (reduceMotion) return@graphicsLayer
+                            rotationZ = (1f - pop) * -90f
+                            val scale = 0.4f + 0.6f * pop
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = pop
+                        },
                 )
             }
         }
