@@ -158,8 +158,10 @@ import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.IosMenuShape
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.menuFrost
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.pageBarSurface
 import com.music.bitchord.ui.components.pageGlassFrost
@@ -168,8 +170,6 @@ import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -897,7 +897,6 @@ fun AlbumInfoScreen(
  * material, a mesma mola e as mesmas linhas dos alertas do app. Só aparece o
  * que faz sentido no estado - "Usar a capa padrão" só quando há uma escolhida.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 internal fun CoverActionsSheet(
     palette: ArtworkPalette,
@@ -916,9 +915,10 @@ internal fun CoverActionsSheet(
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
     // A MESMA base da barra de navegação: pageBarSurface com o fundo que ela
-    // escolhe (vidro, blur ou cor sólida) e o mesmo fio. A folha não inventa
-    // material próprio.
-    val shape = RoundedCornerShape(14.dp)
+    // escolhe (vidro, blur ou cor sólida) e o mesmo fio. O canto é o do menu da
+    // faixa (30dp contínuo) e, onde a barra desfoca, a folha usa o MESMO
+    // desfoque do menu da faixa (menuFrost).
+    val shape = IosMenuShape
     val container = MaterialTheme.colorScheme.surface
     val pageGlass = colors.paint == PageBarPaint.BlurTint
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -968,7 +968,7 @@ internal fun CoverActionsSheet(
                                 style = if (pageGlass) {
                                     pageGlassFrost(container)
                                 } else {
-                                    HazeMaterials.regular(container)
+                                    menuFrost(container)
                                 },
                             )
                             else -> Modifier.background(container)

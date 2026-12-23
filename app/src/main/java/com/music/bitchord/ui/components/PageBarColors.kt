@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
@@ -304,7 +305,7 @@ fun rememberPageBarPaint(): PageBarPaint {
  * idêntico.
  */
 internal fun Modifier.pageBarSurface(
-    shape: RoundedCornerShape,
+    shape: Shape,
     colors: PageBarColors?,
     behind: Modifier,
     paint: PageBarPaint? = null,
