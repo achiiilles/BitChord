@@ -1,6 +1,11 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.layout.Box
@@ -103,7 +108,7 @@ private val SELECTION_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
  * AlbumChevronBack do voltar. Tinta de 12dp x 12dp centrada (x e y de 6 a 18),
  * então a borda esquerda da tinta fica 6dp dentro da caixa, como a do chevron.
  */
-private val SelectionClose: ImageVector by lazy {
+internal val SelectionClose: ImageVector by lazy {
     ImageVector.Builder(
         name = "SelectionClose",
         defaultWidth = 24.dp,
@@ -123,104 +128,72 @@ private val SelectionClose: ImageVector by lazy {
 }
 
 /**
- * Barra do topo em modo seleção: mesma altura e mesmos alvos da ArtworkTopBar,
- * X no lugar do voltar, "N selecionadas" centralizado e o ⋮ à direita, no
- * mesmo lugar do ⋮ da página do álbum (mesmo glifo, alvo de 48dp e margem
- * óptica). O ⋮ abre o menu das ações da seleção.
+ * A pílula "N selecionadas" do modo seleção, na mesma superfície dos dois
+ * círculos da barra. Entra e sai com fade e escala - a barra é uma só, então o
+ * ⋮ nunca é redesenhado e o voltar vira X no mesmo círculo.
  */
 @Composable
-fun AlbumTrackSelectionTopBar(
+internal fun AlbumSelectionCountPill(
+    visible: Boolean,
     count: Int,
-    onExit: () -> Unit,
-    onActions: () -> Unit,
     contentColor: Color,
     circleColor: Color,
     circleProgress: () -> Float,
-    hazeState: HazeState? = null,
-    actionsModifier: Modifier = Modifier,
-    modifier: Modifier = Modifier,
-    circleEdgeColor: Color = Color.Unspecified,
-    circleEdgeWidth: Dp = 0.dp,
-    solidCircleColor: Color? = null,
+    hazeState: HazeState?,
+    solidCircleColor: Color?,
+    circleEdgeColor: Color,
+    circleEdgeWidth: Dp,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    Column(modifier.fillMaxWidth()) {
+    val enterMs = if (reduceMotion) 0 else 200
+    val exitMs = if (reduceMotion) 0 else 160
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(enterMs, easing = SELECTION_EASE)) +
+            scaleIn(
+                initialScale = 0.9f,
+                animationSpec = tween(enterMs, easing = SELECTION_EASE),
+            ),
+        exit = fadeOut(tween(exitMs, easing = SELECTION_EASE)) +
+            scaleOut(
+                targetScale = 0.9f,
+                animationSpec = tween(exitMs, easing = SELECTION_EASE),
+            ),
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(stableStatusBarInsets())
-                .height(ArtworkTopBarContentHeight),
-        ) {
-            // #279: o MESMO botão circular das telas do álbum - alvo, círculo e margem.
-            ArtworkTopControl(
-                onClick = onExit,
-                icon = SelectionClose,
-                contentDescription = stringResource(R.string.album_selection_exit),
-                tint = contentColor,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = BAR_GUTTER)
-                    .offset(x = ARTWORK_BACK_INSET),
-                circleColor = circleColor,
-                circleProgress = circleProgress,
-                hazeState = hazeState,
-                solidColor = solidCircleColor,
-                circleEdgeColor = circleEdgeColor,
-                circleEdgeWidth = circleEdgeWidth,
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = SELECTION_COUNT_SIDE_INSET)
-                    .height(SELECTION_COUNT_PILL_HEIGHT)
-                    .clip(CircleShape)
-                    .animateContentSize(
-                        animationSpec = tween(
-                            durationMillis = if (reduceMotion) 0 else 200,
-                            easing = SELECTION_EASE,
-                        ),
-                        alignment = Alignment.Center,
+                .padding(horizontal = SELECTION_COUNT_SIDE_INSET)
+                .height(SELECTION_COUNT_PILL_HEIGHT)
+                .clip(CircleShape)
+                .animateContentSize(
+                    animationSpec = tween(
+                        durationMillis = if (reduceMotion) 0 else 200,
+                        easing = SELECTION_EASE,
                     ),
-                contentAlignment = Alignment.Center,
-            ) {
-                ArtworkTopBarSurface(
-                    color = circleColor,
-                    progress = circleProgress,
-                    hazeState = hazeState,
-                    modifier = Modifier.matchParentSize(),
-                    shape = CircleShape,
-                    solidColor = solidCircleColor,
-                    // #163 (item 9): a pílula é a mesma superfície dos dois
-                    // círculos e recebe o mesmo fio nos modos que o desenham.
-                    edgeColor = circleEdgeColor,
-                    edgeWidth = circleEdgeWidth,
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.album_selection_count, count, count),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = SELECTION_COUNT_PILL_PADDING),
-                )
-            }
-            ArtworkTopControl(
-                onClick = onActions,
-                icon = SfIcons.AlbumMoreHoriz,
-                contentDescription = stringResource(R.string.more),
-                tint = contentColor,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = ARTWORK_CONTENT_GUTTER)
-                    .offset(x = ARTWORK_ACTION_INSET),
-                buttonModifier = actionsModifier,
-                circleColor = circleColor,
-                circleProgress = circleProgress,
+                    alignment = Alignment.Center,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            ArtworkTopBarSurface(
+                color = circleColor,
+                progress = circleProgress,
                 hazeState = hazeState,
+                modifier = Modifier.matchParentSize(),
+                shape = CircleShape,
                 solidColor = solidCircleColor,
-                circleEdgeColor = circleEdgeColor,
-                circleEdgeWidth = circleEdgeWidth,
+                // #163 (item 9): a pílula é a mesma superfície dos dois
+                // círculos e recebe o mesmo fio nos modos que o desenham.
+                edgeColor = circleEdgeColor,
+                edgeWidth = circleEdgeWidth,
+            )
+            Text(
+                text = pluralStringResource(R.plurals.album_selection_count, count, count),
+                style = MaterialTheme.typography.titleMedium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = SELECTION_COUNT_PILL_PADDING),
             )
         }
     }

@@ -369,6 +369,7 @@ import com.music.bitchord.ui.components.UpdateAvailableDialog
 import com.music.bitchord.ui.components.WebDavConflictAlert
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.SfIcons
 import androidx.media3.common.Player
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
@@ -408,7 +409,8 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.AlbumTrackSelection
 import com.music.bitchord.ui.screens.AlbumTrackSelectionMenu
-import com.music.bitchord.ui.screens.AlbumTrackSelectionTopBar
+import com.music.bitchord.ui.screens.AlbumSelectionCountPill
+import com.music.bitchord.ui.screens.SelectionClose
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.LocalFolder
@@ -5174,8 +5176,8 @@ private fun BitChordApp(
                                 ),
                         )
                     }
-                    // #163: degradê do topo só para a barra da seleção
-                    // (AlbumTrackSelectionTopBar), que não é o ArtworkTopBar.
+                    // #163: degradê do topo só para o modo seleção (a
+                    // mesma ArtworkTopBar, com o X e a contagem).
                     if (albumTrackSelection.active) {
                         Box(
                             modifier = Modifier
@@ -5199,53 +5201,13 @@ private fun BitChordApp(
                 val artworkTopBarRoute =
                     albumChrome || albumInfoDraft != null || trackEditOpen
                 if (artworkTopBarRoute) {
-                    // A barra do álbum e a da seleção ocupam o mesmo lugar: o
-                    // cruzamento é fade puro na curva do app, 200 ms entrando
-                    // e 160 ms saindo, para o X entrar exatamente onde o
-                    // voltar estava e o ⋮ (o mesmo glifo) não piscar.
-                    AnimatedContent(
-                        targetState = albumSelectionChrome,
-                        transitionSpec = {
-                            val enterMs = if (reducePlayerMotion) 0 else 200
-                            val exitMs = if (reducePlayerMotion) 0 else 160
-                            fadeIn(
-                                androidx.compose.animation.core.tween<Float>(
-                                    enterMs,
-                                    easing = SELECTION_BAR_EASING,
-                                ),
-                            ).togetherWith(
-                                fadeOut(
-                                    androidx.compose.animation.core.tween<Float>(
-                                        exitMs,
-                                        easing = SELECTION_BAR_EASING,
-                                    ),
-                                ),
-                            )
-                        },
-                        contentAlignment = Alignment.TopCenter,
-                        label = "album selection top bar",
-                        modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
-                    ) { selecting ->
-                        if (selecting) {
-                            AlbumTrackSelectionTopBar(
-                                count = albumTrackSelection.count,
-                                onExit = { albumTrackSelection.clear() },
-                                onActions = {
-                                    albumSelectionMenuAnchor = MenuAnchor.consume()
-                                    albumSelectionMenuOpen = true
-                                },
-                                contentColor = detailPalette.onBackground,
-                                circleColor = detailPalette.background,
-                                circleProgress = { albumCircleProgress },
-                                circleEdgeColor = pageBarColors.edge,
-                                circleEdgeWidth = pageBarColors.edgeWidth,
-                                solidCircleColor = pageBarColors.container,
-                                hazeState = hazeState,
-                                actionsModifier = Modifier.menuAnchor(),
-                                modifier = Modifier,
-                            )
-                        } else {
+                    // A barra é uma só nos dois modos: o X entra no MESMO
+                    // círculo do voltar (morph do glifo), a pílula da contagem
+                    // faz fade e o ⋮ nem é redesenhado - sem a piscada do
+                    // cruzamento de duas barras.
                     val artworkAction: ArtworkTopBarAction? = when {
+                        // Na seleção o ⋮ é sempre o das ações dela.
+                        albumSelectionChrome -> ArtworkTopBarAction.More
                         trackEditOpen ->
                             if (trackEditDraft != null) ArtworkTopBarAction.Save else null
                         albumInfoDraft != null -> ArtworkTopBarAction.Save
@@ -5263,15 +5225,41 @@ private fun BitChordApp(
                         else -> null
                     }
                     ArtworkTopBar(
-                        onBack = goBack,
+                        onBack = {
+                            if (albumSelectionChrome) albumTrackSelection.clear() else goBack()
+                        },
+                        backIcon = if (albumSelectionChrome) {
+                            SelectionClose
+                        } else {
+                            SfIcons.AlbumChevronBack
+                        },
+                        centerContent = if (albumChrome) {
+                            {
+                                AlbumSelectionCountPill(
+                                    visible = albumSelectionChrome,
+                                    count = albumTrackSelection.count,
+                                    contentColor = detailPalette.onBackground,
+                                    circleColor = detailPalette.background,
+                                    circleProgress = { albumCircleProgress },
+                                    hazeState = hazeState,
+                                    solidCircleColor = pageBarColors.container,
+                                    circleEdgeColor = pageBarColors.edge,
+                                    circleEdgeWidth = pageBarColors.edgeWidth,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         action = artworkAction,
                         // #207: o título único da página do álbum (entre o véu
                         // e os círculos); null em Informações do álbum, no
                         // editor e com Reduzir animação.
                         onAction = {
                             when (artworkAction) {
-                                ArtworkTopBarAction.More -> {
-                                    detail?.let { d ->
+                                ArtworkTopBarAction.More -> if (albumSelectionChrome) {
+                                    albumSelectionMenuAnchor = MenuAnchor.consume()
+                                    albumSelectionMenuOpen = true
+                                } else detail?.let { d ->
                                         val releaseSongs = (d.songs as? UiState.Success)?.data.orEmpty()
                                         openBrowseMenu(
                                             BrowseTarget(
@@ -5289,7 +5277,6 @@ private fun BitChordApp(
                                         )
                                         browseMenuFromAlbumHeader = true
                                     }
-                                }
                                 ArtworkTopBarAction.Edit -> {
                                     trackVideoId?.let { navigator.push(AppRoute.TrackEditor(it)) }
                                 }
@@ -5368,8 +5355,6 @@ private fun BitChordApp(
                         showRefreshPuck = !albumChrome,
                         modifier = Modifier,
                     )
-                        }
-                    }
                 } else {
                     FrostedTopBar(
                     title = when (route) {

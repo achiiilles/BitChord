@@ -413,6 +413,10 @@ enum class ArtworkTopBarAction { More, Edit, Save }
 fun ArtworkTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** O glifo do voltar; o modo seleção passa o X, que faz morph no mesmo círculo. */
+    backIcon: ImageVector = SfIcons.AlbumChevronBack,
+    /** O conteúdo central da barra (a pílula da contagem na seleção); null nas demais. */
+    centerContent: (@Composable () -> Unit)? = null,
     action: ArtworkTopBarAction? = null,
     onAction: () -> Unit = {},
     actionDescription: String? = null,
@@ -465,7 +469,7 @@ fun ArtworkTopBar(
             ArtworkTopControl(
                 onClick = onBack,
                 contentDescription = stringResource(R.string.back),
-                icon = SfIcons.AlbumChevronBack,
+                icon = backIcon,
                 tint = activeColor,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -479,6 +483,9 @@ fun ArtworkTopBar(
                 circleEdgeColor = circleEdgeColor,
                 circleEdgeWidth = circleEdgeWidth,
             )
+            centerContent?.let { content ->
+                Box(Modifier.align(Alignment.Center)) { content() }
+            }
             if (action != null || extraActions != null) {
                 Row(
                     modifier = Modifier
@@ -571,16 +578,18 @@ internal fun ArtworkTopControl(
             animationSpec = tween(200),
             label = "topBarActionTint",
         )
+        // O glifo troca DENTRO do mesmo círculo: entre o voltar e o X do modo
+        // seleção é um morph de escala e fade, sem dois desenhos concorrentes.
         AnimatedContent(
-            targetState = saving,
+            targetState = if (saving) null else icon,
             transitionSpec = {
-                (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150))) togetherWith
-                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.8f, animationSpec = tween(150)))
+                (fadeIn(tween(150)) + scaleIn(initialScale = 0.7f, animationSpec = tween(150))) togetherWith
+                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)))
             },
             contentAlignment = Alignment.Center,
             label = "topBarActionSwap",
-        ) { isSaving ->
-            if (isSaving) {
+        ) { vector ->
+            if (vector == null) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     color = animatedTint,
@@ -588,7 +597,7 @@ internal fun ArtworkTopControl(
                 )
             } else {
                 Icon(
-                    imageVector = icon,
+                    imageVector = vector,
                     contentDescription = contentDescription,
                     tint = animatedTint,
                     modifier = Modifier.size(24.dp),
