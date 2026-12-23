@@ -1000,7 +1000,10 @@ private fun SongRowContent(
         modifier = modifier
             .then(
                 if (compactAlbumTracklist) {
-                    Modifier.heightIn(min = if (hasSubtitle) 48.dp else 44.dp)
+                    // A altura que era do conteúdo mais os 6dp do padding: o
+                    // fundo do arrasto (e o realce da linha) vão de divisória a
+                    // divisória, sem a faixa fina que sobrava entre eles.
+                    Modifier.heightIn(min = if (hasSubtitle) 54.dp else 50.dp)
                 } else {
                     Modifier
                 },
@@ -1036,7 +1039,10 @@ private fun SongRowContent(
                         .contextClick(onMore ?: onLongPress)
                 },
             )
-            .padding(horizontal = if (preview) 0.dp else PAGE_GUTTER, vertical = 3.dp),
+            .padding(
+                horizontal = if (preview) 0.dp else PAGE_GUTTER,
+                vertical = if (compactAlbumTracklist) 0.dp else 3.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
