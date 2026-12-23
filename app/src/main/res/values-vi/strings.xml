@@ -1927,4 +1927,7 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
+    <string name="cover_choose_photo">Chọn ảnh</string>
+    <string name="cover_choose_video">Chọn video</string>
+    <string name="cover_remove_video">Xóa bìa động</string>
 </resources>

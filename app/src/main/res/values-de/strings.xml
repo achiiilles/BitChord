@@ -2016,4 +2016,7 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
+    <string name="cover_choose_photo">Foto auswählen</string>
+    <string name="cover_choose_video">Video auswählen</string>
+    <string name="cover_remove_video">Animiertes Cover entfernen</string>
 </resources>

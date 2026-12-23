@@ -1960,4 +1960,7 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
+    <string name="cover_choose_photo">Scegli foto</string>
+    <string name="cover_choose_video">Scegli video</string>
+    <string name="cover_remove_video">Rimuovi copertina animata</string>
 </resources>
