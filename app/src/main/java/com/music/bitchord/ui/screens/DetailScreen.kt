@@ -5385,8 +5385,6 @@ private fun AboutSignature(
  * rótulo (#208). MAIS e MENOS usam o mesmo TextStyle (#245: 13sp SemiBold).
  */
 private val DESCRIPTION_PARAGRAPH_GAP = 16.dp
-/** Quanto o MAIS desliza para baixo ao abrir (e de onde sobe ao recolher). */
-private val DESCRIPTION_MORE_SLIDE = 8.dp
 /** #208: largura do degradê que apaga a ponta da última linha visível. */
 private val DESCRIPTION_MORE_FADE = 28.dp
 /** #208: folga entre o fim do degradê e o MAIS (que é alinhado à direita). */
@@ -5749,6 +5747,16 @@ internal fun AlbumEditorialDescription(
                                 text = lessLabel,
                                 style = toggleStyle,
                                 modifier = Modifier
+                                    .graphicsLayer {
+                                        // O MENOS entra só no fim da abertura,
+                                        // com um fade curto, sem deslizar.
+                                        val p = if (clipped) {
+                                            expand.value.coerceIn(0f, 1f)
+                                        } else {
+                                            1f
+                                        }
+                                        alpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                    }
                                     .descriptionTap(enabled = expanded) { expanded = false }
                                     .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
                             )
@@ -5773,6 +5781,14 @@ internal fun AlbumEditorialDescription(
                                 text = lessLabel,
                                 style = toggleStyle,
                                 modifier = Modifier
+                                    .graphicsLayer {
+                                        val p = if (clipped) {
+                                            expand.value.coerceIn(0f, 1f)
+                                        } else {
+                                            1f
+                                        }
+                                        alpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                    }
                                     .descriptionTap(enabled = expanded) { expanded = false }
                                     .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
                             )
@@ -5792,8 +5808,8 @@ internal fun AlbumEditorialDescription(
                 if (clipped) {
                     // O MAIS continua na segunda linha, no canto de baixo à
                     // direita, preso às duas linhas recolhidas mesmo enquanto o
-                    // bloco abre: desliza 8dp para baixo e some ao abrir e
-                    // volta ao recolher. #208: o texto atrás dele já foi
+                    // bloco abre: some com um fade curto ao abrir e volta ao
+                    // recolher. #208: o texto atrás dele já foi
                     // apagado pela máscara da segunda linha. #245: alfa e
                     // deslize andam na mesma mola do bloco, e o rótulo usa o
                     // mesmo toggleStyle do MENOS.
@@ -5807,9 +5823,11 @@ internal fun AlbumEditorialDescription(
                         Box(
                             modifier = Modifier
                                 .graphicsLayer {
+                                    // O rótulo some cedo e sem deslizar: preso à
+                                    // mola do bloco, ele balançava enquanto o
+                                    // texto abria.
                                     val p = expand.value.coerceIn(0f, 1f)
-                                    alpha = 1f - p
-                                    translationY = p * DESCRIPTION_MORE_SLIDE.toPx()
+                                    alpha = (1f - p * 3f).coerceIn(0f, 1f)
                                 }
                                 .height(28.dp),
                             contentAlignment = Alignment.BottomEnd,
