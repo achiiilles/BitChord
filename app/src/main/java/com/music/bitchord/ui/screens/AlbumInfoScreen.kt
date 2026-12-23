@@ -20,6 +20,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -846,9 +848,36 @@ fun AlbumInfoScreen(
                             transitionSpec = {
                                 val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
                                 val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
-                                (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
-                                    fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
-                                    .using(SizeTransform(clip = false))
+                                // O campo cresce no lugar do texto com a mola
+                                // do app (não a do SizeTransform padrão), e
+                                // entra ancorado no topo-esquerda, de onde o
+                                // texto estava: nada de troca seca.
+                                val pop = if (reduceMotion) {
+                                    tween<Float>(0)
+                                } else {
+                                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                                }
+                                (
+                                    fadeIn(tween(enter, easing = INFO_SWAP_EASING)) +
+                                        scaleIn(
+                                            initialScale = 0.97f,
+                                            transformOrigin = TransformOrigin(0f, 0f),
+                                            animationSpec = pop,
+                                        )
+                                    ) togetherWith (
+                                    fadeOut(tween(exit, easing = INFO_SWAP_EASING)) +
+                                        scaleOut(
+                                            targetScale = 1.03f,
+                                            transformOrigin = TransformOrigin(0f, 0f),
+                                            animationSpec = pop,
+                                        )
+                                    ) using SizeTransform(clip = false) { _, _ ->
+                                    if (reduceMotion) {
+                                        tween(0)
+                                    } else {
+                                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                                    }
+                                }
                             },
                             label = "infoDescription",
                         ) { open ->
