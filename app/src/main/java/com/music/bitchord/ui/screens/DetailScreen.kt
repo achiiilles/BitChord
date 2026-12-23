@@ -4049,7 +4049,9 @@ internal fun AlbumArtworkBackground(
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
-    val cover = coverUrl ?: page.thumbnailUrl
+    // Se a página perdeu a capa, o cru ainda tem a original: o editor já a lê
+    // (face.cover), e a página não deve ficar no marcador vazio por isso.
+    val cover = coverUrl ?: page.thumbnailUrl ?: page.originals?.thumbnailUrl
     // #130: o brilho atrás da capa, só na página de álbum. É a própria capa
     // desfocada (RenderScriptBlur), gerada uma vez por capa; com "reduzir
     // desfoque" ligado, fica só o gradiente da paleta.
