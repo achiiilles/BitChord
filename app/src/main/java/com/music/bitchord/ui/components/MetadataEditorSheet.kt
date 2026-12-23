@@ -692,7 +692,7 @@ private fun TrackField(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp, bottom = 6.dp)
+                .padding(top = 2.dp)
                 .then(
                     if (focusRequester != null) {
                         Modifier.focusRequester(focusRequester)
@@ -715,7 +715,11 @@ private fun TrackField(
                             strokeWidth = stroke,
                         )
                     }
-                },
+                }
+                // O respiro entre o texto e a linha, como no título do álbum:
+                // o padding fica DEPOIS do fio (por dentro dele), então a
+                // linha desce junto com o fim do campo.
+                .padding(bottom = 6.dp),
             decorationBox = { inner ->
                 if (value.isEmpty() && hint != null) {
                     Text(
@@ -1632,7 +1636,10 @@ private const val ARTIST_SEARCH_DEBOUNCE_MS = 350L
 private const val MAX_ARTIST_RESULTS = 4
 
 /** #232: a altura das duas cápsulas de artista (24dp do avatar + 3+3 do fio). */
-private val ARTIST_CHIP_HEIGHT = 30.dp
+// A altura da cápsula do artista: o botão de remover (28dp) mais o
+// padding de 3+3. O "Adicionar artista" acompanha para as duas terem a
+// mesma espessura.
+private val ARTIST_CHIP_HEIGHT = 34.dp
 
 /** A cápsula de um artista já na faixa: foto, nome e o x que o tira. */
 @Composable
