@@ -687,8 +687,9 @@ fun AlbumInfoScreen(
                             draft.pickedVideo != null ||
                             draft.savedVideo != null,
                         // O 3:4 cresce da capa emoldurada para a sangrada com a
-                        // mola, em vez de a largura saltar.
-                        portraitBleedFromSmall = true,
+                        // mola, em vez de a largura saltar - e vale também no
+                        // duplo toque, que alterna o mesmo estado.
+                        portraitBleedFromSmall = portraitCover,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         type = draft.type,
                         year = draft.shownYear,
