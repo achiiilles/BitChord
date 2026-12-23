@@ -1241,12 +1241,15 @@ fun DetailScreen(
                 // (66%) para a sangrada (100%) é animada pela mola
                 // (portraitBleedFromSmall em AlbumHeaderBlock e
                 // AlbumArtworkBackground).
+                // A capa animada do usuário é retrato como a canvas: ela também
+                // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
+                val albumHasPortrait = albumPortraitReady || page.animatedCover != null
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
                     pageCover != null &&
-                    albumPortraitReady &&
+                    albumHasPortrait &&
                     maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 val albumBleed = albumBleedByKey || albumPortraitBleedReady
-                val albumPortraitBleed = albumBleed && albumPortraitReady
+                val albumPortraitBleed = albumBleed && albumHasPortrait
                 val portraitBleedFromSmall = albumPortraitBleedReady && !albumBleedByKey
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
@@ -4074,7 +4077,11 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitAnimated) 4f / 3f else 1f,
+            targetValue = if (albumPortraitAnimated || animatedCover != null) {
+                4f / 3f
+            } else {
+                1f
+            },
             animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
             label = "album cover scale",
         )
@@ -6715,7 +6722,8 @@ internal fun DetailPage.headerLines(
     val edit = MetadataOverrides.albumEdit(browseId)
     val rawParts = subtitleParts()
     // O ano da edição vence o do subtítulo, e o do registro baixado fecha a fila.
-    val year = edit?.year?.toString() ?: releaseYear(storedYear)
+    // Um ano 0 (de uma edição antiga com o campo vazio) não é ano.
+    val year = edit?.year?.takeIf { it > 0 }?.toString() ?: releaseYear(storedYear)
     // O ano pode vir colado no texto ("Album1980", sem separador entre as runs):
     // sai do pedaço para não virar crédito.
     val parts = rawParts.map { part ->

@@ -259,7 +259,9 @@ class AlbumInfoDraft(
     val artistId: String?
         get() = artists.firstOrNull()?.browseId
 
-    var year by mutableStateOf((initial?.year ?: originalYear)?.toString().orEmpty())
+    var year by mutableStateOf(
+        (initial?.year?.takeIf { it > 0 } ?: originalYear)?.toString().orEmpty(),
+    )
     var type by mutableStateOf(initial?.releaseType ?: originalType)
     var explicit by mutableStateOf(initial?.explicit ?: originalExplicit)
     var description by mutableStateOf(initial?.description ?: originalDescription)
@@ -317,7 +319,9 @@ class AlbumInfoDraft(
     fun toEdit(importedCover: String?, importedVideo: String? = null): AlbumEdit {
         val credit = artist
         val artistChanged = credit != originalArtist
-        val yearInt = year.trim().toIntOrNull()
+        // "0000" (o marcador do campo vazio) não é um ano: sem isto ele virava
+        // 0 e a página ficava sem ano.
+        val yearInt = year.trim().toIntOrNull()?.takeIf { it > 0 }
         return AlbumEdit(
             title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
             artist = credit.takeIf { artistChanged },
@@ -327,7 +331,13 @@ class AlbumInfoDraft(
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
-            year = if (artistChanged || yearInt != originalYear) yearInt else null,
+            // Com o artista reescrito o subtítulo inteiro muda e o ano que
+            // estava nele se perderia: grava o do campo ou, vazio, o original.
+            year = if (artistChanged || yearInt != originalYear) {
+                yearInt ?: originalYear
+            } else {
+                null
+            },
             releaseType = if (artistChanged || type != originalType) type else null,
             explicit = explicit.takeIf { it != originalExplicit },
             description = description.trim()
@@ -645,7 +655,11 @@ fun AlbumInfoScreen(
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
                         face = f,
-                        portraitCover = draft.coverPortrait,
+                        // O vídeo da capa animada também é retrato: o quadro
+                        // acompanha mesmo com a estática quadrada.
+                        portraitCover = draft.coverPortrait ||
+                            draft.pickedVideo != null ||
+                            draft.savedVideo != null,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         type = draft.type,
                         year = draft.shownYear,
