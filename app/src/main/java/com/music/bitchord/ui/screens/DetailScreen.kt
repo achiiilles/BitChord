@@ -7422,6 +7422,15 @@ internal fun AlbumActionRow(
                 fadeOut() + shrinkOut()
             },
         ) {
+            // O toque do botão: uma molinha de gelatina no glifo, como a do
+            // play, sem encolher o alvo de 44dp.
+            val downloadPress = remember { MutableInteractionSource() }
+            val downloadPressed by downloadPress.collectIsPressedAsState()
+            val downloadPressScale by animateFloatAsState(
+                targetValue = if (downloadPressed) 0.86f else 1f,
+                animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                label = "albumDownloadPress",
+            )
             Box(
                 modifier = Modifier
                     .offset(x = (-7).dp)
@@ -7430,10 +7439,14 @@ internal fun AlbumActionRow(
                     .clickable(
                         enabled = downloadAction.enabled && !inert,
                         onClickLabel = downloadAction.label,
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = downloadPress,
                         indication = null,
                         onClick = downloadAction.onClick,
                     )
+                    .graphicsLayer {
+                        scaleX = downloadPressScale
+                        scaleY = downloadPressScale
+                    }
                     .semantics { contentDescription = downloadAction.description },
                 contentAlignment = Alignment.Center,
             ) {
@@ -7453,14 +7466,29 @@ internal fun AlbumActionRow(
             animationSpec = tween(180),
             label = "albumShuffleAlpha",
         )
+        val shufflePress = remember { MutableInteractionSource() }
+        val shufflePressed by shufflePress.collectIsPressedAsState()
+        val shufflePressScale by animateFloatAsState(
+            targetValue = if (shufflePressed) 0.86f else 1f,
+            animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+            label = "albumShufflePress",
+        )
         Box(
             modifier = Modifier
                 .offset(x = (-7).dp)
                 .size(44.dp)
                 .clip(CircleShape)
-                .clickable(enabled = !inert) {
+                .clickable(
+                    enabled = !inert,
+                    interactionSource = shufflePress,
+                    indication = null,
+                ) {
                     haptics.play(Haptic.Resume)
                     onShuffle?.invoke()
+                }
+                .graphicsLayer {
+                    scaleX = shufflePressScale
+                    scaleY = shufflePressScale
                 },
             contentAlignment = Alignment.Center,
         ) {
