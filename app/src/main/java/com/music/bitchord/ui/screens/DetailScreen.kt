@@ -7306,14 +7306,17 @@ internal fun AlbumActionRow(
                 },
                 label = "albumLibraryToggle",
             ) { saved ->
+                // Um giro só, no mesmo sentido: o que sai vai a +90° enquanto
+                // o que entra vem de -90° a 0°, e a troca acontece no meio. A
+                // mola quase sem overshoot tira o balanço de volta.
                 var entered by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { entered = true }
-                val pop by animateFloatAsState(
-                    targetValue = if (entered) 1f else 0f,
+                val shown by animateFloatAsState(
+                    targetValue = if (entered && transition.targetState == saved) 1f else 0f,
                     animationSpec = if (reduceMotion) {
                         tween(0)
                     } else {
-                        spring(dampingRatio = 0.55f, stiffness = 500f)
+                        spring(dampingRatio = 0.8f, stiffness = 500f)
                     },
                     label = "albumLibraryGlyph",
                 )
@@ -7325,11 +7328,11 @@ internal fun AlbumActionRow(
                         .size(28.dp)
                         .graphicsLayer {
                             if (reduceMotion) return@graphicsLayer
-                            rotationZ = (1f - pop) * -90f
-                            val scale = 0.4f + 0.6f * pop
+                            rotationZ = (1f - shown) * (if (saved) -90f else 90f)
+                            val scale = 0.4f + 0.6f * shown
                             scaleX = scale
                             scaleY = scale
-                            alpha = pop
+                            alpha = shown
                         },
                 )
             }
