@@ -1993,8 +1993,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">เลือกรูปภาพ</string>
-    <string name="cover_choose_video">เลือกวิดีโอ</string>
+    <string name="cover_choose_photo">เลือกปก</string>
+    <string name="cover_choose_video">เลือกปกเคลื่อนไหว</string>
     <string name="cover_use_default">ใช้ปกค่าเริ่มต้น</string>
     <string name="cover_remove_video">ลบปกเคลื่อนไหว</string>
 </resources>

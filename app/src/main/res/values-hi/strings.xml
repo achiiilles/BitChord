@@ -2016,8 +2016,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">फ़ोटो चुनें</string>
-    <string name="cover_choose_video">वीडियो चुनें</string>
+    <string name="cover_choose_photo">कवर चुनें</string>
+    <string name="cover_choose_video">एनिमेटेड कवर चुनें</string>
     <string name="cover_use_default">डिफ़ॉल्ट कवर उपयोग करें</string>
     <string name="cover_remove_video">एनिमेटेड कवर हटाएँ</string>
 </resources>

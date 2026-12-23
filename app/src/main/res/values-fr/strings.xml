@@ -2022,8 +2022,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Choisir une photo</string>
-    <string name="cover_choose_video">Choisir une vidéo</string>
+    <string name="cover_choose_photo">Choisir la pochette</string>
+    <string name="cover_choose_video">Choisir la pochette animée</string>
     <string name="cover_use_default">Utiliser la pochette par défaut</string>
     <string name="cover_remove_video">Supprimer la pochette animée</string>
 </resources>

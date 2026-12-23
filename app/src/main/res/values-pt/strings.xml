@@ -17,8 +17,8 @@
         <item quantity="other">Enviando %1$d músicas</item>
     </plurals>
     <string name="cancel">Cancelar</string>
-    <string name="cover_choose_photo">Escolher foto</string>
-    <string name="cover_choose_video">Escolher vídeo</string>
+    <string name="cover_choose_photo">Escolher capa</string>
+    <string name="cover_choose_video">Escolher capa animada</string>
     <string name="cover_remove_video">Remover a capa animada</string>
     <string name="cover_use_default">Usar a capa padrão</string>
     <string name="save">Salvar</string>

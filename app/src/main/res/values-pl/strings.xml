@@ -2068,8 +2068,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Wybierz zdjęcie</string>
-    <string name="cover_choose_video">Wybierz wideo</string>
+    <string name="cover_choose_photo">Wybierz okładkę</string>
+    <string name="cover_choose_video">Wybierz animowaną okładkę</string>
     <string name="cover_use_default">Użyj domyślnej okładki</string>
     <string name="cover_remove_video">Usuń animowaną okładkę</string>
 </resources>

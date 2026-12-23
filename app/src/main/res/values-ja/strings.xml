@@ -1988,8 +1988,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">写真を選択</string>
-    <string name="cover_choose_video">動画を選択</string>
+    <string name="cover_choose_photo">カバーを選択</string>
+    <string name="cover_choose_video">アニメーションカバーを選択</string>
     <string name="cover_use_default">デフォルトカバーを使用</string>
     <string name="cover_remove_video">アニメーションカバーを削除</string>
 </resources>

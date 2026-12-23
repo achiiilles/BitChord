@@ -1987,8 +1987,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">选择照片</string>
-    <string name="cover_choose_video">选择视频</string>
+    <string name="cover_choose_photo">选择封面</string>
+    <string name="cover_choose_video">选择动态封面</string>
     <string name="cover_use_default">使用默认封面</string>
     <string name="cover_remove_video">移除动态封面</string>
 </resources>

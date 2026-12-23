@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -517,23 +518,15 @@ fun AlbumInfoScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
+    /** O toque na capa: o app abre o menu da capa, no rodapé da tela. */
+    onCoverMenu: () -> Unit,
     onTypeClick: (Rect) -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     hazeState: HazeState? = null,
 ) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        if (it != null) draft.picked = it
-    }
-    val videoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) draft.pickedVideo = uri
-    }
     var field by remember { mutableStateOf<InfoField?>(null) }
     var editingYear by remember { mutableStateOf(false) }
-    // O menu da capa, aberto pelo toque nela.
-    var coverMenu by remember { mutableStateOf(false) }
 
     // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
     // e o seu pedido de "venha para a vista" quando o teclado sobe.
@@ -673,7 +666,7 @@ fun AlbumInfoScreen(
                             field = InfoField.TITLE
                         },
                         onArtist = { field = InfoField.ARTIST },
-                        onCover = { coverMenu = true },
+                        onCover = onCoverMenu,
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },
@@ -895,40 +888,6 @@ fun AlbumInfoScreen(
                 }
             }
         }
-        if (coverMenu) {
-            CoverActionsSheet(
-                palette = palette,
-                hazeState = hazeState,
-                hasCover = draft.picked != null || draft.savedCover != null,
-                hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
-                bottomInset = contentPadding.calculateBottomPadding(),
-                onPickPhoto = {
-                    coverMenu = false
-                    picker.launch(
-                        PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
-                onPickVideo = {
-                    coverMenu = false
-                    videoPicker.launch(
-                        PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.VideoOnly,
-                        ),
-                    )
-                },
-                onRemoveVideo = {
-                    coverMenu = false
-                    draft.removeAnimatedCover()
-                },
-                onUseDefault = {
-                    coverMenu = false
-                    draft.useDefaultCover()
-                },
-                onDismiss = { coverMenu = false },
-            )
-        }
     }
 
 }
@@ -940,12 +899,11 @@ fun AlbumInfoScreen(
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-private fun CoverActionsSheet(
+internal fun CoverActionsSheet(
     palette: ArtworkPalette,
     hazeState: HazeState?,
     hasCover: Boolean,
     hasVideo: Boolean,
-    bottomInset: Dp,
     onPickPhoto: () -> Unit,
     onPickVideo: () -> Unit,
     onRemoveVideo: () -> Unit,
@@ -985,8 +943,11 @@ private fun CoverActionsSheet(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .padding(bottom = bottomInset + 8.dp)
+                    // A mesma largura das barras de baixo (mini player e
+                    // navegação), para a folha ler como o mesmo objeto.
+                    .padding(horizontal = 16.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp)
                     .fillMaxWidth()
                     .graphicsLayer {
                         val p = enter.value

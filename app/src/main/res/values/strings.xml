@@ -15,8 +15,8 @@
         <item quantity="other">Uploading %1$d songs</item>
     </plurals>
     <string name="cancel">Cancel</string>
-    <string name="cover_choose_photo">Choose Photo</string>
-    <string name="cover_choose_video">Choose Video</string>
+    <string name="cover_choose_photo">Choose Cover</string>
+    <string name="cover_choose_video">Choose Animated Cover</string>
     <string name="cover_remove_video">Remove Animated Cover</string>
     <string name="cover_use_default">Use Default Cover</string>
     <string name="save">Save</string>

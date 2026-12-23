@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -410,6 +411,7 @@ import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.AlbumTrackSelection
 import com.music.bitchord.ui.screens.AlbumTrackSelectionMenu
 import com.music.bitchord.ui.screens.AlbumSelectionCountPill
+import com.music.bitchord.ui.screens.CoverActionsSheet
 import com.music.bitchord.ui.screens.SelectionClose
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
@@ -909,6 +911,11 @@ private fun BitChordApp(
     var browseRenameInSheet by remember { mutableStateOf(false) }
     /** A pergunta "quer descartar?" da página de informações, e se ela já rolou. */
     var albumInfoDiscardAsk by remember { mutableStateOf(false) }
+    /**
+     * O menu da capa do editor de álbum: aberto pelo toque na capa e desenhado
+     * no rodapé da TELA, por cima das barras, como as folhas do sistema.
+     */
+    var coverMenuOpen by remember { mutableStateOf(false) }
     var albumInfoListScrolled by remember { mutableStateOf(false) }
     /** #138: menu do tipo da página "Informações do álbum" (aberto e ancorado onde). */
     var albumInfoTypeOpen by remember { mutableStateOf(false) }
@@ -3520,6 +3527,18 @@ private fun BitChordApp(
             }
         }
     }
+    // Os seletores do menu da capa do álbum: a foto e o vídeo caem cada um
+    // no seu campo do rascunho - um não anula o outro.
+    val pickAlbumCover = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) albumInfoDraft?.picked = uri
+    }
+    val pickAlbumCoverVideo = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) albumInfoDraft?.pickedVideo = uri
+    }
     // O check do topo do editor da faixa: grava o rascunho e sai.
     val saveTrackEdit: (TrackEditDraft) -> Unit = { draft ->
         if (!draft.saving) {
@@ -3975,6 +3994,7 @@ private fun BitChordApp(
                                     listState = infoState,
                                     contentPadding = artworkListPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
+                                    onCoverMenu = { coverMenuOpen = true },
                                     onTypeClick = { rect ->
                                         albumInfoTypeAnchor = rect
                                         albumInfoTypeOpen = true
@@ -7841,6 +7861,50 @@ private fun BitChordApp(
                         },
                     )
                 }
+            }
+        }
+
+        // ---- Menu da capa do álbum ----
+        // No rodapé da TELA (por cima do mini player e da barra), com a mesma
+        // mola de entrada das outras folhas do app.
+        AnimatedVisibility(
+            visible = coverMenuOpen && albumInfoDraft != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+        ) {
+            val draft = albumInfoDraft
+            if (draft != null) {
+                CoverActionsSheet(
+                    palette = detailPalette,
+                    hazeState = hazeState,
+                    hasCover = draft.picked != null || draft.savedCover != null,
+                    hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
+                    onPickPhoto = {
+                        coverMenuOpen = false
+                        pickAlbumCover.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    },
+                    onPickVideo = {
+                        coverMenuOpen = false
+                        pickAlbumCoverVideo.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.VideoOnly,
+                            ),
+                        )
+                    },
+                    onRemoveVideo = {
+                        coverMenuOpen = false
+                        draft.removeAnimatedCover()
+                    },
+                    onUseDefault = {
+                        coverMenuOpen = false
+                        draft.useDefaultCover()
+                    },
+                    onDismiss = { coverMenuOpen = false },
+                )
             }
         }
 
