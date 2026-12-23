@@ -1000,10 +1000,11 @@ private fun SongRowContent(
         modifier = modifier
             .then(
                 if (compactAlbumTracklist) {
-                    // A altura que era do conteúdo mais os 6dp do padding: o
-                    // fundo do arrasto (e o realce da linha) vão de divisória a
-                    // divisória, sem a faixa fina que sobrava entre eles.
-                    Modifier.heightIn(min = if (hasSubtitle) 54.dp else 50.dp)
+                    // O padding vertical virou altura mínima (o mínimo de
+                    // antes já o incluía): a linha sem artista segue baixa,
+                    // a com artista segue alta, e o fundo do arrasto (e o
+                    // realce) vão de divisória a divisória.
+                    Modifier.heightIn(min = if (hasSubtitle) 50.dp else 44.dp)
                 } else {
                     Modifier
                 },
