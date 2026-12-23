@@ -1865,5 +1865,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">사진 선택</string>
     <string name="cover_choose_video">동영상 선택</string>
+    <string name="cover_use_default">기본 커버 사용</string>
     <string name="cover_remove_video">애니메이션 커버 삭제</string>
 </resources>

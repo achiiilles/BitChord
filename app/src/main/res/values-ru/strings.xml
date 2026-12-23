@@ -2062,5 +2062,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">Выбрать фото</string>
     <string name="cover_choose_video">Выбрать видео</string>
+    <string name="cover_use_default">Использовать обложку по умолчанию</string>
     <string name="cover_remove_video">Удалить анимированную обложку</string>
 </resources>

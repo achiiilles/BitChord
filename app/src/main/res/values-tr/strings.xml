@@ -1975,5 +1975,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">Fotoğraf Seç</string>
     <string name="cover_choose_video">Video Seç</string>
+    <string name="cover_use_default">Varsayılan Kapağı Kullan</string>
     <string name="cover_remove_video">Hareketli Kapağı Kaldır</string>
 </resources>

@@ -1989,5 +1989,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">Pilih Foto</string>
     <string name="cover_choose_video">Pilih Video</string>
+    <string name="cover_use_default">Gunakan Sampul Default</string>
     <string name="cover_remove_video">Hapus Sampul Animasi</string>
 </resources>

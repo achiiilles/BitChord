@@ -1995,5 +1995,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">Elegir foto</string>
     <string name="cover_choose_video">Elegir vídeo</string>
+    <string name="cover_use_default">Usar portada predeterminada</string>
     <string name="cover_remove_video">Quitar portada animada</string>
 </resources>

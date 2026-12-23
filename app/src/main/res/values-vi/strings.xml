@@ -1929,5 +1929,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">Chọn ảnh</string>
     <string name="cover_choose_video">Chọn video</string>
+    <string name="cover_use_default">Dùng bìa mặc định</string>
     <string name="cover_remove_video">Xóa bìa động</string>
 </resources>

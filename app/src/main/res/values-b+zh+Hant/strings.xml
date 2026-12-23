@@ -1903,5 +1903,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">選擇照片</string>
     <string name="cover_choose_video">選擇影片</string>
+    <string name="cover_use_default">使用預設封面</string>
     <string name="cover_remove_video">移除動態封面</string>
 </resources>

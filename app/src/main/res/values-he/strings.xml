@@ -2028,5 +2028,6 @@
     <string name="album_footer_duration_last">%1$s %2$s</string>
     <string name="cover_choose_photo">בחירת תמונה</string>
     <string name="cover_choose_video">בחירת וידאו</string>
+    <string name="cover_use_default">שימוש בעטיפה המוגדרת</string>
     <string name="cover_remove_video">הסרת עטיפה מונפשת</string>
 </resources>
