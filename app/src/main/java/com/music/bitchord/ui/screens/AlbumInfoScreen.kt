@@ -482,10 +482,6 @@ fun AlbumInfoScreen(
         if (it != null) draft.picked = it
     }
     var field by remember { mutableStateOf<InfoField?>(null) }
-    // #284: o campo da descrição aberto pelo convite fica ABAIXO da divisória
-    // durante toda a edição (mesmo depois da primeira letra); aberto pelo texto
-    // existente, fica no lugar dele, acima.
-    var descriptionFromInvite by remember { mutableStateOf(false) }
     var editingYear by remember { mutableStateOf(false) }
 
     // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
@@ -728,80 +724,20 @@ fun AlbumInfoScreen(
             }
 
             // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
-            // continua sendo escrita no lugar dela mesma.
+            // é escrita no lugar dela mesma.
             // #184: o convite e o campo vazio são o mesmo quadro e trocam em
             // crossfade (180/160 ms).
-            // #284: a divisória fica na medida da página (12dp dos botões sem
-            // descrição, 4dp com) e o convite/campo vazio vive ABAIXO dela:
-            // digitar cresce para baixo e não move os botões nem a divisória.
+            // #284: os vãos da página - 19dp até os botões, 12dp deles à
+            // divisória sem descrição e 4dp com - e o texto, o convite ou o
+            // campo sempre ACIMA da divisória, como na página.
             item(key = "info-description") {
                 val editingDescription = field == InfoField.DESCRIPTION
                 val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-                when {
-                    // O campo aberto sobre um texto que já existe: no lugar
-                    // dele, com o vão da página.
-                    editingDescription && !descriptionFromInvite -> Column(
-                        Modifier.fillMaxWidth(),
-                    ) {
-                        Spacer(Modifier.height(INFO_ACTIONS_DESCRIPTION_GAP))
-                        InfoDescriptionField(
-                            draft = draft,
-                            palette = palette,
-                            focus = descriptionFocus,
-                            bring = descriptionBring,
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-                            thickness = 1.dp,
-                            color = palette.divider,
-                        )
-                    }
-                    // Sem texto, ou o campo aberto pelo convite: a divisória na
-                    // medida da página e o convite/campo abaixo dela.
-                    draft.description.isBlank() || descriptionFromInvite ->
-                        Column(Modifier.fillMaxWidth()) {
-                            Spacer(Modifier.height(INFO_NO_DESCRIPTION_ACTIONS_GAP))
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-                                thickness = 1.dp,
-                                color = palette.divider,
-                            )
-                            AnimatedContent(
-                                targetState = editingDescription,
-                                transitionSpec = {
-                                    val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
-                                    val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
-                                    (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
-                                        fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
-                                        .using(SizeTransform(clip = false))
-                                },
-                                label = "infoDescription",
-                            ) { open ->
-                                if (open) {
-                                    InfoDescriptionField(
-                                        draft = draft,
-                                        palette = palette,
-                                        focus = descriptionFocus,
-                                        bring = descriptionBring,
-                                    )
-                                } else {
-                                    InfoDescriptionInvite(
-                                        palette = palette,
-                                        onClick = {
-                                            descriptionFromInvite = true
-                                            field = InfoField.DESCRIPTION
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    else -> AlbumDescriptionBlock(
+                if (draft.description.isNotBlank() && !editingDescription) {
+                    AlbumDescriptionBlock(
                         text = draft.description,
                         palette = palette,
-                        onEdit = {
-                            descriptionFromInvite = false
-                            field = InfoField.DESCRIPTION
-                        },
+                        onEdit = { field = InfoField.DESCRIPTION },
                         actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
                         // O mesmo respiro da página do álbum: o texto começa
                         // colado ao vão dos botões.
@@ -810,6 +746,48 @@ fun AlbumInfoScreen(
                         // player/botões; a página do álbum continua no palette.accent.
                         highlightColor = palette.onBackground,
                     )
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(
+                            Modifier.height(
+                                if (draft.description.isBlank()) {
+                                    INFO_NO_DESCRIPTION_ACTIONS_GAP
+                                } else {
+                                    INFO_ACTIONS_DESCRIPTION_GAP
+                                },
+                            ),
+                        )
+                        AnimatedContent(
+                            targetState = editingDescription,
+                            transitionSpec = {
+                                val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
+                                val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
+                                (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
+                                    fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "infoDescription",
+                        ) { open ->
+                            if (open) {
+                                InfoDescriptionField(
+                                    draft = draft,
+                                    palette = palette,
+                                    focus = descriptionFocus,
+                                    bring = descriptionBring,
+                                )
+                            } else {
+                                InfoDescriptionInvite(
+                                    palette = palette,
+                                    onClick = { field = InfoField.DESCRIPTION },
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                            thickness = 1.dp,
+                            color = palette.divider,
+                        )
+                    }
                 }
             }
 
