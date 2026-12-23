@@ -998,6 +998,13 @@ private fun SongRowContent(
         showDownloadedMarkAfterTitle
     val isDownloaded = downloadedTint != null &&
         song.videoId in AppUi.host.downloadedIds()
+    // A faixa que falhou troca o selo de baixada pelo mesmo desenho de erro,
+    // no mesmo tamanho e no mesmo lugar (só a tracklist do álbum passa
+    // downloadFailed; todo o resto fica com o de sempre).
+    val failedMark = showDownloadedMarkAfterTitle &&
+        downloadedTint != null &&
+        downloadFailed &&
+        downloadFailedIcon != null
     val trackTitleStyle = (trackTitleFontWeight?.let {
         MaterialTheme.typography.titleMedium.copy(fontWeight = it)
     } ?: MaterialTheme.typography.titleMedium).let {
@@ -1275,13 +1282,6 @@ private fun SongRowContent(
             val downloadedMark = showDownloadedMarkAfterTitle &&
                 !markInTrailing &&
                 isDownloaded
-            // A faixa que falhou troca o selo de baixada pelo mesmo desenho de
-            // erro, no mesmo tamanho e no mesmo lugar (só a tracklist do álbum
-            // passa downloadFailed; todo o resto fica com o de sempre).
-            val failedMark = showDownloadedMarkAfterTitle &&
-                downloadedTint != null &&
-                downloadFailed &&
-                downloadFailedIcon != null
             val titleMark = when {
                 // Na tracklist do álbum o selo de erro também mora na coluna da
                 // direita, junto do ⋮: o título não carrega mais status ali.
