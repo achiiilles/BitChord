@@ -2477,15 +2477,21 @@ Column {
                     // #163 (item 5): a foto entra no espaço dela com a mola e
                     // um fade, sem empurrar o nome num quadro; sem foto o
                     // crédito continua começando na margem.
+                    // Na reentrada do álbum (mesma sessão) nada disso repete.
+                    val photoEntrance = portraitEntrance && !reduceMotion
                     val showSinglePhoto = artistPhotoUrl != null &&
                         artistPhotoUrl !in artistPhotoErrors &&
                         !(artistEditor != null && artistEditing)
                     AnimatedVisibility(
                         visible = showSinglePhoto,
-                        enter = expandHorizontally(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                            expandFrom = Alignment.Start,
-                        ) + fadeIn(tween(150)),
+                        enter = if (photoEntrance) {
+                            expandHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                expandFrom = Alignment.Start,
+                            ) + fadeIn(tween(150))
+                        } else {
+                            fadeIn(tween(0))
+                        },
                         exit = shrinkHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             shrinkTowards = Alignment.Start,
@@ -2497,10 +2503,10 @@ Column {
                         LaunchedEffect(artistPhotoUrl) { singleAppeared = true }
                         val singlePop by animateFloatAsState(
                             targetValue = if (singleAppeared) 1f else 0f,
-                            animationSpec = if (reduceMotion) {
-                                tween(0)
-                            } else {
+                            animationSpec = if (photoEntrance) {
                                 spring(dampingRatio = 0.55f, stiffness = 500f)
+                            } else {
+                                tween(0)
                             },
                             label = "artistPhoto",
                         )
@@ -2556,11 +2562,15 @@ Column {
                     AnimatedVisibility(
                         visible = clusterPhotos.isNotEmpty() &&
                             !(artistEditor != null && artistEditing),
-                        enter = expandHorizontally(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                            expandFrom = Alignment.Start,
-                            clip = false,
-                        ) + fadeIn(tween(150)),
+                        enter = if (photoEntrance) {
+                            expandHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                expandFrom = Alignment.Start,
+                                clip = false,
+                            ) + fadeIn(tween(150))
+                        } else {
+                            fadeIn(tween(0))
+                        },
                         exit = shrinkHorizontally(
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                             shrinkTowards = Alignment.Start,
@@ -2569,6 +2579,7 @@ Column {
                     ) {
                         ArtistPhotoCluster(
                             photos = clusterPhotos,
+                            animateEntrance = photoEntrance,
                             onPhotoError = { url ->
                                 artistPhotoErrors = artistPhotoErrors + url
                             },
@@ -2718,6 +2729,7 @@ private data class ArtistClusterPhoto(
 @Composable
 private fun ArtistPhotoCluster(
     photos: List<ArtistClusterPhoto>,
+    animateEntrance: Boolean = true,
     onPhotoError: (String) -> Unit = {},
 ) {
     // #278: com a lista vazia não desenha nada. O coerceIn(1, ...) de antes
@@ -2726,6 +2738,8 @@ private fun ArtistPhotoCluster(
     // animação de saída.
     if (photos.isEmpty()) return
     val reduceMotionCluster by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Na reentrada do álbum as fotos já estão lá: nada de repetir o pop.
+    val clusterMotion = animateEntrance && !reduceMotionCluster
     val shown = photos.take(ARTIST_CLUSTER_MAX)
     val count = shown.size
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
@@ -2769,7 +2783,7 @@ private fun ArtistPhotoCluster(
                 LaunchedEffect(Unit) { appeared = true }
                 val pop by animateFloatAsState(
                     targetValue = if (appeared) 1f else 0f,
-                    animationSpec = if (reduceMotionCluster) {
+                    animationSpec = if (!clusterMotion) {
                         tween(0)
                     } else {
                         spring(dampingRatio = 0.55f, stiffness = 500f)
@@ -2780,7 +2794,7 @@ private fun ArtistPhotoCluster(
                 // chega: ele desliza até o novo lugar em vez de saltar.
                 val photoX by animateDpAsState(
                     targetValue = x,
-                    animationSpec = if (reduceMotionCluster) {
+                    animationSpec = if (!clusterMotion) {
                         tween(0)
                     } else {
                         spring(dampingRatio = 0.8f, stiffness = 300f)
@@ -2789,7 +2803,7 @@ private fun ArtistPhotoCluster(
                 )
                 val photoY by animateDpAsState(
                     targetValue = y,
-                    animationSpec = if (reduceMotionCluster) {
+                    animationSpec = if (!clusterMotion) {
                         tween(0)
                     } else {
                         spring(dampingRatio = 0.8f, stiffness = 300f)
