@@ -106,6 +106,7 @@ object MetadataEditStore {
                     e.artist?.let { put("artist", it) }
                     e.cover?.let { put("cover", it) }
                     e.animatedCover?.let { put("animatedCover", it) }
+                    if (e.coverPortrait) put("coverPortrait", true)
                     e.year?.let { put("year", it) }
                     e.releaseType?.let { put("type", it) }
                     e.explicit?.let { put("explicit", it) }
@@ -165,6 +166,7 @@ object MetadataEditStore {
                                 artist = e.optStringOrNull("artist"),
                                 cover = e.optStringOrNull("cover"),
                                 animatedCover = e.optStringOrNull("animatedCover"),
+                                coverPortrait = e.optBoolean("coverPortrait", false),
                                 // O "coverAll" de JSON antigo é ignorado: a
                                 // capa do álbum vale sempre para as faixas.
                                 year = e.optIntOrNull("year"),

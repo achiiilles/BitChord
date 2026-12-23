@@ -1243,7 +1243,9 @@ fun DetailScreen(
                 // AlbumArtworkBackground).
                 // A capa animada do usuário é retrato como a canvas: ela também
                 // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
-                val albumHasPortrait = albumPortraitReady || page.animatedCover != null
+                val albumHasPortrait = albumPortraitReady ||
+                    page.animatedCover != null ||
+                    page.coverPortrait
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
                     pageCover != null &&
                     albumHasPortrait &&
@@ -4077,7 +4079,7 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitAnimated || animatedCover != null) {
+            targetValue = if (albumPortraitAnimated || animatedCover != null || page.coverPortrait) {
                 4f / 3f
             } else {
                 1f

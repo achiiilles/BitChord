@@ -55,6 +55,12 @@ data class AlbumEdit(
      * animação (o cabeçalho da página do álbum).
      */
     val animatedCover: String? = null,
+    /**
+     * A capa estática é retrato: a página do álbum abre o cabeçalho em 3:4 em
+     * vez do quadrado. Detectado no editor ao escolher a foto; o resto do app
+     * (miniaturas, mini player) continua quadrado.
+     */
+    val coverPortrait: Boolean = false,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,

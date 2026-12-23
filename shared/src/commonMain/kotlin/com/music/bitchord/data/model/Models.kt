@@ -722,6 +722,8 @@ data class DetailPage(
      * a estática que o resto do app mostra.
      */
     val animatedCover: String? = null,
+    /** A capa estática é retrato: o cabeçalho do álbum abre em 3:4. */
+    val coverPortrait: Boolean = false,
 )
 
 /**

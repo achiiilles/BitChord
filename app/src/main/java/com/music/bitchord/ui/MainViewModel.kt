@@ -3304,6 +3304,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             else it.metadataVersion,
                         thumbnailUrl = albumEdit?.cover ?: originals.thumbnailUrl,
                         animatedCover = albumEdit?.animatedCover,
+                        coverPortrait = albumEdit?.coverPortrait == true,
                         title = albumEdit?.title ?: originals.title,
                         subtitle = albumEdit?.artist ?: headerSubtitle ?: originals.subtitle,
                         // A lista da própria página manda: o crédito do
@@ -3408,6 +3409,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         ?: originals.artists,
                     thumbnailUrl = edit?.cover ?: originals.thumbnailUrl,
                     animatedCover = edit?.animatedCover,
+                    coverPortrait = edit?.coverPortrait == true,
                     songs = (page.songs as? UiState.Success)?.data
                         ?.let {
                             UiState.Success(

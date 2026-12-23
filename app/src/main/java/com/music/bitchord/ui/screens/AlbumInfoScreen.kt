@@ -329,6 +329,7 @@ class AlbumInfoDraft(
             artistId = if (artistChanged) artistId else null,
             cover = importedCover ?: savedCover,
             animatedCover = importedVideo ?: savedVideo,
+            coverPortrait = (importedCover ?: savedCover) != null && coverPortrait,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
