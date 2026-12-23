@@ -192,12 +192,25 @@ private fun rememberArtworkSeed(
     albumPage: Boolean = false,
 ): Seed? {
     val context = LocalPlatformContext.current
-    var seed by remember(imageUrl, albumPage) {
-        mutableStateOf(imageUrl?.let { seedCache[SeedCacheKey(it, albumPage)] })
+    // O arquivo de uma capa personalizada é trocado no MESMO caminho quando o
+    // usuário escolhe outra foto: a data do arquivo entra na chave para a
+    // paleta não ficar presa nas cores da capa anterior.
+    val cacheKey = remember(imageUrl) {
+        imageUrl?.let { url ->
+            if (url.startsWith("file://")) {
+                "$url?${File(url.removePrefix("file://")).lastModified()}"
+            } else {
+                url
+            }
+        }
+    }
+    var seed by remember(cacheKey, albumPage) {
+        mutableStateOf(cacheKey?.let { seedCache[SeedCacheKey(it, albumPage)] })
     }
 
-    LaunchedEffect(imageUrl, artPx, albumPage) {
+    LaunchedEffect(cacheKey, artPx, albumPage) {
         val url = imageUrl ?: return@LaunchedEffect
+        val key = cacheKey ?: return@LaunchedEffect
         if (seed != null) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
             .data(url.artworkAt(artPx))
@@ -207,7 +220,7 @@ private fun rememberArtworkSeed(
         val result = SingletonImageLoader.get(context).execute(request)
         val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
         val found = withContext(Dispatchers.Default) { seedOf(bitmap, albumPage) } ?: return@LaunchedEffect
-        synchronized(seedCache) { seedCache[SeedCacheKey(url, albumPage)] = found }
+        synchronized(seedCache) { seedCache[SeedCacheKey(key, albumPage)] = found }
         savePaletteDisk()
         seed = found
     }
