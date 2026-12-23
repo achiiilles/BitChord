@@ -22,6 +22,7 @@ import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.MetadataEditStore
+import com.music.bitchord.data.metadata.SavedAlbumHints
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
@@ -213,6 +214,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // As faixas ocultas por álbum ("Ocultar neste álbum"): lidas antes da
         // UI, para a tracklist já nascer com elas escondidas.
         HiddenTracksStore.init(this)
+        // O último "salvo na biblioteca" por álbum: o ícone da página nasce
+        // certo em vez de aparecer "adicionar" e trocar depois.
+        SavedAlbumHints.init(this)
         // After AppSettings, whose switch decides whether half of it runs.
         ArtistFacts.init(this)
         // One cache directory can only be opened once per process, and

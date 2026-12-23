@@ -17,6 +17,7 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.SavedAlbumHints
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
@@ -933,7 +934,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (page.browseId != browseId || library == null) {
                 page
             } else {
-                page.copy(library = library.copy(saved = saved))
+                val updated = library.copy(saved = saved)
+                SavedAlbumHints.put(browseId, updated)
+                page.copy(library = updated)
             }
         }
     }
@@ -3046,6 +3049,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = resolved,
+            // O último estado sabido de biblioteca: o ícone nasce certo e a
+            // página corrige quando a resposta chega.
+            library = SavedAlbumHints.get(browseId),
         )
         if (resolved == BrowseType.ALBUM && !browseId.startsWith("local:")) {
             // #150: o toque no card ja pede os creditos do album no MusicBrainz,
@@ -3316,7 +3322,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         artists = it.artists.ifEmpty { headerArtists.orEmpty() },
                         suggestedSongs = suggested,
                         continuation = more,
-                        library = library,
+                        // Guarda o estado para a próxima abertura.
+                        library = library?.also { SavedAlbumHints.put(browseId, it) },
                         description = description,
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
