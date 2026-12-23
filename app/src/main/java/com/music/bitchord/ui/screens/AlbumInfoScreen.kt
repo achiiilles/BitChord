@@ -687,6 +687,8 @@ fun AlbumInfoScreen(
                             draft.pickedVideo != null ||
                             draft.savedVideo != null,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
+                        coverFocusX = draft.coverFocusX,
+                        coverFocusY = draft.coverFocusY,
                         type = draft.type,
                         year = draft.shownYear,
                         page = page,
@@ -1094,6 +1096,9 @@ private fun InfoHeaderRest.toFace(explicit: Boolean) =
 private fun InfoHeaderBlock(
     face: InfoHeaderFace,
     portraitCover: Boolean,
+    /** O ponto focal da capa estática, 0..1 (0.5 = centro). */
+    coverFocusX: Float = 0.5f,
+    coverFocusY: Float = 0.5f,
     /** O vídeo da capa animada em edição (escolhido ou já salvo); null sem vídeo. */
     animatedCover: String? = null,
     type: String,
@@ -1160,8 +1165,8 @@ private fun InfoHeaderBlock(
         // O 3:4 cresce da capa emoldurada para a sangrada com a mola, em vez de
         // a largura saltar - e vale também no duplo toque.
         portraitBleedFromSmall = portraitCover,
-        coverFocusX = draft.coverFocusX,
-        coverFocusY = draft.coverFocusY,
+        coverFocusX = coverFocusX,
+        coverFocusY = coverFocusY,
         animatedCover = animatedCover,
         coverBackground = palette.elevated,
         // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.
