@@ -406,7 +406,15 @@ object SfIcons {
     val Shuffle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFShuffle) }
     val SleepTimer: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMoonZzz) }
     val Sliders: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSliderHorizontal3) }
-    val CheckmarkCircleFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFCheckmarkCircleFill) }
+    /**
+     * O ✓ dentro do disco cheio, sem o traço extra do [bold]: ele engrossa a
+     * borda do disco mas come o vazado do check pela metade. Sem ele o check
+     * fica com o dobro da espessura e o disco, por causa da normalização,
+     * praticamente do mesmo tamanho.
+     */
+    val CheckmarkCircleFill: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFCheckmarkCircleFill, extraStroke = 0f)
+    }
     val PlusCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlusCircle) }
     val Star: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStar) }
     val StarFill: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStarFill) }
