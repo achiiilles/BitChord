@@ -268,7 +268,15 @@ class AlbumInfoDraft(
     var description by mutableStateOf(initial?.description ?: originalDescription)
 
     /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
+    private val startPortrait = startCoverPortrait
     var coverPortrait by mutableStateOf(startCoverPortrait)
+
+    /**
+     * Há uma edição salva: o quadro dela (3:4 ou 1:1, inclusive o forçado pelo
+     * duplo toque) vence a detecção na abertura. O que está salvo é o que a
+     * página mostra, então os dois nunca divergem ao abrir.
+     */
+    val hasSavedPortrait: Boolean get() = initial != null
 
     /** A foto escolhida nesta sessão, ainda não importada. */
     var picked by mutableStateOf<Uri?>(null)
@@ -298,6 +306,7 @@ class AlbumInfoDraft(
         get() =
             picked != null ||
                 pickedVideo != null ||
+                coverPortrait != startPortrait ||
                 title.trim() != originalTitle.trim() ||
                 artists.map { it.name } != originalArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
@@ -329,7 +338,7 @@ class AlbumInfoDraft(
             artistId = if (artistChanged) artistId else null,
             cover = importedCover ?: savedCover,
             animatedCover = importedVideo ?: savedVideo,
-            coverPortrait = (importedCover ?: savedCover) != null && coverPortrait,
+            coverPortrait = coverPortrait,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -369,6 +378,7 @@ class AlbumInfoDraft(
     fun useDefaultCover() {
         picked = null
         savedCover = null
+        coverPortrait = false
     }
 
     /** O menu da capa: remove só o vídeo da capa animada. */
@@ -388,6 +398,7 @@ class AlbumInfoDraft(
         savedCover = null
         pickedVideo = null
         savedVideo = null
+        coverPortrait = false
         extras = null
         hasSavedEdit = false
     }
@@ -447,6 +458,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
                 ?: page.thumbnailUrl,
             startYear = resolvedYear,
             startType = resolvedType,
+            startCoverPortrait = initial?.coverPortrait == true,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
             maxSide = initial?.extras?.coverMaxSide ?: 1000,
@@ -555,7 +567,13 @@ fun AlbumInfoScreen(
     // A proporção da capa escolhida vem da própria imagem: retrato (até 3:4)
     // ganha o quadro alto, como a capa animada na página. Remota conta como
     // quadrada - o formato é personalização da imagem que ele escolheu.
+    var firstCoverPass by remember { mutableStateOf(true) }
     LaunchedEffect(cover) {
+        // Na abertura, uma escolha salva (o duplo toque) vence a detecção; a
+        // partir daí, toda troca de foto dita o quadro.
+        val skip = firstCoverPass && draft.picked == null && draft.hasSavedPortrait
+        firstCoverPass = false
+        if (skip) return@LaunchedEffect
         val local = cover?.takeIf {
             it.startsWith("file:") || it.startsWith("content:") || it.startsWith("/")
         }
@@ -654,6 +672,9 @@ fun AlbumInfoScreen(
                         portraitCover = draft.coverPortrait ||
                             draft.pickedVideo != null ||
                             draft.savedVideo != null,
+                        // O 3:4 cresce da capa emoldurada para a sangrada com a
+                        // mola, em vez de a largura saltar.
+                        portraitBleedFromSmall = true,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         type = draft.type,
                         year = draft.shownYear,
@@ -668,6 +689,7 @@ fun AlbumInfoScreen(
                         },
                         onArtist = { field = InfoField.ARTIST },
                         onCover = onCoverMenu,
+                    onCoverAspect = { draft.coverPortrait = !draft.coverPortrait },
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },

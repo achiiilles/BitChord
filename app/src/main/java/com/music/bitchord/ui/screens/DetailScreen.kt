@@ -45,6 +45,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1862,6 +1863,7 @@ fun DetailScreen(
  * nada mais muda. Sem [editing] (a página), o desenho é exatamente o de antes.
  */
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AlbumHeaderBlock(
     page: DetailPage,
@@ -2240,9 +2242,13 @@ internal fun AlbumHeaderBlock(
                                         Modifier
                                     },
                                 )
-                                .clickable(
+                                // Um toque abre o menu da capa; dois toques
+                                // alternam o quadro (1:1 ↔ 3:4), com a mola
+                                // que o cabeçalho já tem.
+                                .combinedClickable(
                                     interactionSource = coverInteraction,
                                     indication = null,
+                                    onDoubleClick = editing.onCoverAspect,
                                     onClick = editing.onCover,
                                 ),
                         ) {
@@ -6828,6 +6834,8 @@ internal class AlbumHeaderEditing(
     val onTitle: () -> Unit,
     val onArtist: () -> Unit,
     val onCover: () -> Unit,
+    /** O duplo toque na capa: alterna o quadro 1:1 ↔ 3:4. */
+    val onCoverAspect: () -> Unit,
     val onExplicit: () -> Unit,
 )
 
