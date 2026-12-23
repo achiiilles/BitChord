@@ -135,6 +135,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -1864,8 +1865,7 @@ fun DetailScreen(
  * mesmos dp, os mesmos estilos, os mesmos textos; cada campo ganha um toque e
  * nada mais muda. Sem [editing] (a página), o desenho é exatamente o de antes.
  */
-@OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun AlbumHeaderBlock(
     page: DetailPage,
@@ -2280,7 +2280,7 @@ internal fun AlbumHeaderBlock(
                                     model = coverUrl.artworkAt(HEADER_ART_PX),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    alignment = Alignment(
+                                    alignment = BiasAlignment(
                                         coverFocusX * 2f - 1f,
                                         coverFocusY * 2f - 1f,
                                     ),
@@ -4341,7 +4341,7 @@ internal fun AlbumArtworkBackground(
                                 bitmap = instantCover,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                alignment = Alignment(
+                                alignment = BiasAlignment(
                                     coverFocusX * 2f - 1f,
                                     coverFocusY * 2f - 1f,
                                 ),
@@ -4361,7 +4361,7 @@ internal fun AlbumArtworkBackground(
                                             .build(),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        alignment = Alignment(
+                                        alignment = BiasAlignment(
                                             coverFocusX * 2f - 1f,
                                             coverFocusY * 2f - 1f,
                                         ),
@@ -4378,7 +4378,7 @@ internal fun AlbumArtworkBackground(
                                 .build(),
                             contentDescription = page.title,
                             contentScale = ContentScale.Crop,
-                            alignment = Alignment(
+                            alignment = BiasAlignment(
                                 coverFocusX * 2f - 1f,
                                 coverFocusY * 2f - 1f,
                             ),

@@ -686,10 +686,6 @@ fun AlbumInfoScreen(
                         portraitCover = draft.coverPortrait ||
                             draft.pickedVideo != null ||
                             draft.savedVideo != null,
-                        // O 3:4 cresce da capa emoldurada para a sangrada com a
-                        // mola, em vez de a largura saltar - e vale também no
-                        // duplo toque, que alterna o mesmo estado.
-                        portraitBleedFromSmall = portraitCover,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         type = draft.type,
                         year = draft.shownYear,
@@ -704,12 +700,12 @@ fun AlbumInfoScreen(
                         },
                         onArtist = { field = InfoField.ARTIST },
                         onCover = onCoverMenu,
-                    onCoverAspect = { draft.coverPortrait = !draft.coverPortrait },
-                    onCoverDrag = { dx, dy ->
-                        // Arrastar a foto para a direita mostra o lado esquerdo.
-                        draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
-                        draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
-                    },
+                        onCoverAspect = { draft.coverPortrait = !draft.coverPortrait },
+                        onCoverDrag = { dx, dy ->
+                            // Arrastar a foto para a direita mostra o lado esquerdo.
+                            draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
+                            draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
+                        },
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },
@@ -1110,6 +1106,10 @@ private fun InfoHeaderBlock(
     onTitle: () -> Unit,
     onArtist: () -> Unit,
     onCover: () -> Unit,
+    /** O duplo toque na capa: alterna o quadro 1:1 ↔ 3:4. */
+    onCoverAspect: () -> Unit,
+    /** O arrasto na capa, em fração do quadro: move o ponto focal. */
+    onCoverDrag: (Float, Float) -> Unit,
     onExplicit: () -> Unit,
     onType: (Rect) -> Unit,
     onYear: () -> Unit,
@@ -1157,6 +1157,9 @@ private fun InfoHeaderBlock(
         artistColor = palette.onBackground,
         onArtistClick = null,
         coverUrl = face.cover,
+        // O 3:4 cresce da capa emoldurada para a sangrada com a mola, em vez de
+        // a largura saltar - e vale também no duplo toque.
+        portraitBleedFromSmall = portraitCover,
         coverFocusX = draft.coverFocusX,
         coverFocusY = draft.coverFocusY,
         animatedCover = animatedCover,
@@ -1168,6 +1171,8 @@ private fun InfoHeaderBlock(
             onTitle = onTitle,
             onArtist = onArtist,
             onCover = onCover,
+            onCoverAspect = onCoverAspect,
+            onCoverDrag = onCoverDrag,
             onExplicit = onExplicit,
         ),
         albumScale = true,
