@@ -1283,12 +1283,14 @@ private fun SongRowContent(
                 downloadFailed &&
                 downloadFailedIcon != null
             val titleMark = when {
-                failedMark -> downloadFailedIcon
+                // Na tracklist do álbum o selo de erro também mora na coluna da
+                // direita, junto do ⋮: o título não carrega mais status ali.
+                failedMark && !markInTrailing -> downloadFailedIcon
                 downloadedMark -> downloadedMarkIcon
                 else -> titleMarkIcon
             }
 
-            if (downloadedMark || failedMark || titleMark != null) {
+            if (downloadedMark || (failedMark && !markInTrailing) || titleMark != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1490,8 +1492,18 @@ private fun SongRowContent(
                         modifier = Modifier.width(ALBUM_DURATION_MIN_WIDTH),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
-                        if (isDownloaded) {
-                            DownloadedTrackMark(
+                        when {
+                            // O erro no mesmo lugar do selo, com o toque de
+                            // re-tentar que ele tinha ao lado do título.
+                            failedMark -> DownloadedTrackMark(
+                                color = subtitleColor,
+                                icon = downloadedMarkIcon,
+                                size = downloadedMarkSize ?: 14.dp,
+                                failed = true,
+                                failedIcon = downloadFailedIcon,
+                                onRetry = onRetryDownload,
+                            )
+                            isDownloaded -> DownloadedTrackMark(
                                 color = subtitleColor,
                                 icon = downloadedMarkIcon,
                                 size = downloadedMarkSize ?: 14.dp,
