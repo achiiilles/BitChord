@@ -154,11 +154,20 @@ import com.music.bitchord.ui.components.albumIosMenuColors
 import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.iosMenuPanel
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.optimizedHazeEffect
+import com.music.bitchord.ui.components.pageBarSurface
+import com.music.bitchord.ui.components.pageGlassFrost
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.materials.HazeMaterials
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -334,6 +343,12 @@ class AlbumInfoDraft(
         if (!typeTouched) this.type = type
     }
 
+    /** O menu da capa: volta para a capa padrão da página. */
+    fun useDefaultCover() {
+        picked = null
+        savedCover = null
+    }
+
     fun restoreOriginal() {
         title = originalTitle
         artists = originalArtists
@@ -477,12 +492,15 @@ fun AlbumInfoScreen(
     onTypeClick: (Rect) -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    hazeState: HazeState? = null,
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (it != null) draft.picked = it
     }
     var field by remember { mutableStateOf<InfoField?>(null) }
     var editingYear by remember { mutableStateOf(false) }
+    // O menu da capa, aberto pelo toque nela.
+    var coverMenu by remember { mutableStateOf(false) }
 
     // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
     // e o seu pedido de "venha para a vista" quando o teclado sobe.
@@ -617,13 +635,7 @@ fun AlbumInfoScreen(
                             field = InfoField.TITLE
                         },
                         onArtist = { field = InfoField.ARTIST },
-                        onCover = {
-                            picker.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                ),
-                            )
-                        },
+                        onCover = { coverMenu = true },
                         onExplicit = { draft.explicit = !draft.explicit },
                         onType = onTypeClick,
                         onYear = { editingYear = true },
@@ -845,8 +857,137 @@ fun AlbumInfoScreen(
                 }
             }
         }
+        if (coverMenu) {
+            CoverActionsSheet(
+                palette = palette,
+                hazeState = hazeState,
+                hasCover = draft.picked != null || draft.savedCover != null,
+                bottomInset = contentPadding.calculateBottomPadding(),
+                onPickPhoto = {
+                    coverMenu = false
+                    picker.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
+                onUseDefault = {
+                    coverMenu = false
+                    draft.useDefaultCover()
+                },
+                onDismiss = { coverMenu = false },
+            )
+        }
     }
 
+}
+
+/**
+ * O menu da capa, aberto pelo toque nela: uma folha no rodapé com o mesmo
+ * material, a mesma mola e as mesmas linhas dos alertas do app. Só aparece o
+ * que faz sentido no estado - "Usar a capa padrão" só quando há uma escolhida.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun CoverActionsSheet(
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    hasCover: Boolean,
+    bottomInset: Dp,
+    onPickPhoto: () -> Unit,
+    onUseDefault: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+    }
+    val colors = rememberPageBarColors(palette = palette, active = true)
+    // A MESMA base da barra de navegação: pageBarSurface com o fundo que ela
+    // escolhe (vidro, blur ou cor sólida) e o mesmo fio. A folha não inventa
+    // material próprio.
+    val shape = RoundedCornerShape(14.dp)
+    val container = MaterialTheme.colorScheme.surface
+    val pageGlass = colors.paint == PageBarPaint.BlurTint
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SCRIM_COLOR)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+                onSurface = colors.title,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 8.dp)
+                    .padding(bottom = bottomInset + 8.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = enter.value
+                        val scale = 0.96f + 0.04f * p
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = (1f - p) * 24.dp.toPx()
+                    }
+                    .pageBarSurface(
+                        shape = shape,
+                        colors = colors,
+                        paint = colors.paint,
+                        behind = when {
+                            reduceDynamicBlur -> Modifier.background(container)
+                            glassEnabled -> Modifier.liquidGlass(shape = shape)
+                            hazeState != null -> Modifier.optimizedHazeEffect(
+                                state = hazeState,
+                                style = if (pageGlass) {
+                                    pageGlassFrost(container)
+                                } else {
+                                    HazeMaterials.regular(container)
+                                },
+                            )
+                            else -> Modifier.background(container)
+                        },
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                AlertAction(
+                    label = stringResource(R.string.cover_choose_photo),
+                    emphasised = false,
+                    onClick = onPickPhoto,
+                )
+                if (hasCover) {
+                    AlertRule()
+                    AlertAction(
+                        label = stringResource(R.string.cover_use_default),
+                        emphasised = false,
+                        destructive = true,
+                        onClick = onUseDefault,
+                    )
+                }
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.cancel),
+                    emphasised = true,
+                    onClick = onDismiss,
+                )
+            }
+        }
+    }
 }
 
 /** O que o cabeçalho da página desenha, como dado: é o que o crossfade do Restaurar cruza. */

@@ -3973,6 +3973,7 @@ private fun BitChordApp(
                                     // A mesma linha destacada da página de trás.
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
+                                    hazeState = hazeState,
                                 )
                             }
                         } else if (pageRoute is AppRoute.TrackEditor) {
