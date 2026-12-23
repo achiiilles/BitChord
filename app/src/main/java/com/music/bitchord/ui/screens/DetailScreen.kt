@@ -7312,7 +7312,7 @@ internal fun AlbumActionRow(
                 var entered by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { entered = true }
                 val shown by animateFloatAsState(
-                    targetValue = if (entered && transition.targetState == saved) 1f else 0f,
+                    targetValue = if (entered && targetState == saved) 1f else 0f,
                     animationSpec = if (reduceMotion) {
                         tween(0)
                     } else {
