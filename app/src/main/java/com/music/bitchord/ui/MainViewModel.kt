@@ -3303,6 +3303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         metadataVersion = if (albumEdit != null) MetadataOverrides.version
                             else it.metadataVersion,
                         thumbnailUrl = albumEdit?.cover ?: originals.thumbnailUrl,
+                        animatedCover = albumEdit?.animatedCover,
                         title = albumEdit?.title ?: originals.title,
                         subtitle = albumEdit?.artist ?: headerSubtitle ?: originals.subtitle,
                         // A lista da própria página manda: o crédito do
