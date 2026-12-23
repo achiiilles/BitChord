@@ -514,7 +514,8 @@ fun TrackEditorPage(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                listOf(1000, 600, 300).forEach { side ->
+                // 2000 para a capa em 3:4 de largura toda: 1000 era ampliada.
+                listOf(2000, 1000, 600, 300).forEach { side ->
                     TrackSheetCheck(
                         label = stringResource(R.string.metadata_cover_resolution_value, side),
                         selected = draft.maxSide == side,

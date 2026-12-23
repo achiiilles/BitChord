@@ -475,7 +475,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startCoverPortrait = initial?.coverPortrait == true,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
-            maxSide = initial?.extras?.coverMaxSide ?: 1000,
+            maxSide = initial?.extras?.coverMaxSide ?: 2000,
         )
     }
     // #280: quando o registro baixado/MusicBrainz chegam, o ano e o tipo
