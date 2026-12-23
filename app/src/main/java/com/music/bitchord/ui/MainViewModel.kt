@@ -3406,6 +3406,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     artists = edit?.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
                         ?: originals.artists,
                     thumbnailUrl = edit?.cover ?: originals.thumbnailUrl,
+                    animatedCover = edit?.animatedCover,
                     songs = (page.songs as? UiState.Success)?.data
                         ?.let {
                             UiState.Success(

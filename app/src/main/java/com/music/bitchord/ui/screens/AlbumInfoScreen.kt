@@ -269,8 +269,15 @@ class AlbumInfoDraft(
     /** A foto escolhida nesta sessão, ainda não importada. */
     var picked by mutableStateOf<Uri?>(null)
 
+    /** O vídeo da capa animada escolhido nesta sessão, ainda não importado. */
+    var pickedVideo by mutableStateOf<Uri?>(null)
+
     /** A capa que já estava salva (a do YouTube não conta como edição). */
     var savedCover by mutableStateOf(initial?.cover)
+        private set
+
+    /** O vídeo que já estava salvo junto da capa. */
+    var savedVideo by mutableStateOf(initial?.animatedCover)
         private set
     private var extras = initial?.extras
 
@@ -286,6 +293,7 @@ class AlbumInfoDraft(
     val dirty: Boolean
         get() =
             picked != null ||
+                pickedVideo != null ||
                 title.trim() != originalTitle.trim() ||
                 artists.map { it.name } != originalArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
@@ -305,7 +313,7 @@ class AlbumInfoDraft(
      * app lê, com o id do primeiro: o segundo nome continua aparecendo, mas não
      * abre a página dele.
      */
-    fun toEdit(importedCover: String?): AlbumEdit {
+    fun toEdit(importedCover: String?, importedVideo: String? = null): AlbumEdit {
         val credit = artist
         val artistChanged = credit != originalArtist
         val yearInt = year.trim().toIntOrNull()
@@ -314,6 +322,7 @@ class AlbumInfoDraft(
             artist = credit.takeIf { artistChanged },
             artistId = if (artistChanged) artistId else null,
             cover = importedCover ?: savedCover,
+            animatedCover = importedVideo ?: savedVideo,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -343,10 +352,16 @@ class AlbumInfoDraft(
         if (!typeTouched) this.type = type
     }
 
-    /** O menu da capa: volta para a capa padrão da página. */
+    /** O menu da capa: volta a ESTÁTICA para a capa padrão da página. */
     fun useDefaultCover() {
         picked = null
         savedCover = null
+    }
+
+    /** O menu da capa: remove só o vídeo da capa animada. */
+    fun removeAnimatedCover() {
+        pickedVideo = null
+        savedVideo = null
     }
 
     fun restoreOriginal() {
@@ -358,6 +373,8 @@ class AlbumInfoDraft(
         description = originalDescription
         picked = null
         savedCover = null
+        pickedVideo = null
+        savedVideo = null
         extras = null
         hasSavedEdit = false
     }
@@ -496,6 +513,11 @@ fun AlbumInfoScreen(
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         if (it != null) draft.picked = it
+    }
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) draft.pickedVideo = uri
     }
     var field by remember { mutableStateOf<InfoField?>(null) }
     var editingYear by remember { mutableStateOf(false) }
@@ -862,6 +884,7 @@ fun AlbumInfoScreen(
                 palette = palette,
                 hazeState = hazeState,
                 hasCover = draft.picked != null || draft.savedCover != null,
+                hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
                 bottomInset = contentPadding.calculateBottomPadding(),
                 onPickPhoto = {
                     coverMenu = false
@@ -870,6 +893,18 @@ fun AlbumInfoScreen(
                             ActivityResultContracts.PickVisualMedia.ImageOnly,
                         ),
                     )
+                },
+                onPickVideo = {
+                    coverMenu = false
+                    videoPicker.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.VideoOnly,
+                        ),
+                    )
+                },
+                onRemoveVideo = {
+                    coverMenu = false
+                    draft.removeAnimatedCover()
                 },
                 onUseDefault = {
                     coverMenu = false
@@ -893,8 +928,11 @@ private fun CoverActionsSheet(
     palette: ArtworkPalette,
     hazeState: HazeState?,
     hasCover: Boolean,
+    hasVideo: Boolean,
     bottomInset: Dp,
     onPickPhoto: () -> Unit,
+    onPickVideo: () -> Unit,
+    onRemoveVideo: () -> Unit,
     onUseDefault: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -970,6 +1008,21 @@ private fun CoverActionsSheet(
                     emphasised = false,
                     onClick = onPickPhoto,
                 )
+                AlertRule()
+                AlertAction(
+                    label = stringResource(R.string.cover_choose_video),
+                    emphasised = false,
+                    onClick = onPickVideo,
+                )
+                if (hasVideo) {
+                    AlertRule()
+                    AlertAction(
+                        label = stringResource(R.string.cover_remove_video),
+                        emphasised = false,
+                        destructive = true,
+                        onClick = onRemoveVideo,
+                    )
+                }
                 if (hasCover) {
                     AlertRule()
                     AlertAction(
@@ -1082,6 +1135,7 @@ private fun InfoHeaderBlock(
         artistColor = palette.onBackground,
         onArtistClick = null,
         coverUrl = face.cover,
+        animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
         coverBackground = palette.elevated,
         // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.
         coverFootFadeColor = palette.background,

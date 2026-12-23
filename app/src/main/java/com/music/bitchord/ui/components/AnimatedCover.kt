@@ -1,0 +1,127 @@
+package com.music.bitchord.ui.components
+
+import android.content.Context
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.view.TextureView
+import android.view.View
+import android.view.ViewOutlineProvider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+
+/**
+ * Toca a capa animada (um vídeo local) em loop e mudo, recortada no centro como
+ * o `ContentScale.Crop` da capa estática e com os mesmos cantos arredondados.
+ * Sem controles: é capa, não player. Pausa quando a atividade para e retoma
+ * quando ela volta.
+ *
+ * A estática continua desenhada embaixo; esta cobre por cima quando o vídeo
+ * pinta, e some sozinha se o arquivo não puder ser tocado.
+ */
+@Composable
+fun AnimatedCover(
+    uri: String,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 0.dp,
+) {
+    val context = LocalContext.current
+    val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    // Um vídeo quadrado e um sangrado não compartilham o recorte: ao cruzar o
+    // ponto em que o canto some, a view é refeita uma vez com o raio novo.
+    val squared = cornerRadius < 0.5.dp
+    val player = remember(uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            repeatMode = Player.REPEAT_MODE_ONE
+            setVolume(0f)
+            playWhenReady = true
+            prepare()
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(player, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> player.pause()
+                Lifecycle.Event.ON_START -> player.play()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            player.release()
+        }
+    }
+    key(uri, squared) {
+        AndroidView(
+            factory = { viewContext ->
+                CropTextureView(viewContext).also { texture ->
+                    // O recorte dos cantos é da própria view: o clip do Compose
+                    // não alcança uma view de interop com segurança.
+                    texture.clipToOutline = true
+                    texture.outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                        }
+                    }
+                    player.setVideoTextureView(texture)
+                    player.addListener(
+                        object : Player.Listener {
+                            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                                texture.videoRatio = videoSize.coverRatio()
+                                texture.applyCrop()
+                            }
+                        },
+                    )
+                }
+            },
+            modifier = modifier,
+        )
+    }
+}
+
+private fun VideoSize.coverRatio(): Float =
+    if (height <= 0) 0f else width * pixelWidthHeightRatio / height
+
+/** TextureView que recorta o vídeo no centro em vez de esticá-lo. */
+private class CropTextureView(context: Context) : TextureView(context) {
+    var videoRatio: Float = 0f
+
+    fun applyCrop() {
+        if (videoRatio <= 0f || width == 0 || height == 0) return
+        val viewRatio = width.toFloat() / height
+        val wider = videoRatio > viewRatio
+        setTransform(
+            Matrix().apply {
+                setScale(
+                    if (wider) videoRatio / viewRatio else 1f,
+                    if (wider) 1f else viewRatio / videoRatio,
+                    width / 2f,
+                    height / 2f,
+                )
+            },
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyCrop()
+        invalidateOutline()
+    }
+}

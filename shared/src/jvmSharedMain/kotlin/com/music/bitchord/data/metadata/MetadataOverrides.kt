@@ -49,6 +49,12 @@ data class AlbumEdit(
     val title: String? = null,
     val artist: String? = null,
     val cover: String? = null,
+    /**
+     * A capa animada (vídeo) do álbum, como `file://` do app. A estática em
+     * [cover] continua sendo o que o app todo mostra; esta só toca onde há
+     * animação (o cabeçalho da página do álbum).
+     */
+    val animatedCover: String? = null,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,

@@ -3474,8 +3474,12 @@ private fun BitChordApp(
                 val imported = draft.picked?.let { uri ->
                     CoverStore.import(context, draft.browseId, uri, draft.maxSide)
                 }
-                val edit = draft.toEdit(imported)
+                val importedVideo = draft.pickedVideo?.let { uri ->
+                    CoverStore.importVideo(context, draft.browseId, uri)
+                }
+                val edit = draft.toEdit(imported, importedVideo)
                 val empty = edit.title == null && edit.artist == null && edit.cover == null &&
+                    edit.animatedCover == null &&
                     edit.year == null && edit.releaseType == null &&
                     edit.explicit == null && edit.description == null && edit.extras == null
                 if (empty) {
@@ -3483,6 +3487,10 @@ private fun BitChordApp(
                     CoverStore.delete(context, draft.browseId)
                 } else {
                     MetadataEditStore.saveAlbum(draft.browseId, edit)
+                }
+                // O vídeo que não está mais na edição não fica no disco.
+                if (edit.animatedCover == null) {
+                    CoverStore.deleteVideo(context, draft.browseId)
                 }
                 viewModel.remapDetail(draft.browseId)
                 viewModel.remapShelves()
@@ -3502,6 +3510,7 @@ private fun BitChordApp(
             scope.launch {
                 MetadataEditStore.saveAlbum(draft.browseId, null)
                 CoverStore.delete(context, draft.browseId)
+                CoverStore.deleteVideo(context, draft.browseId)
                 viewModel.remapDetail(draft.browseId)
                 viewModel.remapShelves()
                 MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)

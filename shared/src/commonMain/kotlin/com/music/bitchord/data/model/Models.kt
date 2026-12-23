@@ -716,6 +716,12 @@ data class DetailPage(
      * pilha avisar quem desenha.
      */
     val metadataVersion: Int = 0,
+    /**
+     * A capa animada (vídeo) editada para este álbum, como `file://` do app.
+     * Só o cabeçalho da página do álbum a toca; [thumbnailUrl] continua sendo
+     * a estática que o resto do app mostra.
+     */
+    val animatedCover: String? = null,
 )
 
 /**

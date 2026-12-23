@@ -300,6 +300,7 @@ import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.AlbumDetailActionsSkeleton
+import com.music.bitchord.ui.components.AnimatedCover
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.artworkTopBarContentPadding
@@ -1269,6 +1270,7 @@ fun DetailScreen(
                     AlbumArtworkBackground(
                         page = page,
                         coverUrl = pageCover?.takeIf { it != page.thumbnailUrl },
+                        animatedCover = page.animatedCover,
                         palette = palette,
                         canvas = visibleCanvas,
                         canvasLookupFinished = canvasLookupFinished,
@@ -1873,6 +1875,9 @@ internal fun AlbumHeaderBlock(
     /** A foto da capa dentro do próprio cabeçalho, no quadrado do editing.
      *  Null na página do álbum: lá a capa é a camada de trás (AlbumArtworkBackground). */
     coverUrl: String? = null,
+    /** O vídeo da capa animada, tocando em loop por cima da estática no mesmo
+     *  quadro. Só o editor o desenha aqui; a página tem a camada dela. */
+    animatedCover: String? = null,
     /** O fundo do quadrado da capa enquanto a foto não chega. */
     coverBackground: Color = Color.Transparent,
     /**
@@ -2241,6 +2246,16 @@ internal fun AlbumHeaderBlock(
                                     model = coverUrl.artworkAt(HEADER_ART_PX),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
+                            // A capa animada por cima da estática: o mesmo
+                            // quadro, recortada igual, e some sozinha se não
+                            // puder ser tocada.
+                            if (animatedCover != null) {
+                                AnimatedCover(
+                                    uri = animatedCover,
+                                    cornerRadius = 8.dp * (1f - bleedT),
                                     modifier = Modifier.matchParentSize(),
                                 )
                             }
@@ -3920,6 +3935,11 @@ internal fun AlbumArtworkBackground(
      * página de informações. Null usa page.thumbnailUrl, como hoje.
      */
     coverUrl: String? = null,
+    /**
+     * A capa animada editada (vídeo local): toca em loop por cima da estática,
+     * na mesma caixa e com o mesmo pé dissolvido. Null é a página de sempre.
+     */
+    animatedCover: String? = null,
     /** O puxão da mola, em px, para a capa descer junto com o texto. */
     pullOffset: () -> Float = { 0f },
     /**
@@ -4351,6 +4371,38 @@ internal fun AlbumArtworkBackground(
                                 modifier = Modifier.matchParentSize(),
                             )
                         }
+                    }
+                    // A capa animada escolhida pelo usuário por cima de tudo
+                    // (inclusive da canvas do YouTube): o mesmo pé dissolvido
+                    // da estática, para o título nunca ficar sobre o vídeo cru.
+                    if (animatedCover != null) {
+                        AnimatedCover(
+                            uri = animatedCover,
+                            cornerRadius = 8.dp * (1f - albumBleedT),
+                            modifier = Modifier
+                                .matchParentSize()
+                                .then(
+                                    if (albumFullBleed) {
+                                        Modifier.drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                        val t = i / FADE_CURVE_STOPS.toFloat()
+                                                        t to palette.background.copy(
+                                                            alpha = albumBleedFootAlpha(t) * albumBleedT,
+                                                        )
+                                                    },
+                                                    startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
+                                                    endY = size.height,
+                                                ),
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
                     }
                 }
             } else {

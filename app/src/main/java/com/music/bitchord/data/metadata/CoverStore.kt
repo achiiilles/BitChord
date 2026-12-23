@@ -32,6 +32,12 @@ object CoverStore {
      */
     private const val TRACK_KEY_PREFIX = "track:"
 
+    /**
+     * O prefixo do vídeo da capa animada na mesma pasta. A capa estática e o
+     * vídeo do mesmo álbum convivem: um não apaga o outro.
+     */
+    private const val VIDEO_KEY_PREFIX = "video:"
+
     /** O destino da capa daquele álbum, criando a pasta se preciso. */
     fun fileFor(context: Context, albumId: String): File {
         val dir = File(context.filesDir, DIR)
@@ -74,6 +80,41 @@ object CoverStore {
 
     fun delete(context: Context, albumId: String) {
         fileFor(context, albumId).delete()
+    }
+
+    /** O destino do vídeo da capa animada daquele álbum. */
+    fun videoFileFor(context: Context, albumId: String): File {
+        val dir = File(context.filesDir, DIR)
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, sha256(VIDEO_KEY_PREFIX + albumId) + ".mp4")
+    }
+
+    /**
+     * Copia [uri] para o arquivo do vídeo do álbum, sem recodificar (o vídeo
+     * é grande; o recorte 3:4 é na hora de desenhar). Devolve o `file://`
+     * dele, ou null se o vídeo não puder ser lido.
+     */
+    suspend fun importVideo(context: Context, albumId: String, uri: Uri): String? =
+        withContext(Dispatchers.IO) {
+            val dest = videoFileFor(context, albumId)
+            val part = File(dest.parentFile, dest.name + ".part")
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: return@withContext null
+                input.use { source ->
+                    FileOutputStream(part).use { out -> source.copyTo(out) }
+                }
+                if (dest.exists()) dest.delete()
+                if (!part.renameTo(dest)) return@withContext null
+                "file://${dest.absolutePath}"
+            } catch (e: Exception) {
+                part.delete()
+                null
+            }
+        }
+
+    fun deleteVideo(context: Context, albumId: String) {
+        videoFileFor(context, albumId).delete()
     }
 
     /** A capa de uma faixa: mesmo molde da do álbum, com a chave do videoId. */
