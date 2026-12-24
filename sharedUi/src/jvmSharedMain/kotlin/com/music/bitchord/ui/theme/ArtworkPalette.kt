@@ -128,6 +128,8 @@ fun rememberArtworkPalette(
     artPx: Int = CARD_ART_PX,
     keyColors: ArtworkKeyColors? = null,
     albumPage: Boolean = false,
+    /** #288: quadro da capa animada que está na tela; quando chega, manda na paleta. */
+    canvasFrame: ImageBitmap? = null,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
@@ -138,7 +140,13 @@ fun rememberArtworkPalette(
         artPx,
         albumPage,
     )
-    val seed = keyColors?.toSeed() ?: decoded
+    val hasFrame = canvasFrame != null
+    var frameSeed by remember(hasFrame, albumPage) { mutableStateOf<Seed?>(null) }
+    LaunchedEffect(canvasFrame, albumPage) {
+        val frame = canvasFrame ?: return@LaunchedEffect
+        withContext(Dispatchers.Default) { seedOf(frame, albumPage) }?.let { frameSeed = it }
+    }
+    val seed = frameSeed ?: keyColors?.toSeed() ?: decoded
     // Whether the colours were there from the first frame. If they were, there
     // is nothing to crossfade *from* and animating would only put a delay in
     // front of a surface that could already be right.
@@ -154,7 +162,8 @@ fun rememberArtworkPalette(
         divider = scheme.outline,
     )
 
-    val spec: AnimationSpec<Color> = if (reduceAnimation || knownUpFront) {
+    // #288: a troca da estática para o quadro animado é um crossfade; "reduzir animação" corta.
+    val spec: AnimationSpec<Color> = if (reduceAnimation || (knownUpFront && frameSeed == null)) {
         snap()
     } else {
         tween(TINT_FADE_MS)

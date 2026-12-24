@@ -391,6 +391,21 @@ private val albumPortraitPosters = object : LinkedHashMap<String, ImageBitmap>(4
         size > 3
 }
 
+/**
+ * #288: o primeiro quadro da capa animada 3:4 de cada álbum (mesma chave
+ * browseId|url do retrato do #282), de onde a paleta da página sai.
+ */
+private val albumPaletteFrames = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>): Boolean =
+        size > 3
+}
+
+private fun albumPaletteFrameFor(browseId: String): ImageBitmap? =
+    albumPaletteFrames.entries.lastOrNull { it.key.startsWith("$browseId|") }?.value
+
+/** #288: lado (px) do quadro do clipe lido para a paleta da página. */
+private const val ALBUM_PALETTE_FRAME_PX = 128
+
 /** How much of a full-bleed sleeve's foot dissolves into the page — the player's banner's share. */
 private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
@@ -982,10 +997,18 @@ fun DetailScreen(
         }
     }
     val pageCover = offlineAlbumCover(page)
+    // #288: a paleta da página do álbum sai do quadro da CAPA ANIMADA (o clipe
+    // 3:4 que está na tela); a capa estática fica de reserva até o quadro chegar.
+    var canvasPaletteFrame by remember(page.browseId) {
+        mutableStateOf(
+            albumPaletteFrameFor(page.browseId).takeIf { page.type == BrowseType.ALBUM },
+        )
+    }
     val palette = rememberArtworkPalette(
         imageUrl = appleArt?.heroUrl ?: albumPaletteCover(page, pageCover),
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
+        canvasFrame = canvasPaletteFrame,
     )
     // #185: a superfície do chrome da página (mini player e barra), a mesma do
     // #170/#177; o E da página do álbum usa essa cor.
@@ -1336,6 +1359,12 @@ fun DetailScreen(
                             if (portraitPosterKey !in albumPortraitPosters) {
                                 albumPortraitPosters[portraitPosterKey] = frame
                             }
+                        },
+                        onPaletteFrameCaptured = { frame ->
+                            if (portraitPosterKey !in albumPaletteFrames) {
+                                albumPaletteFrames[portraitPosterKey] = frame
+                            }
+                            if (canvasPaletteFrame == null) canvasPaletteFrame = frame
                         },
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
@@ -4093,6 +4122,8 @@ internal fun AlbumArtworkBackground(
     portraitPoster: ImageBitmap? = null,
     /** #282: quadro 3:4 capturado do clipe, guardado por álbum. */
     onPortraitPosterCaptured: (ImageBitmap) -> Unit = {},
+    /** #288: primeiro quadro do clipe 3:4; a paleta da página sai dele. */
+    onPaletteFrameCaptured: (ImageBitmap) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -4236,13 +4267,15 @@ internal fun AlbumArtworkBackground(
         )
         // #282: só captura o quadro do clipe quando a caixa já está no 3:4
         // final (sem pegar o recorte quadrado do meio da animação).
-        val portraitPosterCapturePx = if (
-            page.type == BrowseType.ALBUM &&
+        val albumPortraitSettled = page.type == BrowseType.ALBUM &&
             albumPortraitClip != null &&
             portraitFrameReady &&
-            albumBleedT >= 1f &&
             albumCoverScale >= 4f / 3f
-        ) 720 else 0
+        val portraitPosterCapturePx = if (albumPortraitSettled && albumBleedT >= 1f) 720 else 0
+        // #288: o quadro da paleta sai assim que o clipe está no 3:4, nos dois
+        // modos de capa (sangrada ou com moldura).
+        val paletteFrameCapturePx = if (albumPortraitSettled) ALBUM_PALETTE_FRAME_PX else 0
+        val clipFrameCapturePx = maxOf(portraitPosterCapturePx, paletteFrameCapturePx)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4548,8 +4581,11 @@ internal fun AlbumArtworkBackground(
                                     if (rendered) onPortraitFrameReady()
                                 },
                                 onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
-                                onFrameCaptured = onPortraitPosterCaptured,
-                                frameCapturePx = portraitPosterCapturePx,
+                                onFrameCaptured = { frame ->
+                                    onPaletteFrameCaptured(frame)
+                                    if (portraitPosterCapturePx > 0) onPortraitPosterCaptured(frame)
+                                },
+                                frameCapturePx = clipFrameCapturePx,
                                 revealInstantly = reduceMotion || portraitAlreadyShown,
                                 modifier = Modifier.matchParentSize(),
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
