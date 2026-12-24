@@ -44,7 +44,7 @@ fun AnimatedCover(
 ) {
     val context = LocalContext.current
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
-    val firstFrame by rememberUpdatedState(onFirstFrame)
+    val firstFrame = rememberUpdatedState(onFirstFrame)
     // Um vídeo quadrado e um sangrado não compartilham o recorte: ao cruzar o
     // ponto em que o canto some, a view é refeita uma vez com o raio novo.
     val squared = cornerRadius < 0.5.dp
@@ -88,7 +88,7 @@ fun AnimatedCover(
                     player.addListener(
                         object : Player.Listener {
                             override fun onRenderedFirstFrame() {
-                                firstFrame()
+                                firstFrame.value()
                             }
 
                             override fun onVideoSizeChanged(videoSize: VideoSize) {
