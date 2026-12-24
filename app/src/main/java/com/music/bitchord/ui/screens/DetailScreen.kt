@@ -374,6 +374,22 @@ private const val FULL_BLEED_MAX_HEIGHT = 0.62f
  */
 private val portraitEntrancePlayed = mutableSetOf<String>()
 
+/**
+ * #282: os álbuns cujo clipe 3:4 já mostrou um quadro neste processo. Ao
+ * reentrar no álbum a capa já monta cheia (3:4), sem passar pela pequena nem
+ * repetir a animação de crescer.
+ */
+private val portraitCanvasShown = mutableSetOf<String>()
+
+/**
+ * #282: um quadro 3:4 do clipe de cada álbum (chave browseId|url do retrato),
+ * pintado por baixo do player ao reentrar até o primeiro quadro dele.
+ */
+private val albumPortraitPosters = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>): Boolean =
+        size > 3
+}
+
 /** How much of a full-bleed sleeve's foot dissolves into the page — the player's banner's share. */
 private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
@@ -1235,11 +1251,18 @@ fun DetailScreen(
                 // onPortraitFrameReady). A resposta da busca não mexe mais em
                 // nada: até haver imagem 3:4, a página fica no quadrado
                 // estático de sempre, sem vão e sem mudança de lugar.
+                // #282: se este álbum já mostrou a capa animada 3:4 neste
+                // processo, já nasce no formato cheio; o player entra por cima
+                // assim que tiver o primeiro quadro.
+                val portraitAlreadyShown = remember(page.browseId) {
+                    page.browseId in portraitCanvasShown
+                }
+                val portraitPosterKey = page.browseId + "|" + albumPortraitCanvas?.url.orEmpty()
                 var albumPortraitFrameReady by remember(
                     page.browseId,
                     albumPortraitCanvas?.url,
                 ) {
-                    mutableStateOf(false)
+                    mutableStateOf(albumPortraitCanvas != null && portraitAlreadyShown)
                 }
                 val albumPortraitReady = albumPortraitCanvas != null &&
                     albumPortraitCanvas.url != failedPortraitCanvasUrl &&
@@ -1302,7 +1325,17 @@ fun DetailScreen(
                         portraitBleedFromSmall = portraitBleedFromSmall,
                         portraitEntrance = portraitEntrance,
                         portraitFrameReady = albumPortraitFrameReady,
-                        onPortraitFrameReady = { albumPortraitFrameReady = true },
+                        onPortraitFrameReady = {
+                            albumPortraitFrameReady = true
+                            portraitCanvasShown.add(page.browseId)
+                        },
+                        portraitAlreadyShown = portraitAlreadyShown,
+                        portraitPoster = albumPortraitPosters[portraitPosterKey],
+                        onPortraitPosterCaptured = { frame ->
+                            if (portraitPosterKey !in albumPortraitPosters) {
+                                albumPortraitPosters[portraitPosterKey] = frame
+                            }
+                        },
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -4050,6 +4083,15 @@ internal fun AlbumArtworkBackground(
     portraitFrameReady: Boolean = false,
     /** #211: chamado quando o clipe retrato mostra o primeiro quadro. */
     onPortraitFrameReady: () -> Unit = {},
+    /**
+     * #282: este álbum já mostrou o clipe 3:4 neste processo. Ao reentrar, o
+     * player entra cortando, sem fade, sobre o quadro guardado.
+     */
+    portraitAlreadyShown: Boolean = false,
+    /** #282: quadro 3:4 do clipe pintado até o player ter o primeiro quadro. */
+    portraitPoster: ImageBitmap? = null,
+    /** #282: quadro 3:4 capturado do clipe, guardado por álbum. */
+    onPortraitPosterCaptured: (ImageBitmap) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -4181,6 +4223,15 @@ internal fun AlbumArtworkBackground(
             },
             label = "album cover scale",
         )
+        // #282: só captura o quadro do clipe quando a caixa já está no 3:4
+        // final (sem pegar o recorte quadrado do meio da animação).
+        val portraitPosterCapturePx = if (
+            page.type == BrowseType.ALBUM &&
+            albumPortraitClip != null &&
+            portraitFrameReady &&
+            albumBleedT >= 1f &&
+            albumCoverScale >= 4f / 3f
+        ) 720 else 0
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4452,6 +4503,17 @@ internal fun AlbumArtworkBackground(
                             },
                             modifier = Modifier.matchParentSize(),
                         )
+                        // #282: quadro 3:4 do clipe por baixo do player até o
+                        // primeiro quadro dele: ao reentrar a capa já está
+                        // animada no formato cheio, sem a quadrada pequena.
+                        if (portraitAlreadyShown && portraitPoster != null) {
+                            Image(
+                                bitmap = portraitPoster,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                     }
                     // #211/#240: o player do 3:4 é montado assim que o clipe
                     // existe, nos DOIS modos do álbum, escondido atrás da
@@ -4469,7 +4531,9 @@ internal fun AlbumArtworkBackground(
                                     if (rendered) onPortraitFrameReady()
                                 },
                                 onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
-                                revealInstantly = reduceMotion,
+                                onFrameCaptured = onPortraitPosterCaptured,
+                                frameCapturePx = portraitPosterCapturePx,
+                                revealInstantly = reduceMotion || portraitAlreadyShown,
                                 modifier = Modifier.matchParentSize(),
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
                                 maxVideoHeightPx = portraitQuality.heightRange.last,
