@@ -65,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -72,6 +73,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -100,6 +102,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -121,6 +124,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.MusicBrainzCredits
@@ -142,7 +146,9 @@ import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.ALBUM_MENU_CAPTURE_WAIT_MS
 import com.music.bitchord.ui.components.ALERT_DISCARD_SHAPE
+import com.music.bitchord.ui.components.AlbumMenuBackdropSurface
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
@@ -159,14 +165,11 @@ import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
-import com.music.bitchord.ui.components.PageBarPaint
 import com.music.bitchord.ui.components.IosMenuShape
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
-import com.music.bitchord.ui.components.menuFrost
-import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.pageBarSurface
-import com.music.bitchord.ui.components.pageGlassFrost
+import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
@@ -970,7 +973,6 @@ fun AlbumInfoScreen(
 @Composable
 internal fun CoverActionsSheet(
     palette: ArtworkPalette,
-    hazeState: HazeState?,
     hasCover: Boolean,
     hasVideo: Boolean,
     onPickPhoto: () -> Unit,
@@ -979,24 +981,49 @@ internal fun CoverActionsSheet(
     onUseDefault: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val enter = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
-    }
     val colors = rememberPageBarColors(palette = palette, active = true)
     // A MESMA base da barra de navegação: pageBarSurface com o fundo que ela
-    // escolhe (vidro, blur ou cor sólida) e o mesmo fio. O canto é o do menu da
-    // faixa (30dp contínuo) e, onde a barra desfoca, a folha usa o MESMO
-    // desfoque do menu da faixa (menuFrost).
+    // escolhe (vidro ou cor sólida) e o mesmo fio. O canto é o do menu da
+    // faixa (30dp contínuo).
     val shape = IosMenuShape
     val container = MaterialTheme.colorScheme.surface
-    val pageGlass = colors.paint == PageBarPaint.BlurTint
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
+
+    // #290: o mesmo fundo dos menus do ⋮ da página do álbum (AlbumMenuBackdrop):
+    // foto da janela pelo PixelCopy, reduzida, borrada pelo RenderScript e com
+    // véu de 50% por cima. Desfoca em qualquer versão, inclusive Android 11,
+    // onde o Haze não desfoca. Sem foto, fica só o véu.
+    val view = LocalView.current
+    val backdrop = rememberAlbumMenuBackdrop()
+    var captureToken by remember { mutableStateOf<Int?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceDynamicBlur) {
+            // Dois quadros com a folha ainda invisível para ela não entrar na foto.
+            withFrameNanos { }
+            withFrameNanos { }
+            captureToken = backdrop.begin(view)
+            withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
+                while (!backdrop.settled) {
+                    withFrameNanos { }
+                }
+            }
+        }
+        ready = true
+        enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            captureToken?.let { token -> backdrop.end(token) }
+            captureToken = null
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .then(if (reduceDynamicBlur) Modifier.background(SCRIM_COLOR) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1004,87 +1031,83 @@ internal fun CoverActionsSheet(
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = colors.title,
-                error = alertDestructiveRed(),
-                onSurface = colors.title,
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    // A mesma largura das barras de baixo (mini player e
-                    // navegação), para a folha ler como o mesmo objeto.
-                    .padding(horizontal = 16.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 8.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val p = enter.value
-                        val scale = 0.96f + 0.04f * p
-                        scaleX = scale
-                        scaleY = scale
-                        translationY = (1f - p) * 24.dp.toPx()
-                    }
-                    .pageBarSurface(
-                        shape = shape,
-                        colors = colors,
-                        paint = colors.paint,
-                        behind = when {
-                            reduceDynamicBlur -> Modifier.background(container)
-                            glassEnabled -> Modifier.liquidGlass(shape = shape)
-                            hazeState != null -> Modifier.optimizedHazeEffect(
-                                state = hazeState,
-                                style = if (pageGlass) {
-                                    pageGlassFrost(container)
-                                } else {
-                                    menuFrost(container)
-                                },
-                            )
-                            else -> Modifier.background(container)
-                        },
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+        if (!reduceDynamicBlur) {
+            AlbumMenuBackdropSurface(state = backdrop, fade = { enter.value })
+        }
+        if (ready) {
+            MaterialTheme(
+                colorScheme = MaterialTheme.colorScheme.copy(
+                    primary = colors.title,
+                    error = alertDestructiveRed(),
+                    onSurface = colors.title,
+                ),
             ) {
-                AlertAction(
-                    label = stringResource(R.string.cover_choose_photo),
-                    emphasised = false,
-                    onClick = onPickPhoto,
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.cover_choose_video),
-                    emphasised = false,
-                    onClick = onPickVideo,
-                )
-                if (hasVideo) {
+                Column(
+                    modifier = Modifier
+                        // A mesma largura das barras de baixo (mini player e
+                        // navegação), para a folha ler como o mesmo objeto.
+                        .padding(horizontal = 16.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 8.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = enter.value
+                            val scale = 0.96f + 0.04f * p
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = (1f - p) * 24.dp.toPx()
+                        }
+                        .pageBarSurface(
+                            shape = shape,
+                            colors = colors,
+                            paint = colors.paint,
+                            behind = when {
+                                glassEnabled -> Modifier.liquidGlass(shape = shape)
+                                else -> Modifier.background(container)
+                            },
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                ) {
+                    AlertAction(
+                        label = stringResource(R.string.cover_choose_photo),
+                        emphasised = false,
+                        onClick = onPickPhoto,
+                    )
                     AlertRule()
                     AlertAction(
-                        label = stringResource(R.string.cover_remove_video),
+                        label = stringResource(R.string.cover_choose_video),
                         emphasised = false,
-                        destructive = true,
-                        onClick = onRemoveVideo,
+                        onClick = onPickVideo,
                     )
-                }
-                if (hasCover) {
+                    if (hasVideo) {
+                        AlertRule()
+                        AlertAction(
+                            label = stringResource(R.string.cover_remove_video),
+                            emphasised = false,
+                            destructive = true,
+                            onClick = onRemoveVideo,
+                        )
+                    }
+                    if (hasCover) {
+                        AlertRule()
+                        AlertAction(
+                            label = stringResource(R.string.cover_use_default),
+                            emphasised = false,
+                            destructive = true,
+                            onClick = onUseDefault,
+                        )
+                    }
                     AlertRule()
                     AlertAction(
-                        label = stringResource(R.string.cover_use_default),
-                        emphasised = false,
-                        destructive = true,
-                        onClick = onUseDefault,
+                        label = stringResource(R.string.cancel),
+                        emphasised = true,
+                        onClick = onDismiss,
                     )
                 }
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.cancel),
-                    emphasised = true,
-                    onClick = onDismiss,
-                )
             }
         }
     }

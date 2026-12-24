@@ -7880,7 +7880,6 @@ private fun BitChordApp(
             if (draft != null) {
                 CoverActionsSheet(
                     palette = detailPalette,
-                    hazeState = hazeState,
                     hasCover = draft.picked != null || draft.savedCover != null,
                     hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
                     onPickPhoto = {
