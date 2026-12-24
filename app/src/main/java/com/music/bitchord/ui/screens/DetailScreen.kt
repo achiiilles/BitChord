@@ -369,43 +369,6 @@ private const val ALBUM_BACKDROP_FADE_FRACTION = 0.22f
  */
 private const val FULL_BLEED_MAX_HEIGHT = 0.62f
 
-/**
- * Os álbuns cuja animação de entrada da capa já tocou neste processo: a
- * primeira abertura de cada um anima o quadro; as próximas já nascem nele.
- */
-private val portraitEntrancePlayed = mutableSetOf<String>()
-
-/**
- * #282: os álbuns cujo clipe 3:4 já mostrou um quadro neste processo. Ao
- * reentrar no álbum a capa já monta cheia (3:4), sem passar pela pequena nem
- * repetir a animação de crescer.
- */
-private val portraitCanvasShown = mutableSetOf<String>()
-
-/**
- * #282: um quadro 3:4 do clipe de cada álbum (chave browseId|url do retrato),
- * pintado por baixo do player ao reentrar até o primeiro quadro dele.
- */
-private val albumPortraitPosters = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>): Boolean =
-        size > 3
-}
-
-/**
- * #288: o primeiro quadro da capa animada 3:4 de cada álbum (mesma chave
- * browseId|url do retrato do #282), de onde a paleta da página sai.
- */
-private val albumPaletteFrames = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>): Boolean =
-        size > 3
-}
-
-private fun albumPaletteFrameFor(browseId: String): ImageBitmap? =
-    albumPaletteFrames.entries.lastOrNull { it.key.startsWith("$browseId|") }?.value
-
-/** #288: lado (px) do quadro do clipe lido para a paleta da página. */
-private const val ALBUM_PALETTE_FRAME_PX = 128
-
 /** How much of a full-bleed sleeve's foot dissolves into the page — the player's banner's share. */
 private const val FULL_BLEED_FADE_FRACTION = 0.42f
 
@@ -997,18 +960,10 @@ fun DetailScreen(
         }
     }
     val pageCover = offlineAlbumCover(page)
-    // #288: a paleta da página do álbum sai do quadro da CAPA ANIMADA (o clipe
-    // 3:4 que está na tela); a capa estática fica de reserva até o quadro chegar.
-    var canvasPaletteFrame by remember(page.browseId) {
-        mutableStateOf(
-            albumPaletteFrameFor(page.browseId).takeIf { page.type == BrowseType.ALBUM },
-        )
-    }
     val palette = rememberArtworkPalette(
         imageUrl = appleArt?.heroUrl ?: albumPaletteCover(page, pageCover),
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
-        canvasFrame = canvasPaletteFrame,
     )
     // #185: a superfície do chrome da página (mini player e barra), a mesma do
     // #170/#177; o E da página do álbum usa essa cor.
@@ -1275,23 +1230,15 @@ fun DetailScreen(
                 // onPortraitFrameReady). A resposta da busca não mexe mais em
                 // nada: até haver imagem 3:4, a página fica no quadrado
                 // estático de sempre, sem vão e sem mudança de lugar.
-                // #282: se este álbum já mostrou a capa animada 3:4 neste
-                // processo, já nasce no formato cheio; o player entra por cima
-                // assim que tiver o primeiro quadro.
-                val portraitAlreadyShown = remember(page.browseId) {
-                    page.browseId in portraitCanvasShown
-                }
-                val portraitPosterKey = page.browseId + "|" + albumPortraitCanvas?.url.orEmpty()
                 var albumPortraitFrameReady by remember(
                     page.browseId,
                     albumPortraitCanvas?.url,
                 ) {
-                    mutableStateOf(albumPortraitCanvas != null && portraitAlreadyShown)
+                    mutableStateOf(false)
                 }
-                // #289: o clipe 3:4 já reserva o quadro cheio assim que a busca
-                // o devolve; o primeiro quadro só revela o player por cima.
-                val albumPortraitClipReady = albumPortraitCanvas != null &&
-                    albumPortraitCanvas.url != failedPortraitCanvasUrl
+                val albumPortraitReady = albumPortraitCanvas != null &&
+                    albumPortraitCanvas.url != failedPortraitCanvasUrl &&
+                    albumPortraitFrameReady
                 // #260/#261: a capa ANIMADA 3:4 usa sempre a geometria da capa
                 // cheia; com a chave desligada a passagem da capa pequena
                 // (66%) para a sangrada (100%) é animada pela mola
@@ -1299,7 +1246,7 @@ fun DetailScreen(
                 // AlbumArtworkBackground).
                 // A capa animada do usuário é retrato como a canvas: ela também
                 // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
-                val albumHasPortrait = albumPortraitClipReady ||
+                val albumHasPortrait = albumPortraitReady ||
                     page.animatedCover != null ||
                     page.coverPortrait
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
@@ -1309,11 +1256,6 @@ fun DetailScreen(
                 val albumBleed = albumBleedByKey || albumPortraitBleedReady
                 val albumPortraitBleed = albumBleed && albumHasPortrait
                 val portraitBleedFromSmall = albumPortraitBleedReady && !albumBleedByKey
-                // A entrada animada da capa toca uma vez por álbum nesta
-                // sessão: reabrir já nasce no quadro, sem repetir a animação.
-                val portraitEntrance = remember(page.browseId) {
-                    portraitEntrancePlayed.add(page.browseId)
-                }
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -1348,27 +1290,8 @@ fun DetailScreen(
                         listState = listState,
                         fullBleed = albumBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
-                        // #289: a capa 3:4 já nasce no tamanho final; sem mola
-                        // de crescer (66% -> 100% e 1:1 -> 3:4) na entrada.
-                        portraitEntrance = false,
                         portraitFrameReady = albumPortraitFrameReady,
-                        onPortraitFrameReady = {
-                            albumPortraitFrameReady = true
-                            portraitCanvasShown.add(page.browseId)
-                        },
-                        portraitAlreadyShown = portraitAlreadyShown,
-                        portraitPoster = albumPortraitPosters[portraitPosterKey],
-                        onPortraitPosterCaptured = { frame ->
-                            if (portraitPosterKey !in albumPortraitPosters) {
-                                albumPortraitPosters[portraitPosterKey] = frame
-                            }
-                        },
-                        onPaletteFrameCaptured = { frame ->
-                            if (portraitPosterKey !in albumPaletteFrames) {
-                                albumPaletteFrames[portraitPosterKey] = frame
-                            }
-                            if (canvasPaletteFrame == null) canvasPaletteFrame = frame
-                        },
+                        onPortraitFrameReady = { albumPortraitFrameReady = true },
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -1423,7 +1346,6 @@ fun DetailScreen(
                         fullBleed = if (page.type == BrowseType.ALBUM) albumBleed else fullBleedSleeve,
                         portraitCover = albumPortraitBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
-                        portraitEntrance = portraitEntrance,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
@@ -2034,8 +1956,6 @@ internal fun AlbumHeaderBlock(
      * #261: idem ReleaseHeader; padrão false mantém o desenho de hoje.
      */
     portraitBleedFromSmall: Boolean = false,
-    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
-    portraitEntrance: Boolean = true,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -2157,33 +2077,20 @@ internal fun AlbumHeaderBlock(
     // #210/#240: com a capa 3:4 (tela cheia ou capa pequena) o espaço da capa
     // cresce por 4/3; em tela cheia a sobreposição e o vão acompanham o mesmo
     // fator; na capa pequena o vão fixo basta e o título desce com o pé.
-    // A entrada animada da capa só na primeira abertura do álbum; no editor,
-    // onde o duplo toque alterna o quadro, anima sempre.
-    // #289: na página a capa 3:4 já nasce no tamanho final; só o editor
-    // anima o quadro, no duplo toque que alterna 1:1 <-> 3:4.
-    val animatePortrait = editing != null
     val coverPortraitScale by animateFloatAsState(
         targetValue = if (portraitCover) 4f / 3f else 1f,
-        animationSpec = if (animatePortrait) {
-            spring(dampingRatio = 0.85f, stiffness = 380f)
-        } else {
-            tween(0)
-        },
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "album cover portrait scale",
     )
     // #261: 0 = capa pequena (66%, quadrada); 1 = capa sangrada (100%, 3:4).
     val bleedGrow by animateFloatAsState(
         targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (animatePortrait) {
-            spring(dampingRatio = 0.85f, stiffness = 380f)
-        } else {
-            tween(0)
-        },
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "album portrait bleed",
     )
     val bleedT = when {
         !fullBleed -> 0f
-        portraitBleedFromSmall && animatePortrait -> bleedGrow.coerceIn(0f, 1f)
+        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     Column {
@@ -2545,8 +2452,7 @@ Column {
                     // #163 (item 5): a foto entra no espaço dela com a mola e
                     // um fade, sem empurrar o nome num quadro; sem foto o
                     // crédito continua começando na margem.
-                    // Na reentrada do álbum (mesma sessão) nada disso repete.
-                    val photoEntrance = portraitEntrance && !reduceMotion
+                    val photoEntrance = !reduceMotion
                     val showSinglePhoto = artistPhotoUrl != null &&
                         artistPhotoUrl !in artistPhotoErrors &&
                         !(artistEditor != null && artistEditing)
@@ -3015,8 +2921,6 @@ private fun ReleaseHeader(
      * pela mesma mola. Padrão false mantém tudo como está.
      */
     portraitBleedFromSmall: Boolean = false,
-    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
-    portraitEntrance: Boolean = true,
     canvas: CanvasArtwork?,
     songs: List<Song>,
     isPlaying: Boolean,
@@ -3202,7 +3106,6 @@ private fun ReleaseHeader(
                 fullBleed = bleed,
                 portraitCover = portraitCover,
                 portraitBleedFromSmall = portraitBleedFromSmall,
-                portraitEntrance = portraitEntrance,
             )
 } else {
         if (bleed) {
@@ -4107,8 +4010,6 @@ internal fun AlbumArtworkBackground(
      * capa e topo vão da capa pequena (66%) à sangrada (100%) pela mesma mola.
      */
     portraitBleedFromSmall: Boolean = false,
-    /** Se a entrada da capa em 3:4 pode animar (só na primeira abertura). */
-    portraitEntrance: Boolean = true,
     /**
      * #211: o clipe retrato 3:4 já tem o primeiro quadro na tela. Até lá o
      * layout fica no quadrado estático (o player já está montado, invisível,
@@ -4118,39 +4019,21 @@ internal fun AlbumArtworkBackground(
     portraitFrameReady: Boolean = false,
     /** #211: chamado quando o clipe retrato mostra o primeiro quadro. */
     onPortraitFrameReady: () -> Unit = {},
-    /**
-     * #282: este álbum já mostrou o clipe 3:4 neste processo. Ao reentrar, o
-     * player entra cortando, sem fade, sobre o quadro guardado.
-     */
-    portraitAlreadyShown: Boolean = false,
-    /** #282: quadro 3:4 do clipe pintado até o player ter o primeiro quadro. */
-    portraitPoster: ImageBitmap? = null,
-    /** #282: quadro 3:4 capturado do clipe, guardado por álbum. */
-    onPortraitPosterCaptured: (ImageBitmap) -> Unit = {},
-    /** #288: primeiro quadro do clipe 3:4; a paleta da página sai dele. */
-    onPaletteFrameCaptured: (ImageBitmap) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
-    // A entrada animada da capa só na primeira abertura do álbum: reabrir já
-    // nasce no quadro.
-    val animatePortrait = portraitEntrance && !reduceMotion
     // #261: 0 = capa pequena (66%, quadrada); 1 = sangrada (100%, 3:4).
     val bleedGrow by animateFloatAsState(
         targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (animatePortrait) {
-            spring(dampingRatio = 0.85f, stiffness = 380f)
-        } else {
-            tween(0)
-        },
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "album portrait bleed",
     )
     val albumBleedT = when {
         !albumFullBleed -> 0f
-        portraitBleedFromSmall && animatePortrait -> bleedGrow.coerceIn(0f, 1f)
+        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
         else -> 1f
     }
     // #265: a capa começa em y=0; nada de bloco/offset no topo.
@@ -4176,6 +4059,7 @@ internal fun AlbumArtworkBackground(
     } else {
         null
     }
+    val albumPortraitAnimated = albumPortraitClip != null && portraitFrameReady
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
@@ -4257,29 +4141,14 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitClip != null || animatedCover != null || page.coverPortrait) {
+            targetValue = if (albumPortraitAnimated || animatedCover != null || page.coverPortrait) {
                 4f / 3f
             } else {
                 1f
             },
-            animationSpec = if (animatePortrait) {
-                spring(dampingRatio = 0.85f, stiffness = 380f)
-            } else {
-                tween(0)
-            },
+            animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
             label = "album cover scale",
         )
-        // #282: só captura o quadro do clipe quando a caixa já está no 3:4
-        // final (sem pegar o recorte quadrado do meio da animação).
-        val albumPortraitSettled = page.type == BrowseType.ALBUM &&
-            albumPortraitClip != null &&
-            portraitFrameReady &&
-            albumCoverScale >= 4f / 3f
-        val portraitPosterCapturePx = if (albumPortraitSettled && albumBleedT >= 1f) 720 else 0
-        // #288: o quadro da paleta sai assim que o clipe está no 3:4, nos dois
-        // modos de capa (sangrada ou com moldura).
-        val paletteFrameCapturePx = if (albumPortraitSettled) ALBUM_PALETTE_FRAME_PX else 0
-        val clipFrameCapturePx = maxOf(portraitPosterCapturePx, paletteFrameCapturePx)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4459,10 +4328,6 @@ internal fun AlbumArtworkBackground(
                                             // outro tom e nada de DstIn.
                                             Modifier.drawWithContent {
                                                 drawContent()
-                                                // O pé dissolve no fim da
-                                                // própria capa, que preenche
-                                                // a caixa inteira (1:1 ou 3:4).
-                                                val staticFadeHeight = size.height
                                                 drawRect(
                                                     brush = Brush.verticalGradient(
                                                         colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
@@ -4471,8 +4336,8 @@ internal fun AlbumArtworkBackground(
                                                                 alpha = albumBleedFootAlpha(t) * albumBleedT,
                                                             )
                                                         },
-                                                        startY = staticFadeHeight * (1f - ALBUM_BLEED_FOOT_FADE),
-                                                        endY = staticFadeHeight,
+                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
+                                                        endY = size.height,
                                                     ),
                                                 )
                                             }
@@ -4485,11 +4350,6 @@ internal fun AlbumArtworkBackground(
                             },
                         ),
                     ) {
-                        // A estática preenche a mesma caixa da capa (1:1 ou
-                        // 3:4) o tempo todo: quando a caixa já está no 3:4
-                        // (reabertura) a arte cobre o quadro inteiro com o
-                        // degradê do pé, sem faixa vazia embaixo.
-                        Box(modifier = Modifier.matchParentSize()) {
                         // #163 (item 17): sem capa ou com a capa que não carrega,
                         // o mesmo ícone de reserva das outras páginas.
                         if (cover == null || coverFailed) {
@@ -4566,40 +4426,6 @@ internal fun AlbumArtworkBackground(
                             },
                             modifier = Modifier.matchParentSize(),
                         )
-                        }
-                        // #282: quadro 3:4 do clipe por baixo do player até o
-                        // primeiro quadro dele: ao reentrar a capa já está
-                        // animada no formato cheio, sem a quadrada pequena.
-                        // Só quando a caixa está mesmo no 3:4 sangrado, e com
-                        // o degradê do pé do clipe.
-                        if (albumFullBleed &&
-                            albumCoverScale >= 4f / 3f &&
-                            portraitAlreadyShown &&
-                            portraitPoster != null
-                        ) {
-                            Image(
-                                bitmap = portraitPoster,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .drawWithContent {
-                                        drawContent()
-                                        drawRect(
-                                            brush = Brush.verticalGradient(
-                                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                    val t = i / FADE_CURVE_STOPS.toFloat()
-                                                    t to palette.background.copy(
-                                                        alpha = albumBleedFootAlpha(t),
-                                                    )
-                                                },
-                                                startY = size.height * (1f - ALBUM_BLEED_VIDEO_FADE),
-                                                endY = size.height,
-                                            ),
-                                        )
-                                    },
-                            )
-                        }
                     }
                     // #211/#240: o player do 3:4 é montado assim que o clipe
                     // existe, nos DOIS modos do álbum, escondido atrás da
@@ -4617,15 +4443,7 @@ internal fun AlbumArtworkBackground(
                                     if (rendered) onPortraitFrameReady()
                                 },
                                 onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
-                                onFrameCaptured = { frame ->
-                                    onPaletteFrameCaptured(frame)
-                                    if (portraitPosterCapturePx > 0) onPortraitPosterCaptured(frame)
-                                },
-                                frameCapturePx = clipFrameCapturePx,
-                                // O primeiro quadro real entra por cima da
-                                // estática/pôster com o crossfade do player,
-                                // em vez de cortar seco escondendo a estática.
-                                revealInstantly = false,
+                                revealInstantly = reduceMotion,
                                 modifier = Modifier.matchParentSize(),
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
                                 maxVideoHeightPx = portraitQuality.heightRange.last,
