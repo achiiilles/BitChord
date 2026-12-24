@@ -1239,6 +1239,17 @@ fun DetailScreen(
                 val albumPortraitReady = albumPortraitCanvas != null &&
                     albumPortraitCanvas.url != failedPortraitCanvasUrl &&
                     albumPortraitFrameReady
+                // A capa animada personalizada só abre a geometria 3:4 quando
+                // o vídeo dela tem o primeiro quadro na tela: até lá a página
+                // fica na capa estática quadrada, como a canvas do YouTube.
+                var animatedCoverFrameReady by remember(
+                    page.browseId,
+                    page.animatedCover,
+                ) {
+                    mutableStateOf(false)
+                }
+                val albumAnimatedCoverReady = page.animatedCover != null &&
+                    animatedCoverFrameReady
                 // #260/#261: a capa ANIMADA 3:4 usa sempre a geometria da capa
                 // cheia; com a chave desligada a passagem da capa pequena
                 // (66%) para a sangrada (100%) é animada pela mola
@@ -1247,7 +1258,7 @@ fun DetailScreen(
                 // A capa animada do usuário é retrato como a canvas: ela também
                 // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
                 val albumHasPortrait = albumPortraitReady ||
-                    page.animatedCover != null ||
+                    albumAnimatedCoverReady ||
                     page.coverPortrait
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
                     pageCover != null &&
@@ -1279,6 +1290,8 @@ fun DetailScreen(
                         page = page,
                         coverUrl = pageCover?.takeIf { it != page.thumbnailUrl },
                         animatedCover = page.animatedCover,
+                        animatedCoverReady = albumAnimatedCoverReady,
+                        onAnimatedCoverFirstFrame = { animatedCoverFrameReady = true },
                         coverFocusX = page.coverFocusX,
                         coverFocusY = page.coverFocusY,
                         palette = palette,
@@ -3992,6 +4005,9 @@ internal fun AlbumArtworkBackground(
      * na mesma caixa e com o mesmo pé dissolvido. Null é a página de sempre.
      */
     animatedCover: String? = null,
+    /** O vídeo da capa animada do usuário já pintou o primeiro quadro. */
+    animatedCoverReady: Boolean = false,
+    onAnimatedCoverFirstFrame: () -> Unit = {},
     /** O ponto focal da capa estática, 0..1 (0.5 = centro): o recorte do Crop. */
     coverFocusX: Float = 0.5f,
     coverFocusY: Float = 0.5f,
@@ -4141,7 +4157,7 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitAnimated || animatedCover != null || page.coverPortrait) {
+            targetValue = if (albumPortraitAnimated || animatedCoverReady || page.coverPortrait) {
                 4f / 3f
             } else {
                 1f
@@ -4350,6 +4366,20 @@ internal fun AlbumArtworkBackground(
                             },
                         ),
                     ) {
+                        // A capa 1:1 não é esticada nem recortada no quadro 3:4:
+                        // enquanto a animada não tem primeiro quadro a caixa é
+                        // quadrada; depois ela fica quadrada no topo, por baixo
+                        // do vídeo que cobre a caixa 3:4 inteira.
+                        Box(
+                            modifier = if (page.type == BrowseType.ALBUM && !page.coverPortrait) {
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                            } else {
+                                Modifier.matchParentSize()
+                            },
+                        ) {
                         // #163 (item 17): sem capa ou com a capa que não carrega,
                         // o mesmo ícone de reserva das outras páginas.
                         if (cover == null || coverFailed) {
@@ -4426,6 +4456,7 @@ internal fun AlbumArtworkBackground(
                             },
                             modifier = Modifier.matchParentSize(),
                         )
+                        }
                     }
                     // #211/#240: o player do 3:4 é montado assim que o clipe
                     // existe, nos DOIS modos do álbum, escondido atrás da
@@ -4468,6 +4499,7 @@ internal fun AlbumArtworkBackground(
                         AnimatedCover(
                             uri = animatedCover,
                             cornerRadius = 8.dp * (1f - albumBleedT),
+                            onFirstFrame = onAnimatedCoverFirstFrame,
                             modifier = Modifier
                                 .matchParentSize()
                                 .then(

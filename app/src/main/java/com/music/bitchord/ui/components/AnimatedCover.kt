@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -38,9 +39,12 @@ fun AnimatedCover(
     uri: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 0.dp,
+    /** Chamado quando o primeiro quadro do vídeo está pintado na tela. */
+    onFirstFrame: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    val firstFrame by rememberUpdatedState(onFirstFrame)
     // Um vídeo quadrado e um sangrado não compartilham o recorte: ao cruzar o
     // ponto em que o canto some, a view é refeita uma vez com o raio novo.
     val squared = cornerRadius < 0.5.dp
@@ -83,6 +87,10 @@ fun AnimatedCover(
                     player.setVideoTextureView(texture)
                     player.addListener(
                         object : Player.Listener {
+                            override fun onRenderedFirstFrame() {
+                                firstFrame()
+                            }
+
                             override fun onVideoSizeChanged(videoSize: VideoSize) {
                                 texture.videoRatio = videoSize.coverRatio()
                                 texture.applyCrop()
