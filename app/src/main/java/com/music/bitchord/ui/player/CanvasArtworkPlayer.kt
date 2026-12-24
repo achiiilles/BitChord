@@ -317,6 +317,11 @@ internal fun AndroidCanvasArtworkPlayer(
         val layoutReady = !portrait ||
             (expected != IntSize.Zero && view.width == expected.width && view.height == expected.height)
         if (!layoutReady || (currentContentMode != CanvasContentMode.CROP && !transformed)) return false
+        // onSurfaceTextureUpdated fires on the first buffer even when the
+        // decoder has not painted anything yet; treat an empty (transparent)
+        // surface as "no frame" instead of revealing a blank clip over the
+        // still art.
+        if (!nowPlaying && !view.hasPaintedFrame()) return false
         rendered = true
         frameTick++
         return true
@@ -634,7 +639,7 @@ internal fun AndroidCanvasArtworkPlayer(
 
                     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
                         delegate?.onSurfaceTextureUpdated(surface)
-                        if (!confirmTextureFrame(surface) && nowPlaying && !rendered && owned?.closed != true) {
+                        if (!confirmTextureFrame(surface) && !rendered && owned?.closed != true) {
                             pendingTextureFrame = surface
                         }
                     }
@@ -742,6 +747,12 @@ private fun TextureView.captureAt(
                 (viewHeight * scale).roundToInt().coerceAtLeast(1),
             )
         } ?: return null
+        // An unpainted surface reads back fully transparent; never hand that
+        // to the palette or save it as a poster frame.
+        if (!frame.hasPaintedFrame()) {
+            frame.recycle()
+            return null
+        }
         if (contentMode != CanvasContentMode.FIT_PORTRAIT || clipAspect >= 1f || clipAspect <= 0f) {
             return frame
         }
@@ -761,6 +772,24 @@ private fun TextureView.captureAt(
         Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
     }.getOrNull()
 }
+
+/**
+ * Whether the view (or a captured bitmap) holds actual painted pixels rather
+ * than the fully transparent surface TextureView reports before the decoder
+ * has painted its first frame. Probes the centre, which is inside the content
+ * for both CROP and contained portrait modes.
+ */
+private fun TextureView.hasPaintedFrame(): Boolean = runCatching {
+    val probe = getBitmap(3, 3) ?: return@runCatching false
+    try {
+        probe.hasPaintedFrame()
+    } finally {
+        probe.recycle()
+    }
+}.getOrDefault(false)
+
+private fun Bitmap.hasPaintedFrame(): Boolean =
+    width > 0 && height > 0 && getPixel(width / 2, height / 2) ushr 24 != 0
 
 /**
  * The clip's current frame at the size it is shown, for a caller to draw in

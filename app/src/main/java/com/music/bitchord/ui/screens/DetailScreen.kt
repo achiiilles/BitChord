@@ -4459,18 +4459,10 @@ internal fun AlbumArtworkBackground(
                                             // outro tom e nada de DstIn.
                                             Modifier.drawWithContent {
                                                 drawContent()
-                                                // #289: o pé dissolve no fim da própria
-                                                // capa; a estática quadrada (flag
-                                                // page.coverPortrait desligada) acaba em
-                                                // size.width, não no pé do quadro 3:4.
-                                                val staticFadeHeight = if (
-                                                    page.coverPortrait ||
-                                                    (portraitAlreadyShown && portraitPoster != null)
-                                                ) {
-                                                    size.height
-                                                } else {
-                                                    size.width
-                                                }
+                                                // O pé dissolve no fim da
+                                                // própria capa, que preenche
+                                                // a caixa inteira (1:1 ou 3:4).
+                                                val staticFadeHeight = size.height
                                                 drawRect(
                                                     brush = Brush.verticalGradient(
                                                         colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
@@ -4493,19 +4485,11 @@ internal fun AlbumArtworkBackground(
                             },
                         ),
                     ) {
-                        // #289: a capa estática respeita o estado salvo no editor
-                        // (page.coverPortrait): quadrada (false) é desenhada 1:1,
-                        // sem esticar/recortar no quadro 3:4 da capa animada.
-                        Box(
-                            modifier = if (page.type == BrowseType.ALBUM && !page.coverPortrait) {
-                                Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                            } else {
-                                Modifier.matchParentSize()
-                            },
-                        ) {
+                        // A estática preenche a mesma caixa da capa (1:1 ou
+                        // 3:4) o tempo todo: quando a caixa já está no 3:4
+                        // (reabertura) a arte cobre o quadro inteiro com o
+                        // degradê do pé, sem faixa vazia embaixo.
+                        Box(modifier = Modifier.matchParentSize()) {
                         // #163 (item 17): sem capa ou com a capa que não carrega,
                         // o mesmo ícone de reserva das outras páginas.
                         if (cover == null || coverFailed) {
@@ -4586,12 +4570,34 @@ internal fun AlbumArtworkBackground(
                         // #282: quadro 3:4 do clipe por baixo do player até o
                         // primeiro quadro dele: ao reentrar a capa já está
                         // animada no formato cheio, sem a quadrada pequena.
-                        if (portraitAlreadyShown && portraitPoster != null) {
+                        // Só quando a caixa está mesmo no 3:4 sangrado, e com
+                        // o degradê do pé do clipe.
+                        if (albumFullBleed &&
+                            albumCoverScale >= 4f / 3f &&
+                            portraitAlreadyShown &&
+                            portraitPoster != null
+                        ) {
                             Image(
                                 bitmap = portraitPoster,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize(),
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                    val t = i / FADE_CURVE_STOPS.toFloat()
+                                                    t to palette.background.copy(
+                                                        alpha = albumBleedFootAlpha(t),
+                                                    )
+                                                },
+                                                startY = size.height * (1f - ALBUM_BLEED_VIDEO_FADE),
+                                                endY = size.height,
+                                            ),
+                                        )
+                                    },
                             )
                         }
                     }
@@ -4616,9 +4622,10 @@ internal fun AlbumArtworkBackground(
                                     if (portraitPosterCapturePx > 0) onPortraitPosterCaptured(frame)
                                 },
                                 frameCapturePx = clipFrameCapturePx,
-                                // #289: a animada aparece já no primeiro quadro,
-                                // cortando (sem o fade de 320 ms por cima da estática).
-                                revealInstantly = true,
+                                // O primeiro quadro real entra por cima da
+                                // estática/pôster com o crossfade do player,
+                                // em vez de cortar seco escondendo a estática.
+                                revealInstantly = false,
                                 modifier = Modifier.matchParentSize(),
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
                                 maxVideoHeightPx = portraitQuality.heightRange.last,
