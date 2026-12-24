@@ -324,6 +324,7 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import java.io.File
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -4145,7 +4146,15 @@ internal fun AlbumArtworkBackground(
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
     // Se a página perdeu a capa, o cru ainda tem a original: o editor já a lê
     // (face.cover), e a página não deve ficar no marcador vazio por isso.
-    val cover = coverUrl ?: page.thumbnailUrl ?: page.originals?.thumbnailUrl
+    val remoteCover = page.thumbnailUrl ?: page.originals?.thumbnailUrl
+    // #283: se a cópia local do baixado não carregar, a capa remota do
+    // cabeçalho assume no mesmo lugar em vez de cair no placeholder.
+    var coverTryRemote by remember(coverUrl, remoteCover) { mutableStateOf(false) }
+    val cover = if (coverTryRemote && remoteCover != null) {
+        remoteCover
+    } else {
+        coverUrl ?: remoteCover
+    }
     // #130: o brilho atrás da capa, só na página de álbum. É a própria capa
     // desfocada (RenderScriptBlur), gerada uma vez por capa; com "reduzir
     // desfoque" ligado, fica só o gradiente da paleta.
@@ -4168,7 +4177,9 @@ internal fun AlbumArtworkBackground(
     // e não há crossfade nenhum no meio, então a capa já está aqui no primeiro
     // quadro em que esta página existe. Ver o arquivo #56.
     val coverContext = LocalPlatformContext.current
-    val cardCopy = if (coverUrl == null) cover.artworkAt(CARD_ART_PX) else null
+    // #283: a cópia do card vale também com a capa local do baixado; é ela
+    // que pinta a caixa no primeiro quadro, sem esperar decode.
+    val cardCopy = cover.artworkAt(CARD_ART_PX)
     val instantCover = remember(cardCopy) {
         cardCopy?.let { url ->
             SingletonImageLoader.get(coverContext)
@@ -4497,7 +4508,13 @@ internal fun AlbumArtworkBackground(
                                         sharpArrived = true
                                         coverFailed = false
                                     }
-                                    is AsyncImagePainter.State.Error -> coverFailed = true
+                                    is AsyncImagePainter.State.Error -> {
+                                        if (!coverTryRemote && remoteCover != null && remoteCover != cover) {
+                                            coverTryRemote = true
+                                        } else {
+                                            coverFailed = true
+                                        }
+                                    }
                                     else -> Unit
                                 }
                             },
@@ -8019,14 +8036,36 @@ private fun offlineAlbumCover(page: DetailPage): String? {
         OfflineAlbums.recordFor(page.browseId)
     }
     val local = remember(page.browseId, collections, offlineVersion) {
-        record?.coverLocal?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
-            ?: collections[page.browseId]?.localArtwork
-                ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
+        existingLocalCover(record?.coverLocal)
+            ?: existingLocalCover(collections[page.browseId]?.localArtwork)
     }
     val sameAsCached = record?.coverUrl != null && record.coverUrl == page.thumbnailUrl
     return when {
         local == null -> page.thumbnailUrl
         page.thumbnailUrl == null || sameAsCached -> local
         else -> page.thumbnailUrl
+    }
+}
+
+/**
+ * #283: a cópia local só vale se ainda estiver no disco. O sidecar da capa
+ * do álbum baixado não entra na lista de artes referenciadas da limpeza de
+ * órfãos (Downloads.referencedArtworkNames), que o apaga no arranque; o
+ * registro continua apontando para um file:// que já não existe, e a página
+ * do álbum caía no placeholder.
+ */
+private fun existingLocalCover(uri: String?): String? {
+    if (uri == null) return null
+    return when {
+        uri.startsWith("content:") -> uri
+        uri.startsWith("file:") -> {
+            val path = if (uri.startsWith("file://")) {
+                uri.substringAfter("file://")
+            } else {
+                uri.removePrefix("file:")
+            }
+            uri.takeIf { File(path).isFile }
+        }
+        else -> null
     }
 }
