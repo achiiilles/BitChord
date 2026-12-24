@@ -7380,6 +7380,9 @@ internal fun AlbumActionRow(
             // O + vira ✓ com a mola do app: o glifo novo entra girando e
             // crescendo (o círculo preenche junto) e o antigo só some. O
             // tamanho é o dos vizinhos: 24dp no alvo de 44dp.
+            // #287: o primeiro glifo (estado já conhecido) sai parado; só as
+            // trocas de savedToLibrary animam a mola.
+            var firstGlyph by remember { mutableStateOf(true) }
             AnimatedContent(
                 targetState = savedToLibrary,
                 transitionSpec = {
@@ -7390,8 +7393,11 @@ internal fun AlbumActionRow(
                 // Um giro só, no mesmo sentido: o que sai vai a +90° enquanto
                 // o que entra vem de -90° a 0°, e a troca acontece no meio. A
                 // mola quase sem overshoot tira o balanço de volta.
-                var entered by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { entered = true }
+                var entered by remember { mutableStateOf(firstGlyph) }
+                LaunchedEffect(Unit) {
+                    entered = true
+                    firstGlyph = false
+                }
                 val shown by animateFloatAsState(
                     targetValue = if (entered) 1f else 0f,
                     animationSpec = if (reduceMotion) {
