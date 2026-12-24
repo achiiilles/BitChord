@@ -7507,11 +7507,29 @@ internal fun AlbumActionRow(
             // play, sem encolher o alvo de 44dp.
             val downloadPress = remember { MutableInteractionSource() }
             val downloadPressed by downloadPress.collectIsPressedAsState()
-            val downloadPressScale by animateFloatAsState(
-                targetValue = if (downloadPressed) 0.86f else 1f,
-                animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
-                label = "albumDownloadPress",
-            )
+            val downloadScale = remember { Animatable(1f) }
+            var downloadTapPulse by remember { mutableStateOf(0) }
+            LaunchedEffect(downloadPressed, downloadTapPulse) {
+                if (downloadPressed) {
+                    downloadScale.animateTo(
+                        targetValue = 0.86f,
+                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                    )
+                } else {
+                    // A mesma mola no clique: encolhe até 0,86 e volta, mesmo
+                    // quando o pressed não durou um quadro.
+                    if (downloadTapPulse > 0) {
+                        downloadScale.animateTo(
+                            targetValue = 0.86f,
+                            animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                        )
+                    }
+                    downloadScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .offset(x = (-7).dp)
@@ -7522,11 +7540,14 @@ internal fun AlbumActionRow(
                         onClickLabel = downloadAction.label,
                         interactionSource = downloadPress,
                         indication = null,
-                        onClick = downloadAction.onClick,
+                        onClick = {
+                            downloadTapPulse += 1
+                            downloadAction.onClick()
+                        },
                     )
                     .graphicsLayer {
-                        scaleX = downloadPressScale
-                        scaleY = downloadPressScale
+                        scaleX = downloadScale.value
+                        scaleY = downloadScale.value
                     }
                     .semantics { contentDescription = downloadAction.description },
                 contentAlignment = Alignment.Center,
@@ -7549,11 +7570,27 @@ internal fun AlbumActionRow(
         )
         val shufflePress = remember { MutableInteractionSource() }
         val shufflePressed by shufflePress.collectIsPressedAsState()
-        val shufflePressScale by animateFloatAsState(
-            targetValue = if (shufflePressed) 0.86f else 1f,
-            animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
-            label = "albumShufflePress",
-        )
+        val shuffleScale = remember { Animatable(1f) }
+        var shuffleTapPulse by remember { mutableStateOf(0) }
+        LaunchedEffect(shufflePressed, shuffleTapPulse) {
+            if (shufflePressed) {
+                shuffleScale.animateTo(
+                    targetValue = 0.86f,
+                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                )
+            } else {
+                if (shuffleTapPulse > 0) {
+                    shuffleScale.animateTo(
+                        targetValue = 0.86f,
+                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                    )
+                }
+                shuffleScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .offset(x = (-7).dp)
@@ -7564,12 +7601,13 @@ internal fun AlbumActionRow(
                     interactionSource = shufflePress,
                     indication = null,
                 ) {
+                    shuffleTapPulse += 1
                     haptics.play(Haptic.Resume)
                     onShuffle?.invoke()
                 }
                 .graphicsLayer {
-                    scaleX = shufflePressScale
-                    scaleY = shufflePressScale
+                    scaleX = shuffleScale.value
+                    scaleY = shuffleScale.value
                 },
             contentAlignment = Alignment.Center,
         ) {
