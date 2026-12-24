@@ -3002,6 +3002,25 @@ private fun BitChordApp(
         bottom = listPadding.calculateBottomPadding(),
     )
 
+    // O rascunho da página de informações, um por abertura: é a mesma instância
+    // que o check da barra lê e que a página desenha. Fora da rota, null.
+    val albumInfoRoute = navigator.visibleEntry()?.route as? AppRoute.AlbumInfo
+    val albumInfoPage = albumInfoRoute
+        ?.let { route -> detailStack.lastOrNull()?.takeIf { it.browseId == route.browseId } }
+    val albumInfoDraft = if (albumInfoPage != null) {
+        albumInfoDraftOf(
+            page = albumInfoPage,
+            songs = (albumInfoPage.songs as? UiState.Success)?.data.orEmpty(),
+        )
+    } else {
+        null
+    }
+    // A capa que a página de informações está mostrando agora, antes do check:
+    // trocar a foto (ou o vídeo) muda a cor do fundo da página na hora.
+    val albumInfoDraftCover = albumInfoDraft?.let { draft ->
+        draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
+    }
+
     // What colour the page currently under the bars is. The fades either end
     // of the screen are flat colour wherever their blur has least to say, so
     // handing them the theme's background puts a black band on a page that is
@@ -3017,7 +3036,11 @@ private fun BitChordApp(
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
     val detailPalette = rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
+        imageUrl = if (albumInfoDraftCover != null) {
+            albumInfoDraftCover
+        } else {
+            detailApple?.heroUrl ?: topDetail?.thumbnailUrl
+        },
         keyColors = detailApple?.keyColors(),
         // A página de informações da faixa é a página de álbum continuada: a
         // mesma cor de fundo, tirada da mesma capa.
@@ -3028,20 +3051,6 @@ private fun BitChordApp(
             detailActiveShelf == null &&
             topDetail?.type == BrowseType.ALBUM,
     )
-
-    // O rascunho da página de informações, um por abertura: é a mesma instância
-    // que o check da barra lê e que a página desenha. Fora da rota, null.
-    val albumInfoRoute = navigator.visibleEntry()?.route as? AppRoute.AlbumInfo
-    val albumInfoPage = albumInfoRoute
-        ?.let { route -> detailStack.lastOrNull()?.takeIf { it.browseId == route.browseId } }
-    val albumInfoDraft = if (albumInfoPage != null) {
-        albumInfoDraftOf(
-            page = albumInfoPage,
-            songs = (albumInfoPage.songs as? UiState.Success)?.data.orEmpty(),
-        )
-    } else {
-        null
-    }
 
     // A rota do editor da faixa: lê a faixa e o álbum da página que está
     // embaixo dela, na mesma pilha. A "Sobre a música" é folha (TrackInfoSheet),
