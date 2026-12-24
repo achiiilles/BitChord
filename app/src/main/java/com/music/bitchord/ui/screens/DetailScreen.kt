@@ -1288,9 +1288,10 @@ fun DetailScreen(
                 ) {
                     mutableStateOf(albumPortraitCanvas != null && portraitAlreadyShown)
                 }
-                val albumPortraitReady = albumPortraitCanvas != null &&
-                    albumPortraitCanvas.url != failedPortraitCanvasUrl &&
-                    albumPortraitFrameReady
+                // #289: o clipe 3:4 já reserva o quadro cheio assim que a busca
+                // o devolve; o primeiro quadro só revela o player por cima.
+                val albumPortraitClipReady = albumPortraitCanvas != null &&
+                    albumPortraitCanvas.url != failedPortraitCanvasUrl
                 // #260/#261: a capa ANIMADA 3:4 usa sempre a geometria da capa
                 // cheia; com a chave desligada a passagem da capa pequena
                 // (66%) para a sangrada (100%) é animada pela mola
@@ -1298,7 +1299,7 @@ fun DetailScreen(
                 // AlbumArtworkBackground).
                 // A capa animada do usuário é retrato como a canvas: ela também
                 // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
-                val albumHasPortrait = albumPortraitReady ||
+                val albumHasPortrait = albumPortraitClipReady ||
                     page.animatedCover != null ||
                     page.coverPortrait
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
@@ -1347,7 +1348,9 @@ fun DetailScreen(
                         listState = listState,
                         fullBleed = albumBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
-                        portraitEntrance = portraitEntrance,
+                        // #289: a capa 3:4 já nasce no tamanho final; sem mola
+                        // de crescer (66% -> 100% e 1:1 -> 3:4) na entrada.
+                        portraitEntrance = false,
                         portraitFrameReady = albumPortraitFrameReady,
                         onPortraitFrameReady = {
                             albumPortraitFrameReady = true
@@ -2156,7 +2159,9 @@ internal fun AlbumHeaderBlock(
     // fator; na capa pequena o vão fixo basta e o título desce com o pé.
     // A entrada animada da capa só na primeira abertura do álbum; no editor,
     // onde o duplo toque alterna o quadro, anima sempre.
-    val animatePortrait = editing != null || (portraitEntrance && !reduceMotion)
+    // #289: na página a capa 3:4 já nasce no tamanho final; só o editor
+    // anima o quadro, no duplo toque que alterna 1:1 <-> 3:4.
+    val animatePortrait = editing != null
     val coverPortraitScale by animateFloatAsState(
         targetValue = if (portraitCover) 4f / 3f else 1f,
         animationSpec = if (animatePortrait) {
@@ -4171,7 +4176,6 @@ internal fun AlbumArtworkBackground(
     } else {
         null
     }
-    val albumPortraitAnimated = albumPortraitClip != null && portraitFrameReady
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
@@ -4253,7 +4257,7 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitAnimated || animatedCover != null || page.coverPortrait) {
+            targetValue = if (albumPortraitClip != null || animatedCover != null || page.coverPortrait) {
                 4f / 3f
             } else {
                 1f
@@ -4455,6 +4459,18 @@ internal fun AlbumArtworkBackground(
                                             // outro tom e nada de DstIn.
                                             Modifier.drawWithContent {
                                                 drawContent()
+                                                // #289: o pé dissolve no fim da própria
+                                                // capa; a estática quadrada (flag
+                                                // page.coverPortrait desligada) acaba em
+                                                // size.width, não no pé do quadro 3:4.
+                                                val staticFadeHeight = if (
+                                                    page.coverPortrait ||
+                                                    (portraitAlreadyShown && portraitPoster != null)
+                                                ) {
+                                                    size.height
+                                                } else {
+                                                    size.width
+                                                }
                                                 drawRect(
                                                     brush = Brush.verticalGradient(
                                                         colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
@@ -4463,8 +4479,8 @@ internal fun AlbumArtworkBackground(
                                                                 alpha = albumBleedFootAlpha(t) * albumBleedT,
                                                             )
                                                         },
-                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
-                                                        endY = size.height,
+                                                        startY = staticFadeHeight * (1f - ALBUM_BLEED_FOOT_FADE),
+                                                        endY = staticFadeHeight,
                                                     ),
                                                 )
                                             }
@@ -4477,6 +4493,19 @@ internal fun AlbumArtworkBackground(
                             },
                         ),
                     ) {
+                        // #289: a capa estática respeita o estado salvo no editor
+                        // (page.coverPortrait): quadrada (false) é desenhada 1:1,
+                        // sem esticar/recortar no quadro 3:4 da capa animada.
+                        Box(
+                            modifier = if (page.type == BrowseType.ALBUM && !page.coverPortrait) {
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                            } else {
+                                Modifier.matchParentSize()
+                            },
+                        ) {
                         // #163 (item 17): sem capa ou com a capa que não carrega,
                         // o mesmo ícone de reserva das outras páginas.
                         if (cover == null || coverFailed) {
@@ -4553,6 +4582,7 @@ internal fun AlbumArtworkBackground(
                             },
                             modifier = Modifier.matchParentSize(),
                         )
+                        }
                         // #282: quadro 3:4 do clipe por baixo do player até o
                         // primeiro quadro dele: ao reentrar a capa já está
                         // animada no formato cheio, sem a quadrada pequena.
@@ -4586,7 +4616,9 @@ internal fun AlbumArtworkBackground(
                                     if (portraitPosterCapturePx > 0) onPortraitPosterCaptured(frame)
                                 },
                                 frameCapturePx = clipFrameCapturePx,
-                                revealInstantly = reduceMotion || portraitAlreadyShown,
+                                // #289: a animada aparece já no primeiro quadro,
+                                // cortando (sem o fade de 320 ms por cima da estática).
+                                revealInstantly = true,
                                 modifier = Modifier.matchParentSize(),
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
                                 maxVideoHeightPx = portraitQuality.heightRange.last,
