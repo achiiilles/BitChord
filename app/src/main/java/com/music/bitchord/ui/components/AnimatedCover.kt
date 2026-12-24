@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -45,9 +44,6 @@ fun AnimatedCover(
     val context = LocalContext.current
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     val firstFrame = rememberUpdatedState(onFirstFrame)
-    // Um vídeo quadrado e um sangrado não compartilham o recorte: ao cruzar o
-    // ponto em que o canto some, a view é refeita uma vez com o raio novo.
-    val squared = cornerRadius < 0.5.dp
     val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(uri))
@@ -72,36 +68,31 @@ fun AnimatedCover(
             player.release()
         }
     }
-    key(uri, squared) {
-        AndroidView(
-            factory = { viewContext ->
-                CropTextureView(viewContext).also { texture ->
-                    // O recorte dos cantos é da própria view: o clip do Compose
-                    // não alcança uma view de interop com segurança.
-                    texture.clipToOutline = true
-                    texture.outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(view: View, outline: Outline) {
-                            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+    // A mesma view do começo ao fim: o raio do canto é atualizado no lugar
+    // (invalidateOutline) em vez de recriar a TextureView no meio da entrada,
+    // que soltava a superfície e piscava a capa.
+    AndroidView(
+        factory = { viewContext ->
+            CropTextureView(viewContext).also { texture ->
+                texture.cornerRadiusPx = radiusPx
+                player.setVideoTextureView(texture)
+                player.addListener(
+                    object : Player.Listener {
+                        override fun onRenderedFirstFrame() {
+                            firstFrame.value()
                         }
-                    }
-                    player.setVideoTextureView(texture)
-                    player.addListener(
-                        object : Player.Listener {
-                            override fun onRenderedFirstFrame() {
-                                firstFrame.value()
-                            }
 
-                            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                                texture.videoRatio = videoSize.coverRatio()
-                                texture.applyCrop()
-                            }
-                        },
-                    )
-                }
-            },
-            modifier = modifier,
-        )
-    }
+                        override fun onVideoSizeChanged(videoSize: VideoSize) {
+                            texture.videoRatio = videoSize.coverRatio()
+                            texture.applyCrop()
+                        }
+                    },
+                )
+            }
+        },
+        update = { texture -> texture.cornerRadiusPx = radiusPx },
+        modifier = modifier,
+    )
 }
 
 private fun VideoSize.coverRatio(): Float =
@@ -110,6 +101,24 @@ private fun VideoSize.coverRatio(): Float =
 /** TextureView que recorta o vídeo no centro em vez de esticá-lo. */
 private class CropTextureView(context: Context) : TextureView(context) {
     var videoRatio: Float = 0f
+
+    var cornerRadiusPx: Float = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateOutline()
+        }
+
+    init {
+        // O recorte dos cantos é da própria view: o clip do Compose não alcança
+        // uma view de interop com segurança.
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+            }
+        }
+    }
 
     fun applyCrop() {
         if (videoRatio <= 0f || width == 0 || height == 0) return
