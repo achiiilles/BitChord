@@ -317,14 +317,15 @@ private fun DownloadProgressRing(
                 )
             }
         }
-        // O maior quadrado que ainda cabe dentro do anel (o canto a 0.58·√2/2
-        // não alcança o traço de 2dp): é o que mais se aproxima do tamanho do
-        // quadrado do estado de preparação, sem encostar na borda.
+        // O mesmo lado do quadrado do SfIcons.StopCircle (o que substitui o
+        // botão ao clicar): lá ele mede 10,03 de 31 unidades (0,3236·size).
+        // Do Icons.Rounded.Stop o quadrado é 12 de 24 do próprio ícone, então
+        // o ícone precisa de 0,3236 × 2 = 0,647·size para o lado bater.
         Icon(
             imageVector = Icons.Rounded.Stop,
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(size * 0.58f),
+            modifier = Modifier.size(size * 0.647f),
         )
     }
 }
