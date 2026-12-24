@@ -8034,7 +8034,7 @@ internal fun AlbumTrackRow(
         isCurrent = isCurrent && !hidden,
         isPlaying = isPlaying && !hidden,
         activeTint = palette.accent,
-        playingIndicatorColor = palette.onBackgroundVariant.takeIf { numbered },
+        playingIndicatorColor = (detail ?: palette.onBackgroundVariant).takeIf { numbered },
         trackTitleColor = palette.onBackground.takeIf { numbered },
         alignAlbumTrackTrailing = numbered,
         // #280: o mesmo ••• horizontal da página, mesmo sem toque (inert).
