@@ -381,6 +381,17 @@ private const val ALBUM_BLEED_FOOT_FADE = 0.30f
 private const val ALBUM_BLEED_VIDEO_FADE = 0.18f
 
 /**
+ * A mola da capa 1:1 <-> 3:4 (largura, altura, topo, canto e pe da capa sangrada).
+ * Mais lenta que a mola do app (380) de proposito: e um elemento so crescendo
+ * para a tela cheia e voltando, nos dois sentidos com a mesma duracao, como o
+ * toque na arte do Apple Music no iOS 26. O amortecimento e o do app (0,85):
+ * so o stiffness muda, para a morph ser legivel em vez de um pulo de ~200ms.
+ * Quem chama pode interromper no meio: o proximo alvo parte do valor atual.
+ */
+private const val ALBUM_COVER_SPRING_DAMPING = 0.85f
+private const val ALBUM_COVER_SPRING_STIFFNESS = 200f
+
+/**
  * #253: alfa de palette.background no pe da capa em tela cheia. t=0 no topo do
  * esfumado, t=1 no pe da capa. t*t antes do smootherStep mantem a capa limpa
  * ate perto do titulo e concentra o forte nos ultimos ~20% acima do pe.
@@ -2092,20 +2103,29 @@ internal fun AlbumHeaderBlock(
     // fator; na capa pequena o vão fixo basta e o título desce com o pé.
     val coverPortraitScale by animateFloatAsState(
         targetValue = if (portraitCover) 4f / 3f else 1f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        animationSpec = if (reduceMotion) tween(0) else spring(
+            dampingRatio = ALBUM_COVER_SPRING_DAMPING,
+            stiffness = ALBUM_COVER_SPRING_STIFFNESS,
+        ),
         label = "album cover portrait scale",
     )
     // #261: 0 = capa pequena (66%, quadrada); 1 = capa sangrada (100%, 3:4).
+    // O alvo e o ESTADO FINAL (sangrar ou nao), nao o ramo de agora: antes o
+    // bleedT era forcado a 0 quando [fullBleed] desligava, entao ir para a 3:4
+    // animava pela mola e voltar para a 1:1 era um corte seco no duplo toque.
+    // Agora o mesmo Animatable vai e volta, e [bleedGeometry] mantem os ramos
+    // da sangria vivos durante a volta ate o progresso assentar em 0, onde as
+    // duas formulas coincidem (sem salto na troca de ramo).
     val bleedGrow by animateFloatAsState(
-        targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        targetValue = if (fullBleed || portraitBleedFromSmall) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else spring(
+            dampingRatio = ALBUM_COVER_SPRING_DAMPING,
+            stiffness = ALBUM_COVER_SPRING_STIFFNESS,
+        ),
         label = "album portrait bleed",
     )
-    val bleedT = when {
-        !fullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
-        else -> 1f
-    }
+    val bleedT = bleedGrow.coerceIn(0f, 1f)
+    val bleedGeometry = fullBleed || bleedT > 0f
     Column {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Posição usada pelo cabeçalho antigo com um título de uma linha.
@@ -2125,17 +2145,18 @@ internal fun AlbumHeaderBlock(
             val sleeveFraction = ALBUM_SLEEVE_FRACTION +
                 (1f - ALBUM_SLEEVE_FRACTION) * bleedT
             val capaAltura = when {
-                fullBleed || albumScale -> maxWidth * sleeveFraction * coverPortraitScale
+                bleedGeometry || albumScale -> maxWidth * sleeveFraction * coverPortraitScale
                 else -> (maxWidth - ABOUT_GUTTER * 2).coerceAtLeast(0.dp)
             }
             val topoDaCapa = when {
                 // #265: em tela cheia a capa começa em y=0; na mola da capa
-                // pequena (bleedT 0→1) desce de albumArtworkTopBarContentPadding() até 0.
-                fullBleed -> albumArtworkTopBarContentPadding() * (1f - bleedT)
+                // pequena (bleedT 0→1, e 1→0 na volta) desce de
+                // albumArtworkTopBarContentPadding() até 0 e volta ao mesmo lugar.
+                bleedGeometry -> albumArtworkTopBarContentPadding() * (1f - bleedT)
                 albumScale -> albumArtworkTopBarContentPadding()
                 else -> artworkTopBarContentPadding()
             }
-            val fimDaCapa = if (fullBleed) {
+            val fimDaCapa = if (bleedGeometry) {
                 (topoDaCapa + capaAltura -
                     FULL_BLEED_TITLE_OVERLAP * bleedT * coverPortraitScale)
                     .coerceAtLeast(0.dp)
@@ -2143,7 +2164,7 @@ internal fun AlbumHeaderBlock(
                 minOf(topoDaCapa + capaAltura, alturaAntiga)
             }
             val gapCapaTitulo = when {
-                fullBleed -> ALBUM_GAP_CAPA_TITULO * coverPortraitScale
+                bleedGeometry -> ALBUM_GAP_CAPA_TITULO * coverPortraitScale
                 albumScale -> ALBUM_GAP_CAPA_TITULO
                 else -> GAP_CAPA_TITULO
             }
@@ -2243,7 +2264,7 @@ internal fun AlbumHeaderBlock(
                                 // AlbumArtworkBackground, para o título entrar
                                 // no esfumado e não sobre a foto crua.
                                 .then(
-                                    if (albumScale && fullBleed) {
+                                    if (albumScale && bleedGeometry) {
                                         coverFootFadeColor?.let { footFade ->
                                             Modifier.drawWithContent {
                                                 drawContent()
@@ -3118,7 +3139,9 @@ private fun ReleaseHeader(
                 metaBadgeSurface = albumExplicitBadgeSurface(palette),
                 fullBleed = bleed,
                 portraitCover = portraitCover,
-                portraitBleedFromSmall = portraitBleedFromSmall,
+                // A guarda da capa sangrada vale para os dois: sem foto (ou com
+                // a foto falhada) o alvo da mola continua 0, como o [bleed] acima.
+                portraitBleedFromSmall = portraitBleedFromSmall && bleed,
             )
 } else {
         if (bleed) {
@@ -4042,16 +4065,20 @@ internal fun AlbumArtworkBackground(
     // #188: o modo sangrado vale só para a página de álbum.
     val albumFullBleed = fullBleed && page.type == BrowseType.ALBUM
     // #261: 0 = capa pequena (66%, quadrada); 1 = sangrada (100%, 3:4).
+    // Mesmo acerto do cabeçalho: o alvo e o estado final, e [bleedGeometry]
+    // mantem fundo, pe dissolvido e video na sangria durante a volta ate o
+    // progresso assentar em 0 — antes desligar a sangria forcava o 0 de uma
+    // vez e a capa voltava a 1:1 num corte seco.
     val bleedGrow by animateFloatAsState(
-        targetValue = if (portraitBleedFromSmall) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+        targetValue = if (albumFullBleed || portraitBleedFromSmall) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else spring(
+            dampingRatio = ALBUM_COVER_SPRING_DAMPING,
+            stiffness = ALBUM_COVER_SPRING_STIFFNESS,
+        ),
         label = "album portrait bleed",
     )
-    val albumBleedT = when {
-        !albumFullBleed -> 0f
-        portraitBleedFromSmall -> bleedGrow.coerceIn(0f, 1f)
-        else -> 1f
-    }
+    val albumBleedT = bleedGrow.coerceIn(0f, 1f)
+    val bleedGeometry = albumFullBleed || albumBleedT > 0f
     // #265: a capa começa em y=0; nada de bloco/offset no topo.
     // #210: o teto do 3:4 é o que a tela pede (largura do display × 4/3); o
     // piso de 1080p está no filtro do player e na checagem do master (C1).
@@ -4148,7 +4175,10 @@ internal fun AlbumArtworkBackground(
         // item qualquer; o afundar do #175 (atraso, encolher e fade) fica só
         // na capa emoldurada — encolher a capa de largura toda abriria faixas
         // da cor da página nas laterais.
-        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion && !albumFullBleed
+        // Na volta da sangria o afundar so reassume quando a morph assenta em 0:
+        // ligar no meio trocaria o comportamento de rolar no meio da mola.
+        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion && !albumFullBleed &&
+            albumBleedT < 0.001f
         // #211: a altura da capa como fração da largura (1 = quadrada, 4/3 =
         // 3:4), com a MESMA mola e o MESMO alvo do espaço da capa no
         // cabeçalho (coverPortraitScale, em AlbumHeaderBlock). O #210 animava a
@@ -4162,7 +4192,10 @@ internal fun AlbumArtworkBackground(
             } else {
                 1f
             },
-            animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 380f),
+            animationSpec = if (reduceMotion) tween(0) else spring(
+                dampingRatio = ALBUM_COVER_SPRING_DAMPING,
+                stiffness = ALBUM_COVER_SPRING_STIFFNESS,
+            ),
             label = "album cover scale",
         )
         Box(
@@ -4301,13 +4334,9 @@ internal fun AlbumArtworkBackground(
                         )
                         // #188: no modo sangrado nada de painel atrás da capa;
                         // enquanto a foto não chega, aparece a cor da página.
-                        .then(
-                            if (albumFullBleed) {
-                                Modifier.background(palette.elevated.copy(alpha = 1f - albumBleedT))
-                            } else {
-                                Modifier.background(palette.elevated)
-                            },
-                        ),
+                        // O painel some com o progresso (e volta com ele na
+                        // capa pequena): albumBleedT 0 = painel cheio, como antes.
+                        .background(palette.elevated.copy(alpha = 1f - albumBleedT)),
                 ) {
                     // #188: no modo sangrado o pé da capa dissolve na cor da
                     // página (o mesmo degradê do banner do player e da playlist),
@@ -4327,7 +4356,7 @@ internal fun AlbumArtworkBackground(
                             if (page.type == BrowseType.ALBUM) {
                                 Modifier
                                     .graphicsLayer {
-                                        if (albumFullBleed) {
+                                        if (bleedGeometry) {
                                             compositingStrategy = CompositingStrategy.Offscreen
                                         }
                                         // #210/#211/#240: com o vídeo cobrindo a
@@ -4337,7 +4366,7 @@ internal fun AlbumArtworkBackground(
                                         alpha = 1f - canvasCover
                                     }
                                     .then(
-                                        if (albumFullBleed) {
+                                        if (bleedGeometry) {
                                             // #253: o degrade e palette.background
                                             // do comeco ao fim (alfa 0 -> 1),
                                             // pintado por cima da capa: nenhum
@@ -4468,7 +4497,7 @@ internal fun AlbumArtworkBackground(
                             CanvasArtworkPlayer(
                                 canvas = clip,
                                 isPlaying = true,
-                                bottomFade = if (albumFullBleed) ALBUM_BLEED_VIDEO_FADE * albumBleedT else 0f,
+                                bottomFade = ALBUM_BLEED_VIDEO_FADE * albumBleedT,
                                 onCoverChanged = { canvasCover = it },
                                 onRenderedChanged = { rendered ->
                                     if (rendered) onPortraitFrameReady()
@@ -4503,7 +4532,7 @@ internal fun AlbumArtworkBackground(
                             modifier = Modifier
                                 .matchParentSize()
                                 .then(
-                                    if (albumFullBleed) {
+                                    if (bleedGeometry) {
                                         Modifier.drawWithContent {
                                             drawContent()
                                             drawRect(

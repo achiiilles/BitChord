@@ -171,6 +171,8 @@ import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.pageBarSurface
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -559,6 +561,8 @@ fun AlbumInfoScreen(
 ) {
     var field by remember { mutableStateOf<InfoField?>(null) }
     var editingYear by remember { mutableStateOf(false) }
+    // O duplo toque na capa: o mesmo par ligar/desligar dos toggles do app.
+    val coverHaptics = rememberHaptics()
 
     // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
     // e o seu pedido de "venha para a vista" quando o teclado sobe.
@@ -707,7 +711,17 @@ fun AlbumInfoScreen(
                         },
                         onArtist = { field = InfoField.ARTIST },
                         onCover = onCoverMenu,
-                        onCoverAspect = { draft.coverPortrait = !draft.coverPortrait },
+                        onCoverAspect = {
+                            val expands = !draft.coverPortrait
+                            draft.coverPortrait = expands
+                            // Com capa animada o quadro visual nao muda (o video
+                            // ja e retrato): sem o toque, que mentiria o gesto.
+                            if (draft.pickedVideo == null && draft.savedVideo == null) {
+                                coverHaptics.play(
+                                    if (expands) Haptic.ToggleOn else Haptic.ToggleOff,
+                                )
+                            }
+                        },
                         onCoverDrag = { dx, dy ->
                             // Arrastar a foto para a direita mostra o lado esquerdo.
                             draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
