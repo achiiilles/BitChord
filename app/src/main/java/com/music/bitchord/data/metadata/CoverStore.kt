@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -17,7 +18,9 @@ import java.security.MessageDigest
  *
  * Mesmos números do [com.music.bitchord.download.MediaTagger]: no máximo
  * 1000px no lado maior, JPEG 92 — assim a capa editada pesa o mesmo que a
- * baixada.
+ * baixada. A exceção é a foto personalizada do álbum ([preserveOriginal]):
+ * ela é copiada intacta, sem reduzir nem recomprimir, porque quem escolheu
+ * a foto quer ela em alta — a redução era a capa pixelizada no 3:4.
  */
 object CoverStore {
     private const val COVER_MAX_SIDE = 1000
@@ -39,10 +42,22 @@ object CoverStore {
     private const val VIDEO_KEY_PREFIX = "video:"
 
     /** O destino da capa daquele álbum, criando a pasta se preciso. */
-    fun fileFor(context: Context, albumId: String): File {
+    fun fileFor(context: Context, albumId: String): File =
+        fileFor(context, albumId, "jpg")
+
+    private fun fileFor(context: Context, albumId: String, extension: String): File {
         val dir = File(context.filesDir, DIR)
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, sha256(albumId) + ".jpg")
+        return File(dir, sha256(albumId) + "." + extension)
+    }
+
+    /** Apaga a capa de [albumId] em qualquer formato salvo (jpg antigo ou o original). */
+    private fun deleteCoverFiles(context: Context, albumId: String, except: File? = null) {
+        val dir = File(context.filesDir, DIR)
+        val prefix = sha256(albumId) + "."
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(prefix) && file != except) file.delete()
+        }
     }
 
     /**
@@ -51,14 +66,20 @@ object CoverStore {
      *
      * [maxSide] é o maior lado que a capa salva pode ter. 1000 é o padrão de sempre;
      * a linha "Resolução da capa" da tela de metadados escolhe entre 1000, 600 e 300.
+     *
+     * Com [preserveOriginal] a foto entra intacta: sem decodificar, sem reduzir
+     * e sem recomprimir — o arquivo escolhido vira o arquivo da capa, na
+     * extensão do formato dele. É o caminho da foto personalizada do álbum.
      */
     suspend fun import(
         context: Context,
         albumId: String,
         uri: Uri,
         maxSide: Int = COVER_MAX_SIDE,
+        preserveOriginal: Boolean = false,
     ): String? =
         withContext(Dispatchers.IO) {
+            if (preserveOriginal) return@withContext importPreserved(context, albumId, uri)
             val bitmap = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it)
             } ?: return@withContext null
@@ -69,7 +90,7 @@ object CoverStore {
                 FileOutputStream(part).use { out ->
                     scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 }
-                if (dest.exists()) dest.delete()
+                deleteCoverFiles(context, albumId, except = part)
                 if (!part.renameTo(dest)) return@withContext null
                 "file://${dest.absolutePath}"
             } catch (e: Exception) {
@@ -78,8 +99,79 @@ object CoverStore {
             }
         }
 
+    /** A foto personalizada do álbum, byte a byte: nada de escala, nada de JPEG. */
+    private fun importPreserved(context: Context, albumId: String, uri: Uri): String? {
+        val stream = BufferedInputStream(
+            context.contentResolver.openInputStream(uri) ?: return null,
+        )
+        val header = ByteArray(12)
+        var read = 0
+        try {
+            stream.mark(header.size)
+            while (read < header.size) {
+                val n = stream.read(header, read, header.size - read)
+                if (n < 0) break
+                read += n
+            }
+            val extension = sniffExtension(header, read)
+                ?: mimeExtension(context, uri)
+                ?: "jpg"
+            stream.reset()
+            val dest = fileFor(context, albumId, extension)
+            val part = File(dest.parentFile, dest.name + ".part")
+            try {
+                val copied = stream.use { input ->
+                    FileOutputStream(part).use { out -> input.copyTo(out) }
+                }
+                if (copied == 0L) {
+                    part.delete()
+                    return null
+                }
+                // A capa anterior pode estar em outro formato (.jpg das versoes
+                // antigas): sem esta limpeza ela ficaria orfa para sempre.
+                deleteCoverFiles(context, albumId, except = part)
+                if (!part.renameTo(dest)) {
+                    part.delete()
+                    return null
+                }
+                return "file://${dest.absolutePath}"
+            } catch (e: Exception) {
+                part.delete()
+                return null
+            }
+        } catch (e: Exception) {
+            stream.close()
+            return null
+        }
+    }
+
+    /** O formato pelos primeiros bytes; null quando a assinatura nao diz. */
+    private fun sniffExtension(header: ByteArray, read: Int): String? {
+        fun ascii(offset: Int, text: String): Boolean {
+            if (read < offset + text.length) return false
+            return text.indices.all { header[offset + it] == text[it].code.toByte() }
+        }
+        return when {
+            read >= 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() -> "jpg"
+            ascii(0, "\u0089PNG") -> "png"
+            ascii(0, "RIFF") && ascii(8, "WEBP") -> "webp"
+            ascii(4, "ftyp") && ascii(8, "avif") -> "avif"
+            ascii(4, "ftyp") && listOf(
+                "heic", "heix", "hevc", "heim", "heis", "hevm", "hevs", "mif1", "msf1",
+            ).any { ascii(8, it) } -> "heic"
+            else -> null
+        }
+    }
+
+    private fun mimeExtension(context: Context, uri: Uri): String? {
+        val mime = context.contentResolver.getType(uri) ?: return null
+        val extension = android.webkit.MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(mime)?.lowercase() ?: return null
+        return extension.takeIf { it.length in 1..5 && it.all { c -> c in 'a'..'z' || c in '0'..'9' } }
+    }
+
     fun delete(context: Context, albumId: String) {
-        fileFor(context, albumId).delete()
+        deleteCoverFiles(context, albumId)
     }
 
     /** O destino do vídeo da capa animada daquele álbum. */

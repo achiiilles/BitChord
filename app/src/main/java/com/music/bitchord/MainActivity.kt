@@ -3488,7 +3488,9 @@ private fun BitChordApp(
             draft.saving = true
             scope.launch {
                 val imported = draft.picked?.let { uri ->
-                    CoverStore.import(context, draft.browseId, uri, draft.maxSide)
+                    // Foto personalizada do album: entra intacta, na resolucao
+                    // e na qualidade em que foi escolhida (sem o maxSide).
+                    CoverStore.import(context, draft.browseId, uri, preserveOriginal = true)
                 }
                 val importedVideo = draft.pickedVideo?.let { uri ->
                     CoverStore.importVideo(context, draft.browseId, uri)
