@@ -129,6 +129,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
+import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.metadata.AlbumEdit
@@ -587,6 +588,29 @@ fun AlbumInfoScreen(
     // marca essas com "Sem arquivo", e a cópia marca igual.
     val context = LocalContext.current
 
+    // A página espelhada: o editor abre com o mesmo quadro que a página do
+    // álbum está mostrando — a opção de tela cheia ligada sangra a capa aqui
+    // também, e o retrato que a página já detectou (canvas retrato em cache,
+    // capa animada salva) abre em 3:4 mesmo sem retrato salvo no rascunho.
+    // Antes só o salvo/quadrado do rascunho mandava, e com a tela cheia ligada
+    // o editor abria emoldurado enquanto a página estava sangrada.
+    val fullBleedSetting by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
+    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val pagePortraitCanvas = remember(page.browseId, canvasEnabled) {
+        if (canvasEnabled && page.type == BrowseType.ALBUM) {
+            CanvasRepository.cachedAlbum(
+                album = page.catalogueAlbumTitle(),
+                artist = page.catalogueAlbumArtist(),
+                requirePortrait = true,
+                portraitHeightRange = CanvasRepository.albumPortraitQuality(
+                    context.resources.displayMetrics.widthPixels,
+                ).heightRange,
+            )
+        } else {
+            null
+        }
+    }
+
     // A proporção da capa escolhida vem da própria imagem: retrato (até 3:4)
     // ganha o quadro alto, como a capa animada na página. Remota conta como
     // quadrada - o formato é personalização da imagem que ele escolheu.
@@ -691,10 +715,33 @@ fun AlbumInfoScreen(
                     InfoHeaderBlock(
                         face = f,
                         // O vídeo da capa animada também é retrato: o quadro
-                        // acompanha mesmo com a estática quadrada.
+                        // acompanha mesmo com a estática quadrada. E o retrato
+                        // que a página já mostra (canvas/capa animada dela)
+                        // abre aqui junto: é o mesmo quadro, 100%.
                         portraitCover = draft.coverPortrait ||
                             draft.pickedVideo != null ||
-                            draft.savedVideo != null,
+                            draft.savedVideo != null ||
+                            page.animatedCover != null ||
+                            pagePortraitCanvas != null,
+                        // A sangria é a da página: a opção de tela cheia ligada
+                        // sangra mesmo sem retrato, e qualquer retrato (do
+                        // rascunho ou da página) sangra junto.
+                        fullBleed = fullBleedSetting ||
+                            draft.coverPortrait ||
+                            draft.pickedVideo != null ||
+                            draft.savedVideo != null ||
+                            page.animatedCover != null ||
+                            pagePortraitCanvas != null,
+                        // Sem a opção, o retrato cresce da emoldurada para a
+                        // sangrada com a mola, como na página; com ela, já
+                        // nasce sangrado.
+                        portraitBleedFromSmall = !fullBleedSetting && (
+                            draft.coverPortrait ||
+                                draft.pickedVideo != null ||
+                                draft.savedVideo != null ||
+                                page.animatedCover != null ||
+                                pagePortraitCanvas != null
+                            ),
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         coverFocusX = draft.coverFocusX,
                         coverFocusY = draft.coverFocusY,
@@ -1162,6 +1209,10 @@ private fun InfoHeaderRest.toFace(explicit: Boolean) =
 private fun InfoHeaderBlock(
     face: InfoHeaderFace,
     portraitCover: Boolean,
+    /** A sangria como a página do álbum está: opção de tela cheia ou retrato. */
+    fullBleed: Boolean,
+    /** O retrato cresce da emoldurada (sem a opção) em vez de nascer sangrado. */
+    portraitBleedFromSmall: Boolean,
     /** O ponto focal da capa estática, 0..1 (0.5 = centro). */
     coverFocusX: Float = 0.5f,
     coverFocusY: Float = 0.5f,
@@ -1230,7 +1281,7 @@ private fun InfoHeaderBlock(
         coverUrl = face.cover,
         // O 3:4 cresce da capa emoldurada para a sangrada com a mola, em vez de
         // a largura saltar - e vale também no duplo toque.
-        portraitBleedFromSmall = portraitCover,
+        portraitBleedFromSmall = portraitBleedFromSmall,
         coverFocusX = coverFocusX,
         coverFocusY = coverFocusY,
         animatedCover = animatedCover,
@@ -1248,9 +1299,9 @@ private fun InfoHeaderBlock(
         ),
         albumScale = true,
         portraitCover = portraitCover,
-        // O retrato no editor recebe o mesmo tratamento da página: sangra
-        // até a borda (largura toda em 3:4), em vez do cartão de 66%.
-        fullBleed = portraitCover,
+        // A sangria do editor é a da página (opção de tela cheia e retrato
+        // dela, mais o que o rascunho indicar): abre exatamente como ela está.
+        fullBleed = fullBleed,
         coverGlow = { glowModifier ->
             AlbumCoverGlow(
                 glow = albumGlow,
