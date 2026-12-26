@@ -266,6 +266,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
@@ -2094,6 +2095,7 @@ internal fun AlbumHeaderBlock(
     }
     // Na cópia o toque no nome é o campo do artista, não abrir o artista.
     val artistClick = if (editing != null) null else onArtistClick
+    val coverRequestContext = LocalPlatformContext.current
     val title = editing?.title ?: page.title
     val artistFontSize = if (albumScale) 15.sp else 16.sp
     val artistLineHeight = if (albumScale) 19.sp else TextUnit.Unspecified
@@ -2312,7 +2314,14 @@ internal fun AlbumHeaderBlock(
                         ) {
                             if (coverUrl != null) {
                                 AsyncImage(
-                                    model = coverUrl.artworkAt(HEADER_ART_PX),
+                                    // 1200px com tamanho explícito, como na página:
+                                    // em 3:4 a caixa pede mais altura do que os
+                                    // 720px do cabeçalho têm, e sem o size o decode
+                                    // pode travar no primeiro layout menor.
+                                    model = ImageRequest.Builder(coverRequestContext)
+                                        .data(coverUrl.artworkAt(PLAYER_ART_PX))
+                                        .size(PLAYER_ART_PX, PLAYER_ART_PX)
+                                        .build(),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     alignment = BiasAlignment(
@@ -4437,7 +4446,7 @@ internal fun AlbumArtworkBackground(
                             // despejou): a mesma cópia do card, mas vinda do disco,
                             // e cortando em vez de aparecer em 200 ms.
                             cardCopy
-                                ?.takeIf { it != cover.artworkAt(HEADER_ART_PX) }
+                                ?.takeIf { it != cover.artworkAt(PLAYER_ART_PX) }
                                 ?.let { fallback ->
                                     AsyncImage(
                                         model = ImageRequest.Builder(coverContext)
@@ -4456,9 +4465,15 @@ internal fun AlbumArtworkBackground(
                         }
                         // A cópia nítida entra cortando, por cima de uma imagem
                         // igual no mesmo lugar: a troca não muda nada na tela.
+                        // Ela pede 1200px (o tamanho do player, que já está no
+                        // cache de disco) com o tamanho explícito no pedido: em
+                        // 3:4 a caixa tem mais altura do que a fonte de 720px, e
+                        // sem o size o Coil pode decodificar no tamanho do
+                        // primeiro layout e a capa fica mole para sempre.
                         AsyncImage(
                             model = ImageRequest.Builder(coverContext)
-                                .data(cover.artworkAt(HEADER_ART_PX))
+                                .data(cover.artworkAt(PLAYER_ART_PX))
+                                .size(PLAYER_ART_PX, PLAYER_ART_PX)
                                 .crossfade(false)
                                 .build(),
                             contentDescription = page.title,
