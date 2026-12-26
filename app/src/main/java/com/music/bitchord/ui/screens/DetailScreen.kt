@@ -266,7 +266,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
-import com.music.bitchord.data.model.PLAYER_ART_PX
+import com.music.bitchord.data.model.HERO_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
@@ -391,6 +391,15 @@ private const val ALBUM_BLEED_VIDEO_FADE = 0.18f
  */
 private const val ALBUM_COVER_SPRING_DAMPING = 0.85f
 private const val ALBUM_COVER_SPRING_STIFFNESS = 200f
+
+/**
+ * O teto do decode da capa do álbum: a rendition pedida é a maior que o
+ * servidor tiver ([HERO_ART_PX]), mas o bitmap decodificado para só até
+ * 1600px — cobre o 3:4 em tela QHD (1440 de altura) sem carregar um
+ * original de 3000px (36MB) para a memória por uma tela de 720px.
+ * Catálogos comuns param em 1400px na fonte, então isto quase nunca corta.
+ */
+private const val ALBUM_HERO_DECODE_PX = 1600
 
 /**
  * #253: alfa de palette.background no pe da capa em tela cheia. t=0 no topo do
@@ -2314,13 +2323,13 @@ internal fun AlbumHeaderBlock(
                         ) {
                             if (coverUrl != null) {
                                 AsyncImage(
-                                    // 1200px com tamanho explícito, como na página:
-                                    // em 3:4 a caixa pede mais altura do que os
-                                    // 720px do cabeçalho têm, e sem o size o decode
-                                    // pode travar no primeiro layout menor.
+                                    // A maior rendition que o servidor tiver
+                                    // (HERO_ART_PX), decodificada até o teto da
+                                    // página: sem o size explícito o decode pode
+                                    // travar no primeiro layout menor.
                                     model = ImageRequest.Builder(coverRequestContext)
-                                        .data(coverUrl.artworkAt(PLAYER_ART_PX))
-                                        .size(PLAYER_ART_PX, PLAYER_ART_PX)
+                                        .data(coverUrl.artworkAt(HERO_ART_PX))
+                                        .size(ALBUM_HERO_DECODE_PX, ALBUM_HERO_DECODE_PX)
                                         .build(),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
@@ -4446,7 +4455,7 @@ internal fun AlbumArtworkBackground(
                             // despejou): a mesma cópia do card, mas vinda do disco,
                             // e cortando em vez de aparecer em 200 ms.
                             cardCopy
-                                ?.takeIf { it != cover.artworkAt(PLAYER_ART_PX) }
+                                ?.takeIf { it != cover.artworkAt(HERO_ART_PX) }
                                 ?.let { fallback ->
                                     AsyncImage(
                                         model = ImageRequest.Builder(coverContext)
@@ -4465,15 +4474,19 @@ internal fun AlbumArtworkBackground(
                         }
                         // A cópia nítida entra cortando, por cima de uma imagem
                         // igual no mesmo lugar: a troca não muda nada na tela.
-                        // Ela pede 1200px (o tamanho do player, que já está no
-                        // cache de disco) com o tamanho explícito no pedido: em
-                        // 3:4 a caixa tem mais altura do que a fonte de 720px, e
-                        // sem o size o Coil pode decodificar no tamanho do
-                        // primeiro layout e a capa fica mole para sempre.
+                        // Ela pede a maior rendition que o servidor tiver
+                        // (HERO_ART_PX, 3000px: ele devolve o menor entre o
+                        // pedido e o original do lançamento) com o tamanho
+                        // explícito no pedido: em 3:4 a caixa tem mais altura
+                        // do que a fonte de 720px, e sem o size o Coil pode
+                        // decodificar no tamanho do primeiro layout e a capa
+                        // fica mole para sempre. O decode para em
+                        // ALBUM_HERO_DECODE_PX, então pedir grande não estoura
+                        // a memória.
                         AsyncImage(
                             model = ImageRequest.Builder(coverContext)
-                                .data(cover.artworkAt(PLAYER_ART_PX))
-                                .size(PLAYER_ART_PX, PLAYER_ART_PX)
+                                .data(cover.artworkAt(HERO_ART_PX))
+                                .size(ALBUM_HERO_DECODE_PX, ALBUM_HERO_DECODE_PX)
                                 .crossfade(false)
                                 .build(),
                             contentDescription = page.title,

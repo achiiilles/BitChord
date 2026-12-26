@@ -420,6 +420,16 @@ const val NOTIFICATION_ART_PX = 544
  */
 const val PLAYER_ART_PX = 1200
 
+/**
+ * Artwork for the album hero (page background and info editor), asked at the
+ * size distributors deliver masters at — Apple's own spec recommends 3000x3000.
+ * The server returns the smaller of what was asked and what the release
+ * actually has (many catalogs cap at 1400x1400), so asking big costs nothing
+ * when the original is small and gets everything when it is not. The decode
+ * is capped separately at display size; this only chooses the rendition.
+ */
+const val HERO_ART_PX = 3000
+
 /** Memory-cache namespace shared by the player and same-resolution widgets. */
 const val PLAYER_ART_MEMORY_CACHE_KEY_EXTRA = "bitchord_player_art_px"
 
