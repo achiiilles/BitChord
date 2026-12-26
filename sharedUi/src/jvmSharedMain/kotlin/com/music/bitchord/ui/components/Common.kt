@@ -1502,6 +1502,12 @@ private fun SongRowContent(
                                 failed = true,
                                 failedIcon = downloadFailedIcon,
                                 onRetry = onRetryDownload,
+                                // A caixa de toque do erro tem 24dp contra os
+                                // 14dp do selo: alinhada à direita, o centro do
+                                // glifo andava 5dp para a esquerda do baixado.
+                                // O deslocamento devolve o centro ao mesmo lugar
+                                // (o respiro até o ⋮ encolhe os mesmos 5dp).
+                                modifier = Modifier.offset(x = 5.dp),
                             )
                             isDownloaded -> DownloadedTrackMark(
                                 color = subtitleColor,
@@ -1802,12 +1808,13 @@ private fun DownloadedTrackMark(
     failed: Boolean = false,
     failedIcon: ImageVector? = null,
     onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     // O selo de baixada continua com a caixa do tamanho do desenho (14dp na
     // linha do álbum). Só o de erro cresce para 24dp de alvo de toque, com o
     // glifo de 14dp centrado — o mesmo tamanho do selo de baixada, sem escala.
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(if (failed) size + 10.dp else size)
             .clip(CircleShape)
             .then(

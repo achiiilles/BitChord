@@ -14,7 +14,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Stop
@@ -68,6 +67,17 @@ internal const val DOWNLOAD_ARM_MILLIS: Long = 3_000L
 
 /** Curva das trocas do app: só o fade curto de entrada e saída do erro. */
 private val DOWNLOAD_ERROR_FADE_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+/**
+ * O anel de progresso na medida do SfIcons.StopCircle (o glifo do "preparando",
+ * quando a fração ainda é nula): no canvas de 31 unidades do SfIcons, o círculo
+ * do símbolo tem 25,44 de diâmetro mais 0,9 do traço do bold = 26,34, ou
+ * 0,85·size; a espessura do anel é (25,44 − 21,80)/2 + 0,9 = 2,72 unidades, ou
+ * 0,0878·size. Desenhar o arco na caixa cheia (size) fazia o círculo inchar
+ * ~18% e o quadrado parecer menor ao começar a baixar de fato.
+ */
+private const val STOP_CIRCLE_RING_FRACTION = 0.85f
+private const val STOP_CIRCLE_STROKE_FRACTION = 0.0878f
 
 /** O que o toque faz agora, e como ele se lê. */
 internal class DownloadAction(
@@ -291,8 +301,10 @@ private fun DownloadProgressRing(
         label = "downloadProgressRing",
     )
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 2.dp.toPx()
+        // O arco mora na circunferência do StopCircle, não na caixa cheia: é o
+        // mesmo círculo (e o mesmo traço) do estado preparando, só que andando.
+        Canvas(Modifier.size(size * STOP_CIRCLE_RING_FRACTION)) {
+            val stroke = (size * STOP_CIRCLE_STROKE_FRACTION).toPx()
             val inset = stroke / 2
             val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
             drawArc(
