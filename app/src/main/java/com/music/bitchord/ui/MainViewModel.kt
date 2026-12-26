@@ -3313,6 +3313,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         coverPortrait = albumEdit?.coverPortrait == true,
                         coverFocusX = albumEdit?.coverFocusX ?: 0.5f,
                         coverFocusY = albumEdit?.coverFocusY ?: 0.5f,
+                        backgroundColor = albumEdit?.backgroundColor,
                         title = albumEdit?.title ?: originals.title,
                         subtitle = albumEdit?.artist ?: headerSubtitle ?: originals.subtitle,
                         // A lista da própria página manda: o crédito do
@@ -3421,6 +3422,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     coverPortrait = edit?.coverPortrait == true,
                     coverFocusX = edit?.coverFocusX ?: 0.5f,
                     coverFocusY = edit?.coverFocusY ?: 0.5f,
+                    backgroundColor = edit?.backgroundColor,
                     songs = (page.songs as? UiState.Success)?.data
                         ?.let {
                             UiState.Success(

@@ -109,6 +109,7 @@ object MetadataEditStore {
                     if (e.coverPortrait) put("coverPortrait", true)
                     if (e.coverFocusX != 0.5f) put("coverFocusX", e.coverFocusX.toDouble())
                     if (e.coverFocusY != 0.5f) put("coverFocusY", e.coverFocusY.toDouble())
+                    e.backgroundColor?.let { put("backgroundColor", it) }
                     e.year?.let { put("year", it) }
                     e.releaseType?.let { put("type", it) }
                     e.explicit?.let { put("explicit", it) }
@@ -171,6 +172,7 @@ object MetadataEditStore {
                                 coverPortrait = e.optBoolean("coverPortrait", false),
                                 coverFocusX = e.optDouble("coverFocusX", 0.5).toFloat(),
                                 coverFocusY = e.optDouble("coverFocusY", 0.5).toFloat(),
+                                backgroundColor = e.optIntOrNull("backgroundColor"),
                                 // O "coverAll" de JSON antigo é ignorado: a
                                 // capa do álbum vale sempre para as faixas.
                                 year = e.optIntOrNull("year"),
@@ -286,6 +288,8 @@ object MetadataEditStore {
                 x.comment?.let { put("comment", it) }
                 x.upc?.let { put("upc", it) }
                 x.coverMaxSide?.let { put("coverMaxSide", it) }
+                x.backgroundColor?.let { put("backgroundColor", it) }
+                x.fontFamily?.let { put("fontFamily", it) }
             },
         )
     }
@@ -302,6 +306,8 @@ object MetadataEditStore {
             comment = x.optStringOrNull("comment"),
             upc = x.optStringOrNull("upc"),
             coverMaxSide = x.optIntOrNull("coverMaxSide"),
+            backgroundColor = x.optIntOrNull("backgroundColor"),
+            fontFamily = x.optStringOrNull("fontFamily"),
         )
         return extras.takeUnless { it.isEmpty }
     }

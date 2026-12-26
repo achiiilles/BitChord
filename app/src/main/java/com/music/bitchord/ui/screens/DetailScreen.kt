@@ -985,6 +985,9 @@ fun DetailScreen(
         imageUrl = appleArt?.heroUrl ?: albumPaletteCover(page, pageCover),
         keyColors = appleArt?.keyColors(),
         albumPage = page.type == BrowseType.ALBUM,
+        // A cor personalizada do editor entra como semente; sem ela, a
+        // automática gerada da capa, como sempre foi.
+        seedColor = page.backgroundColor,
     )
     // #185: a superfície do chrome da página (mini player e barra), a mesma do
     // #170/#177; o E da página do álbum usa essa cor.
@@ -2222,6 +2225,7 @@ internal fun AlbumHeaderBlock(
                         // arrasto lê o callback por estado atualizado para não
                         // reiniciar (e matar o gesto) a cada quadro.
                         val coverDrag by rememberUpdatedState(editing.onCoverDrag)
+                        val coverPick by rememberUpdatedState(editing.onCoverPick)
                         Box(
                             modifier = Modifier
                                 .align(
@@ -2297,29 +2301,54 @@ internal fun AlbumHeaderBlock(
                                         Modifier
                                     },
                                 )
-                                // Um toque abre o menu da capa; dois toques
-                                // alternam o quadro (1:1 ↔ 3:4), com a mola
-                                // que o cabeçalho já tem.
-                                .combinedClickable(
-                                    interactionSource = coverInteraction,
-                                    indication = null,
-                                    onDoubleClick = editing.onCoverAspect,
-                                    onClick = editing.onCover,
-                                )
-                                // O arrasto move o ponto focal da foto; ele
-                                // consome o gesto, então a lista não rola
-                                // quando o dedo começa na capa.
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, drag ->
-                                        change.consume()
-                                        if (size.width > 0 && size.height > 0) {
-                                            coverDrag(
-                                                drag.x / size.width,
-                                                drag.y / size.height,
+                                // Com o conta-gotas ligado, toque e arrasto
+                                // escolhem a cor na foto; sem ele, um toque abre
+                                // o menu da capa, dois toques alternam o quadro
+                                // (1:1 ↔ 3:4), com a mola que o cabeçalho já tem.
+                                .then(
+                                    if (coverPick != null) {
+                                        Modifier
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = { coverPick?.invoke(it, size) },
+                                                )
+                                            }
+                                            .pointerInput(Unit) {
+                                                var last = Offset.Zero
+                                                detectDragGestures(
+                                                    onDragStart = { last = it },
+                                                    onDragEnd = {
+                                                        coverPick?.invoke(last, size)
+                                                    },
+                                                ) { change, _ ->
+                                                    change.consume()
+                                                    last = change.position
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                            .combinedClickable(
+                                                interactionSource = coverInteraction,
+                                                indication = null,
+                                                onDoubleClick = editing.onCoverAspect,
+                                                onClick = editing.onCover,
                                             )
-                                        }
-                                    }
-                                },
+                                            // O arrasto move o ponto focal da foto; ele
+                                            // consome o gesto, então a lista não rola
+                                            // quando o dedo começa na capa.
+                                            .pointerInput(Unit) {
+                                                detectDragGestures { change, drag ->
+                                                    change.consume()
+                                                    if (size.width > 0 && size.height > 0) {
+                                                        coverDrag(
+                                                            drag.x / size.width,
+                                                            drag.y / size.height,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                    },
+                                ),
                         ) {
                             if (coverUrl != null) {
                                 AsyncImage(
@@ -7001,6 +7030,12 @@ internal class AlbumHeaderEditing(
     val onCoverAspect: () -> Unit,
     /** O arrasto na capa, em fração do quadro: move o ponto focal. */
     val onCoverDrag: (Float, Float) -> Unit,
+    /**
+     * O conta-gotas: quando presente, o toque e o arrasto na capa escolhem a
+     * cor de fundo (ponto no quadro + tamanho do quadro, para mapear ao pixel
+     * da foto) em vez dos gestos normais. Null é o comportamento de sempre.
+     */
+    val onCoverPick: ((Offset, IntSize) -> Unit)? = null,
     val onExplicit: () -> Unit,
 )
 

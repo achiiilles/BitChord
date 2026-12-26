@@ -737,6 +737,11 @@ data class DetailPage(
     /** O ponto focal da capa estática, 0..1 (0.5 = centro), para o recorte. */
     val coverFocusX: Float = 0.5f,
     val coverFocusY: Float = 0.5f,
+    /**
+     * A cor de fundo (ARGB) que o usuário escolheu no editor, como semente da
+     * paleta da página. Null é a cor automática gerada da capa.
+     */
+    val backgroundColor: Int? = null,
 )
 
 /**

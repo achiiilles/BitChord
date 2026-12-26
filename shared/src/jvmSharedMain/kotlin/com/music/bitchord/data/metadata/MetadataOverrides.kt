@@ -68,6 +68,14 @@ data class AlbumEdit(
      */
     val coverFocusX: Float = 0.5f,
     val coverFocusY: Float = 0.5f,
+    /**
+     * A cor de fundo personalizada da página (ARGB): quando ela existe, é a
+     * cor-semente de que a paleta deriva fundo, textos e botões — a mesma
+     * derivação de sempre, só que a partir desta cor em vez da capa. Null é a
+     * cor automática que o app gera da capa, que é o que a página abre tendo
+     * na primeira vez; quem quer outra entra no editor e escolhe.
+     */
+    val backgroundColor: Int? = null,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,
@@ -82,6 +90,12 @@ data class AlbumEdit(
      * (alguma faixa explícita acende o E). Ver DetailScreen, ReleaseHeader.
      */
     val explicit: Boolean? = null,
+    /** ID da fonte personalizada escolhida pelo usuário (null = SF Pro). As fontes
+     * embutidas são listadas em [FontsCatalog]. Só tem efeito no título do
+     * álbum; o resto do app (player, mini player, notificação) continua com a
+     * fonte do sistema.
+     */
+    val fontFamily: String? = null,
     /**
      * A descrição editada. Vence a do YouTube e a da Wikipédia na leitura da
      * página do álbum; null deixa as duas valendo.

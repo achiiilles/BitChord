@@ -128,17 +128,33 @@ fun rememberArtworkPalette(
     artPx: Int = CARD_ART_PX,
     keyColors: ArtworkKeyColors? = null,
     albumPage: Boolean = false,
+    /**
+     * The user's own background colour (ARGB) for this page, picked in the
+     * album editor (eyedropper on the cover, swatches). When it is there it
+     * becomes the seed — dominant, vibrant and edge all read from it, through
+     * the very same derivation as a decoded sleeve, so buttons, texts and
+     * dividers adapt exactly as they do for the automatic colour. Null keeps
+     * the automatic colour the app generates from the artwork.
+     */
+    seedColor: Int? = null,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
     // Always asked, so the composable call is unconditional; handed nothing to
     // read when the colours are already in hand.
     val decoded = rememberArtworkSeed(
-        if (keyColors == null) imageUrl else null,
+        if (keyColors == null && seedColor == null) imageUrl else null,
         artPx,
         albumPage,
     )
-    val seed = keyColors?.toSeed() ?: decoded
+    val seed = seedColor?.let { argb ->
+        Seed(
+            dominant = Color(argb),
+            vibrant = Color(argb),
+            edge = Color(argb),
+            topBandLuminance = relativeLuminance(argb),
+        )
+    } ?: keyColors?.toSeed() ?: decoded
     // Whether the colours were there from the first frame. If they were, there
     // is nothing to crossfade *from* and animating would only put a delay in
     // front of a surface that could already be right.

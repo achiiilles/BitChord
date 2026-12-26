@@ -3042,6 +3042,10 @@ private fun BitChordApp(
             detailApple?.heroUrl ?: topDetail?.thumbnailUrl
         },
         keyColors = detailApple?.keyColors(),
+        // A cor de fundo personalizada: no editor vale a do rascunho (ao vivo,
+        // a cada conta-gotas); na página, a salva no álbum. Sem nenhuma das
+        // duas, a automática gerada da capa, como sempre.
+        seedColor = albumInfoDraft?.backgroundColor ?: topDetail?.backgroundColor,
         // A página de informações da faixa é a página de álbum continuada: a
         // mesma cor de fundo, tirada da mesma capa.
         albumPage = (
