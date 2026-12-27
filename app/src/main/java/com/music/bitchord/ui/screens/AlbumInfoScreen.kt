@@ -1,8 +1,6 @@
 package com.music.bitchord.ui.screens
 
-import android.content.Context
 import android.graphics.BitmapFactory
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -26,15 +24,19 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,13 +56,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.material3.BorderStroke
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -112,6 +114,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -254,7 +258,7 @@ class AlbumInfoDraft(
     startType: String,
     startCoverPortrait: Boolean = false,
     startBackgroundColor: Int? = null,
-    val startFontFamily: String? = null,
+    startFontFamily: String? = null,
     val originalDescription: String,
     val originalExplicit: Boolean,
     val maxSide: Int,
@@ -345,6 +349,7 @@ class AlbumInfoDraft(
             picked != null ||
                 pickedVideo != null ||
                 backgroundColor != startBackgroundColor ||
+                fontFamily != startFontFamily ||
                 coverPortrait != startPortrait ||
                 coverFocusX != startFocusX ||
                 coverFocusY != startFocusY ||
@@ -383,6 +388,7 @@ class AlbumInfoDraft(
             coverFocusX = coverFocusX,
             coverFocusY = coverFocusY,
             backgroundColor = backgroundColor,
+            fontFamily = fontFamily,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -448,6 +454,7 @@ class AlbumInfoDraft(
         coverFocusX = 0.5f
         coverFocusY = 0.5f
         backgroundColor = null
+        fontFamily = null
         extras = null
         hasSavedEdit = false
     }
@@ -509,6 +516,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startType = resolvedType,
             startCoverPortrait = initial?.coverPortrait == true,
             startBackgroundColor = initial?.backgroundColor,
+            startFontFamily = initial?.fontFamily,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
             maxSide = initial?.extras?.coverMaxSide ?: 2000,
@@ -611,6 +619,7 @@ fun AlbumInfoScreen(
     val density = LocalDensity.current
     val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
+    val context = LocalContext.current
 
     // O conta-gotas da aba COLORS: ligado, o toque/arrasto na capa escolhe a
     // cor de fundo em vez de abrir o menu ou mover o foco. A foto decodificada
@@ -630,6 +639,9 @@ fun AlbumInfoScreen(
             (result as? SuccessResult)?.image?.toImageBitmap()?.asAndroidBitmap()
         }
     }
+    // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
+    // volta aos gestos de sempre (menu, duplo toque, ponto focal).
+    var eyedropperActive by remember { mutableStateOf(false) }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
         if (bitmap != null && boxSize.width > 0 && boxSize.height > 0) {
@@ -673,7 +685,6 @@ fun AlbumInfoScreen(
 
     // As linhas do celular deste álbum e as que perderam o arquivo: a página
     // marca essas com "Sem arquivo", e a cópia marca igual.
-    val context = LocalContext.current
 
     // A página espelhada: o editor abre com o mesmo quadro que a página do
     // álbum está mostrando — a opção de tela cheia ligada sangra a capa aqui
@@ -839,7 +850,7 @@ fun AlbumInfoScreen(
                         palette = palette,
                         playtime = playtime,
                         yearField = yearField,
-                        fontFamily = draft.fontFamily,
+                        onCoverPick = if (eyedropperActive) pickCoverColor else null,
                         onTitle = {
                             titleOpenTap = lastTapWindow
                             field = InfoField.TITLE
@@ -967,29 +978,27 @@ fun AlbumInfoScreen(
             // automática, a partir desta semente. #290: o "Restaurar" apaga
             // backgroundColor, retomando a automática.
             item(key = "colors") {
-                // A seção de cores: o usuário pode escolher um fundo personalizado.
-                // A automática é o padrão (null); ao escolhê-la, a paleta deriva
-                // fundo, textos e botões exatamente como faria a automática. #290: o
-                // "Restaurar" apaga backgroundColor, retomando a automática.
                 ColorsSection(
                     backgroundColor = draft.backgroundColor,
                     onAutomatic = { draft.backgroundColor = null },
                     onColorPicked = { draft.backgroundColor = it },
+                    eyedropperActive = eyedropperActive,
+                    onEyedropperToggle = { eyedropperActive = it },
                     palette = palette,
                 )
+            }
 
-                // As fontes do título do álbum utilizam as fontes embutidas do SF
-                // Pro Display (5 pesos: bold, regular, medium, semibold, heavy).
-                // A fonte escolhida é salva e aplicada ao título do álbum;
-                // o resto do app (player, mini player, notificações) mantém a fonte
-                // do sistema. O "Restaurar" restaura a fonte padrão.
-                item(key = "fonts") {
-                    FontsSection(
-                        fontFamily = draft.fontFamily,
-                        onFontSelected = { draft.fontFamily = it },
-                        palette = palette,
-                    )
-                }
+            // As fontes do título do álbum utilizam as fontes embutidas do SF
+            // Pro Display (5 cortes). A fonte escolhida é salva e aplicada ao
+            // título; o resto do app (player, mini player, notificações) mantém
+            // a fonte do sistema. O "Restaurar" restaura a fonte padrão.
+            item(key = "fonts") {
+                FontsSection(
+                    fontFamily = draft.fontFamily,
+                    onFontSelected = { draft.fontFamily = it },
+                    palette = palette,
+                )
+            }
 
             // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
             // é escrita no lugar dela mesma.
@@ -1415,7 +1424,7 @@ private fun InfoHeaderBlock(
             onCover = onCover,
             onCoverAspect = onCoverAspect,
             onCoverDrag = onCoverDrag,
-            onCoverPick = editing.onCoverPick,
+            onCoverPick = onCoverPick,
             onExplicit = onExplicit,
         ),
         albumScale = true,
@@ -1646,252 +1655,210 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
 }
 
 /**
- * Seção "Cores" da aba COLORS no editor de álbum.
- * Mostra a cor atual (automática ou personalizada) e permite mudá-la.
- * A cor escolhida entra como semente em rememberArtworkPalette; a paleta
- * deriva fundo, textos e botões exatamente como faria a automática.
- * Contém: rótulo Automática/Personalizada, hex input, e preview da cor.
+ * Seção "Cores" da aba COLORS do editor: a cor-semente da página.
+ *
+ * A automática (null) é a cor que o app gera da capa; ao escolher outra, a
+ * paleta deriva fundo, textos e botões a partir desta semente, pela mesma
+ * derivação de sempre (#290: o "Restaurar" apaga a cor e volta à automática).
+ * O conta-gotas liga o toque na capa à escolha: com ele ligado, tocar (ou
+ * arrastar) na foto do editor pinta o fundo com o pixel tocado; desligado, a
+ * capa volta aos gestos de sempre.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorsSection(
     backgroundColor: Int?,
     onAutomatic: () -> Unit,
     onColorPicked: (Int) -> Unit,
+    eyedropperActive: Boolean,
+    onEyedropperToggle: (Boolean) -> Unit,
     palette: ArtworkPalette,
 ) {
-    val isAuto = backgroundColor == null
-
-    // --- Cores fixas do gráfico (16 cores bem distribuídas) ---
-    val fixedColors = intArrayOf(
-        0xFFFFFFFF, 0xFFFF0000, 0xFF00FF00, 0xFF0000FF,
-        0xFFFFFF00, 0xFFFFC0CB, 0xFF800080, 0xFF008080,
-        0xFF808000, 0xFF000080, 0xFF800000, 0xFF008000,
-        0xFF000000, 0xFFC0C0C0, 0xFF808080, 0xFFA52A2A
-    ).map { it to android.graphics.Color(it) }
-
-    // --- Linha superior: automática / personalizada ---
-    Row(
+    var hexDraft by remember(backgroundColor) {
+        mutableStateOf(backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty())
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            if (isAuto) "Automática" else "Personalizada",
-            style = MaterialTheme.typography.body2,
-            color = MaterialTheme.colorScheme.onSurface,
+            text = "Cor de fundo",
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.onBackground,
         )
-        OutlinedButton(
-            onClick = onAutomatic,
-            enabled = !isAuto,
-            style = WidgetStyle.OutlinedButton,
-        ) {
-            Text(if (isAuto) "Personalizada" else "Automática")
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onAutomatic) {
+                Text(
+                    text = "Automática",
+                    color = if (backgroundColor == null) {
+                        palette.onBackground
+                    } else {
+                        palette.onBackgroundVariant
+                    },
+                )
+            }
+            TextButton(onClick = { onEyedropperToggle(!eyedropperActive) }) {
+                Text(
+                    text = if (eyedropperActive) "Conta-gotas: ligado" else "Conta-gotas",
+                    color = if (eyedropperActive) {
+                        palette.onBackground
+                    } else {
+                        palette.onBackgroundVariant
+                    },
+                )
+            }
         }
-        OutlinedButton(
-            onClick = { eyedropperActive = !eyedropperActive },
-            enabled = isAuto,
-            style = WidgetStyle.OutlinedButton,
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(if (eyedropperActive) "Cancelar DG" : "Conta-gotas")
+            INFO_PRESET_COLORS.forEach { preset ->
+                val selected = backgroundColor == preset.toArgb()
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(preset)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) {
+                                palette.onBackground
+                            } else {
+                                palette.onBackgroundVariant.copy(alpha = 0.4f)
+                            },
+                            shape = CircleShape,
+                        )
+                        .clickable { onColorPicked(preset.toArgb()) },
+                )
+            }
         }
+        BasicTextField(
+            value = hexDraft,
+            onValueChange = { next ->
+                val clean = next.uppercase()
+                    .filter { it in "0123456789ABCDEF" }
+                    .take(6)
+                hexDraft = clean
+                if (clean.length == 6) {
+                    clean.toIntOrNull(16)?.let { onColorPicked(0xFF000000.toInt() or it) }
+                }
+            },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = palette.onBackground,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            cursorBrush = SolidColor(palette.onBackground),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+            ),
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, palette.onBackgroundVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+        Text(
+            text = "Hexadecimal do fundo (#RRGGBB)",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.onBackgroundVariant,
+        )
     }
+}
 
-    // --- Grid de cores fixas ---
-    if (fixedColors.isNotEmpty()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            fixedColors.forEach { color ->
-                OutlinedButton(
-                    onClick = { onColorPicked(it.toArgb()) },
-                    style = WidgetStyle.OutlinedButton,
-                ) {
+/** As cores prontas da grade: do vermelho ao cinza-azulado, mais branco e preto. */
+private val INFO_PRESET_COLORS = listOf(
+    Color(0xFFE53935), Color(0xFFD81B60), Color(0xFF8E24AA), Color(0xFF5E35B1),
+    Color(0xFF3949AB), Color(0xFF1E88E5), Color(0xFF00ACC1), Color(0xFF00897B),
+    Color(0xFF43A047), Color(0xFF7CB342), Color(0xFFC0CA33), Color(0xFFFDD835),
+    Color(0xFFFFB300), Color(0xFFFB8C00), Color(0xFFF4511E), Color(0xFF6D4C41),
+    Color(0xFF757575), Color(0xFF455A64), Color(0xFFFFFFFF), Color(0xFF000000),
+)
+
+/** Um corte do título: o id que vai para o disco e a família que o desenha. */
+private class InfoTitleFont(val key: String, val label: String, val family: FontFamily)
+
+/**
+ * Os cinco cortes embutidos do título (SF Pro Display, os mesmos de Theme).
+ * O id é o que o rascunho guarda em [AlbumEdit.fontFamily]; sem escolha, vale
+ * a fonte do app.
+ */
+private val INFO_TITLE_FONTS = listOf(
+    InfoTitleFont("regular", "Regular", FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400))),
+    InfoTitleFont("medium", "Medium", FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500))),
+    InfoTitleFont("semibold", "Semibold", FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600))),
+    InfoTitleFont("bold", "Bold", FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700))),
+    InfoTitleFont("heavy", "Heavy", FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800))),
+)
+
+/**
+ * Seção "FONTS" do editor: a fonte do título do álbum.
+ *
+ * Só o título usa a escolha — o campo aberto mostra o corte escolhido ao vivo
+ * e o título fechado continua com a fonte da página; o resto do app (player,
+ * mini player, notificação) mantém a fonte do sistema. "Padrão do app" volta
+ * para a fonte sem escolha nenhuma.
+ */
+@Composable
+private fun FontsSection(
+    fontFamily: String?,
+    onFontSelected: (String?) -> Unit,
+    palette: ArtworkPalette,
+) {
+    val options = listOf<Pair<String?, String>>(null to "Padrão do app") +
+        INFO_TITLE_FONTS.map { it.key to it.label }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "Fonte do título",
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.onBackground,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        options.forEach { (key, label) ->
+            val selected = fontFamily == key
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) {
+                            palette.onBackground.copy(alpha = 0.1f)
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .clickable { onFontSelected(key) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val family = INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                    ),
+                    color = palette.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
                     Box(
-                        Modifier.size(24.dp)
-                            .background(color, BorderStroke(1.dp, android.graphics.Color.White)),
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(palette.onBackground),
                     )
                 }
             }
         }
     }
-
-    // --- Input hex simplificado ---
-    var hexInput by remember { mutableStateOf("") }
-    OutlinedTextField(
-        value = hexInput,
-        onValueChange = { hexInput = it.filterValidHex() },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .height(48.dp),
-        colors = TextFieldColors(
-            focusedBorderColor = palette.onBackground,
-            unfocusedBorderColor = palette.onBackgroundVariant,
-        ),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        trailingIcon = {
-            OutlinedButton(
-                onClick = { /* limpar */ },
-                style = WidgetStyle.OutlinedButton,
-            ) {
-                Text("Limpar")
-            }
-        },
-)
-
-    // --- Seção de fontes do título do álbum ---
-    @Composable
-    private fun FontsSection(
-        fontFamily: String?,
-        onFontSelected: (String) -> Unit,
-        palette: ArtworkPalette,
-    ) {
-        val fontWeights = mutableListOf(
-            "bold",
-            "regular",
-            "medium",
-            "semibold",
-            "heavy",
-        )
-
-        var selectedWeight by remember { mutableStateOf(fontFamily?.take { it -> fontWeights.indexOf(it) } ?: 0) }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Fontes do título",
-                style = MaterialTheme.typography.title3,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            OutlinedButton(
-                onClick = { onFontSelected("bold") },
-                style = WidgetStyle.OutlinedButton,
-                enabled = selectedWeight != 0,
-            ) {
-                Text("Bold", style = MaterialTheme.typography.body1)
-            }
-            OutlinedButton(
-                onClick = { onFontSelected("regular") },
-                style = WidgetStyle.OutlinedButton,
-                enabled = selectedWeight != 1,
-            ) {
-                Text("Regular", style = MaterialTheme.typography.body1)
-            }
-            OutlinedButton(
-                onClick = { onFontSelected("medium") },
-                style = WidgetStyle.OutlinedButton,
-                enabled = selectedWeight != 2,
-            ) {
-                Text("Medium", style = MaterialTheme.typography.body1)
-            }
-            OutlinedButton(
-                onClick = { onFontSelected("semibold") },
-                style = WidgetStyle.OutlinedButton,
-                enabled = selectedWeight != 3,
-            ) {
-                Text("Semibold", style = MaterialTheme.typography.body1)
-            }
-            OutlinedButton(
-                onClick = { onFontSelected("heavy") },
-                style = WidgetStyle.OutlinedButton,
-                enabled = selectedWeight != 4,
-            ) {
-                Text("Heavy", style = MaterialTheme.typography.body1)
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = {
-                    draft.fontFamily = null
-                },
-                style = WidgetStyle.OutlinedButton,
-            ) {
-                Text("Restaurar padrão")
-            }
-        }
 }
-
-    // --- Conta-gotas: estado e bitmap decodificado ---
-
-    // --- Conta-gotas ativo: o toque na capa escolhe a cor; null é o gesto normal. */
-    var pickBitmap by remember(coverUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(coverUrl) {
-        pickBitmap = if (coverUrl != null) {
-            val request = ImageRequest.Builder(LocalContext.current)
-                .data(coverUrl.artworkAt(480))
-                .size(480, 480)
-                .forPixelAccess()
-                .build()
-            val result = com.music.bitchord.SingletonImageLoader.get(LocalContext.current).execute(request)
-            (result as? com.music.bitchord.SuccessResult)?.image?.toImageBitmap()?.asAndroidBitmap()
-        } else null
-    }
-    val pickCoverColor: (Float, Float) -> Unit = { x, y ->
-        val bitmap = pickBitmap
-        if (bitmap != null) {
-            val pixel = bitmap.getPixel(
-                kotlin.math.clamp(x.roundToInt(), 0, bitmap.width - 1),
-                kotlin.math.clamp(y.roundToInt(), 0, bitmap.height - 1),
-            )
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            onColorPicked(android.graphics.Color.rgb(r, g, b))
-        }
-    }
-
-    // --- Área de toque informativa ---
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .padding(top = 8.dp)
-            .background(
-                if (eyedropperActive) {
-                    android.graphics.Color.Transparent
-                } else android.graphics.Color.None,
-                BorderStroke(2.dp, eyedropperActive ? android.graphics.Color.Green : android.graphics.Color.White),
-            ),
-    )
-
-    // --- Preview da cor escolhida ---
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .padding(top = 8.dp)
-            .background(
-                if (!isAuto) android.graphics.Color(backgroundColor)
-                else android.graphics.Color.Transparent,
-                BorderStroke(2.dp, android.graphics.Color.White),
-            ),
-    )
-}
-
-/** Helper: deixa apenas dígitos e o caractere # opcional. */
-private fun String.filterValidHex(): String {
-    val clean = replace("#", "").replace(" ", "").replace(".", "").take(6)
-    return if (clean.length == 6) "#$clean" else ""
-}
-}
-
-/** Helper: deixa apenas dígitos e o caractere # opcional. */
-private fun String.filterValidHex(): String {
-    val clean = replace("#", "").replace(" ", "").replace(".", "").take(6)
-    return if (clean.length == 6) "#$clean" else ""
-}
-
-/** #163 (item 13): texto do ano e campo no mesmo slot, cruzando em 180ms. */
 
 /** #163 (item 13): texto do ano e campo no mesmo slot, cruzando em 180ms. */
 @Composable
@@ -2299,18 +2266,6 @@ private fun InfoFieldTheme(palette: ArtworkPalette, content: @Composable () -> U
  * incomodar, é só zerar INFO_FIELD_LINE.
  */
 @Composable
-private fun typefaceFromFontFamily(context: android.content.Context, fontFamily: String?): android.graphics.Typeface? {
-    // Mapa de fontes embutidas no app (SF Pro Display).
-    val fontMap = mapOf(
-        "spro_bold" to android.R.font.sf_pro_display_bold,
-        "spro_regular" to android.R.font.sf_pro_display_regular,
-        "spro_medium" to android.R.font.sf_pro_display_medium,
-        "spro_semibold" to android.R.font.sf_pro_display_semibold,
-        "spro_heavy" to android.R.font.sf_pro_display_heavy,
-    )
-    return fontMap[fontFamily]?.let { android.graphics.Typeface.create(it, android.graphics.Typeface.NORMAL) }
-}
-
 private fun InfoTitleField(
     draft: AlbumInfoDraft,
     palette: ArtworkPalette,
@@ -2371,7 +2326,9 @@ private fun InfoTitleField(
         delay(240)
         bring.bringIntoView()
     }
-    val customTypeface = remember { typefaceFromFontFamily(LocalContext.current, draft.fontFamily) }
+    val customFontFamily = remember(draft.fontFamily) {
+        draft.fontFamily?.let { key -> INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family }
+    }
     InfoFieldTheme(palette) {
         BasicTextField(
             value = value,
@@ -2381,7 +2338,7 @@ private fun InfoTitleField(
             },
             textStyle = style.copy(
                 color = color,
-                typeface = customTypeface,
+                fontFamily = customFontFamily ?: style.fontFamily,
             ),
             cursorBrush = SolidColor(palette.onBackground),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

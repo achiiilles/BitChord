@@ -90,8 +90,9 @@ data class AlbumEdit(
      * (alguma faixa explícita acende o E). Ver DetailScreen, ReleaseHeader.
      */
     val explicit: Boolean? = null,
-    /** ID da fonte personalizada escolhida pelo usuário (null = SF Pro). As fontes
-     * embutidas são listadas em [FontsCatalog]. Só tem efeito no título do
+    /** ID da fonte personalizada escolhida pelo usuário (null = a fonte do app).
+     * Os cortes embutidos são "regular", "medium", "semibold", "bold" e
+     * "heavy". Só tem efeito no título do
      * álbum; o resto do app (player, mini player, notificação) continua com a
      * fonte do sistema.
      */
