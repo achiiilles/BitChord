@@ -2114,10 +2114,10 @@ private fun AlbumStyleEditorOverlay(
                                     "Restaurar",
                                     selected = false,
                                     onClick = {
+                                        // Só o que foi escolhido nesta sessão: a capa salva
+                                        // (savedCover/savedVideo) tem setter privado de propósito.
                                         draft.picked = null
-                                        draft.savedCover = null
                                         draft.pickedVideo = null
-                                        draft.savedVideo = null
                                     },
                                 ) {
                                     Icon(
