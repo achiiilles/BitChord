@@ -30,13 +30,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
@@ -96,7 +97,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
@@ -142,7 +142,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
-import coil3.compose.AsyncImage
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.R
@@ -652,9 +653,9 @@ fun AlbumInfoScreen(
     // O editor de estilo em tela cheia (a referência): a página encolhe no
     // cartão e os seletores circulares mexem no rascunho. O snapshot é o
     // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
-    var editorOpen by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(true) }
     var editorTab by remember { mutableStateOf(AlbumEditorTab.COLORS) }
-    var styleSnapshot by remember { mutableStateOf<Pair<Int?, String?>?>(null) }
+    var styleSnapshot by remember { mutableStateOf(draft.backgroundColor to draft.fontFamily) }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
         if (bitmap != null && boxSize.width > 0 && boxSize.height > 0) {
@@ -773,6 +774,7 @@ fun AlbumInfoScreen(
     // pageBar.title (branco no escuro, preto no claro).
     val pageBar = rememberPageBarColors(palette = palette, active = true)
 
+    val pageContent: @Composable () -> Unit = {
     Box(
         Modifier
             .fillMaxSize()
@@ -986,41 +988,6 @@ fun AlbumInfoScreen(
             }
 
             // A seção de cores: o usuário pode escolher um fundo personalizado.
-            // A automática (null) é a cor gerada da capa; ao escolhê-la, a
-            // paleta deriva fundo, textos e botões exatamente como faria a
-            // automática, a partir desta semente. #290: o "Restaurar" apaga
-            // backgroundColor, retomando a automática.
-            item(key = "style-editor") {
-                // A entrada do editor de estilo: abre a tela cheia da
-                // referência, com a página encolhida e os seletores embaixo.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.onBackground.copy(alpha = 0.08f))
-                        .clickable {
-                            styleSnapshot = draft.backgroundColor to draft.fontFamily
-                            editorTab = AlbumEditorTab.COLORS
-                            editorOpen = true
-                        }
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        SfIcons.Appearance,
-                        contentDescription = null,
-                        tint = palette.onBackground,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "Editar estilo",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.onBackground,
-                    )
-                }
-            }
 
             // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
             // é escrita no lugar dela mesma.
@@ -1172,19 +1139,20 @@ fun AlbumInfoScreen(
             }
         }
     }
+    }
 
-    if (editorOpen) {
+    if (!editorOpen) {
+        pageContent()
+    } else {
         AlbumStyleEditorOverlay(
             draft = draft,
-            palette = palette,
-            cover = cover,
             tab = editorTab,
             onTab = { editorTab = it },
-            initialBackgroundColor = styleSnapshot?.first,
-            initialFontFamily = styleSnapshot?.second,
+            initialBackgroundColor = styleSnapshot.first,
+            initialFontFamily = styleSnapshot.second,
             eyedropperActive = eyedropperActive,
             onEyedropper = { eyedropperActive = it },
-            onPickCover = pickCoverColor,
+            pageContent = pageContent,
             onCoverMenu = onCoverMenu,
             onFocusTitle = {
                 editorOpen = false
@@ -1199,10 +1167,8 @@ fun AlbumInfoScreen(
                 editingYear = true
             },
             onCancel = {
-                styleSnapshot?.let { (bg, font) ->
-                    draft.backgroundColor = bg
-                    draft.fontFamily = font
-                }
+                draft.backgroundColor = styleSnapshot.first
+                draft.fontFamily = styleSnapshot.second
                 eyedropperActive = false
                 editorOpen = false
             },
@@ -1931,25 +1897,26 @@ private enum class AlbumEditorTab(val label: String) {
 
 /**
  * O editor de estilo em tela cheia, como na referência: a página do álbum
- * encolhe num cartão no meio, com Cancel/Done em cima e, embaixo, os
- * seletores circulares da aba escolhida sobre a barrinha de abas. Os
- * elementos da página (capa, título, artista) são os do álbum mesmo — o que
- * muda é o modo de editar: o cartão é a página diminuída, e os seletores
- * mexem no rascunho ao vivo. O Done só fecha (quem salva é o check da barra
- * do topo, como no editor inline); o Cancel desfaz cor e fonte.
+ * de verdade (a mesma lista, com capa, título e campos ao vivo) encolhe
+ * num cartão no meio, com Cancel/Done em cima e, embaixo, os seletores
+ * circulares da aba escolhida sobre a barrinha de abas. Como é a página
+ * mesma, cor e fonte mudam na tela na hora (a paleta usa a cor do rascunho
+ * como semente). O Done fecha o editor (quem salva é o check da barra do
+ * topo, como sempre); o Cancel desfaz cor e fonte e fecha.
+ *
+ * Mora num Dialog de tela cheia de propósito: assim fica por cima do mini
+ * player e da barra de navegação do app, que senão cobririam os seletores.
  */
 @Composable
 private fun AlbumStyleEditorOverlay(
     draft: AlbumInfoDraft,
-    palette: ArtworkPalette,
-    cover: String?,
     tab: AlbumEditorTab,
     onTab: (AlbumEditorTab) -> Unit,
     initialBackgroundColor: Int?,
     initialFontFamily: String?,
     eyedropperActive: Boolean,
     onEyedropper: (Boolean) -> Unit,
-    onPickCover: (Offset, IntSize) -> Unit,
+    pageContent: @Composable () -> Unit,
     onCoverMenu: () -> Unit,
     onFocusTitle: () -> Unit,
     onFocusArtist: () -> Unit,
@@ -1957,122 +1924,71 @@ private fun AlbumStyleEditorOverlay(
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
-    BackHandler(onBack = onCancel)
     var hexOpen by remember { mutableStateOf(false) }
     var hexDraft by remember(draft.backgroundColor) {
         mutableStateOf(draft.backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty())
     }
     val styleDirty = draft.backgroundColor != initialBackgroundColor ||
         draft.fontFamily != initialFontFamily
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black),
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                EditorTopButton("Cancel", Color.White, onCancel)
-                EditorTopButton(
-                    "Done",
-                    if (styleDirty) Color.White else Color(0xFF8E8E93),
-                    onDone,
-                )
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
                     Modifier
-                        .fillMaxWidth(0.78f)
-                        .clip(RoundedCornerShape(36.dp))
-                        .background(palette.background),
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(
+                    EditorTopButton("Cancel", Color.White, onCancel)
+                    EditorTopButton(
+                        "Done",
+                        if (styleDirty) Color.White else Color(0xFF8E8E93),
+                        onDone,
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    BoxWithConstraints(
                         Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(if (draft.coverPortrait) 3f / 4f else 1f)
-                            .then(
-                                if (eyedropperActive) {
-                                    Modifier.pointerInput(Unit) {
-                                        detectTapGestures { onPickCover(it, size) }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .then(
-                                if (eyedropperActive) {
-                                    Modifier.pointerInput(Unit) {
-                                        detectDragGestures { change, _ ->
-                                            onPickCover(change.position, size)
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .fillMaxWidth(0.82f)
+                            .fillMaxHeight(0.96f)
+                            .clip(RoundedCornerShape(40.dp)),
                     ) {
-                        if (cover != null) {
-                            AsyncImage(
-                                model = cover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(palette.elevated),
-                            )
-                        }
-                    }
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-                        val previewFamily = draft.fontFamily?.let { key ->
-                            INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
-                        }
-                        Text(
-                            text = draft.title.ifBlank { "Sem título" },
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = previewFamily ?: MaterialTheme.typography.headlineMedium.fontFamily,
-                                color = palette.onBackground,
-                            ),
-                        )
-                        val artists = draft.artists.joinToString(", ") { it.name }
-                        if (artists.isNotBlank()) {
-                            Text(
-                                text = artists,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.onBackgroundVariant,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
-                        val meta = buildList {
-                            add(draft.type)
-                            draft.year?.let { add(it.toString()) }
-                        }.joinToString(" • ")
-                        if (meta.isNotBlank()) {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.onBackgroundVariant,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+                        val scale = maxWidth / screenWidth
+                        Box(
+                            Modifier
+                                .width(screenWidth)
+                                .height(maxHeight / scale)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                },
+                        ) {
+                            pageContent()
                         }
                     }
                 }
-            }
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(bottom = 22.dp),
             ) {
                 Box(Modifier.fillMaxWidth().height(98.dp)) {
@@ -2277,6 +2193,7 @@ private fun AlbumStyleEditorOverlay(
                 }
             }
         }
+    }
     }
 }
 
