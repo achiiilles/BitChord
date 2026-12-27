@@ -26,12 +26,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,6 +46,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
@@ -91,6 +96,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
@@ -136,6 +142,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.R
@@ -642,6 +649,12 @@ fun AlbumInfoScreen(
     // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
     // volta aos gestos de sempre (menu, duplo toque, ponto focal).
     var eyedropperActive by remember { mutableStateOf(false) }
+    // O editor de estilo em tela cheia (a referência): a página encolhe no
+    // cartão e os seletores circulares mexem no rascunho. O snapshot é o
+    // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
+    var editorOpen by remember { mutableStateOf(false) }
+    var editorTab by remember { mutableStateOf(AlbumEditorTab.COLORS) }
+    var styleSnapshot by remember { mutableStateOf<Pair<Int?, String?>?>(null) }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
         if (bitmap != null && boxSize.width > 0 && boxSize.height > 0) {
@@ -977,27 +990,36 @@ fun AlbumInfoScreen(
             // paleta deriva fundo, textos e botões exatamente como faria a
             // automática, a partir desta semente. #290: o "Restaurar" apaga
             // backgroundColor, retomando a automática.
-            item(key = "colors") {
-                ColorsSection(
-                    backgroundColor = draft.backgroundColor,
-                    onAutomatic = { draft.backgroundColor = null },
-                    onColorPicked = { draft.backgroundColor = it },
-                    eyedropperActive = eyedropperActive,
-                    onEyedropperToggle = { eyedropperActive = it },
-                    palette = palette,
-                )
-            }
-
-            // As fontes do título do álbum utilizam as fontes embutidas do SF
-            // Pro Display (5 cortes). A fonte escolhida é salva e aplicada ao
-            // título; o resto do app (player, mini player, notificações) mantém
-            // a fonte do sistema. O "Restaurar" restaura a fonte padrão.
-            item(key = "fonts") {
-                FontsSection(
-                    fontFamily = draft.fontFamily,
-                    onFontSelected = { draft.fontFamily = it },
-                    palette = palette,
-                )
+            item(key = "style-editor") {
+                // A entrada do editor de estilo: abre a tela cheia da
+                // referência, com a página encolhida e os seletores embaixo.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.onBackground.copy(alpha = 0.08f))
+                        .clickable {
+                            styleSnapshot = draft.backgroundColor to draft.fontFamily
+                            editorTab = AlbumEditorTab.COLORS
+                            editorOpen = true
+                        }
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        SfIcons.Appearance,
+                        contentDescription = null,
+                        tint = palette.onBackground,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "Editar estilo",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.onBackground,
+                    )
+                }
             }
 
             // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
@@ -1151,6 +1173,45 @@ fun AlbumInfoScreen(
         }
     }
 
+    if (editorOpen) {
+        AlbumStyleEditorOverlay(
+            draft = draft,
+            palette = palette,
+            cover = cover,
+            tab = editorTab,
+            onTab = { editorTab = it },
+            initialBackgroundColor = styleSnapshot?.first,
+            initialFontFamily = styleSnapshot?.second,
+            eyedropperActive = eyedropperActive,
+            onEyedropper = { eyedropperActive = it },
+            onPickCover = pickCoverColor,
+            onCoverMenu = onCoverMenu,
+            onFocusTitle = {
+                editorOpen = false
+                field = InfoField.TITLE
+            },
+            onFocusArtist = {
+                editorOpen = false
+                field = InfoField.ARTIST
+            },
+            onFocusYear = {
+                editorOpen = false
+                editingYear = true
+            },
+            onCancel = {
+                styleSnapshot?.let { (bg, font) ->
+                    draft.backgroundColor = bg
+                    draft.fontFamily = font
+                }
+                eyedropperActive = false
+                editorOpen = false
+            },
+            onDone = {
+                eyedropperActive = false
+                editorOpen = false
+            },
+        )
+    }
 }
 
 /**
@@ -1855,6 +1916,460 @@ private fun FontsSection(
                             .background(palette.onBackground),
                     )
                 }
+            }
+        }
+    }
+}
+
+/** As abas do editor de estilo, na barrinha de baixo. */
+private enum class AlbumEditorTab(val label: String) {
+    ARTWORK("ARTWORK"),
+    TITLE("TITLE"),
+    COLORS("COLORS"),
+    FONTS("FONTS"),
+}
+
+/**
+ * O editor de estilo em tela cheia, como na referência: a página do álbum
+ * encolhe num cartão no meio, com Cancel/Done em cima e, embaixo, os
+ * seletores circulares da aba escolhida sobre a barrinha de abas. Os
+ * elementos da página (capa, título, artista) são os do álbum mesmo — o que
+ * muda é o modo de editar: o cartão é a página diminuída, e os seletores
+ * mexem no rascunho ao vivo. O Done só fecha (quem salva é o check da barra
+ * do topo, como no editor inline); o Cancel desfaz cor e fonte.
+ */
+@Composable
+private fun AlbumStyleEditorOverlay(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    cover: String?,
+    tab: AlbumEditorTab,
+    onTab: (AlbumEditorTab) -> Unit,
+    initialBackgroundColor: Int?,
+    initialFontFamily: String?,
+    eyedropperActive: Boolean,
+    onEyedropper: (Boolean) -> Unit,
+    onPickCover: (Offset, IntSize) -> Unit,
+    onCoverMenu: () -> Unit,
+    onFocusTitle: () -> Unit,
+    onFocusArtist: () -> Unit,
+    onFocusYear: () -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    BackHandler(onBack = onCancel)
+    var hexOpen by remember { mutableStateOf(false) }
+    var hexDraft by remember(draft.backgroundColor) {
+        mutableStateOf(draft.backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty())
+    }
+    val styleDirty = draft.backgroundColor != initialBackgroundColor ||
+        draft.fontFamily != initialFontFamily
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                EditorTopButton("Cancel", Color.White, onCancel)
+                EditorTopButton(
+                    "Done",
+                    if (styleDirty) Color.White else Color(0xFF8E8E93),
+                    onDone,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.78f)
+                        .clip(RoundedCornerShape(36.dp))
+                        .background(palette.background),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(if (draft.coverPortrait) 3f / 4f else 1f)
+                            .then(
+                                if (eyedropperActive) {
+                                    Modifier.pointerInput(Unit) {
+                                        detectTapGestures { onPickCover(it, size) }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (eyedropperActive) {
+                                    Modifier.pointerInput(Unit) {
+                                        detectDragGestures { change, _ ->
+                                            onPickCover(change.position, size)
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        if (cover != null) {
+                            AsyncImage(
+                                model = cover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(palette.elevated),
+                            )
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                        val previewFamily = draft.fontFamily?.let { key ->
+                            INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
+                        }
+                        Text(
+                            text = draft.title.ifBlank { "Sem título" },
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = previewFamily ?: MaterialTheme.typography.headlineMedium.fontFamily,
+                                color = palette.onBackground,
+                            ),
+                        )
+                        val artists = draft.artists.joinToString(", ") { it.name }
+                        if (artists.isNotBlank()) {
+                            Text(
+                                text = artists,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onBackgroundVariant,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                        val meta = buildList {
+                            add(draft.type)
+                            draft.year?.let { add(it.toString()) }
+                        }.joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.onBackgroundVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 22.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().height(98.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        when (tab) {
+                            AlbumEditorTab.ARTWORK -> {
+                                EditorCircle(
+                                    "Foto",
+                                    selected = false,
+                                    onClick = onCoverMenu,
+                                ) {
+                                    Text(
+                                        "Foto",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                EditorCircle(
+                                    "Retrato",
+                                    selected = draft.coverPortrait,
+                                    onClick = { draft.coverPortrait = !draft.coverPortrait },
+                                ) {
+                                    Text(
+                                        if (draft.coverPortrait) "3:4" else "1:1",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                EditorCircle(
+                                    "Restaurar",
+                                    selected = false,
+                                    onClick = {
+                                        draft.picked = null
+                                        draft.savedCover = null
+                                        draft.pickedVideo = null
+                                        draft.savedVideo = null
+                                    },
+                                ) {
+                                    Icon(
+                                        SfIcons.Cached,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            AlbumEditorTab.TITLE -> {
+                                EditorCircle("Texto", selected = false, onClick = onFocusTitle) {
+                                    Text("Aa", color = Color.White, fontSize = 20.sp)
+                                }
+                                EditorCircle("Artista", selected = false, onClick = onFocusArtist) {
+                                    Text("Aa", color = Color.White, fontSize = 20.sp)
+                                }
+                                EditorCircle("Ano", selected = false, onClick = onFocusYear) {
+                                    Text(
+                                        "Ano",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                EditorCircle(
+                                    "Explícito",
+                                    selected = draft.explicit,
+                                    onClick = { draft.explicit = !draft.explicit },
+                                ) {
+                                    Text(
+                                        "E",
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            AlbumEditorTab.COLORS -> {
+                                EditorCircle(
+                                    "Automática",
+                                    selected = draft.backgroundColor == null,
+                                    onClick = { draft.backgroundColor = null },
+                                ) {
+                                    Icon(
+                                        SfIcons.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                INFO_PRESET_COLORS.forEach { preset ->
+                                    val argb = preset.toArgb()
+                                    EditorCircle(
+                                        label = "#%06X".format(argb and 0xFFFFFF),
+                                        selected = draft.backgroundColor == argb,
+                                        onClick = { draft.backgroundColor = argb },
+                                        circleColor = preset,
+                                    )
+                                }
+                                EditorCircle(
+                                    "Conta-gotas",
+                                    selected = eyedropperActive,
+                                    onClick = { onEyedropper(!eyedropperActive) },
+                                ) {
+                                    Icon(
+                                        SfIcons.BlurOn,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                EditorCircle(
+                                    "Hex",
+                                    selected = hexOpen,
+                                    onClick = { hexOpen = !hexOpen },
+                                ) {
+                                    Text(
+                                        "#",
+                                        color = Color.White,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            AlbumEditorTab.FONTS -> {
+                                val fontOptions = listOf<Pair<String?, String>>(null to "Padrão") +
+                                    INFO_TITLE_FONTS.map { it.key to it.label }
+                                fontOptions.forEach { (key, label) ->
+                                    val family = INFO_TITLE_FONTS
+                                        .firstOrNull { it.key == key }?.family
+                                    EditorCircle(
+                                        label = label,
+                                        selected = draft.fontFamily == key,
+                                        dot = draft.fontFamily == key,
+                                        onClick = { draft.fontFamily = key },
+                                    ) {
+                                        Text(
+                                            "Aa",
+                                            color = Color.White,
+                                            fontSize = 20.sp,
+                                            fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (tab == AlbumEditorTab.COLORS && hexOpen) {
+                    BasicTextField(
+                        value = hexDraft,
+                        onValueChange = { next ->
+                            val clean = next.uppercase()
+                                .filter { it in "0123456789ABCDEF" }
+                                .take(6)
+                            hexDraft = clean
+                            if (clean.length == 6) {
+                                clean.toIntOrNull(16)?.let {
+                                    draft.backgroundColor = 0xFF000000.toInt() or it
+                                }
+                            }
+                        },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Done,
+                        ),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1C1C1E))
+                            .border(1.dp, Color(0xFF3A3A3C), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AlbumEditorTab.values().forEach { t ->
+                        EditorTabPill(
+                            label = t.label,
+                            selected = t == tab,
+                            onClick = { onTab(t) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Os botões Cancel/Done do topo do editor: cápsulas escuras, como na referência. */
+@Composable
+private fun EditorTopButton(text: String, color: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF2C2C2E))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+    ) {
+        Text(text, color = color, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+    }
+}
+
+/** Um seletor circular do editor, com o rótulo embaixo e o ponto quando marcado. */
+@Composable
+private fun EditorCircle(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    circleColor: Color = Color(0xFF1C1C1E),
+    dot: Boolean = false,
+    content: @Composable () -> Unit = {},
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(circleColor)
+                    .then(
+                        if (selected) {
+                            Modifier.border(2.dp, Color.White, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+            if (dot) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = if (selected) Color.White else Color(0xFF9A9AA0),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Uma aba da barrinha de baixo: cápsula com o rótulo e o ponto quando ativa. */
+@Composable
+private fun EditorTabPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) Color(0xFF3A3A3C) else Color(0xFF1C1C1E))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                label,
+                color = if (selected) Color.White else Color(0xFF9A9AA0),
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+            if (selected) {
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
             }
         }
     }
