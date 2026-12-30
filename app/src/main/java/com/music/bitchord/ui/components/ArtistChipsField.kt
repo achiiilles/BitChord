@@ -9,6 +9,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -201,6 +206,15 @@ fun ArtistChipsField(
         answered = true
     }
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // As cápsulas que já estavam não crescem na abertura (o slot nomes<->editor
+    // já faz o movimento); só a recém-adicionada nasce com escala.
+    val initialArtistNames = remember { artists.map { it.name }.toSet() }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // Espera o zoom do cartão assentar para o teclado não competir com ele.
+        if (!reduceMotion) delay(160)
+        runCatching { searchFocus.requestFocus() }
+    }
     val ease = remember { CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
     val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
     val exitMs = if (reduceMotion) 0 else ARTIST_FADE_OUT_MS
@@ -213,7 +227,11 @@ fun ArtistChipsField(
                     // mesmos 6dp que o campo tem embaixo delas.
                     .padding(top = if (pinned > 0) 6.dp else 0.dp)
                     .animateContentSize(
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        animationSpec = if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                        },
                     ),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -224,11 +242,18 @@ fun ArtistChipsField(
                             visibleState = remember {
                                 MutableTransitionState(false).apply { targetState = true }
                             },
-                            enter = fadeIn(tween(enterMs, easing = ease)) +
-                                scaleIn(
-                                    initialScale = 0.9f,
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                                ),
+                            enter = if (artist.name in initialArtistNames) {
+                                fadeIn(tween(enterMs, easing = ease))
+                            } else {
+                                fadeIn(tween(enterMs, easing = ease)) +
+                                    scaleIn(
+                                        initialScale = 0.9f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 380f,
+                                        ),
+                                    )
+                            },
                         ) {
                             ArtistPill(
                                 artist = artist,
@@ -284,6 +309,7 @@ fun ArtistChipsField(
                     color = colors.accent.copy(alpha = ARTIST_FIELD_LINE_ALPHA * focusLine),
                     shape = ARTIST_FIELD_SHAPE,
                 )
+                .focusRequester(searchFocus)
                 .onFocusChanged { fieldFocused = it.isFocused }
                 .padding(
                     horizontal = ARTIST_FIELD_PAD_H,
@@ -308,8 +334,24 @@ fun ArtistChipsField(
         }
         AnimatedVisibility(
             visible = searching || (answered && options.isEmpty()),
-            enter = fadeIn(tween(enterMs, easing = ease)),
-            exit = fadeOut(tween(exitMs, easing = ease)),
+            enter = fadeIn(tween(enterMs, easing = ease)) + expandVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                expandFrom = Alignment.Top,
+                clip = true,
+            ),
+            exit = fadeOut(tween(exitMs, easing = ease)) + shrinkVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                shrinkTowards = Alignment.Top,
+                clip = true,
+            ),
         ) {
             if (searching) {
                 ArtistNote(stringResource(R.string.metadata_artist_searching), colors.secondary)
@@ -320,8 +362,24 @@ fun ArtistChipsField(
         val shownOptions = options.take(MAX_ARTIST_RESULTS)
         AnimatedVisibility(
             visible = shownOptions.isNotEmpty(),
-            enter = fadeIn(tween(enterMs, easing = ease)),
-            exit = fadeOut(tween(exitMs, easing = ease)),
+            enter = fadeIn(tween(enterMs, easing = ease)) + expandVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                expandFrom = Alignment.Top,
+                clip = true,
+            ),
+            exit = fadeOut(tween(exitMs, easing = ease)) + shrinkVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                shrinkTowards = Alignment.Top,
+                clip = true,
+            ),
         ) {
             Column(Modifier.padding(top = 2.dp)) {
                 shownOptions.forEach { item ->
@@ -337,8 +395,24 @@ fun ArtistChipsField(
         // "Usar … sem pagina" e o aviso entram na mesma lista, no mesmo fade.
         AnimatedVisibility(
             visible = query.isNotBlank(),
-            enter = fadeIn(tween(enterMs, easing = ease)),
-            exit = fadeOut(tween(exitMs, easing = ease)),
+            enter = fadeIn(tween(enterMs, easing = ease)) + expandVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                expandFrom = Alignment.Top,
+                clip = true,
+            ),
+            exit = fadeOut(tween(exitMs, easing = ease)) + shrinkVertically(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                shrinkTowards = Alignment.Top,
+                clip = true,
+            ),
         ) {
             Column(Modifier.padding(top = 2.dp)) {
                 ArtistFreeRow(name = freeName, colors = colors) {
@@ -388,7 +462,11 @@ private fun ArtistPill(
                 Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onRemove),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onRemove,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -413,7 +491,11 @@ private fun ArtistPickRow(item: BrowseItem, colors: ArtistFieldColors, onPick: (
             .fillMaxWidth()
             .heightIn(min = ARTIST_ROW_HEIGHT)
             .clip(ARTIST_ROW_SHAPE)
-            .clickable(onClick = onPick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onPick,
+            )
             .padding(horizontal = ARTIST_ROW_PAD_H),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
@@ -445,7 +527,11 @@ private fun ArtistFreeRow(name: String, colors: ArtistFieldColors, onPick: () ->
             .fillMaxWidth()
             .heightIn(min = ARTIST_ROW_HEIGHT)
             .clip(ARTIST_ROW_SHAPE)
-            .clickable(onClick = onPick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onPick,
+            )
             .padding(horizontal = ARTIST_ROW_PAD_H),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),

@@ -2387,7 +2387,7 @@ internal fun AlbumHeaderBlock(
                         .fillMaxWidth()
                         .padding(horizontal = ABOUT_GUTTER)
                         .then(
-                            if (albumScale) {
+                            if (albumScale && titleField == null) {
                                 Modifier.animateContentSize(
                                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                                 )
@@ -2449,14 +2449,25 @@ internal fun AlbumHeaderBlock(
                 // stiffness 380). A cópia (albumScale false) continua no pulo
                 // de antes. O texto mede a cada quadro e o bloco embaixo
                 // acompanha, sem "pá".
+                // Com o campo aberto o tamanho congela no que estava: sem
+                // isso cada tecla recalculava o alvo e a fonte "respirava"
+                // atrás do texto, empurrando artista/meta com atraso. Ao
+                // fechar, a mola roda uma vez até o tamanho novo.
+                val frozenTitleSp = remember(titleField != null) {
+                    if (titleField != null) titleTargetSp else null
+                }
                 val titleSizeSp = if (albumScale) {
                     animateFloatAsState(
-                        targetValue = titleTargetSp,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        targetValue = frozenTitleSp ?: titleTargetSp,
+                        animationSpec = if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                        },
                         label = "album title size",
                     ).value
                 } else {
-                    titleTargetSp
+                    frozenTitleSp ?: titleTargetSp
                 }
 
                 val tituloDesenhado = titleStyle.copy(fontSize = titleSizeSp.sp)
@@ -2495,7 +2506,7 @@ Spacer(Modifier.height(0.dp))
 Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = if (artistEditor != null && artistEditing) {
+                    verticalAlignment = if (artistEditor != null) {
                         Alignment.Top
                     } else {
                         Alignment.CenterVertically
@@ -2533,7 +2544,14 @@ Column {
                     // #163 (item 5): a foto entra no espaço dela com a mola e
                     // um fade, sem empurrar o nome num quadro; sem foto o
                     // crédito continua começando na margem.
+                    var artistEditOpened by remember { mutableStateOf(false) }
+                    LaunchedEffect(artistEditing) {
+                        if (artistEditing) artistEditOpened = true
+                    }
                     val photoEntrance = !reduceMotion
+                    // O pop é para a foto CHEGAR; voltar da edição do
+                    // artista é só fade+expand, sem replay do gesto.
+                    val photoPop = photoEntrance && !artistEditOpened
                     val showSinglePhoto = artistPhotoUrl != null &&
                         artistPhotoUrl !in artistPhotoErrors &&
                         !(artistEditor != null && artistEditing)
@@ -2558,7 +2576,7 @@ Column {
                         LaunchedEffect(artistPhotoUrl) { singleAppeared = true }
                         val singlePop by animateFloatAsState(
                             targetValue = if (singleAppeared) 1f else 0f,
-                            animationSpec = if (photoEntrance) {
+                            animationSpec = if (photoPop) {
                                 spring(dampingRatio = 0.55f, stiffness = 500f)
                             } else {
                                 tween(0)
@@ -2582,6 +2600,7 @@ Column {
                                 }
                             }
 
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
                             model = artistPhotoUrl?.let { url ->
                                 AppleArtistPhotos.portraitUrl(url)
@@ -2596,9 +2615,8 @@ Column {
                             },
                             modifier = imageModifier,
                         )
-                    }
-                    if (showSinglePhoto) {
                         Spacer(Modifier.width(8.dp))
+                        }
                     }
                     // #228: 2+ artistas com foto: agrupamento compacto no lugar
                     // do avatar único; sem foto alguma, fica o crédito de hoje.
@@ -2632,16 +2650,16 @@ Column {
                             clip = false,
                         ) + fadeOut(tween(120)),
                     ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                         ArtistPhotoCluster(
                             photos = clusterPhotos,
-                            animateEntrance = photoEntrance,
+                            animateEntrance = photoPop,
                             onPhotoError = { url ->
                                 artistPhotoErrors = artistPhotoErrors + url
                             },
                         )
-                    }
-                    if (clusterPhotos.isNotEmpty() && !(artistEditor != null && artistEditing)) {
                         Spacer(Modifier.width(8.dp))
+                        }
                     }
 
                     val artistEditorBlock = artistEditor
@@ -2652,32 +2670,34 @@ Column {
                         // mesma FlowRow, então a nova entra na mesma linha e só
                         // desce quando não cabe) mais a busca. Um entra com a mola
                         // e o fade do app enquanto o outro sai.
-                        Column(Modifier.weight(1f)) {
-                            val namesEnter = fadeIn(tween(if (reduceMotion) 0 else 180)) +
-                                expandVertically(
-                                    animationSpec = if (reduceMotion) {
-                                        tween(0)
-                                    } else {
-                                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                        // Um slot só nomes<->editor: crossfade curto com o
+                        // easing da casa e a altura na mola da casa, recortada
+                        // durante a troca. Dois AnimatedVisibility empilhados
+                        // somavam as alturas e o meta abaixo balançava.
+                        AnimatedContent(
+                            targetState = artistEditing,
+                            transitionSpec = {
+                                val easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+                                (fadeIn(
+                                    tween(if (reduceMotion) 0 else 180, easing = easing),
+                                ) togetherWith fadeOut(
+                                    tween(if (reduceMotion) 0 else 160, easing = easing),
+                                )).using(
+                                    SizeTransform(clip = true) { _, _ ->
+                                        if (reduceMotion) {
+                                            tween(0)
+                                        } else {
+                                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                                        }
                                     },
-                                    expandFrom = Alignment.Top,
-                                    clip = false,
                                 )
-                            val namesExit = fadeOut(tween(if (reduceMotion) 0 else 120)) +
-                                shrinkVertically(
-                                    animationSpec = if (reduceMotion) {
-                                        tween(0)
-                                    } else {
-                                        spring(dampingRatio = 0.85f, stiffness = 380f)
-                                    },
-                                    shrinkTowards = Alignment.Top,
-                                    clip = false,
-                                )
-                            AnimatedVisibility(
-                                visible = !artistEditing,
-                                enter = namesEnter,
-                                exit = namesExit,
-                            ) {
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = "artist names editor",
+                        ) { editingNow ->
+                            if (editingNow) {
+                                artistEditorBlock(Modifier.fillMaxWidth(), artistPhotoUrl)
+                            } else {
                                 ArtistNamesFlow(
                                     credit = credit,
                                     artistChoices = artistChoices,
@@ -2690,33 +2710,6 @@ Column {
                                     artistColor = artistColor,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                            }
-                            val editorEnter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
-                                expandVertically(
-                                    animationSpec = if (reduceMotion) {
-                                        tween(0)
-                                    } else {
-                                        spring(dampingRatio = 0.85f, stiffness = 380f)
-                                    },
-                                    expandFrom = Alignment.Top,
-                                    clip = false,
-                                )
-                            val editorExit = fadeOut(tween(if (reduceMotion) 0 else 140)) +
-                                shrinkVertically(
-                                    animationSpec = if (reduceMotion) {
-                                        tween(0)
-                                    } else {
-                                        spring(dampingRatio = 0.85f, stiffness = 380f)
-                                    },
-                                    shrinkTowards = Alignment.Top,
-                                    clip = false,
-                                )
-                            AnimatedVisibility(
-                                visible = artistEditing,
-                                enter = editorEnter,
-                                exit = editorExit,
-                            ) {
-                                artistEditorBlock(Modifier.fillMaxWidth(), artistPhotoUrl)
                             }
                         }
                     } else {

@@ -218,9 +218,7 @@ import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.AlbumInfoDraft
 import com.music.bitchord.ui.screens.AlbumInfoScreen
-import com.music.bitchord.ui.screens.InfoTypeMenu
 import com.music.bitchord.ui.screens.albumInfoDraftOf
-import com.music.bitchord.ui.screens.DiscardEditsAlert
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.libraryDeviceItems
@@ -411,7 +409,6 @@ import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.AlbumTrackSelection
 import com.music.bitchord.ui.screens.AlbumTrackSelectionMenu
 import com.music.bitchord.ui.screens.AlbumSelectionCountPill
-import com.music.bitchord.ui.screens.CoverActionsSheet
 import com.music.bitchord.ui.screens.SelectionClose
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
@@ -909,17 +906,8 @@ private fun BitChordApp(
     var browseMenuFromAlbumHeader by remember { mutableStateOf(false) }
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
-    /** A pergunta "quer descartar?" da página de informações, e se ela já rolou. */
-    var albumInfoDiscardAsk by remember { mutableStateOf(false) }
-    /**
-     * O menu da capa do editor de álbum: aberto pelo toque na capa e desenhado
-     * no rodapé da TELA, por cima das barras, como as folhas do sistema.
-     */
-    var coverMenuOpen by remember { mutableStateOf(false) }
+    /** Se a lista do editor do álbum já rolou (título da barra antiga). */
     var albumInfoListScrolled by remember { mutableStateOf(false) }
-    /** #138: menu do tipo da página "Informações do álbum" (aberto e ancorado onde). */
-    var albumInfoTypeOpen by remember { mutableStateOf(false) }
-    var albumInfoTypeAnchor by remember { mutableStateOf<Rect?>(null) }
     /** #109: a faixa cuja folha "Sobre a música" está aberta (null = fechada). */
     var trackInfoSheetSong by remember { mutableStateOf<Song?>(null) }
     // #213: o contexto do álbum que a folha "Sobre a música" vê, guardado no
@@ -3522,7 +3510,6 @@ private fun BitChordApp(
                 viewModel.remapShelves()
                 MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                 draft.saving = false
-                albumInfoDiscardAsk = false
                 navigator.pop()
             }
         }
@@ -3542,7 +3529,6 @@ private fun BitChordApp(
                 MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                 draft.restoreOriginal()
                 draft.saving = false
-                albumInfoDiscardAsk = false
             }
         }
     }
@@ -3617,10 +3603,9 @@ private fun BitChordApp(
         }
     }
     val goBack: () -> Unit = {
-        if (albumInfoDraft?.dirty == true) {
-            // Sair pela seta/gesto com edição feita pergunta antes.
-            albumInfoDiscardAsk = true
-        } else if (trackEditDraft?.dirty == true) {
+        // O editor do álbum trata o próprio voltar dentro do Dialog
+        // (campo aberto volta ao preview; edição pede confirmação lá).
+        if (trackEditDraft?.dirty == true) {
             // A mesma regra no editor da faixa.
             trackEditDiscardAsk = true
         } else if (!navigator.pop() && !viewModel.closeMoodGenre()) {
@@ -4019,10 +4004,21 @@ private fun BitChordApp(
                                     // pela página antiga de edição.
                                     onSave = { infoDraft.let(saveAlbumInfo) },
                                     onExitWithoutSaving = { navigator.pop() },
-                                    onCoverMenu = { coverMenuOpen = true },
-                                    onTypeClick = { rect ->
-                                        albumInfoTypeAnchor = rect
-                                        albumInfoTypeOpen = true
+                                    // Menu da capa/tipo moram dentro do
+                                    // editor; aqui só os launchers.
+                                    onPickCoverPhoto = {
+                                        pickAlbumCover.launch(
+                                            PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                            ),
+                                        )
+                                    },
+                                    onPickCoverVideo = {
+                                        pickAlbumCoverVideo.launch(
+                                            PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.VideoOnly,
+                                            ),
+                                        )
                                     },
                                     // A mesma linha destacada da página de trás.
                                     currentSong = player.song,
@@ -5253,8 +5249,10 @@ private fun BitChordApp(
 
 
                 val albumSelectionChrome = albumChrome && albumTrackSelection.active
-                val artworkTopBarRoute =
-                    albumChrome || albumInfoDraft != null || trackEditOpen
+                // O editor do álbum tem a própria barra (Cancelar/Pronto no
+                // Dialog): a barra do host (‹/✓) não aparece em nenhum
+                // estado dele. Página do álbum e editor de tags seguem aqui.
+                val artworkTopBarRoute = albumChrome || trackEditOpen
                 if (artworkTopBarRoute) {
                     // A barra é uma só nos dois modos: o X entra no MESMO
                     // círculo do voltar (morph do glifo), a pílula da contagem
@@ -5265,7 +5263,6 @@ private fun BitChordApp(
                         albumSelectionChrome -> ArtworkTopBarAction.More
                         trackEditOpen ->
                             if (trackEditDraft != null) ArtworkTopBarAction.Save else null
-                        albumInfoDraft != null -> ArtworkTopBarAction.Save
                         albumChrome ->
                             if (route == null &&
                                 detailActiveShelf == null &&
@@ -5335,16 +5332,14 @@ private fun BitChordApp(
                                 ArtworkTopBarAction.Edit -> {
                                     trackVideoId?.let { navigator.push(AppRoute.TrackEditor(it)) }
                                 }
-                                ArtworkTopBarAction.Save -> when {
-                                    trackEditOpen -> trackEditDraft?.let { draft ->
+                                ArtworkTopBarAction.Save -> {
+                                    trackEditDraft?.let { draft ->
                                         if (draft.canSave) {
                                             saveTrackEdit(draft)
                                         } else {
                                             draft.saveAttempted = true
                                         }
                                     }
-                                    albumInfoDraft != null -> albumInfoDraft.let(saveAlbumInfo)
-                                    else -> Unit
                                 }
                                 null -> Unit
                             }
@@ -5352,23 +5347,17 @@ private fun BitChordApp(
                         actionDescription = when (artworkAction) {
                             ArtworkTopBarAction.More -> stringResource(R.string.more)
                             ArtworkTopBarAction.Edit -> stringResource(R.string.edit_metadata)
-                            ArtworkTopBarAction.Save -> if (trackEditOpen) {
+                            ArtworkTopBarAction.Save ->
                                 stringResource(R.string.metadata_save_changes)
-                            } else {
-                                stringResource(R.string.metadata_save)
-                            }
                             null -> null
                         },
-                        actionEnabled = when {
-                            trackEditOpen -> trackEditDraft?.dirty == true
-                            albumInfoDraft != null -> albumInfoDraft.dirty
-                            else -> true
+                        actionEnabled = if (trackEditOpen) {
+                            trackEditDraft?.dirty == true
+                        } else {
+                            true
                         },
-                        actionSaving = when {
-                            trackEditOpen -> trackEditDraft?.saving == true
-                            albumInfoDraft != null -> albumInfoDraft.saving
-                            else -> false
-                        },
+                        actionSaving = trackEditOpen &&
+                            trackEditDraft?.saving == true,
                         contentColor = detailPalette.onBackground,
                         inactiveActionColor = detailPalette.onBackgroundVariant,
                         circleColor = detailPalette.background,
@@ -5413,7 +5402,7 @@ private fun BitChordApp(
                         showRefreshPuck = !albumChrome,
                         modifier = Modifier,
                     )
-                } else {
+                } else if (route !is AppRoute.AlbumInfo) {
                     FrostedTopBar(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
@@ -6091,30 +6080,6 @@ private fun BitChordApp(
                         }
                     }
                 },
-            )
-        }
-
-        // #138: o menu do tipo da página "Informações do álbum" no mesmo vidro
-        // dos menus da página do álbum. Fica aqui, fora do conteúdo, porque o
-        // painel precisa de uma fonte de Haze/backdrop que não seja ancestral
-        // dele (o estado da tela e a camada do app embrulham a página inteira).
-        val albumInfoMenuDraft = albumInfoDraft
-        LaunchedEffect(albumInfoMenuDraft == null) {
-            if (albumInfoMenuDraft == null) albumInfoTypeOpen = false
-        }
-        if (albumInfoMenuDraft != null) {
-            InfoTypeMenu(
-                open = albumInfoTypeOpen,
-                anchor = albumInfoTypeAnchor,
-                current = albumInfoMenuDraft.type,
-                palette = detailPalette,
-                onDismiss = { albumInfoTypeOpen = false },
-                onPick = { picked ->
-                    albumInfoMenuDraft.type = picked
-                    albumInfoTypeOpen = false
-                },
-                hazeState = hazeState,
-                glassTint = albumMenuGlassTint,
             )
         }
 
@@ -7890,69 +7855,6 @@ private fun BitChordApp(
                     )
                 }
             }
-        }
-
-        // ---- Menu da capa do álbum ----
-        // No rodapé da TELA (por cima do mini player e da barra), com a mesma
-        // mola de entrada das outras folhas do app.
-        AnimatedVisibility(
-            visible = coverMenuOpen && albumInfoDraft != null,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
-        ) {
-            val draft = albumInfoDraft
-            if (draft != null) {
-                CoverActionsSheet(
-                    palette = detailPalette,
-                    hasCover = draft.picked != null || draft.savedCover != null,
-                    hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
-                    onPickPhoto = {
-                        coverMenuOpen = false
-                        pickAlbumCover.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                            ),
-                        )
-                    },
-                    onPickVideo = {
-                        coverMenuOpen = false
-                        pickAlbumCoverVideo.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.VideoOnly,
-                            ),
-                        )
-                    },
-                    onRemoveVideo = {
-                        coverMenuOpen = false
-                        draft.removeAnimatedCover()
-                    },
-                    onUseDefault = {
-                        coverMenuOpen = false
-                        draft.useDefaultCover()
-                    },
-                    onDismiss = { coverMenuOpen = false },
-                )
-            }
-        }
-
-        // ---- Descartar a edição da página de informações ----
-        // #163 (item 15): véu em fade 180ms, saída 160ms; o cartão entra em mola.
-        AnimatedVisibility(
-            visible = albumInfoDiscardAsk,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
-        ) {
-            DiscardEditsAlert(
-                palette = detailPalette,
-                hazeState = hazeState,
-                onDiscard = {
-                    val draft = albumInfoDraft
-                    albumInfoDiscardAsk = false
-                    draft?.picked = null
-                    navigator.pop()
-                },
-                onKeep = { albumInfoDiscardAsk = false },
-            )
         }
 
         // ---- Descartar a edição da faixa ----

@@ -14,6 +14,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -21,9 +22,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -56,6 +57,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -177,6 +179,8 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.components.ALBUM_MENU_CAPTURE_WAIT_MS
+import com.music.bitchord.ui.components.ArtworkTopBarSurface
+import com.music.bitchord.ui.components.glassContentColor
 import com.music.bitchord.ui.components.ALERT_DISCARD_SHAPE
 import com.music.bitchord.ui.components.AlbumMenuBackdropSurface
 import com.music.bitchord.ui.components.ALERT_WIDTH
@@ -650,9 +654,9 @@ fun AlbumInfoScreen(
     onSave: () -> Unit,
     /** O Cancel do editor de estilo: sai sem gravar, também sem passar pela página antiga. */
     onExitWithoutSaving: () -> Unit,
-    /** O toque na capa: o app abre o menu da capa, no rodapé da tela. */
-    onCoverMenu: () -> Unit,
-    onTypeClick: (Rect) -> Unit,
+    /** Escolher foto/vídeo da capa: os launchers moram no host. */
+    onPickCoverPhoto: () -> Unit,
+    onPickCoverVideo: () -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     hazeState: HazeState? = null,
@@ -673,6 +677,7 @@ fun AlbumInfoScreen(
     val closeFields: () -> Unit = {
         focusManager.clearFocus()
         field = null
+        editingYear = false
     }
     // Com a tela de borda a borda o teclado cobre a página em vez de encolhê-la:
     // a altura dele entra no pé da lista, e o campo aberto pode subir até ficar
@@ -706,8 +711,12 @@ fun AlbumInfoScreen(
     // O editor de estilo em tela cheia (a referência): a página encolhe no
     // cartão e os seletores circulares mexem no rascunho. O snapshot é o
     // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
-    var editorOpen by remember { mutableStateOf(true) }
     var editorTab by remember { mutableStateOf(AlbumEditorTab.COLORS) }
+    // Menu da capa e menu do tipo moram DENTRO do editor (o Dialog é uma
+    // janela própria: folha desenhada no host ficaria atrás dele).
+    var coverMenuOpen by remember { mutableStateOf(false) }
+    var typeMenuOpen by remember { mutableStateOf(false) }
+    var typeMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     var styleSnapshot by remember { mutableStateOf(draft.backgroundColor to draft.fontFamily) }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
@@ -924,7 +933,7 @@ fun AlbumInfoScreen(
                             field = InfoField.TITLE
                         },
                         onArtist = { field = InfoField.ARTIST },
-                        onCover = onCoverMenu,
+                        onCover = { coverMenuOpen = true },
                         onCoverAspect = {
                             val expands = !draft.coverPortrait
                             draft.coverPortrait = expands
@@ -942,7 +951,10 @@ fun AlbumInfoScreen(
                             draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
                         },
                         onExplicit = { draft.explicit = !draft.explicit },
-                        onType = onTypeClick,
+                        onType = { rect ->
+                            typeMenuAnchor = rect
+                            typeMenuOpen = true
+                        },
                         onYear = { editingYear = true },
                         titleField = if (field == InfoField.TITLE) {
                             { style, color, modifier ->
@@ -1052,82 +1064,66 @@ fun AlbumInfoScreen(
             item(key = "info-description") {
                 val editingDescription = field == InfoField.DESCRIPTION
                 val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-                if (draft.description.isNotBlank() && !editingDescription) {
-                    AlbumDescriptionBlock(
-                        text = draft.description,
-                        palette = palette,
-                        onEdit = { field = InfoField.DESCRIPTION },
-                        actionsGap = INFO_ACTIONS_DESCRIPTION_GAP,
-                        // O mesmo respiro da página do álbum: o texto começa
-                        // colado ao vão dos botões.
-                        descriptionTopPadding = 0.dp,
-                        // #170: o "Adicionar descrição" na cor do texto do mini
-                        // player/botões; a página do álbum continua no palette.accent.
-                        highlightColor = palette.onBackground,
+                // Um slot só para os três estados (bloco fechado, convite e
+                // campo): crossfade curto e altura na mola da casa, sem
+                // escala em texto. Antes, com descrição existente, abrir era
+                // troca de ramo sem animação nenhuma.
+                val descState = when {
+                    editingDescription -> 2
+                    draft.description.isNotBlank() -> 0
+                    else -> 1
+                }
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(
+                        Modifier.height(
+                            if (draft.description.isBlank() && !editingDescription) {
+                                INFO_NO_DESCRIPTION_ACTIONS_GAP
+                            } else {
+                                INFO_ACTIONS_DESCRIPTION_GAP
+                            },
+                        ),
                     )
-                } else {
-                    Column(Modifier.fillMaxWidth()) {
-                        Spacer(
-                            Modifier.height(
-                                if (draft.description.isBlank()) {
-                                    INFO_NO_DESCRIPTION_ACTIONS_GAP
-                                } else {
-                                    INFO_ACTIONS_DESCRIPTION_GAP
-                                },
-                            ),
-                        )
-                        AnimatedContent(
-                            targetState = editingDescription,
-                            transitionSpec = {
-                                val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
-                                val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
-                                // O campo cresce no lugar do texto com a mola
-                                // do app (não a do SizeTransform padrão), e
-                                // entra ancorado no topo-esquerda, de onde o
-                                // texto estava: nada de troca seca.
-                                val pop = if (reduceMotion) {
-                                    tween<Float>(0)
+                    AnimatedContent(
+                        targetState = descState,
+                        transitionSpec = {
+                            val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
+                            val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
+                            (
+                                fadeIn(tween(enter, easing = INFO_SWAP_EASING))
+                                ) togetherWith (
+                                fadeOut(tween(exit, easing = INFO_SWAP_EASING))
+                                ) using SizeTransform(clip = true) { _, _ ->
+                                if (reduceMotion) {
+                                    tween(0)
                                 } else {
                                     spring(dampingRatio = 0.85f, stiffness = 380f)
                                 }
-                                (
-                                    fadeIn(tween(enter, easing = INFO_SWAP_EASING)) +
-                                        scaleIn(
-                                            initialScale = 0.97f,
-                                            transformOrigin = TransformOrigin(0f, 0f),
-                                            animationSpec = pop,
-                                        )
-                                    ) togetherWith (
-                                    fadeOut(tween(exit, easing = INFO_SWAP_EASING)) +
-                                        scaleOut(
-                                            targetScale = 1.03f,
-                                            transformOrigin = TransformOrigin(0f, 0f),
-                                            animationSpec = pop,
-                                        )
-                                    ) using SizeTransform(clip = false) { _, _ ->
-                                    if (reduceMotion) {
-                                        tween(0)
-                                    } else {
-                                        spring(dampingRatio = 0.85f, stiffness = 380f)
-                                    }
-                                }
-                            },
-                            label = "infoDescription",
-                        ) { open ->
-                            if (open) {
-                                InfoDescriptionField(
-                                    draft = draft,
-                                    palette = palette,
-                                    focus = descriptionFocus,
-                                    bring = descriptionBring,
-                                )
-                            } else {
-                                InfoDescriptionInvite(
-                                    palette = palette,
-                                    onClick = { field = InfoField.DESCRIPTION },
-                                )
                             }
+                        },
+                        label = "infoDescription",
+                    ) { state ->
+                        when (state) {
+                            0 -> AlbumDescriptionBlock(
+                                text = draft.description,
+                                palette = palette,
+                                onEdit = { field = InfoField.DESCRIPTION },
+                                actionsGap = 0.dp,
+                                descriptionTopPadding = 0.dp,
+                                highlightColor = palette.onBackground,
+                            )
+                            2 -> InfoDescriptionField(
+                                draft = draft,
+                                palette = palette,
+                                focus = descriptionFocus,
+                                bring = descriptionBring,
+                            )
+                            else -> InfoDescriptionInvite(
+                                palette = palette,
+                                onClick = { field = InfoField.DESCRIPTION },
+                            )
                         }
+                    }
+                    if (descState != 0) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
                             thickness = 1.dp,
@@ -1194,54 +1190,66 @@ fun AlbumInfoScreen(
     }
     }
 
-    if (!editorOpen) {
-        pageContent()
-    } else {
-        AlbumStyleEditorOverlay(
-            draft = draft,
-            palette = palette,
-            hazeState = hazeState,
-            tab = editorTab,
-            onTab = { editorTab = it },
-            initialBackgroundColor = styleSnapshot.first,
-            initialFontFamily = styleSnapshot.second,
-            eyedropperActive = eyedropperActive,
-            onEyedropper = { eyedropperActive = it },
-            pageContent = pageContent,
-            onCoverMenu = onCoverMenu,
-            onFocusTitle = {
-                editorOpen = false
-                field = InfoField.TITLE
-            },
-            onFocusArtist = {
-                editorOpen = false
-                field = InfoField.ARTIST
-            },
-            onFocusYear = {
-                editorOpen = false
-                editingYear = true
-            },
-            onCancel = {
-                // Gravando, nem Cancel nem o gesto de voltar entram: o Done já
-                // está saindo, e um segundo pop levaria a página do álbum junto.
-                if (!draft.saving) {
-                    draft.backgroundColor = styleSnapshot.first
-                    draft.fontFamily = styleSnapshot.second
-                    eyedropperActive = false
-                    onExitWithoutSaving()
-                }
-            },
-            onDone = {
-                if (!draft.saving) {
-                    eyedropperActive = false
-                    // O Done É o salvar: grava e sai direto para a página do
-                    // álbum. Antes ele só fechava o editor e caía na página
-                    // antiga, onde ainda era preciso tocar no check do topo.
-                    onSave()
-                }
-            },
-        )
-    }
+    // O editor em zoom out é o ÚNICO editor do álbum: a página espelhada
+    // (pageContent) só existe como conteúdo do cartão. Campo de texto aberto
+    // não sai dele — o cartão dá zoom de volta (zoomed) mantendo
+    // Cancelar/Pronto no topo, e fechar o campo volta ao preview.
+    AlbumStyleEditorOverlay(
+        draft = draft,
+        palette = palette,
+        hazeState = hazeState,
+        tab = editorTab,
+        onTab = { editorTab = it },
+        eyedropperActive = eyedropperActive,
+        onEyedropper = { eyedropperActive = it },
+        pageContent = pageContent,
+        zoomed = field != null || editingYear,
+        onCloseField = closeFields,
+        onCoverMenu = { coverMenuOpen = true },
+        coverMenuOpen = coverMenuOpen,
+        onCoverMenuDismiss = { coverMenuOpen = false },
+        onPickCoverPhoto = {
+            coverMenuOpen = false
+            onPickCoverPhoto()
+        },
+        onPickCoverVideo = {
+            coverMenuOpen = false
+            onPickCoverVideo()
+        },
+        typeMenuOpen = typeMenuOpen,
+        typeMenuAnchor = typeMenuAnchor,
+        onTypeMenuDismiss = { typeMenuOpen = false },
+        onTypePick = { picked ->
+            draft.type = picked
+            typeMenuOpen = false
+        },
+        onFocusTitle = { field = InfoField.TITLE },
+        onFocusArtist = { field = InfoField.ARTIST },
+        onFocusYear = { editingYear = true },
+        onFocusDescription = { field = InfoField.DESCRIPTION },
+        onTypeCircle = { rect ->
+            typeMenuAnchor = rect
+            typeMenuOpen = true
+        },
+        onCancel = {
+            // Gravando, nem Cancel nem o gesto de voltar entram: o Done já
+            // está saindo, e um segundo pop levaria a página do álbum junto.
+            if (!draft.saving) {
+                draft.backgroundColor = styleSnapshot.first
+                draft.fontFamily = styleSnapshot.second
+                eyedropperActive = false
+                onExitWithoutSaving()
+            }
+        },
+        onDone = {
+            if (!draft.saving) {
+                eyedropperActive = false
+                // O Pronto É o salvar: grava o rascunho inteiro e sai direto
+                // para a página do álbum.
+                onSave()
+            }
+        },
+    )
 }
 
 /**
@@ -1267,6 +1275,7 @@ internal fun CoverActionsSheet(
     val shape = IosMenuShape
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
 
     // #290: o mesmo fundo dos menus do ⋮ da página do álbum (AlbumMenuBackdrop):
@@ -1291,7 +1300,14 @@ internal fun CoverActionsSheet(
             }
         }
         ready = true
-        enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        enter.animateTo(
+            1f,
+            if (reduceMotion) {
+                tween(0)
+            } else {
+                spring(dampingRatio = 0.85f, stiffness = 380f)
+            },
+        )
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -1331,10 +1347,11 @@ internal fun CoverActionsSheet(
                         .fillMaxWidth()
                         .graphicsLayer {
                             val p = enter.value
-                            val scale = 0.96f + 0.04f * p
+                            val scale = 0.98f + 0.02f * p
                             scaleX = scale
                             scaleY = scale
-                            translationY = (1f - p) * 24.dp.toPx()
+                            translationY = (1f - p) * 16.dp.toPx()
+                            alpha = p
                         }
                         .pageBarSurface(
                             shape = shape,
@@ -1712,8 +1729,12 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val line = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
+        if (!reduceMotion) delay(160)
         yearFocus.requestFocus()
-        line.animateTo(1f, tween(if (reduceMotion) 0 else INFO_FIELD_LINE_MS))
+        line.animateTo(
+            1f,
+            tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+        )
     }
     BasicTextField(
         value = draft.year,
@@ -2063,25 +2084,41 @@ private fun AlbumStyleEditorOverlay(
     hazeState: HazeState?,
     tab: AlbumEditorTab,
     onTab: (AlbumEditorTab) -> Unit,
-    initialBackgroundColor: Int?,
-    initialFontFamily: String?,
     eyedropperActive: Boolean,
     onEyedropper: (Boolean) -> Unit,
     pageContent: @Composable () -> Unit,
+    /** Campo de texto aberto: o cartão dá zoom de volta, sem sair do editor. */
+    zoomed: Boolean,
+    onCloseField: () -> Unit,
     onCoverMenu: () -> Unit,
+    coverMenuOpen: Boolean,
+    onCoverMenuDismiss: () -> Unit,
+    onPickCoverPhoto: () -> Unit,
+    onPickCoverVideo: () -> Unit,
+    typeMenuOpen: Boolean,
+    typeMenuAnchor: Rect?,
+    onTypeMenuDismiss: () -> Unit,
+    onTypePick: (String) -> Unit,
     onFocusTitle: () -> Unit,
     onFocusArtist: () -> Unit,
     onFocusYear: () -> Unit,
+    onFocusDescription: () -> Unit,
+    onTypeCircle: (Rect) -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     var hexOpen by remember { mutableStateOf(false) }
+    val hexFocus = remember { FocusRequester() }
+    LaunchedEffect(hexOpen) {
+        if (hexOpen) {
+            if (!reduceMotion) delay(160)
+            runCatching { hexFocus.requestFocus() }
+        }
+    }
     var hexDraft by remember(draft.backgroundColor) {
         mutableStateOf(draft.backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty())
     }
-    val styleDirty = draft.backgroundColor != initialBackgroundColor ||
-        draft.fontFamily != initialFontFamily
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     // Entrada/saída: `entered` liga no primeiro quadro e dispara as
     // animações de entrada; `exitAction` guarda para onde a saída vai e
@@ -2109,11 +2146,21 @@ private fun AlbumStyleEditorOverlay(
             }
         }
     }
-    val requestCancel: () -> Unit = {
+    // Voltar (gesto/botão do sistema) fecha primeiro o que está aberto por
+    // cima — menu, Hex, campo — e só depois cancela. A pílula Cancelar
+    // cancela de verdade, mesmo com um campo aberto.
+    val requestCancel: (Boolean) -> Unit = { fromBack ->
         when {
             draft.saving || exitAction != null -> Unit
             // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
             askDiscard -> askDiscard = false
+            // Voltar com menu/Hex aberto fecha só ele, de volta ao editor.
+            fromBack && coverMenuOpen -> onCoverMenuDismiss()
+            fromBack && typeMenuOpen -> onTypeMenuDismiss()
+            fromBack && hexOpen -> hexOpen = false
+            // Voltar com um campo aberto fecha o campo e volta ao preview,
+            // sem sair do editor.
+            fromBack && zoomed -> onCloseField()
             // Edição fora do estilo (título/artista/ano/descrição...) feita
             // nesta sessão não some sem confirmar: o Cancel pergunta antes,
             // com o mesmo alerta da página. Só estilo sai direto, como antes.
@@ -2145,9 +2192,20 @@ private fun AlbumStyleEditorOverlay(
         label = "editorCard",
     )
     val tabSlidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
+    // O zoom do campo: 0 é o preview encolhido, 1 é o cartão crescido até
+    // caber na área entre o topo e o teclado. Mesma mola da entrada.
+    val zoomProgress by animateFloatAsState(
+        targetValue = if (zoomed && shown) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        },
+        label = "editorZoom",
+    )
 
     Dialog(
-        onDismissRequest = requestCancel,
+        onDismissRequest = { requestCancel(true) },
         properties = DialogProperties(
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
@@ -2158,7 +2216,7 @@ private fun AlbumStyleEditorOverlay(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = backgroundAlpha)),
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().imePadding()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2169,10 +2227,12 @@ private fun AlbumStyleEditorOverlay(
                 ) {
                     EditorTopButton(
                         text = stringResource(R.string.cancel),
-                        color = Color.White,
+                        palette = palette,
+                        hazeState = hazeState,
+                        emphasised = true,
                         enabled = controlsEnabled,
                         dimmed = draft.saving,
-                        onClick = requestCancel,
+                        onClick = { requestCancel(false) },
                     )
                     EditorTopButton(
                         text = if (draft.saving) {
@@ -2180,11 +2240,11 @@ private fun AlbumStyleEditorOverlay(
                         } else {
                             stringResource(R.string.album_info_done)
                         },
-                        color = if (styleDirty || draft.saving) {
-                            Color.White
-                        } else {
-                            Color(0xFF8E8E93)
-                        },
+                        palette = palette,
+                        hazeState = hazeState,
+                        // Pronto acende com qualquer edição (não só estilo):
+                        // ele salva o rascunho inteiro.
+                        emphasised = draft.dirty || draft.saving,
                         enabled = controlsEnabled,
                         dimmed = false,
                         onClick = requestDone,
@@ -2208,17 +2268,31 @@ private fun AlbumStyleEditorOverlay(
                         val configuration = LocalConfiguration.current
                         val screenWidth = configuration.screenWidthDp.dp
                         val screenHeight = configuration.screenHeightDp.dp
-                        val scale = minOf(
+                        val previewScale = minOf(
                             maxWidth * 0.86f / screenWidth,
                             maxHeight * 0.98f / screenHeight,
                         )
+                        // Campo aberto: o cartão cresce até caber inteiro na
+                        // área livre (largura toda, altura até o teclado), na
+                        // mesma mola da entrada. Fechar o campo encolhe de
+                        // volta ao preview — é o mesmo objeto, sem trocar de
+                        // tela nem de barra.
+                        val zoomScale = minOf(
+                            maxWidth / screenWidth,
+                            maxHeight / screenHeight,
+                        )
+                        val scale = previewScale +
+                            (zoomScale - previewScale) * zoomProgress
                         // O cartão nasce no tamanho da página em tela cheia
                         // (o inverso da escala alvo, com teto para não
                         // estourar) e encolhe até ela; o canto acompanha,
-                        // nascendo reto como a tela e fechando nos 40dp.
-                        val startMultiplier = maxOf(1f, minOf(1f / scale, 1.5f))
+                        // nascendo reto como a tela e fechando nos 40dp. No
+                        // zoom do campo o canto abre de volta, como a tela.
+                        val startMultiplier =
+                            maxOf(1f, minOf(1f / previewScale, 1.5f))
                         val multiplier = 1f + (startMultiplier - 1f) * (1f - cardProgress)
-                        val corner = (40f * cardProgress).coerceIn(0f, 44f).dp
+                        val corner = (40f * cardProgress * (1f - zoomProgress))
+                            .coerceIn(0f, 44f).dp
                         Box(
                             Modifier
                                 .width(screenWidth * scale)
@@ -2251,6 +2325,31 @@ private fun AlbumStyleEditorOverlay(
                         }
                     }
                 }
+            // Campo aberto: seletores e abas recolhem (o cartão ganha a
+            // altura e o teclado o resto); fechar o campo traz de volta.
+            AnimatedVisibility(
+                visible = !zoomed,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING)) +
+                    expandVertically(
+                        animationSpec = if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                        },
+                        expandFrom = Alignment.Bottom,
+                        clip = false,
+                    ),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 140, easing = INFO_SWAP_EASING)) +
+                    shrinkVertically(
+                        animationSpec = if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                        },
+                        shrinkTowards = Alignment.Bottom,
+                        clip = false,
+                    ),
+            ) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -2389,6 +2488,42 @@ private fun AlbumStyleEditorOverlay(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
+                                // Descrição e tipo: antes só existiam na
+                                // página espelhada; agora abrem aqui dentro.
+                                EditorCircle(
+                                    stringResource(R.string.album_info_description),
+                                    selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
+                                    onClick = onFocusDescription,
+                                ) {
+                                    Text(
+                                        "¶",
+                                        color = Color.White,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                var typeCircleBounds by remember {
+                                    mutableStateOf(Rect.Zero)
+                                }
+                                EditorCircle(
+                                    stringResource(R.string.album_info_type),
+                                    selected = typeMenuOpen,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
+                                    onClick = { onTypeCircle(typeCircleBounds) },
+                                    onPositioned = { typeCircleBounds = it },
+                                ) {
+                                    Text(
+                                        releaseTypeLabel(draft.type)
+                                            ?: stringResource(R.string.release_type_album),
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                             AlbumEditorTab.COLORS -> {
                                 EditorCircle(
@@ -2472,7 +2607,29 @@ private fun AlbumStyleEditorOverlay(
                         }
                     }
                 }
-                if (tab == AlbumEditorTab.COLORS && hexOpen) {
+                AnimatedVisibility(
+                    visible = tab == AlbumEditorTab.COLORS && hexOpen,
+                    enter = fadeIn(tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING)) +
+                        expandVertically(
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                            },
+                            expandFrom = Alignment.Top,
+                            clip = false,
+                        ),
+                    exit = fadeOut(tween(if (reduceMotion) 0 else 140, easing = INFO_SWAP_EASING)) +
+                        shrinkVertically(
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                            },
+                            shrinkTowards = Alignment.Top,
+                            clip = false,
+                        ),
+                ) {
                     BasicTextField(
                         value = hexDraft,
                         onValueChange = { next ->
@@ -2499,6 +2656,7 @@ private fun AlbumStyleEditorOverlay(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(hexFocus)
                             .alpha(if (draft.saving) INERT_ALPHA else 1f)
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .clip(RoundedCornerShape(12.dp))
@@ -2527,6 +2685,7 @@ private fun AlbumStyleEditorOverlay(
                 }
             }
             }
+            }
 
             // O mesmo alerta de descartar da página, por cima do editor:
             // confirmar sai (com a saída animada), negar volta ao editor.
@@ -2545,29 +2704,101 @@ private fun AlbumStyleEditorOverlay(
                     onKeep = { askDiscard = false },
                 )
             }
+
+            // Menu da capa e menu do tipo DENTRO do editor: o Dialog é uma
+            // janela própria, folha desenhada no host ficaria atrás dele.
+            AnimatedVisibility(
+                visible = coverMenuOpen,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+            ) {
+                CoverActionsSheet(
+                    palette = palette,
+                    hasCover = draft.picked != null || draft.savedCover != null,
+                    hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
+                    onPickPhoto = {
+                        onCoverMenuDismiss()
+                        onPickCoverPhoto()
+                    },
+                    onPickVideo = {
+                        onCoverMenuDismiss()
+                        onPickCoverVideo()
+                    },
+                    onRemoveVideo = {
+                        onCoverMenuDismiss()
+                        draft.removeAnimatedCover()
+                    },
+                    onUseDefault = {
+                        onCoverMenuDismiss()
+                        draft.useDefaultCover()
+                    },
+                    onDismiss = onCoverMenuDismiss,
+                )
+            }
+            InfoTypeMenu(
+                open = typeMenuOpen,
+                anchor = typeMenuAnchor,
+                current = draft.type,
+                palette = palette,
+                onDismiss = onTypeMenuDismiss,
+                onPick = onTypePick,
+                hazeState = hazeState,
+            )
         }
     }
 }
 
-/** Os botões Cancel/Done do topo do editor: cápsulas escuras, como na referência. */
+/**
+ * Cancelar/Pronto do topo do editor: pílulas com o MESMO material dos
+ * círculos do topo da página do álbum (voltar/check) — cor derivada do fundo
+ * da página, desfoque por padrão e vidro líquido quando o efeito está
+ * ligado, na régua por versão do Android do [ArtworkTopBarSurface]
+ * (Solid no 11 e abaixo, BlurTint/LiquidGlass no 12+). Só a forma muda:
+ * pílula com texto em vez de círculo com glifo. Sobre o preto do zoom out o
+ * tom continua sendo o da página (container da paleta), não cinza novo.
+ */
 @Composable
 private fun EditorTopButton(
     text: String,
-    color: Color,
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    emphasised: Boolean,
     enabled: Boolean,
     dimmed: Boolean,
     onClick: () -> Unit,
 ) {
+    val pageBar = rememberPageBarColors(palette = palette, active = true)
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val ink = when {
+        useLiquidGlass && !reduceDynamicBlur -> glassContentColor()
+        emphasised -> pageBar.title
+        else -> pageBar.secondary
+    }
+    val shape = RoundedCornerShape(999.dp)
     Box(
         Modifier
             .alpha(if (dimmed) INERT_ALPHA else 1f)
-            .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xFF2C2C2E))
-            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(999.dp))
-            .padding(horizontal = 20.dp, vertical = 11.dp),
+            .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = color, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        ArtworkTopBarSurface(
+            color = palette.background,
+            progress = { 1f },
+            hazeState = hazeState,
+            modifier = Modifier.matchParentSize(),
+            shape = shape,
+            solidColor = pageBar.container,
+            edgeColor = pageBar.edge,
+            edgeWidth = pageBar.edgeWidth,
+        )
+        Text(
+            text,
+            color = ink,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
+        )
     }
 }
 
@@ -2581,10 +2812,37 @@ private fun EditorCircle(
     dot: Boolean = false,
     enabled: Boolean = true,
     dimmed: Boolean = false,
+    onPositioned: ((Rect) -> Unit)? = null,
     content: @Composable () -> Unit = {},
 ) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) Color.White else EDITOR_HAIRLINE,
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleBorder",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) Color.White else Color(0xFF9A9AA0),
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleLabel",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (selected) 2.dp else 1.dp,
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleWidth",
+    )
     Column(
-        modifier = Modifier.alpha(if (dimmed) INERT_ALPHA else 1f),
+        modifier = Modifier
+            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            .then(
+                if (onPositioned != null) {
+                    Modifier.onGloballyPositioned {
+                        onPositioned(it.boundsInWindow())
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -2597,8 +2855,8 @@ private fun EditorCircle(
                     .clip(CircleShape)
                     .background(circleColor)
                     .border(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) Color.White else EDITOR_HAIRLINE,
+                        width = borderWidth,
+                        color = borderColor,
                         shape = CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
@@ -2620,7 +2878,7 @@ private fun EditorCircle(
         Text(
             text = label,
             fontSize = 11.sp,
-            color = if (selected) Color.White else Color(0xFF9A9AA0),
+            color = labelColor,
             maxLines = 1,
         )
     }
@@ -3151,15 +3409,16 @@ private fun InfoTitleField(
     }
     val line = remember { Animatable(0f) }
     LaunchedEffect(Unit, reduceMotion) {
-        line.animateTo(1f, tween(if (reduceMotion) 0 else INFO_FIELD_LINE_MS))
+        line.animateTo(
+            1f,
+            tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+        )
     }
     LaunchedEffect(Unit) {
+        // O cartão dá zoom primeiro; o teclado sobe depois, sem competir.
+        // O título fica no topo: nada de bringIntoView brigando com a escala.
+        if (!reduceMotion) delay(160)
         focus.requestFocus()
-        // O teclado sobe animando: a segunda olhada acha o lugar já com ele.
-        delay(80)
-        bring.bringIntoView()
-        delay(240)
-        bring.bringIntoView()
     }
     val customFontFamily = remember(draft.fontFamily) {
         draft.fontFamily?.let { key -> INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family }
@@ -3261,12 +3520,22 @@ private fun InfoDescriptionField(
     focus: FocusRequester,
     bring: BringIntoViewRequester,
 ) {
-    val style = MaterialTheme.typography.bodyLarge.copy(
-        fontSize = 15.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.Normal,
-        color = palette.onBackground,
-    )
+    // A mesma tipografia do bloco fechado (15,5 SemiBold/21 no tom da página):
+    // abrir não troca peso, tamanho nem cor — só o MAIS some e o cursor entra.
+    val fromInviteStyle = draft.description.isEmpty()
+    val style = if (fromInviteStyle) {
+        MaterialTheme.typography.bodyLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onBackground,
+        )
+    } else {
+        MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 15.5.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onBackgroundTint,
+        )
+    }
     // #184: só o campo aberto do convite alinha pelo centro do convite.
     // #284: numa descrição que já existe, o texto fechado começa no vão de 4dp
     // sem respiro extra (como a página), então o campo abre com 0dp também.
@@ -3297,11 +3566,12 @@ private fun InfoDescriptionField(
             )
         }
     }
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
+        // Zoom do cartão primeiro, teclado depois; uma olhada só, já com ele.
+        if (!reduceMotion) delay(160)
         focus.requestFocus()
-        delay(80)
-        bring.bringIntoView()
-        delay(240)
+        if (!reduceMotion) delay(260)
         bring.bringIntoView()
     }
     InfoFieldTheme(palette) {
@@ -3428,9 +3698,17 @@ fun DiscardEditsAlert(
 internal fun Modifier.infoField(onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val pressAlpha by animateFloatAsState(
-        targetValue = if (pressed) 0.60f else 1f,
-        animationSpec = tween(120),
+        targetValue = if (pressed) 0.72f else 1f,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                pressed -> 90
+                else -> 140
+            },
+            easing = INFO_SWAP_EASING,
+        ),
         label = "infoFieldPress",
     )
     return this
