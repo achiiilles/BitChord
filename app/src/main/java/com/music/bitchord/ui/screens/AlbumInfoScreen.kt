@@ -3237,8 +3237,8 @@ private fun AlbumStyleEditorOverlay(
                     sample = eyedropperSample,
                     bitmap = pickBitmap,
                     rootBounds = rootBounds,
-                    containerWidth = maxWidth,
-                    containerHeight = maxHeight,
+                    containerWidth = LocalConfiguration.current.screenWidthDp.dp,
+                    containerHeight = LocalConfiguration.current.screenHeightDp.dp,
                     modifier = Modifier.zIndex(5f),
                 )
             }
@@ -3892,11 +3892,11 @@ private fun Modifier.colorPickerDrag(
                     val change = event.changes.firstOrNull { it.id == down.id }
                     if (change == null) {
                         finished = true
-                    } else if (change.isCanceled) {
-                        finished = true
                     } else if (change.changedToUp()) {
                         change.consume()
                         onPosition(change.position, size)
+                        finished = true
+                    } else if (!change.pressed) {
                         finished = true
                     } else {
                         change.consume()

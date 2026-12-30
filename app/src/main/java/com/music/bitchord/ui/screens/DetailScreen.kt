@@ -154,7 +154,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -2436,14 +2435,6 @@ internal fun AlbumHeaderBlock(
                                                                 coverBounds,
                                                             )
                                                             finished = true
-                                                        } else if (change.isCanceled) {
-                                                            coverPick?.invoke(
-                                                                CoverPickPhase.CANCEL,
-                                                                change.position,
-                                                                size,
-                                                                coverBounds,
-                                                            )
-                                                            finished = true
                                                         } else if (change.changedToUp()) {
                                                             change.consume()
                                                             coverPick?.invoke(
@@ -2453,7 +2444,7 @@ internal fun AlbumHeaderBlock(
                                                                 coverBounds,
                                                             )
                                                             finished = true
-                                                        } else if (change.changedToUpOrCanceled()) {
+                                                        } else if (!change.pressed) {
                                                             coverPick?.invoke(
                                                                 CoverPickPhase.CANCEL,
                                                                 change.position,
