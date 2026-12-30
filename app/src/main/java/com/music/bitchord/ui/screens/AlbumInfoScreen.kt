@@ -52,8 +52,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -2293,32 +2291,44 @@ private fun AlbumStyleEditorOverlay(
                             .coerceIn(0f, 44f).dp
                         Box(
                             Modifier
-                                .width(screenWidth * scale)
-                                .height(screenHeight * scale)
+                                .align(Alignment.TopCenter)
+                                .size(screenWidth * scale, screenHeight * scale)
                                 .graphicsLayer {
                                     scaleX = multiplier
                                     scaleY = multiplier
                                 }
                                 .clip(RoundedCornerShape(corner)),
                         ) {
-                            Box(
-                                Modifier
-                                    // required*: a página é medida no tamanho
-                                    // real da tela, ignorando o teto do cartão.
-                                    // Com width/height comuns o pai cortava a
-                                    // medida no tamanho do cartão e o
-                                    // graphicsLayer encolhia de novo por cima:
-                                    // a página saía cortada, com a borda preta
-                                    // à direita e o canto reto em vez de redondo.
-                                    .requiredWidth(screenWidth)
-                                    .requiredHeight(screenHeight)
-                                    .graphicsLayer {
+                            // A página é medida no tamanho real da tela e
+                            // posicionada escalada em (0,0) dentro do cartão,
+                            // com o layout reportando exatamente o tamanho
+                            // do cartão. A versão anterior (filho
+                            // requiredWidth/Height maior que o pai +
+                            // graphicsLayer) dependia de como o Box
+                            // posiciona um filho maior que ele e de as
+                            // constraints do pai não coagirem o tamanho do
+                            // cartão: no aparelho o conteúdo saiu deslocado
+                            // e cortado à esquerda, com o lado direito reto.
+                            // Aqui a geometria é fechada por construção:
+                            // cartão = tela * escala, página visual =
+                            // tela * escala, origem no canto do cartão.
+                            Layout(
+                                modifier = Modifier.fillMaxSize(),
+                                content = { pageContent() },
+                            ) { measurables, constraints ->
+                                val page = measurables.first().measure(
+                                    Constraints.fixed(
+                                        screenWidth.roundToPx(),
+                                        screenHeight.roundToPx(),
+                                    ),
+                                )
+                                layout(constraints.maxWidth, constraints.maxHeight) {
+                                    page.placeWithLayer(0, 0) {
                                         scaleX = scale
                                         scaleY = scale
                                         transformOrigin = TransformOrigin(0f, 0f)
-                                    },
-                            ) {
-                                pageContent()
+                                    }
+                                }
                             }
                         }
                     }
@@ -2335,7 +2345,10 @@ private fun AlbumStyleEditorOverlay(
                             spring(dampingRatio = 0.85f, stiffness = 380f)
                         },
                         expandFrom = Alignment.Bottom,
-                        clip = false,
+                        // clip: sem ele os seletores/abas desenham fora
+                        // dos limites durante a animação e sobrepõem o
+                        // cartão (fileira de abas duplicada no vídeo).
+                        clip = true,
                     ),
                 exit = fadeOut(tween(if (reduceMotion) 0 else 140, easing = INFO_SWAP_EASING)) +
                     shrinkVertically(
@@ -2345,7 +2358,7 @@ private fun AlbumStyleEditorOverlay(
                             spring(dampingRatio = 0.85f, stiffness = 380f)
                         },
                         shrinkTowards = Alignment.Bottom,
-                        clip = false,
+                        clip = true,
                     ),
             ) {
             Column(
