@@ -3810,10 +3810,8 @@ private fun BitChordApp(
                                 (initial is AppDestination.Release &&
                                     target is AppDestination.Release)
                         val albumEditorSwap =
-                            (initial as? AppDestination.Route)?.entry?.route
-                                is AppRoute.AlbumInfo ||
-                                (target as? AppDestination.Route)?.entry?.route
-                                    is AppRoute.AlbumInfo
+                            ((initial as? AppDestination.Route)?.entry?.route is AppRoute.AlbumInfo) ||
+                                ((target as? AppDestination.Route)?.entry?.route is AppRoute.AlbumInfo)
                         if (albumEditorSwap) {
                             // Quem anima é o editor (cartão encolhendo e
                             // crescendo sobre a página): deslizar a rota
