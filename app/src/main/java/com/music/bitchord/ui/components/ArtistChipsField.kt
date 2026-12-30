@@ -162,9 +162,14 @@ fun ArtistChipsField(
     minArtists: Int = 0,
     /** Desligado (salvando/saindo), busca e capsulas nao respondem. */
     enabled: Boolean = true,
+    /** Quantos resultados mostrar; o painel do editor reserva menos altura. */
+    maxResults: Int = MAX_ARTIST_RESULTS,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    // De qual busca os resultados são: resultado de nome anterior não
+    // aparece (nem é tocável) enquanto o nome novo ainda busca.
+    var resultsFor by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var answered by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -198,12 +203,15 @@ fun ArtistChipsField(
         answered = false
         if (text.isEmpty()) {
             searching = false
+            results = emptyList()
+            resultsFor = ""
             return@LaunchedEffect
         }
         freeName = text
         searching = true
         delay(ARTIST_SEARCH_DEBOUNCE_MS)
         results = YtMusicRepository.searchArtists(text).getOrNull().orEmpty()
+        resultsFor = text
         searching = false
         answered = true
     }
@@ -357,7 +365,11 @@ fun ArtistChipsField(
                 ArtistNote(stringResource(R.string.metadata_artist_none), colors.secondary)
             }
         }
-        val shownOptions = options.take(MAX_ARTIST_RESULTS)
+        val shownOptions = if (answered && resultsFor == query.trim()) {
+            options.take(maxResults)
+        } else {
+            emptyList()
+        }
         AnimatedVisibility(
             visible = shownOptions.isNotEmpty(),
             enter = fadeIn(tween(enterMs, easing = ease)) + expandVertically(

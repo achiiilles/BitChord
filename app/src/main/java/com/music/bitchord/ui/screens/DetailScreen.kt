@@ -2323,6 +2323,10 @@ internal fun AlbumHeaderBlock(
                                                 ) { change, _ ->
                                                     change.consume()
                                                     last = change.position
+                                                    // Ao vivo no arrasto, não só
+                                                    // ao soltar: a cor acompanha
+                                                    // o dedo.
+                                                    coverPick?.invoke(last, size)
                                                 }
                                             }
                                     } else {
@@ -7136,13 +7140,12 @@ internal fun AlbumMetaLine(
                 )
             }
             if (onExplicit != null) {
+                // No editor o E alterna direto, com o mesmo feedback de
+                // pressão dos outros campos e respiro invisível de toque.
                 Box(
                     modifier = Modifier
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onExplicit,
-                        ),
+                        .infoField(onExplicit)
+                        .padding(horizontal = 2.dp, vertical = 5.dp),
                 ) { badge() }
             } else {
                 badge()
