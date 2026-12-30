@@ -3,8 +3,6 @@ package com.music.bitchord.ui.screens
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,13 +10,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,15 +21,16 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -56,18 +52,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -96,11 +87,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -111,14 +100,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -126,7 +111,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -135,11 +119,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,7 +128,6 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -193,16 +173,13 @@ import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
-import com.music.bitchord.ui.components.IosMenuWidth
-import com.music.bitchord.ui.components.IosMenuColors
-import com.music.bitchord.ui.components.LocalIosMenuColors
+import com.music.bitchord.ui.components.IosMenuShape
+import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.SELECTED_TAB_BLUE
 import com.music.bitchord.ui.components.SCRIM_COLOR
-import com.music.bitchord.ui.components.albumIosMenuColors
 import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
-import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
-import com.music.bitchord.ui.components.IosMenuShape
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.pageBarSurface
@@ -237,18 +214,9 @@ private val INFO_ACTIONS_DESCRIPTION_GAP = 4.dp
 private val INFO_NO_DESCRIPTION_ACTIONS_GAP = 12.dp
 /** #184: a linha da descrição vazia (o convite e o campo aberto), em dp. */
 private val INFO_DESCRIPTION_ROW_MIN = 44.dp
-/** #184: o convite vira o campo no mesmo lugar, em 180/160 ms (régua do ano, #163). */
-private const val INFO_DESC_ENTER_MS = 220
-private const val INFO_DESC_EXIT_MS = 180
 
-/**
- * #155: o fio do campo aberto: 1dp na cor de destaque, a 30%. É a única marca
- * de que o texto virou campo: sem caixa, sem fundo e sem borda. Zero o desliga
- * e fica só o cursor.
- */
-private val INFO_FIELD_LINE = 1.dp
-private const val INFO_FIELD_LINE_ALPHA = 0.30f
-private const val INFO_FIELD_LINE_MS = 160
+/** A curva da casa (ease-in-out do iOS) dos fades do editor. */
+private val INFO_SWAP_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** O véu da seleção do texto no campo, na cor da página. */
 private const val INFO_FIELD_SELECTION_ALPHA = 0.28f
 
@@ -459,7 +427,7 @@ class AlbumInfoDraft(
      * O "Restaurar" já apagou a edição no disco e remapeou a página: o
      * rascunho volta ao cru de uma vez. O cabeçalho cruza a troca porque o
      * valor que ele desenha muda de uma vez (AlbumInfoScreen,
-     * InfoHeaderCrossfade).
+     * o cabeçalho ao vivo).
      */
     /** #280: o ano/tipo originais que chegam depois entram sem apagar o que ele editou. */
     fun syncOriginals(year: Int?, type: String) {
@@ -641,8 +609,8 @@ private fun infoSubtitleType(subtitle: String): String {
 
 // A TELA ------------------------------------------------------------------------
 
-/** #155: qual dos três campos da página está aberto, escrevendo no lugar. */
-private enum class InfoField { TITLE, DESCRIPTION, ARTIST }
+/** O painel de edição aberto na área de controles; null mostra as abas. */
+private enum class EditorPanel { TITLE, ARTIST, YEAR, DESCRIPTION, TYPE, EXPLICIT }
 
 @Composable
 fun AlbumInfoScreen(
@@ -664,29 +632,25 @@ fun AlbumInfoScreen(
     isPlaying: Boolean = false,
     hazeState: HazeState? = null,
 ) {
-    var field by remember { mutableStateOf<InfoField?>(null) }
-    var editingYear by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<EditorPanel?>(null) }
     // O duplo toque na capa: o mesmo par ligar/desligar dos toggles do app.
     val coverHaptics = rememberHaptics()
 
-    // #155: os três campos se escrevem no próprio lugar. Cada um tem o seu foco
-    // e o seu pedido de "venha para a vista" quando o teclado sobe.
+    // O cartão é só exibição: quem edita é o painel na área de controles.
+    // Fechar o painel fecha o teclado junto e volta para as abas.
     val focusManager = LocalFocusManager.current
-    val titleFocus = remember { FocusRequester() }
-    val titleBring = remember { BringIntoViewRequester() }
-    val descriptionFocus = remember { FocusRequester() }
-    val descriptionBring = remember { BringIntoViewRequester() }
-    // Fecha o campo aberto e o teclado: é o que o toque fora dos campos faz.
-    val closeFields: () -> Unit = {
+    val closePanel: () -> Unit = {
         focusManager.clearFocus()
-        field = null
-        editingYear = false
+        if (draft.title.isBlank()) draft.title = draft.originalTitle
+        panel = null
     }
-    // Com a tela de borda a borda o teclado cobre a página em vez de encolhê-la:
-    // a altura dele entra no pé da lista, e o campo aberto pode subir até ficar
-    // inteiro à vista.
-    val density = LocalDensity.current
-    val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    // Trocar de painel também restaura o título em branco, como fechar.
+    val openPanel: (EditorPanel) -> Unit = { next ->
+        if (!draft.saving) {
+            if (draft.title.isBlank()) draft.title = draft.originalTitle
+            panel = next
+        }
+    }
     val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
     val context = LocalContext.current
 
@@ -715,11 +679,9 @@ fun AlbumInfoScreen(
     // cartão e os seletores circulares mexem no rascunho. O snapshot é o
     // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
     var editorTab by remember { mutableStateOf(AlbumEditorTab.COLORS) }
-    // Menu da capa e menu do tipo moram DENTRO do editor (o Dialog é uma
+    // O menu da capa mora DENTRO do editor (o Dialog é uma
     // janela própria: folha desenhada no host ficaria atrás dele).
     var coverMenuOpen by remember { mutableStateOf(false) }
-    var typeMenuOpen by remember { mutableStateOf(false) }
-    var typeMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     var styleSnapshot by remember { mutableStateOf(draft.backgroundColor to draft.fontFamily) }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
@@ -827,36 +789,14 @@ fun AlbumInfoScreen(
     val downloaded = songs.isNotEmpty() && songs.all { it.videoId in downloadedIds }
     // A linha que está tocando é a mesma linha destacada na página.
     val isCurrentRow = playingRowMatcher(songs, currentSong)
-    // #167: onde o dedo tocou, em coordenadas da janela, para o cursor
-    // nascer no caractere tocado quando o título abre.
-    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var lastTapWindow by remember { mutableStateOf<Offset?>(null) }
-    var titleOpenTap by remember { mutableStateOf<Offset?>(null) }
-    // #170: a mesma cor que o MainActivity carrega para o mini player, a barra de
-    // baixo e os botoes redondos do topo (PageBarColors, active = true): o
-    // preenchimento e o fio de 1dp das capsulas e do campo de busca saem daqui.
-    // O texto dos destaques usa palette.onBackground, que na pagina e o
-    // pageBar.title (branco no escuro, preto no claro).
-    val pageBar = rememberPageBarColors(palette = palette, active = true)
-
     val pageContent: @Composable () -> Unit = {
     Box(
         Modifier
             .fillMaxSize()
             .background(palette.background)
-            .onGloballyPositioned { rootCoords = it }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(
-                        requireUnconsumed = false,
-                        pass = PointerEventPass.Initial,
-                    )
-                    rootCoords?.let { lastTapWindow = it.localToWindow(down.position) }
-                }
-            }
-            // #155: tocar no que não é campo fecha o campo e o teclado. Os
-            // campos consomem o toque deles, então isto pega só o resto.
-            .pointerInput(Unit) { detectTapGestures(onTap = { closeFields() }) },
+            // Tocar no cartão fora de um elemento editável fecha o painel.
+            // Os elementos consomem o toque deles, então isto pega só o resto.
+            .pointerInput(Unit) { detectTapGestures(onTap = { closePanel() }) },
     ) {
 
         LazyColumn(
@@ -864,7 +804,7 @@ fun AlbumInfoScreen(
             // O topo é o da camada do título: quem reserva a barra é o
             // cabeçalho, como na página. O pé leva a altura do teclado.
             contentPadding = PaddingValues(
-                bottom = contentPadding.calculateBottomPadding() + imeBottom,
+                bottom = contentPadding.calculateBottomPadding(),
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -877,18 +817,6 @@ fun AlbumInfoScreen(
                     cover = cover,
                 )
                 val playtime = songs.playtime()
-                // #163 (item 13): o texto do ano e o campo cruzam no mesmo
-                // slot, em 180ms, sem o texto sumir e o campo nascer num quadro.
-                val yearField: (@Composable () -> Unit) = {
-                    InfoYearSlot(
-                        editing = editingYear,
-                        year = draft.shownYear,
-                        draft = draft,
-                        palette = palette,
-                        onYear = { editingYear = true },
-                        onDone = closeFields,
-                    )
-                }
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
                         face = f,
@@ -929,14 +857,13 @@ fun AlbumInfoScreen(
                         artist = songs.firstOrNull(),
                         palette = palette,
                         playtime = playtime,
-                        yearField = yearField,
                         onCoverPick = if (eyedropperActive) pickCoverColor else null,
-                        onTitle = {
-                            titleOpenTap = lastTapWindow
-                            field = InfoField.TITLE
+                        onTitle = { openPanel(EditorPanel.TITLE) },
+                        onArtist = { openPanel(EditorPanel.ARTIST) },
+                        onCover = {
+                            closePanel()
+                            coverMenuOpen = true
                         },
-                        onArtist = { field = InfoField.ARTIST },
-                        onCover = { coverMenuOpen = true },
                         onCoverAspect = {
                             val expands = !draft.coverPortrait
                             draft.coverPortrait = expands
@@ -953,75 +880,14 @@ fun AlbumInfoScreen(
                             draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
                             draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
                         },
-                        onExplicit = { draft.explicit = !draft.explicit },
-                        onType = { rect ->
-                            typeMenuAnchor = rect
-                            typeMenuOpen = true
-                        },
-                        onYear = { editingYear = true },
-                        titleField = if (field == InfoField.TITLE) {
-                            { style, color, modifier ->
-                                InfoTitleField(
-                                    draft = draft,
-                                    palette = palette,
-                                    style = style,
-                                    color = color,
-                                    openTap = titleOpenTap,
-                                    focus = titleFocus,
-                                    bring = titleBring,
-                                    onDone = closeFields,
-                                    modifier = modifier,
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        // #178: o editor fica sempre passado (quem o mostra e o
-                        // esconde é o AlbumHeaderBlock, com a animação), para o
-                        // "Buscar artista" entrar e sair expandindo, não num quadro.
-                        artistEditor = { modifier, leadPhoto ->
-                            ArtistChipsField(
-                                artists = draft.artists,
-                                // O álbum não fica sem artista: o crédito é o
-                                // nome que a página mostra, então tirar a
-                                // última cápsula não faz nada.
-                                onChange = { next ->
-                                    if (next.isNotEmpty()) draft.artists = next
-                                },
-                                colors = ArtistFieldColors(
-                                    ink = palette.onBackground,
-                                    secondary = palette.onBackgroundVariant,
-                                    // #170: o preenchimento e o fio de 1dp do mini
-                                    // player e dos botões redondos do topo.
-                                    chip = pageBar.container,
-                                    // #170: cursor e fio de foco na cor do texto do
-                                    // mini player/botões (branco no escuro, preto no claro).
-                                    accent = palette.onBackground,
-                                    chipEdge = pageBar.edge,
-                                    chipEdgeWidth = pageBar.edgeWidth,
-                                ),
-                                // #178: todos são cápsulas; a primeira fica na mesma
-                                // FlowRow das outras e usa a foto que já está na página.
-                                pinnedCount = 0,
-                                modifier = modifier,
-                                leadPhoto = leadPhoto,
-                                minArtists = 1,
-                            )
-                        },
-                        artistEditing = field == InfoField.ARTIST,
+                        onExplicit = { openPanel(EditorPanel.EXPLICIT) },
+                        onType = { openPanel(EditorPanel.TYPE) },
+                        onYear = { openPanel(EditorPanel.YEAR) },
                     )
                 }
-                // #178: o mesmo caminho nos dois estados — fora da edição, o
-                // crossfade do Restaurar; com um campo aberto, o desenho ao vivo
-                // (cada tecla muda o rosto, e cruzar recomeçaria a cada letra).
-                // Antes eram dois ramos, e trocar de ramo descartava o
-                // InfoHeaderBlock inteiro: a capa e o brilho eram recriados e
-                // piscavam ao tocar no título.
-                InfoHeaderCrossfade(
-                    face = face,
-                    live = editingYear || field == InfoField.TITLE || field == InfoField.ARTIST,
-                    content = draw,
-                )
+                // Um desenho só, ao vivo: sem cópia cruzando por cima (era o
+                // conteúdo fantasma das transições) e sem recriar capa/brilho.
+                draw(face)
             }
 
             // Os botões da página, na ordem da página e no vão dela (#119,
@@ -1055,87 +921,35 @@ fun AlbumInfoScreen(
                 }
             }
 
-            // A seção de cores: o usuário pode escolher um fundo personalizado.
-
-            // A descrição DEPOIS dos botões, como na página. #155: aberta, ela
-            // é escrita no lugar dela mesma.
-            // #184: o convite e o campo vazio são o mesmo quadro e trocam em
-            // crossfade (180/160 ms).
-            // #284: os vãos da página - 19dp até os botões, 12dp deles à
-            // divisória sem descrição e 4dp com - e o texto, o convite ou o
-            // campo sempre ACIMA da divisória, como na página.
+            // A descrição DEPOIS dos botões, como na página, só exibição:
+            // tocar nela (ou no convite) abre o painel de edição embaixo.
+            // #284: os vãos da página - 12dp até a divisória sem descrição
+            // e 4dp com, texto sempre ACIMA da divisória, como na página.
             item(key = "info-description") {
-                val editingDescription = field == InfoField.DESCRIPTION
-                val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-                // Um slot só para os três estados (bloco fechado, convite e
-                // campo): crossfade curto e altura na mola da casa, sem
-                // escala em texto. Antes, com descrição existente, abrir era
-                // troca de ramo sem animação nenhuma.
-                val descState = when {
-                    editingDescription -> 2
-                    draft.description.isNotBlank() -> 0
-                    else -> 1
-                }
                 Column(Modifier.fillMaxWidth()) {
-                    // O vão anima junto com a troca de estado: trocar
-                    // 12dp<->4dp num quadro era um salto seco de 8dp.
-                    val descGap by animateDpAsState(
-                        targetValue = if (
-                            draft.description.isBlank() && !editingDescription
-                        ) {
-                            INFO_NO_DESCRIPTION_ACTIONS_GAP
-                        } else {
-                            INFO_ACTIONS_DESCRIPTION_GAP
-                        },
-                        animationSpec = if (reduceMotion) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.92f, stiffness = 300f)
-                        },
-                        label = "infoDescriptionGap",
+                    Spacer(
+                        Modifier.height(
+                            if (draft.description.isBlank()) {
+                                INFO_NO_DESCRIPTION_ACTIONS_GAP
+                            } else {
+                                INFO_ACTIONS_DESCRIPTION_GAP
+                            },
+                        ),
                     )
-                    Spacer(Modifier.height(descGap))
-                    AnimatedContent(
-                        targetState = descState,
-                        transitionSpec = {
-                            val enter = if (reduceMotion) 0 else INFO_DESC_ENTER_MS
-                            val exit = if (reduceMotion) 0 else INFO_DESC_EXIT_MS
-                            (
-                                fadeIn(tween(enter, easing = INFO_SWAP_EASING))
-                                ) togetherWith (
-                                fadeOut(tween(exit, easing = INFO_SWAP_EASING))
-                                ) using SizeTransform(clip = true) { _, _ ->
-                                if (reduceMotion) {
-                                    tween(0)
-                                } else {
-                                    spring(dampingRatio = 0.92f, stiffness = 300f)
-                                }
-                            }
-                        },
-                        label = "infoDescription",
-                    ) { state ->
-                        when (state) {
-                            0 -> AlbumDescriptionBlock(
-                                text = draft.description,
-                                palette = palette,
-                                onEdit = { field = InfoField.DESCRIPTION },
-                                actionsGap = 0.dp,
-                                descriptionTopPadding = 0.dp,
-                                highlightColor = palette.onBackground,
-                            )
-                            2 -> InfoDescriptionField(
-                                draft = draft,
-                                palette = palette,
-                                focus = descriptionFocus,
-                                bring = descriptionBring,
-                            )
-                            else -> InfoDescriptionInvite(
-                                palette = palette,
-                                onClick = { field = InfoField.DESCRIPTION },
-                            )
-                        }
-                    }
-                    if (descState != 0) {
+                    if (draft.description.isNotBlank()) {
+                        AlbumDescriptionBlock(
+                            text = draft.description,
+                            palette = palette,
+                            onEdit = { openPanel(EditorPanel.DESCRIPTION) },
+                            actionsGap = 0.dp,
+                            descriptionTopPadding = 0.dp,
+                            highlightColor = palette.onBackground,
+                        )
+                    } else {
+                        InfoDescriptionInvite(
+                            palette = palette,
+                            onClick = { openPanel(EditorPanel.DESCRIPTION) },
+                        )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
                             thickness = 1.dp,
@@ -1203,9 +1017,8 @@ fun AlbumInfoScreen(
     }
 
     // O editor em zoom out é o ÚNICO editor do álbum: a página espelhada
-    // (pageContent) só existe como conteúdo do cartão. Campo de texto aberto
-    // não sai dele — o cartão dá zoom de volta (zoomed) mantendo
-    // Cancelar/Pronto no topo, e fechar o campo volta ao preview.
+    // (pageContent) só existe como conteúdo do cartão, fixo e só exibição.
+    // Quem edita texto é o painel na área de controles, embaixo.
     AlbumStyleEditorOverlay(
         draft = draft,
         palette = palette,
@@ -1215,8 +1028,9 @@ fun AlbumInfoScreen(
         eyedropperActive = eyedropperActive,
         onEyedropper = { eyedropperActive = it },
         pageContent = pageContent,
-        zoomed = field != null || editingYear,
-        onCloseField = closeFields,
+        panel = panel,
+        onPanel = openPanel,
+        onClosePanel = closePanel,
         onCoverMenu = { coverMenuOpen = true },
         coverMenuOpen = coverMenuOpen,
         onCoverMenuDismiss = { coverMenuOpen = false },
@@ -1227,21 +1041,6 @@ fun AlbumInfoScreen(
         onPickCoverVideo = {
             coverMenuOpen = false
             onPickCoverVideo()
-        },
-        typeMenuOpen = typeMenuOpen,
-        typeMenuAnchor = typeMenuAnchor,
-        onTypeMenuDismiss = { typeMenuOpen = false },
-        onTypePick = { picked ->
-            draft.type = picked
-            typeMenuOpen = false
-        },
-        onFocusTitle = { field = InfoField.TITLE },
-        onFocusArtist = { field = InfoField.ARTIST },
-        onFocusYear = { editingYear = true },
-        onFocusDescription = { field = InfoField.DESCRIPTION },
-        onTypeCircle = { rect ->
-            typeMenuAnchor = rect
-            typeMenuOpen = true
         },
         onCancel = {
             // Gravando, nem Cancel nem o gesto de voltar entram: o Done já
@@ -1432,23 +1231,6 @@ private data class InfoHeaderFace(
 )
 
 /**
- * #184: o que o crossfade do Restaurar cruza — título, crédito, artistas e
- * capa. O E fica de fora: ele é um campo que troca ao vivo e a cor do selo já
- * anima sozinha no AlbumMetaLine (200 ms).
- */
-private data class InfoHeaderRest(
-    val title: String,
-    val credit: String,
-    val artists: List<ArtistRef>,
-    val cover: String?,
-)
-
-private fun InfoHeaderFace.rest() = InfoHeaderRest(title, credit, artists, cover)
-
-private fun InfoHeaderRest.toFace(explicit: Boolean) =
-    InfoHeaderFace(title, credit, artists, explicit, cover)
-
-/**
  * O cabeçalho da página desenhado a partir de [face] (o rascunho de agora, ou o
  * de antes do Restaurar). Os toques vêm ao vivo; as medidas são as de sempre.
  */
@@ -1473,7 +1255,6 @@ private fun InfoHeaderBlock(
     artist: Song?,
     palette: ArtworkPalette,
     playtime: String?,
-    yearField: (@Composable () -> Unit)?,
     onTitle: () -> Unit,
     onArtist: () -> Unit,
     onCover: () -> Unit,
@@ -1482,14 +1263,8 @@ private fun InfoHeaderBlock(
     /** O arrasto na capa, em fração do quadro: move o ponto focal. */
     onCoverDrag: (Float, Float) -> Unit,
     onExplicit: () -> Unit,
-    onType: (Rect) -> Unit,
+    onType: () -> Unit,
     onYear: () -> Unit,
-    /** #155: o título aberto para edição, no lugar do Text; null fora da edição. */
-    titleField: (@Composable (TextStyle, Color, Modifier) -> Unit)?,
-    /** #178: o editor do artista (cápsulas + busca); sempre passado pela página de informações. */
-    artistEditor: (@Composable (Modifier, String?) -> Unit)?,
-    /** #178: o editor do artista está aberto agora; false desenha os nomes em repouso. */
-    artistEditing: Boolean,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
@@ -1519,7 +1294,6 @@ private fun InfoHeaderBlock(
             playtime = playtime,
             onType = onType,
             onYear = onYear,
-            yearField = yearField,
             genre = albumGenreName(infoGenre),
         ),
         isExplicit = face.explicit,
@@ -1559,78 +1333,11 @@ private fun InfoHeaderBlock(
                 modifier = glowModifier,
             )
         },
-        // #155: os campos abertos desenham no próprio lugar do texto.
-        titleField = titleField,
-        artistEditor = artistEditor,
-        artistEditing = artistEditing,
+        // Só exibição: título/artista em repouso, toques abrem o painel.
+        titleField = null,
+        artistEditor = null,
+        artistEditing = false,
     )
-}
-
-/** O crossfade do Restaurar: 200 ms, uma curva só (ease-in-out do iOS), só alpha. */
-private const val INFO_SWAP_MS = 200
-private val INFO_SWAP_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
-
-/**
- * A troca do cabeçalho não é seca: o de antes continua desenhado na mesma
- * caixa com o alpha caindo (1 → 0) enquanto o de agora sobe (0 → 1), no mesmo
- * tempo e na mesma curva. Nada se move, nada muda de tamanho; com a troca
- * terminada fica um cabeçalho só, o de agora, idêntico ao da página.
- *
- * #184: o cruzamento olha só o que o Restaurar muda (título, crédito,
- * artistas, capa). Antes comparava o face inteiro, com o E dentro: tocar no E
- * mudava `face != shown` e cruzava o cabeçalho todo — a capa era recriada na
- * camada de saída e voltava a carregar, o resto do cabeçalho caía para o alfa
- * e o selo aparecia duas vezes, uma sobre a outra.
- */
-@Composable
-private fun InfoHeaderCrossfade(
-    face: InfoHeaderFace,
-    /** #178: com um campo aberto, desenha o rosto de agora sem cruzar. */
-    live: Boolean,
-    content: @Composable (InfoHeaderFace) -> Unit,
-) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val rest = face.rest()
-    var shown by remember { mutableStateOf(rest) }
-    var outgoing by remember { mutableStateOf<InfoHeaderRest?>(null) }
-    val alpha = remember { Animatable(1f) }
-    LaunchedEffect(rest, live, reduceMotion) {
-        if (live) {
-            // #178: ao vivo, o rosto é o de agora e não há crossfade; o slot
-            // continua o mesmo, então a capa e o brilho não são recriados.
-            shown = rest
-            outgoing = null
-            alpha.snapTo(1f)
-            return@LaunchedEffect
-        }
-        if (rest != shown) {
-            if (reduceMotion) {
-                shown = rest
-                outgoing = null
-                alpha.snapTo(1f)
-            } else {
-                alpha.snapTo(0f)
-                outgoing = shown
-                shown = rest
-                alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
-                outgoing = null
-            }
-        }
-    }
-    Box(Modifier.fillMaxWidth()) {
-        outgoing?.let { old ->
-            Box(Modifier.graphicsLayer { this.alpha = 1f - alpha.value }) {
-                content(old.toFace(face.explicit))
-            }
-        }
-        Box(
-            Modifier.graphicsLayer {
-                this.alpha = if (outgoing != null) alpha.value else 1f
-            },
-        ) {
-            content((if (live) rest else shown).toFace(face.explicit))
-        }
-    }
 }
 
 /**
@@ -1651,9 +1358,8 @@ private fun infoMetaSegments(
     year: String,
     palette: ArtworkPalette,
     playtime: String?,
-    onType: (Rect) -> Unit,
+    onType: () -> Unit,
     onYear: () -> Unit,
-    yearField: (@Composable () -> Unit)?,
     genre: String? = null,
 ): List<AlbumMetaSegment> {
     val segments = mutableListOf<AlbumMetaSegment>()
@@ -1673,7 +1379,7 @@ private fun infoMetaSegments(
         AnimatedMetaLabel(
             text = typeLabel,
             color = palette.onBackground,
-            onTapAt = onType,
+            onTap = onType,
             restingMarkColor = palette.onBackground,
         )
     }
@@ -1686,26 +1392,20 @@ private fun infoMetaSegments(
         // #163 (item 22): o gênero entra apagado e sem toque, como na página.
         segments += AlbumMetaSegment(text = genre, color = metaApagada)
     }
-    // Sem ano conhecido o campo ainda existe no editor: é onde ele é posto.
-    if (year.isNotEmpty() || yearField != null) {
-        val yearContent: @Composable () -> Unit = if (yearField != null) {
-            yearField
-        } else {
-            {
-                AnimatedMetaLabel(
-                    text = year,
-                    color = palette.onBackground,
-                    onTap = onYear,
-                    restingMarkColor = palette.onBackground,
-                )
-            }
-        }
-        segments += AlbumMetaSegment(
-            text = year.ifEmpty { "0000" },
-            content = yearContent,
-            color = palette.onBackground,
-        )
-    }
+    // Sem ano conhecido o marcador ainda existe no editor: tocar abre o
+    // painel do ano, que é onde ele é posto.
+    segments += AlbumMetaSegment(
+        text = year.ifEmpty { "0000" },
+        content = {
+            AnimatedMetaLabel(
+                text = year.ifEmpty { "0000" },
+                color = palette.onBackground,
+                onTap = onYear,
+                restingMarkColor = palette.onBackground,
+            )
+        },
+        color = palette.onBackground,
+    )
     if (!playtime.isNullOrEmpty()) {
         // #284: a duração não se edita, então vai apagada como os botões
         // inertes - na secundária da paleta, a mesma do gênero, que #160
@@ -1713,68 +1413,6 @@ private fun infoMetaSegments(
         segments += AlbumMetaSegment(text = playtime, color = metaApagada)
     }
     return segments
-}
-
-/** O ano aberto no lugar do texto, com o mesmo tipo e a mesma cor da linha. */
-@Composable
-private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone: () -> Unit) {
-    val yearFocus = remember { FocusRequester() }
-    // A caixa tem a largura exata do texto do ano que ela substitui: ocupa o
-    // mesmo espaço e não empurra o "·" seguinte nem o resto da linha.
-    val slotText = remember { draft.shownYear.ifEmpty { "0000" } }
-    val lineStyle = albumMetaLineStyle().copy(
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val slotWidth = remember(slotText, lineStyle) {
-        with(density) {
-            measurer.measure(
-                text = slotText,
-                style = lineStyle,
-                maxLines = 1,
-                softWrap = false,
-            ).size.width.toDp()
-        }
-    }
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val line = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        yearFocus.requestFocus()
-        line.animateTo(
-            1f,
-            tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
-        )
-    }
-    BasicTextField(
-        value = draft.year,
-        onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
-        singleLine = true,
-        textStyle = lineStyle.copy(color = palette.onBackground),
-        cursorBrush = SolidColor(palette.onBackground),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Number,
-            imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = Modifier
-            .width(slotWidth)
-            .focusRequester(yearFocus)
-            .drawBehind {
-                val stroke = INFO_FIELD_LINE.toPx()
-                val veil = line.value * INFO_FIELD_LINE_ALPHA
-                if (stroke > 0f && veil > 0.001f) {
-                    val y = size.height - stroke / 2f
-                    drawLine(
-                        color = palette.onBackground.copy(alpha = veil),
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = stroke,
-                    )
-                }
-            },
-                    )
 }
 
 /**
@@ -2098,23 +1736,15 @@ private fun AlbumStyleEditorOverlay(
     eyedropperActive: Boolean,
     onEyedropper: (Boolean) -> Unit,
     pageContent: @Composable () -> Unit,
-    /** Campo de texto aberto: o cartão dá zoom de volta, sem sair do editor. */
-    zoomed: Boolean,
-    onCloseField: () -> Unit,
+    /** Painel de edição aberto na área de controles; null mostra as abas. */
+    panel: EditorPanel?,
+    onPanel: (EditorPanel) -> Unit,
+    onClosePanel: () -> Unit,
     onCoverMenu: () -> Unit,
     coverMenuOpen: Boolean,
     onCoverMenuDismiss: () -> Unit,
     onPickCoverPhoto: () -> Unit,
     onPickCoverVideo: () -> Unit,
-    typeMenuOpen: Boolean,
-    typeMenuAnchor: Rect?,
-    onTypeMenuDismiss: () -> Unit,
-    onTypePick: (String) -> Unit,
-    onFocusTitle: () -> Unit,
-    onFocusArtist: () -> Unit,
-    onFocusYear: () -> Unit,
-    onFocusDescription: () -> Unit,
-    onTypeCircle: (Rect) -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -2147,10 +1777,14 @@ private fun AlbumStyleEditorOverlay(
     // do álbum junto, e um segundo Done gravaria duas vezes.
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard
 
+    val overlayFocus = LocalFocusManager.current
     val startExit: (EditorExit) -> Unit = { action ->
         // O latch vale também sem animação: sem ele, toque duplo em
         // Cancelar (ou Cancelar+Pronto) podia dar dois pops.
         if (exitAction == null && !draft.saving) {
+            // Teclado cai junto com a saída, não só no fechamento do Dialog.
+            overlayFocus.clearFocus()
+            if (draft.title.isBlank()) draft.title = draft.originalTitle
             exitAction = action
         }
     }
@@ -2164,15 +1798,17 @@ private fun AlbumStyleEditorOverlay(
             askDiscard -> askDiscard = false
             // Voltar com menu/Hex aberto fecha só ele, de volta ao editor.
             fromBack && coverMenuOpen -> onCoverMenuDismiss()
-            fromBack && typeMenuOpen -> onTypeMenuDismiss()
             fromBack && hexOpen -> hexOpen = false
-            // Voltar com um campo aberto fecha o campo e volta ao preview,
+            // Voltar com um painel aberto fecha o painel e volta às abas,
             // sem sair do editor.
-            fromBack && zoomed -> onCloseField()
+            fromBack && panel != null -> onClosePanel()
             // Edição fora do estilo (título/artista/ano/descrição...) feita
             // nesta sessão não some sem confirmar: o Cancel pergunta antes,
             // com o mesmo alerta da página. Só estilo sai direto, como antes.
-            draft.nonStyleDirty -> askDiscard = true
+            draft.nonStyleDirty -> {
+                overlayFocus.clearFocus()
+                askDiscard = true
+            }
             else -> startExit(EditorExit.CANCEL)
         }
     }
@@ -2202,17 +1838,6 @@ private fun AlbumStyleEditorOverlay(
         label = "editorCard",
     )
     val tabSlidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
-    // O zoom do campo: 0 é o preview encolhido, 1 é o cartão crescido até
-    // caber na área entre o topo e o teclado. Mesma mola da entrada.
-    val zoomProgress by animateFloatAsState(
-        targetValue = if (zoomed && shown) 1f else 0f,
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            spring(dampingRatio = 0.92f, stiffness = 300f)
-        },
-        label = "editorZoom",
-    )
 
     // O ambiente do editor é a cor do álbum escurecida, não preto puro:
     // quem edita continua dentro do álbum, e trocar a cor na aba CORES
@@ -2306,14 +1931,20 @@ private fun AlbumStyleEditorOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(editorBackground.copy(alpha = backgroundAlpha)),
+                .background(editorBackground.copy(alpha = backgroundAlpha))
+                // Tocar fora do cartão/painel fecha o painel e o teclado.
+                .pointerInput(panel) {
+                    detectTapGestures(onTap = {
+                        if (panel != null) onClosePanel()
+                    })
+                },
         ) {
             Column(Modifier.fillMaxSize().imePadding()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         // Cancelar/Pronto sempre por cima do cartão, mesmo
-                        // durante a entrada/zoom: nunca somem atrás dele.
+                        // durante a entrada: nunca somem atrás dele.
                         .zIndex(2f)
                         .editorEnter(shown, delayMs = 0, reduceMotion = reduceMotion)
                         .statusBarsPadding()
@@ -2367,33 +1998,12 @@ private fun AlbumStyleEditorOverlay(
                             maxWidth * 0.90f / screenWidth,
                             maxHeight * 0.98f / screenHeight,
                         )
-                        // Campo aberto: o cartão cresce até caber inteiro na
-                        // área livre, mas sempre com respiro lateral e
-                        // vertical — nunca encosta nas bordas, então o canto
-                        // arredondado sempre existe (nada de retângulo de
-                        // canto quadrado ao editar). Fechar o campo encolhe
-                        // de volta ao preview pelo mesmo caminho: é o mesmo
-                        // objeto, sem trocar de tela nem de barra.
-                        // Só a largura manda no zoom: a altura livre muda
-                        // com o teclado e com os seletores recolhendo, e
-                        // incluí-la fazia o cartão encolher de novo depois
-                        // de crescer. O pé do cartão fica atrás do teclado,
-                        // como numa sheet do iOS; o campo fica no topo.
-                        val zoomScale = (maxWidth - 28.dp) / screenWidth
-                        // A escala é animada por mola até o alvo, não uma
-                        // função direta da altura livre: a altura muda
-                        // durante o movimento (teclado subindo, seletores
-                        // recolhendo) e, como função direta, cada mudança
-                        // entrava de uma vez no tamanho do cartão — o
-                        // salto que se via ao abrir/fechar campo. Com a
-                        // mola, o alvo muda e o cartão persegue suave,
-                        // interruptível e reversível no meio do caminho.
+                        // O cartão é fixo: nunca dá zoom nem rola. Quando o
+                        // painel/teclado abre, a área livre encolhe e a
+                        // escala persegue o novo tamanho com a mola iOS —
+                        // um encolhimento calmo, sem salto nem canto reto.
                         val scale by animateFloatAsState(
-                            targetValue = if (zoomed && shown) {
-                                zoomScale
-                            } else {
-                                previewScale
-                            },
+                            targetValue = previewScale,
                             animationSpec = if (reduceMotion) {
                                 tween(0)
                             } else {
@@ -2404,22 +2014,15 @@ private fun AlbumStyleEditorOverlay(
                         // O cartão nasce no tamanho da página em tela cheia
                         // (o inverso da escala alvo, com teto para não
                         // estourar) e encolhe até ela; o canto acompanha,
-                        // nascendo reto como a tela e fechando nos 40dp. No
-                        // zoom do campo o canto relaxa de 40 para 30dp —
-                        // concêntrico com a margem que sobra — mas nunca
-                        // chega a zero: o cartão continua um cartão.
+                        // nascendo reto como a tela e fechando nos 40dp, e
+                        // fica lá: o cartão continua um cartão.
                         val startMultiplier =
                             maxOf(1f, minOf(1f / previewScale, 1.5f))
                         val multiplier = 1f + (startMultiplier - 1f) * (1f - cardProgress)
-                        val corner = ((40f - 10f * zoomProgress) * cardProgress)
-                            .coerceIn(0f, 44f).dp
-                        // Âncora: no preview o cartão é centrado; no zoom o
-                        // topo fica fixo logo abaixo de Cancelar/Pronto. O
-                        // deslocamento interpola com o próprio zoom, então
-                        // o teclado não recentra nem empurra o cartão.
+                        val corner = (40f * cardProgress).coerceIn(0f, 44f).dp
+                        // Âncora fixa: o cartão é centrado na área livre.
                         val cardTop = ((maxHeight - screenHeight * scale) / 2f)
-                            .coerceAtLeast(0.dp) * (1f - zoomProgress) +
-                            8.dp * zoomProgress
+                            .coerceAtLeast(0.dp)
                         Box(
                             Modifier
                                 .align(Alignment.TopCenter)
@@ -2465,34 +2068,10 @@ private fun AlbumStyleEditorOverlay(
                         }
                     }
                 }
-            // Campo aberto: seletores e abas recolhem (o cartão ganha a
-            // altura e o teclado o resto); fechar o campo traz de volta.
-            AnimatedVisibility(
-                visible = !zoomed,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING)) +
-                    expandVertically(
-                        animationSpec = if (reduceMotion) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.92f, stiffness = 300f)
-                        },
-                        expandFrom = Alignment.Bottom,
-                        // clip: sem ele os seletores/abas desenham fora
-                        // dos limites durante a animação e sobrepõem o
-                        // cartão (fileira de abas duplicada no vídeo).
-                        clip = true,
-                    ),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 140, easing = INFO_SWAP_EASING)) +
-                    shrinkVertically(
-                        animationSpec = if (reduceMotion) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.92f, stiffness = 300f)
-                        },
-                        shrinkTowards = Alignment.Bottom,
-                        clip = true,
-                    ),
-            ) {
+            // A área de controles: abas ou painel de edição, um movimento
+            // só entre os dois (fade + subida leve + altura na mola iOS).
+            // O cartão não participa: ele só encolhe um pouco com a área
+            // livre menor, sem zoom, sem rolar e sem duplicar conteúdo.
             CompositionLocalProvider(
                 LocalEditorChrome provides EditorChrome(
                     container = pageBar.container,
@@ -2502,6 +2081,37 @@ private fun AlbumStyleEditorOverlay(
                     backdropInk = editorInk,
                 ),
             ) {
+            AnimatedContent(
+                targetState = panel,
+                transitionSpec = {
+                    val enterMs = if (reduceMotion) 0 else 220
+                    val exitMs = if (reduceMotion) 0 else 160
+                    (
+                        fadeIn(tween(enterMs, easing = INFO_SWAP_EASING)) +
+                            slideInVertically(tween(enterMs, easing = INFO_SWAP_EASING)) {
+                                it / 6
+                            }
+                        ) togetherWith (
+                        fadeOut(tween(exitMs, easing = INFO_SWAP_EASING)) +
+                            slideOutVertically(tween(exitMs, easing = INFO_SWAP_EASING)) {
+                                it / 6
+                            }
+                        ) using SizeTransform(clip = true) { _, _ ->
+                        if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.92f, stiffness = 300f)
+                        }
+                    }
+                },
+                modifier = Modifier.editorEnter(
+                    shown,
+                    delayMs = 30,
+                    reduceMotion = reduceMotion,
+                ),
+                label = "editorControls",
+            ) { currentPanel ->
+            if (currentPanel == null) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -2599,7 +2209,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = false,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = onFocusTitle,
+                                    onClick = { onPanel(EditorPanel.TITLE) },
                                 ) {
                                     Text("Aa", color = pageBar.title, fontSize = 20.sp)
                                 }
@@ -2608,7 +2218,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = false,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = onFocusArtist,
+                                    onClick = { onPanel(EditorPanel.ARTIST) },
                                 ) {
                                     Text("Aa", color = pageBar.title, fontSize = 20.sp)
                                 }
@@ -2617,7 +2227,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = false,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = onFocusYear,
+                                    onClick = { onPanel(EditorPanel.YEAR) },
                                 ) {
                                     Text(
                                         stringResource(R.string.album_info_year),
@@ -2631,7 +2241,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = draft.explicit,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = { draft.explicit = !draft.explicit },
+                                    onClick = { onPanel(EditorPanel.EXPLICIT) },
                                 ) {
                                     Text(
                                         "E",
@@ -2647,7 +2257,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = false,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = onFocusDescription,
+                                    onClick = { onPanel(EditorPanel.DESCRIPTION) },
                                 ) {
                                     Text(
                                         "¶",
@@ -2656,16 +2266,12 @@ private fun AlbumStyleEditorOverlay(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                var typeCircleBounds by remember {
-                                    mutableStateOf(Rect.Zero)
-                                }
                                 EditorCircle(
                                     stringResource(R.string.album_info_type),
-                                    selected = typeMenuOpen,
+                                    selected = false,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = { onTypeCircle(typeCircleBounds) },
-                                    onPositioned = { typeCircleBounds = it },
+                                    onClick = { onPanel(EditorPanel.TYPE) },
                                 ) {
                                     Text(
                                         releaseTypeLabel(draft.type)
@@ -2836,8 +2442,32 @@ private fun AlbumStyleEditorOverlay(
                     }
                 }
             }
+            } else {
+                EditorFieldPanel(
+                    panel = currentPanel,
+                    draft = draft,
+                    palette = palette,
+                    enabled = controlsEnabled,
+                    onClose = onClosePanel,
+                )
             }
             }
+            }
+            }
+
+            // Saindo, nada responde: nem abrir painel pelo cartão no meio
+            // da animação de saída.
+            if (exitAction != null) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .zIndex(3f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                )
             }
 
             // O mesmo alerta de descartar da página, por cima do editor:
@@ -2858,8 +2488,8 @@ private fun AlbumStyleEditorOverlay(
                 )
             }
 
-            // Menu da capa e menu do tipo DENTRO do editor: o Dialog é uma
-            // janela própria, folha desenhada no host ficaria atrás dele.
+            // Menu da capa DENTRO do editor: o Dialog é uma janela própria,
+            // folha desenhada no host ficaria atrás dele.
             AnimatedVisibility(
                 visible = coverMenuOpen,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
@@ -2888,15 +2518,6 @@ private fun AlbumStyleEditorOverlay(
                     onDismiss = onCoverMenuDismiss,
                 )
             }
-            InfoTypeMenu(
-                open = typeMenuOpen,
-                anchor = typeMenuAnchor,
-                current = draft.type,
-                palette = palette,
-                onDismiss = onTypeMenuDismiss,
-                onPick = onTypePick,
-                hazeState = hazeState,
-            )
         }
     }
 }
@@ -2907,7 +2528,7 @@ private fun AlbumStyleEditorOverlay(
  * da página, desfoque por padrão e vidro líquido quando o efeito está
  * ligado, na régua por versão do Android do [ArtworkTopBarSurface]
  * (Solid no 11 e abaixo, BlurTint/LiquidGlass no 12+). Só a forma muda:
- * pílula com texto em vez de círculo com glifo. Sobre o preto do zoom out o
+ * pílula com texto em vez de círculo com glifo. Sobre o fundo tingido o
  * tom continua sendo o da página (container da paleta), não cinza novo.
  */
 @Composable
@@ -3111,116 +2732,365 @@ private fun EditorTabPill(
     }
 }
 
-/** #163 (item 13): texto do ano e campo no mesmo slot, cruzando em 180ms. */
+/**
+ * O painel de edição na área de controles (o jeito Fotos/Música): o cartão
+ * fica quieto em cima, atualizando ao vivo, e quem se move é este painel no
+ * material tingido da página. Rótulo, campo grande e um Pronto para fechar
+ * de volta às abas pelo mesmo caminho.
+ */
 @Composable
-private fun InfoYearSlot(
-    editing: Boolean,
-    year: String,
+private fun EditorFieldPanel(
+    panel: EditorPanel,
     draft: AlbumInfoDraft,
     palette: ArtworkPalette,
-    onYear: () -> Unit,
-    onDone: () -> Unit,
+    enabled: Boolean,
+    onClose: () -> Unit,
 ) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    AnimatedContent(
-        targetState = editing,
-        transitionSpec = {
-            val enter = if (reduceMotion) 0 else 180
-            val exit = if (reduceMotion) 0 else 160
-            (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
-                fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
-                .using(
-                    SizeTransform(clip = false) { _, _ ->
-                        if (reduceMotion) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.92f, stiffness = 300f)
-                        }
-                    },
-                )
-        },
-        contentAlignment = Alignment.CenterStart,
-        label = "infoYearSlot",
-    ) { isEditing ->
-        if (isEditing) {
-            InfoYearField(draft = draft, palette = palette, onDone = onDone)
-        } else {
-            // Sem ano, o marcador: o campo fica visível e tocável.
-            AnimatedMetaLabel(
-                text = year.ifEmpty { "0000" },
-                color = palette.onBackground,
-                onTap = onYear,
-                restingMarkColor = palette.onBackground,
+    val chrome = LocalEditorChrome.current
+    val shape = RoundedCornerShape(24.dp)
+    val label = when (panel) {
+        EditorPanel.TITLE -> stringResource(R.string.metadata_title)
+        EditorPanel.ARTIST -> stringResource(R.string.metadata_artists)
+        EditorPanel.YEAR -> stringResource(R.string.album_info_year)
+        EditorPanel.DESCRIPTION -> stringResource(R.string.album_info_description)
+        EditorPanel.TYPE -> stringResource(R.string.album_info_type)
+        EditorPanel.EXPLICIT -> stringResource(R.string.metadata_explicit)
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(bottom = 8.dp)
+            .clip(shape)
+            .background(chrome.container)
+            .border(1.dp, chrome.edge, shape)
+            .padding(16.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = chrome.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
             )
+            Box(
+                Modifier
+                    .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClose)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(lerp(chrome.container, chrome.ink, 0.16f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.album_info_done),
+                    color = chrome.ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // Teto de altura: artista com resultados não espreme o cartão até
+        // sumir; o excedente rola dentro do painel.
+        Column(
+            Modifier
+                .heightIn(max = 340.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+        when (panel) {
+            EditorPanel.TITLE -> PanelTitleField(draft, palette, enabled, onClose)
+            EditorPanel.ARTIST -> ArtistChipsField(
+                artists = draft.artists,
+                onChange = { next ->
+                    if (next.isNotEmpty()) draft.artists = next
+                },
+                colors = ArtistFieldColors(
+                    ink = chrome.ink,
+                    secondary = chrome.secondaryInk,
+                    chip = lerp(chrome.container, chrome.ink, 0.10f),
+                    accent = chrome.ink,
+                    chipEdge = chrome.edge,
+                    chipEdgeWidth = 1.dp,
+                ),
+                pinnedCount = 0,
+                minArtists = 1,
+                enabled = enabled,
+            )
+            EditorPanel.YEAR -> PanelYearField(draft, palette, enabled, onClose)
+            EditorPanel.DESCRIPTION -> PanelDescriptionField(draft, palette, enabled)
+            EditorPanel.TYPE -> Column {
+                ReleaseTypes.all.forEach { option ->
+                    val selected = option == draft.type
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .editorPress(
+                                enabled = enabled,
+                                haptic = Haptic.Select,
+                                onClick = {
+                                    draft.type = option
+                                    onClose()
+                                },
+                            )
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) {
+                                    lerp(chrome.container, chrome.ink, 0.14f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = releaseTypeLabel(option) ?: option,
+                            color = chrome.ink,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                SfIcons.Check,
+                                contentDescription = null,
+                                tint = chrome.ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            EditorPanel.EXPLICIT -> Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.album_info_explicit_hint),
+                    color = chrome.secondaryInk,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(16.dp))
+                // O azul é o padrão do app inteiro e fica; o toque já vibra
+                // dentro do IosSwitch, nada a somar aqui.
+                IosSwitch(
+                    checked = draft.explicit,
+                    onCheckedChange = { draft.explicit = it },
+                    enabled = enabled,
+                    checkedColor = SELECTED_TAB_BLUE,
+                )
+            }
+        }
         }
     }
 }
 
+/** A superfície do campo dentro do painel: um degrau acima do contêiner. */
+@Composable
+private fun Modifier.panelFieldSurface(): Modifier {
+    val chrome = LocalEditorChrome.current
+    val shape = RoundedCornerShape(14.dp)
+    return this
+        .clip(shape)
+        .background(chrome.ink.copy(alpha = 0.08f))
+        .border(1.dp, chrome.edge, shape)
+        .padding(horizontal = 14.dp, vertical = 12.dp)
+}
+
+@Composable
+private fun PanelTitleField(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    enabled: Boolean,
+    onClose: () -> Unit,
+) {
+    val chrome = LocalEditorChrome.current
+    val focus = remember { FocusRequester() }
+    var value by remember {
+        mutableStateOf(
+            TextFieldValue(draft.title, TextRange(draft.title.length)),
+        )
+    }
+    LaunchedEffect(draft.title) {
+        if (draft.title != value.text) {
+            value = TextFieldValue(draft.title, TextRange(draft.title.length))
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val customFontFamily = remember(draft.fontFamily) {
+        draft.fontFamily?.let { key ->
+            INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
+        }
+    }
+    InfoFieldTheme(palette) {
+        BasicTextField(
+            value = value,
+            onValueChange = { next ->
+                value = next
+                draft.title = next.text
+            },
+            enabled = enabled,
+            singleLine = false,
+            textStyle = TextStyle(
+                color = chrome.ink,
+                fontSize = 22.sp,
+                lineHeight = 27.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = customFontFamily,
+            ),
+            cursorBrush = SolidColor(chrome.ink),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onClose() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .panelFieldSurface(),
+            decorationBox = { inner ->
+                if (value.text.isEmpty()) {
+                    Text(
+                        text = draft.originalTitle,
+                        color = chrome.secondaryInk,
+                        fontSize = 22.sp,
+                        lineHeight = 27.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                inner()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PanelYearField(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    enabled: Boolean,
+    onClose: () -> Unit,
+) {
+    val chrome = LocalEditorChrome.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    InfoFieldTheme(palette) {
+        BasicTextField(
+            value = draft.year,
+            onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = chrome.ink,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            cursorBrush = SolidColor(chrome.ink),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onClose() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .panelFieldSurface(),
+            decorationBox = { inner ->
+                if (draft.year.isEmpty()) {
+                    Text(
+                        text = "0000",
+                        color = chrome.secondaryInk,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                inner()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PanelDescriptionField(
+    draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    enabled: Boolean,
+) {
+    val chrome = LocalEditorChrome.current
+    val focus = remember { FocusRequester() }
+    var value by remember {
+        mutableStateOf(
+            TextFieldValue(draft.description, TextRange(draft.description.length)),
+        )
+    }
+    LaunchedEffect(draft.description) {
+        if (draft.description != value.text) {
+            value = TextFieldValue(
+                draft.description,
+                TextRange(draft.description.length),
+            )
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    InfoFieldTheme(palette) {
+        BasicTextField(
+            value = value,
+            onValueChange = { next ->
+                value = next
+                draft.description = next.text
+            },
+            enabled = enabled,
+            textStyle = TextStyle(
+                color = chrome.ink,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+            ),
+            cursorBrush = SolidColor(chrome.ink),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 96.dp, max = 180.dp)
+                .verticalScroll(rememberScrollState())
+                .focusRequester(focus)
+                .panelFieldSurface(),
+            decorationBox = { inner ->
+                if (value.text.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.album_info_add_description),
+                        color = chrome.secondaryInk,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                    )
+                }
+                inner()
+            },
+        )
+    }
+}
+
 /**
- * Um pedaço da linha que muda de texto sem pular: a caixa anima a largura na
- * mola do app (damping 0,85, stiffness 380 ≈ 0,32 s de resposta) e o texto que
- * troca faz crossfade curto no mesmo lugar (200 ms, a curva do #73). No fim, a
- * medida é exatamente a do texto sozinho no estilo da linha.
+ * Um pedaço tocável da linha de metadados (tipo, ano): texto em repouso com
+ * a marquinha discreta de campo. Sem cópia cruzando por cima ao trocar o
+ * texto — digitar no painel atualiza o cartão ao vivo, um desenho só.
  */
 @Composable
 private fun AnimatedMetaLabel(
     text: String,
     color: Color,
-    onTapAt: ((Rect) -> Unit)? = null,
     onTap: (() -> Unit)? = null,
     /** #163 (item 11): a marquinha discreta de campo que se toca, em repouso. */
     restingMarkColor: Color? = null,
 ) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val style = albumMetaLineStyle().copy(
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
     )
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    fun widthDpOf(value: String): Float = with(density) {
-        measurer.measure(
-            text = value,
-            style = style,
-            maxLines = 1,
-            softWrap = false,
-        ).size.width.toDp().value
-    }
-    var shown by remember { mutableStateOf(text) }
-    var outgoing by remember { mutableStateOf<String?>(null) }
-    val alpha = remember { Animatable(1f) }
-    val width = remember { Animatable(widthDpOf(text)) }
-    val slotBounds = remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(text, reduceMotion) {
-        if (text != shown) {
-            if (reduceMotion) {
-                shown = text
-                outgoing = null
-                alpha.snapTo(1f)
-                width.snapTo(widthDpOf(text))
-            } else {
-                outgoing = shown
-                shown = text
-                alpha.snapTo(0f)
-                val fade = launch {
-                    alpha.animateTo(1f, tween(INFO_SWAP_MS, easing = INFO_SWAP_EASING))
-                }
-                val reflow = launch {
-                    width.animateTo(
-                        widthDpOf(text),
-                        spring(dampingRatio = 0.92f, stiffness = 300f),
-                    )
-                }
-                fade.join()
-                reflow.join()
-                outgoing = null
-            }
-        }
-    }
     Box(
         modifier = Modifier
-            .width(width.value.dp)
-            .clipToBounds()
             .then(
                 if (restingMarkColor != null) {
                     Modifier.drawBehind {
@@ -3237,15 +3107,12 @@ private fun AnimatedMetaLabel(
                     Modifier
                 },
             )
-            .onGloballyPositioned { slotBounds.value = it.boundsInWindow() }
             .then(
-                if (onTapAt != null || onTap != null) {
+                if (onTap != null) {
                     Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {
-                            if (onTapAt != null) onTapAt(slotBounds.value) else onTap?.invoke()
-                        },
+                        onClick = onTap,
                     )
                 } else {
                     Modifier
@@ -3253,251 +3120,13 @@ private fun AnimatedMetaLabel(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        outgoing?.let { old ->
-            Text(
-                text = old,
-                style = style,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.graphicsLayer { this.alpha = 1f - alpha.value },
-            )
-        }
         Text(
-            text = shown,
+            text = text,
             style = style,
             color = color,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.graphicsLayer {
-                this.alpha = if (outgoing != null) alpha.value else 1f
-            },
         )
-    }
-}
-
-// O MENU DO TIPO ----------------------------------------------------------------
-
-/** Piso de largura do painel: só o bastante para "Compilação" com o check. */
-private val TYPE_MENU_MIN_WIDTH = 148.dp
-/** Folga entre o campo tocado e o painel: a do menu da capa. */
-private val TYPE_MENU_GAP = 10.dp
-/** Margem do painel às bordas da tela: a do menu da capa. */
-private val TYPE_MENU_MARGIN = 12.dp
-
-/**
- * O tipo de mídia aberto no menu pequeno da capa (HeldContextMenu): mesmo fio
- * de 1dp, mesma cor do fundo da página, mesmo canto, mesma abertura em mola,
- * ancorado logo abaixo do campo tocado sem empurrar a página.
- * #138: com [hazeState] e [glassTint] o painel vira o mesmo vidro dos menus
- * da página do álbum no BlurTint e no LiquidGlass; no Solid fica como era.
- * É internal porque o MainActivity o desenha fora do conteúdo da página.
- */
-@Composable
-internal fun InfoTypeMenu(
-    open: Boolean,
-    anchor: Rect?,
-    current: String,
-    palette: ArtworkPalette,
-    onDismiss: () -> Unit,
-    onPick: (String) -> Unit,
-    hazeState: HazeState? = null,
-    glassTint: Color? = null,
-) {
-    var lastAnchor by remember { mutableStateOf<Rect?>(null) }
-    if (open && anchor != null) {
-        SideEffect { lastAnchor = anchor }
-    }
-    val shownAnchor = if (open) anchor else lastAnchor
-    if (!open && lastAnchor == null) return
-    val context = LocalContext.current
-    val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val systemAnimationsOff = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        }.getOrDefault(false)
-    }
-    val reduceMotion = appReduceAnimation || systemAnimationsOff
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(open) {
-        if (open) {
-            progress.animateTo(
-                1f,
-                if (reduceMotion) {
-                    tween(durationMillis = 140, easing = LinearEasing)
-                } else {
-                    spring(dampingRatio = 0.72f, stiffness = 420f)
-                },
-            )
-        } else {
-            progress.animateTo(
-                0f,
-                tween(
-                    durationMillis = if (reduceMotion) 110 else 230,
-                    easing = FastOutSlowInEasing,
-                ),
-            )
-            lastAnchor = null
-        }
-    }
-    BackHandler(enabled = open, onBack = onDismiss)
-    val colors = remember(palette.background) { albumIosMenuColors(palette.background) }
-    val insets = WindowInsets.safeDrawing
-    var overlayOffset by remember { mutableStateOf(Offset.Zero) }
-    Layout(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAllTaps() }),
-        content = {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
-                    ),
-            )
-            Box(
-                Modifier
-                    .pointerInput(Unit) {}
-                    .iosMenuPanel(colors = colors, hazeState = hazeState, glassTint = glassTint)
-                    .padding(vertical = 6.dp),
-            ) {
-                CompositionLocalProvider(LocalIosMenuColors provides colors) {
-                    Column {
-                        ReleaseTypes.all.forEach { option ->
-                            InfoTypeRow(
-                                label = releaseTypeLabel(option) ?: option,
-                                selected = option == current,
-                                colors = colors,
-                                onClick = { onPick(option) },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val margin = TYPE_MENU_MARGIN.roundToPx()
-        val gap = TYPE_MENU_GAP.roundToPx()
-        val top = insets.getTop(this) + 8.dp.roundToPx()
-        val bottom = height - insets.getBottom(this) - 8.dp.roundToPx()
-        val scrim = measurables[0].measure(Constraints.fixed(width, height))
-        val menuCap = (width - margin * 2)
-            .coerceAtMost(IosMenuWidth.roundToPx())
-            .coerceAtLeast(0)
-        val panelWidth = measurables[1]
-            .maxIntrinsicWidth(Int.MAX_VALUE)
-            .coerceAtLeast(TYPE_MENU_MIN_WIDTH.roundToPx().coerceAtMost(menuCap))
-            .coerceAtMost(menuCap)
-        val panel = measurables[1].measure(
-            Constraints(
-                minWidth = panelWidth,
-                maxWidth = panelWidth,
-                maxHeight = (bottom - top).coerceAtLeast(0),
-            ),
-        )
-        val field = (shownAnchor ?: Rect.Zero).translate(-overlayOffset)
-        val panelX = field.left.roundToInt()
-            .coerceIn(margin, (width - margin - panel.width).coerceAtLeast(margin))
-        val below = field.bottom.roundToInt() + gap
-        val above = field.top.roundToInt() - gap - panel.height
-        val hangsDown = below + panel.height <= bottom || above < top
-        val panelY = if (hangsDown) {
-            below.coerceIn(top, (bottom - panel.height).coerceAtLeast(top))
-        } else {
-            above.coerceAtLeast(top)
-        }
-        val origin = TransformOrigin(
-            pivotFractionX = if (panel.width > 0) {
-                ((field.left - panelX) / panel.width).coerceIn(0f, 1f)
-            } else {
-                0f
-            },
-            pivotFractionY = if (hangsDown) 0f else 1f,
-        )
-        layout(width, height) {
-            scrim.place(0, 0)
-            panel.placeWithLayer(panelX, panelY) {
-                val p = progress.value
-                alpha = ((p - 0.1f) / 0.9f).coerceIn(0f, 1f)
-                if (!reduceMotion) {
-                    transformOrigin = origin
-                    val scale = 0.55f + 0.45f * p
-                    scaleX = scale
-                    scaleY = scale
-                }
-            }
-        }
-    }
-}
-
-private suspend fun PointerInputScope.swallowAllTaps() {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
-}
-
-/** A linha do menu do tipo: nome à esquerda, check numa coluna fixa à direita. */
-@Composable
-private fun InfoTypeRow(
-    label: String,
-    selected: Boolean,
-    colors: IosMenuColors,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .heightIn(min = 36.dp)
-            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            color = colors.label,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 17.sp,
-                lineHeight = 21.sp,
-                letterSpacing = (-0.3).sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Start,
-            modifier = Modifier.weight(1f),
-        )
-        Box(Modifier.width(26.dp), contentAlignment = Alignment.CenterEnd) {
-            if (selected) {
-                Icon(
-                    imageVector = SfIcons.Check,
-                    contentDescription = null,
-                    tint = colors.label,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
     }
 }
 
@@ -3513,121 +3142,6 @@ private fun InfoFieldTheme(palette: ArtworkPalette, content: @Composable () -> U
         )
     }
     CompositionLocalProvider(LocalTextSelectionColors provides selection) { content() }
-}
-
-/**
- * #155: o título escrito no próprio título.
- *
- * A tipografia é a que o cabeçalho mediu para este nome (o mesmo tamanho, a
- * mesma quebra, a mesma cor), então o texto não anda um dp ao virar campo. Sem
- * caixa, sem fundo, sem borda: a marca de que ele está aberto é o cursor na cor
- * da página e o fio de 1dp dessa cor embaixo, que acende em 160 ms. Se o fio
- * incomodar, é só zerar INFO_FIELD_LINE.
- */
-@Composable
-private fun InfoTitleField(
-    draft: AlbumInfoDraft,
-    palette: ArtworkPalette,
-    style: TextStyle,
-    color: Color,
-    openTap: Offset?,
-    focus: FocusRequester,
-    bring: BringIntoViewRequester,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // #167: o cursor nasce no fim e vai para o caractere tocado assim que o
-    // primeiro layout diz onde cada letra caiu (o título fechado e o campo são
-    // o mesmo lugar e a mesma medida, então o toque de lá vale aqui).
-    var value by remember {
-        mutableStateOf(
-            TextFieldValue(
-                text = draft.title,
-                selection = TextRange(draft.title.length),
-            ),
-        )
-    }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(layout, coords) {
-        if (placed) return@LaunchedEffect
-        val lr = layout ?: return@LaunchedEffect
-        val c = coords ?: return@LaunchedEffect
-        placed = true
-        val tapped = openTap?.let { tap ->
-            val local = c.windowToLocal(tap)
-            if (local.x in 0f..c.size.width.toFloat() &&
-                local.y in 0f..lr.size.height.toFloat()
-            ) {
-                lr.getOffsetForPosition(local).coerceIn(0, value.text.length)
-            } else {
-                null
-            }
-        }
-        value = value.copy(selection = TextRange(tapped ?: value.text.length))
-    }
-    LaunchedEffect(draft.title) {
-        if (draft.title != value.text) {
-            value = TextFieldValue(draft.title, TextRange(draft.title.length))
-        }
-    }
-    val line = remember { Animatable(0f) }
-    LaunchedEffect(Unit, reduceMotion) {
-        line.animateTo(
-            1f,
-            tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
-        )
-    }
-    LaunchedEffect(Unit) {
-        // Foco junto com o zoom: teclado e cartão sobem como um sistema só.
-        // O título fica no topo: nada de bringIntoView brigando com a escala.
-        focus.requestFocus()
-    }
-    val customFontFamily = remember(draft.fontFamily) {
-        draft.fontFamily?.let { key -> INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family }
-    }
-    InfoFieldTheme(palette) {
-        BasicTextField(
-            value = value,
-            onValueChange = { next ->
-                value = next
-                draft.title = next.text
-            },
-            textStyle = style.copy(
-                color = color,
-                fontFamily = customFontFamily ?: style.fontFamily,
-            ),
-            cursorBrush = SolidColor(palette.onBackground),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onDone() }),
-            onTextLayout = { layout = it },
-            modifier = modifier
-                .focusRequester(focus)
-                .bringIntoViewRequester(bring)
-                .onGloballyPositioned { coords = it }
-                .onFocusChanged { state ->
-                    // A regra de hoje: em branco, o título volta ao original.
-                    if (!state.isFocused && draft.title.isBlank()) {
-                        draft.title = draft.originalTitle
-                    }
-                }
-                .drawBehind {
-                    val stroke = INFO_FIELD_LINE.toPx()
-                    val veil = line.value * INFO_FIELD_LINE_ALPHA
-                    if (stroke > 0f && veil > 0.001f) {
-                        val y = size.height - stroke / 2f
-                        drawLine(
-                            color = palette.onBackground.copy(alpha = veil),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = stroke,
-                        )
-                    }
-                },
-        )
-    }
 }
 
 /**
@@ -3659,114 +3173,6 @@ private fun InfoDescriptionInvite(
                 color = palette.onBackground,
             )
         }
-    }
-}
-
-/**
- * #155: a descrição escrita dentro do bloco dela.
- *
- * As mesmas duas divisórias, a mesma margem e a mesma tipografia que o bloco
- * desenha nesta página; a altura acompanha o texto e quem rola é a página. A
- * caixa tem o mínimo da linha "Adicionar descrição" (44dp), então abrir a
- * descrição vazia não move nada. Aberta, mostra o texto inteiro do rascunho; o
- * MAIS/MENOS é coisa do estado fechado, como na folha.
- *
- * #184: o bloco começa com o mesmo vão de 8dp do AlbumDescriptionBlock
- * (actionsGap); antes a divisória de cima subia 8dp e encostava no botão de
- * play ao abrir o campo. E, aberto do convite (descrição vazia), o texto nasce
- * na altura em que o "Adicionar descrição" estava (o centro da linha de 44dp);
- * aberto de uma descrição que já existe, fica nos 8dp de sempre, como o texto
- * fechado.
- */
-@Composable
-private fun InfoDescriptionField(
-    draft: AlbumInfoDraft,
-    palette: ArtworkPalette,
-    focus: FocusRequester,
-    bring: BringIntoViewRequester,
-) {
-    // A mesma tipografia do bloco fechado (15,5 SemiBold/21 no tom da página):
-    // abrir não troca peso, tamanho nem cor — só o MAIS some e o cursor entra.
-    val fromInviteStyle = draft.description.isEmpty()
-    val style = if (fromInviteStyle) {
-        MaterialTheme.typography.bodyLarge.copy(
-            fontWeight = FontWeight.SemiBold,
-            color = palette.onBackground,
-        )
-    } else {
-        MaterialTheme.typography.bodyLarge.copy(
-            fontSize = 15.5.sp,
-            lineHeight = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.onBackgroundTint,
-        )
-    }
-    // #184: só o campo aberto do convite alinha pelo centro do convite.
-    // #284: numa descrição que já existe, o texto fechado começa no vão de 4dp
-    // sem respiro extra (como a página), então o campo abre com 0dp também.
-    val fromInvite = remember { draft.description.isEmpty() }
-    val density = LocalDensity.current
-    val topPad = if (fromInvite) {
-        val line = with(density) { style.lineHeight.toDp() }
-        val half = (INFO_DESCRIPTION_ROW_MIN - line) / 2f
-        if (half > 0.dp) half else 0.dp
-    } else {
-        0.dp
-    }
-    // #167: abre com o cursor no fim; o bloco fechado tem outra altura, então o
-    // toque de onde ela abriu não serve de régua para o texto.
-    var value by remember {
-        mutableStateOf(
-            TextFieldValue(
-                text = draft.description,
-                selection = TextRange(draft.description.length),
-            ),
-        )
-    }
-    LaunchedEffect(draft.description) {
-        if (draft.description != value.text) {
-            value = TextFieldValue(
-                draft.description,
-                TextRange(draft.description.length),
-            )
-        }
-    }
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) {
-        // Foco, zoom e teclado sobem juntos, como um sistema só; o
-        // bringIntoView entra no mesmo movimento, sem um segundo salto
-        // tardio quando o teclado já assentou.
-        focus.requestFocus()
-        bring.bringIntoView()
-    }
-    InfoFieldTheme(palette) {
-        BasicTextField(
-            value = value,
-            onValueChange = { next ->
-                value = next
-                draft.description = next.text
-            },
-            textStyle = style,
-            cursorBrush = SolidColor(palette.onBackground),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = INFO_DESCRIPTION_ROW_MIN)
-                .padding(horizontal = ABOUT_GUTTER)
-                .padding(top = topPad, bottom = 8.dp)
-                .focusRequester(focus)
-                .bringIntoViewRequester(bring),
-            decorationBox = { inner ->
-                if (draft.description.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.album_info_add_description),
-                        style = style,
-                        color = palette.onBackground.copy(alpha = 0.60f),
-                    )
-                }
-                inner()
-            },
-        )
     }
 }
 

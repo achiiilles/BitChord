@@ -160,6 +160,8 @@ fun ArtistChipsField(
     leadPhoto: String? = null,
     /** #178: o minimo de artistas; quando a lista esta nesse numero, o x some porque nao teria efeito. */
     minArtists: Int = 0,
+    /** Desligado (salvando/saindo), busca e capsulas nao respondem. */
+    enabled: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -211,8 +213,8 @@ fun ArtistChipsField(
     val initialArtistNames = remember { artists.map { it.name }.toSet() }
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        // Foco junto com o zoom do cartão: teclado e cartão sobem como um só.
-        runCatching { searchFocus.requestFocus() }
+        // Foco junto com a abertura do painel: teclado e painel sobem como um só.
+        if (enabled) runCatching { searchFocus.requestFocus() }
     }
     val ease = remember { CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
     val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
@@ -262,7 +264,7 @@ fun ArtistChipsField(
                                 colors = colors,
                                 // #178: o x tira o artista da lista inteira, no
                                 // indice dele; com o minimo atingido ele some.
-                                onRemove = if (artists.size > minArtists) {
+                                onRemove = if (enabled && artists.size > minArtists) {
                                     {
                                         onChange(
                                             artists.filterIndexed { i, _ -> i != index + pinned },
@@ -288,6 +290,7 @@ fun ArtistChipsField(
         BasicTextField(
             value = query,
             onValueChange = { query = it },
+            enabled = enabled,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = colors.ink,
@@ -378,7 +381,7 @@ fun ArtistChipsField(
         ) {
             Column(Modifier.padding(top = 2.dp)) {
                 shownOptions.forEach { item ->
-                    ArtistPickRow(item = item, colors = colors) {
+                    ArtistPickRow(item = item, colors = colors, enabled = enabled) {
                         onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
                         query = ""
                         results = emptyList()
@@ -410,7 +413,7 @@ fun ArtistChipsField(
             ),
         ) {
             Column(Modifier.padding(top = 2.dp)) {
-                ArtistFreeRow(name = freeName, colors = colors) {
+                ArtistFreeRow(name = freeName, colors = colors, enabled = enabled) {
                     onChange(artists + EditArtist(query.trim()))
                     query = ""
                     results = emptyList()
@@ -480,7 +483,12 @@ private fun ArtistPill(
 
 /** Uma linha da busca: 24dp de foto, o nome em 16sp numa linha, 44dp de toque. */
 @Composable
-private fun ArtistPickRow(item: BrowseItem, colors: ArtistFieldColors, onPick: () -> Unit) {
+private fun ArtistPickRow(
+    item: BrowseItem,
+    colors: ArtistFieldColors,
+    enabled: Boolean = true,
+    onPick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -489,6 +497,7 @@ private fun ArtistPickRow(item: BrowseItem, colors: ArtistFieldColors, onPick: (
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onPick,
             )
             .padding(horizontal = ARTIST_ROW_PAD_H),
@@ -516,7 +525,12 @@ private fun ArtistPickRow(item: BrowseItem, colors: ArtistFieldColors, onPick: (
  * da foto e o nome na coluna dos resultados. Um toque usa o nome assim mesmo.
  */
 @Composable
-private fun ArtistFreeRow(name: String, colors: ArtistFieldColors, onPick: () -> Unit) {
+private fun ArtistFreeRow(
+    name: String,
+    colors: ArtistFieldColors,
+    enabled: Boolean = true,
+    onPick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -525,6 +539,7 @@ private fun ArtistFreeRow(name: String, colors: ArtistFieldColors, onPick: () ->
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onPick,
             )
             .padding(horizontal = ARTIST_ROW_PAD_H),
