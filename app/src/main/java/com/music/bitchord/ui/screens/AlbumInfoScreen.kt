@@ -3,9 +3,6 @@ package com.music.bitchord.ui.screens
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -15,7 +12,6 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,11 +31,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -181,14 +175,15 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.components.ALBUM_MENU_CAPTURE_WAIT_MS
-import com.music.bitchord.ui.components.ArtworkTopBarSurface
-import com.music.bitchord.ui.components.glassContentColor
 import com.music.bitchord.ui.components.ALERT_DISCARD_SHAPE
 import com.music.bitchord.ui.components.AlbumMenuBackdropSurface
 import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistChipsField
+import com.music.bitchord.ui.components.EditorEdgeVeil
+import com.music.bitchord.ui.components.EditorTopButton
+import com.music.bitchord.ui.components.editorPress
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
@@ -200,17 +195,13 @@ import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.PageBarPaint
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
-import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.pageBarSurface
-import com.music.bitchord.ui.components.pageGlassFrost
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
@@ -2203,42 +2194,6 @@ private fun Modifier.editorChromeLayer(progress: Float): Modifier {
 }
 
 /**
- * O toque dos botões do editor: sem ripple do Material, encolhendo para
- * 0,94 com a mola curta enquanto o dedo está nele, e o toque leve do app
- * (Select nos seletores/abas, Tap no Cancel/Done). Vai primeiro na cadeia
- * de modificadores, para a escala pegar o fundo e o fio junto.
- */
-@Composable
-private fun Modifier.editorPress(
-    enabled: Boolean,
-    haptic: Haptic,
-    onClick: () -> Unit,
-): Modifier {
-    val haptics = rememberHaptics()
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
-        label = "editorPress",
-    )
-    return this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = enabled,
-        ) {
-            haptics.play(haptic)
-            onClick()
-        }
-}
-
-/**
  * O editor de estilo em tela cheia, como na referência: a página do álbum
  * de verdade (a mesma lista, com capa, título e campos ao vivo) encolhe
  * num cartão no meio, com Cancel/Done em cima e, embaixo, os seletores
@@ -3560,140 +3515,6 @@ private fun EyedropperLoupe(
             drawCircle(sampledColor, 3.2.dp.toPx(), c)
             drawCircle(Color.White, 3.2.dp.toPx(), c, style = Stroke(1.dp.toPx()))
         }
-    }
-}
-
-/**
- * O véu de legibilidade atrás dos controles flutuantes — o scroll edge do
- * iOS 26: a tracklist do cartão deixa de brigar com círculos, hex e abas
- * porque, atrás deles, o conteúdo dissolve na cor do ambiente.
- *
- * Android 12+ (o mesmo corte de [PageBarPaint]: sem desfoque reduzido) borra
- * o cartão atrás com o material de vidro da página, progressivo — nada no
- * começo da faixa, inteiro junto aos controles — e o degradê entra por cima
- * mais leve, só para assentar a tinta dos rótulos. A fonte do borrão é o
- * próprio cartão ([hazeState] é o estado registrado nele, dentro do
- * Dialog), nunca a página em tela cheia atrás do Dialog: amostrar ela
- * desenhava um fantasma desalinhado do cartão encolhido. Android 11 e
- * abaixo (ou desfoque reduzido) não têm o borrão: aí o degradê carrega sozinho, de
- * transparente até quase a cor cheia, acompanhando a cor de CORES e o álbum
- * claro/escuro porque [color] é a cor viva da página/ambiente. A curva
- * gasta o trecho de dissolução ([fadeFraction] da faixa) chegando a pouco
- * mais da metade da cor onde os controles começam e fecha o resto até o
- * fim da faixa: o começo some sem borda e o rótulo, que mora no meio da
- * faixa, já está sobre cor assentada — sem laje dura.
- */
-@OptIn(ExperimentalHazeApi::class)
-@Composable
-private fun EditorEdgeVeil(
-    /** A cor em que o conteúdo dissolve: a da página embaixo, a do ambiente em cima. */
-    color: Color,
-    /** A fonte de borrão: o cartão do editor, não a página atrás do Dialog. */
-    hazeState: HazeState?,
-    /** Desfoque atrás no Android 12+ sem reduzir desfoque. Senão só o degradê. */
-    blur: Boolean,
-    /** true dissolve de cima para baixo. false dissolve de baixo para cima. */
-    fromTop: Boolean,
-    /** Fração da faixa que é só dissolução antes de os controles começarem. */
-    fadeFraction: Float = 0.3f,
-    alpha: Float,
-    modifier: Modifier = Modifier,
-) {
-    if (alpha <= 0f) return
-    val maxAlpha = if (blur) 0.62f else 0.96f
-    val brush = remember(color, fromTop, maxAlpha, fadeFraction) {
-        val fade = fadeFraction.coerceIn(0.05f, 0.9f)
-        Brush.verticalGradient(
-            colorStops = Array(25) { i ->
-                val t = i / 24f
-                // Distância até a borda dos controles: 0 onde a faixa
-                // começa dissolvendo e 1 no fim dela.
-                val run = if (fromTop) 1f - t else t
-                val settled = if (run < fade) {
-                    0.55f * EaseInOut.transform(run / fade)
-                } else {
-                    0.55f + 0.45f * EaseInOut.transform((run - fade) / (1f - fade))
-                }
-                t to color.copy(alpha = settled * maxAlpha)
-            },
-        )
-    }
-    Box(
-        modifier
-            .graphicsLayer { this.alpha = alpha }
-            .then(
-                if (blur && hazeState != null) {
-                    Modifier.optimizedHazeEffect(
-                        state = hazeState,
-                        style = pageGlassFrost(color),
-                    ) {
-                        progressive = HazeProgressive.verticalGradient(
-                            easing = EaseInOut,
-                            startIntensity = if (fromTop) 1f else 0f,
-                            endIntensity = if (fromTop) 0f else 1f,
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .background(brush),
-    )
-}
-
-/**
- * Cancelar/Pronto do topo do editor: pílulas com o MESMO material dos
- * círculos do topo da página do álbum (voltar/check) — cor derivada do fundo
- * da página, desfoque por padrão e vidro líquido quando o efeito está
- * ligado, na régua por versão do Android do [ArtworkTopBarSurface]
- * (Solid no 11 e abaixo, BlurTint/LiquidGlass no 12+). Só a forma muda:
- * pílula com texto em vez de círculo com glifo. Sobre o fundo tingido o
- * tom continua sendo o da página (container da paleta), não cinza novo.
- */
-@Composable
-private fun EditorTopButton(
-    text: String,
-    palette: ArtworkPalette,
-    hazeState: HazeState?,
-    emphasised: Boolean,
-    /** A ação primária (Pronto) em SemiBold; Cancelar fica regular. */
-    primary: Boolean,
-    enabled: Boolean,
-    dimmed: Boolean,
-    onClick: () -> Unit,
-) {
-    val pageBar = rememberPageBarColors(palette = palette, active = true)
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val ink = when {
-        useLiquidGlass && !reduceDynamicBlur -> glassContentColor()
-        emphasised -> pageBar.title
-        else -> pageBar.secondary
-    }
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        Modifier
-            .alpha(if (dimmed) INERT_ALPHA else 1f)
-            .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        ArtworkTopBarSurface(
-            color = palette.background,
-            progress = { 1f },
-            hazeState = hazeState,
-            modifier = Modifier.matchParentSize(),
-            shape = shape,
-            solidColor = pageBar.container,
-            edgeColor = pageBar.edge,
-            edgeWidth = pageBar.edgeWidth,
-        )
-        Text(
-            text,
-            color = ink,
-            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = 15.sp,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
-        )
     }
 }
 

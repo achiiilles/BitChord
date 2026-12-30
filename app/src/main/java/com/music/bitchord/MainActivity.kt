@@ -301,6 +301,10 @@ import com.music.bitchord.ui.components.AlbumCardCoverPreview
 import com.music.bitchord.ui.components.TrackEditDraft
 import com.music.bitchord.ui.components.TrackDiscardAlert
 import com.music.bitchord.ui.components.TrackEditorPage
+import com.music.bitchord.ui.components.EditorEdgeVeil
+import com.music.bitchord.ui.components.EditorTopButton
+import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.TrackCoverSheet
 import com.music.bitchord.ui.components.trackEditDraftOf
 import com.music.bitchord.ui.screens.TrackInfoSheet
 import com.music.bitchord.ui.components.CAPTION_SAMPLE_BAND
@@ -921,6 +925,13 @@ private fun BitChordApp(
     /** #182: a faixa cujo seletor de artista ("Abrir artista") está aberto. */
     var artistChoiceSong by remember { mutableStateOf<Song?>(null) }
     var trackEditDiscardAsk by remember { mutableStateOf(false) }
+    /** A folha da capa do editor de tags, por cima das barras como os menus. */
+    var trackCoverSheetOpen by remember { mutableStateOf(false) }
+    /**
+     * A aba tocada com o rascunho de tags sujo: fica esperando a resposta do
+     * alerta de descartar, para a troca nunca descartar em silêncio.
+     */
+    var trackEditPendingTab by remember { mutableStateOf<Int?>(null) }
     /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
     var localTrackFile by remember { mutableStateOf<Uri?>(null) }
@@ -3083,6 +3094,10 @@ private fun BitChordApp(
     } else {
         null
     }
+    // A folha da capa não sobrevive à rota: reabrir o editor abre sem ela.
+    LaunchedEffect(trackEditOpen) {
+        if (!trackEditOpen) trackCoverSheetOpen = false
+    }
 
     // One set of numbers for the cards, the page, the stories and the shared
     // picture, so they cannot disagree. Read while any of them is on screen —
@@ -3594,72 +3609,130 @@ private fun BitChordApp(
         // Vídeo novo dita o quadro como a foto nova: zera o 1:1 anterior.
         if (uri != null) albumInfoDraft?.pickVideo(uri)
     }
-    // O check do topo do editor da faixa: grava o rascunho e sai.
-    val saveTrackEdit: (TrackEditDraft) -> Unit = { draft ->
+    // O seletor da capa da faixa: a foto cai no rascunho, como a do álbum.
+    val pickTrackCover = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null && trackEditDraft?.saving != true) trackEditDraft?.picked = uri
+    }
+    // O Pronto do topo do editor da faixa: grava o rascunho e sai. Edição
+    // vazia (tudo de volta ao original, pelo "Preencher" ou à mão) apaga a
+    // sobrescrita inteira e a capa importada — é o retorno completo ao
+    // original, letras e extras incluídos. Erro não trava o "Salvando…":
+    // avisa e o editor continua aberto, como no salvar do álbum.
+    val saveTrackEdit: (TrackEditDraft, () -> Unit) -> Unit = { draft, afterSave ->
         if (!draft.saving) {
             draft.saving = true
             scope.launch {
-                val imported = draft.picked?.let { uri ->
-                    CoverStore.importTrack(context, draft.videoId, uri, draft.maxSide)
+                var saved = false
+                try {
+                    val picked = draft.picked
+                    val imported = picked?.let { uri ->
+                        CoverStore.importTrack(context, draft.videoId, uri, draft.maxSide)
+                    }
+                    if (picked != null && imported == null) {
+                        // A foto escolhida não importou: é erro, não um salvar
+                        // sem capa. Avisa, não grava nada e o editor (e o
+                        // alerta, se o salvar veio dele) continua aberto com
+                        // o rascunho e a aba pendente intactos para tentar de
+                        // novo.
+                        Toast.makeText(
+                            context,
+                            R.string.something_went_wrong,
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        return@launch
+                    }
+                    val edit = draft.toEdit(imported)
+                    val empty = edit.title == null && edit.artists == null &&
+                        edit.number == null && edit.cover == null && edit.explicit == null &&
+                        edit.lyrics == null && edit.extras == null
+                    if (empty) {
+                        MetadataEditStore.saveTrack(draft.videoId, null)
+                        CoverStore.deleteTrack(context, draft.videoId)
+                    } else {
+                        MetadataEditStore.saveTrack(
+                            draft.videoId,
+                            edit.copy(
+                                originalTitle = edit.originalTitle ?: draft.originalTitle,
+                                originalArtist = edit.originalArtist ?: draft.originalArtist,
+                                originalArtists = edit.originalArtists
+                                    ?: draft.originalArtists.takeIf { it.isNotEmpty() },
+                                originalNumber = edit.originalNumber ?: draft.originalNumber,
+                                // Só quando a capa foi trocada: sem isto, um Salvar de
+                                // título guardaria a capa do álbum como "original" da
+                                // faixa e ela ficaria presa à capa de hoje.
+                                originalCover = if (edit.cover != null) {
+                                    edit.originalCover ?: draft.originalCover
+                                } else {
+                                    null
+                                },
+                            ),
+                        )
+                        // Capa salva removida mas o resto editado: o arquivo
+                        // importado não fica órfão no disco.
+                        if (draft.savedCoverRemoved && imported == null) {
+                            CoverStore.deleteTrack(context, draft.videoId)
+                        }
+                    }
+                    trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
+                    viewModel.remapShelves()
+                    saved = true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        context,
+                        R.string.something_went_wrong,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } finally {
+                    draft.saving = false
                 }
-                val edit = draft.toEdit(imported)
-                val empty = edit.title == null && edit.artists == null &&
-                    edit.number == null && edit.cover == null && edit.explicit == null &&
-                    edit.lyrics == null && edit.extras == null
-                if (empty) {
-                    MetadataEditStore.saveTrack(draft.videoId, null)
-                    CoverStore.deleteTrack(context, draft.videoId)
-                } else {
-                    MetadataEditStore.saveTrack(
-                        draft.videoId,
-                        edit.copy(
-                            originalTitle = edit.originalTitle ?: draft.originalTitle,
-                            originalArtist = edit.originalArtist ?: draft.originalArtist,
-                            originalArtists = edit.originalArtists
-                                ?: draft.originalArtists.takeIf { it.isNotEmpty() },
-                            originalNumber = edit.originalNumber ?: draft.originalNumber,
-                            // Só quando a capa foi trocada: sem isto, um Salvar de
-                            // título guardaria a capa do álbum como "original" da
-                            // faixa e ela ficaria presa à capa de hoje.
-                            originalCover = if (edit.cover != null) {
-                                edit.originalCover ?: draft.originalCover
-                            } else {
-                                null
-                            },
-                        ),
-                    )
+                // Só o sucesso fecha o alerta e zera a aba pendente; no erro
+                // os dois ficam, para o Salvar de novo completar a troca. E
+                // a saída só roda se este editor ainda é a rota visível:
+                // descartar no meio do salvamento não pode virar pop duplo.
+                if (saved) {
+                    trackEditDiscardAsk = false
+                    trackCoverSheetOpen = false
+                    trackEditPendingTab = null
+                    val route = navigator.visibleRoute() as? AppRoute.TrackEditor
+                    if (route?.videoId == draft.videoId) {
+                        afterSave()
+                    }
                 }
-                trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
-                viewModel.remapShelves()
-                draft.saving = false
-                trackEditDiscardAsk = false
-                navigator.pop()
             }
         }
     }
-    // O "Restaurar" do pé: apaga a edição inteira da faixa e a capa importada.
-    val restoreTrackEdit: (TrackEditDraft) -> Unit = { draft ->
-        if (!draft.saving) {
-            draft.saving = true
-            scope.launch {
-                MetadataEditStore.saveTrack(draft.videoId, null)
-                CoverStore.deleteTrack(context, draft.videoId)
-                trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
-                viewModel.remapShelves()
-                draft.saving = false
-                trackEditDiscardAsk = false
-                navigator.pop()
-            }
+    // Trocar de aba é recomeço: tudo que estava empurrado sobre a antiga sai.
+    // Mora aqui para o alerta de descartar das tags poder completar a troca
+    // depois da resposta, sem duplicar a regra.
+    val switchTab: (Int) -> Unit = { index ->
+        navigator.clear()
+        viewModel.closeMoodGenre()
+        selectedTab = index
+        // Every search tab tap resets the field, focuses it, and opens
+        // the keyboard through SearchScreen's focus request.
+        if (index == TAB_SEARCH) {
+            viewModel.onQueryChange("")
+            searchFocusRequested = true
         }
     }
     val goBack: () -> Unit = {
         // O editor do álbum trata o próprio voltar dentro do Dialog
         // (campo aberto volta ao preview; edição pede confirmação lá).
-        if (trackEditDraft?.dirty == true) {
+        if (trackEditDraft?.saving == true) {
+            // Salvando: o voltar espera, como o Cancelar inerte do topo.
+        } else if (trackEditDraft?.dirty == true) {
             // A mesma regra no editor da faixa.
+            trackEditPendingTab = null
             trackEditDiscardAsk = true
-        } else if (!navigator.pop() && !viewModel.closeMoodGenre()) {
-            selectedTab = TAB_HOME
+        } else {
+            trackEditPendingTab = null
+            if (!navigator.pop() && !viewModel.closeMoodGenre()) {
+                selectedTab = TAB_HOME
+            }
         }
     }
 
@@ -4108,7 +4181,7 @@ private fun BitChordApp(
                                     draft = draft,
                                     contentPadding = artworkListPadding,
                                     palette = detailPalette,
-                                    onRestore = { draft.let(restoreTrackEdit) },
+                                    onCoverClick = { if (!draft.saving) trackCoverSheetOpen = true },
                                     scrollState = editState,
                                 )
                             }
@@ -5279,18 +5352,32 @@ private fun BitChordApp(
                 // As telas de arte não têm o degradê chapado do topo: quando o
                 // blur progressivo não está disponível, ficam sem fade nenhum,
                 // como a página do álbum, em vez do scrim escuro por cima da capa.
-                val artworkTopRoute = route is AppRoute.TrackEditor
                 if (
                     route is AppRoute.AlbumInfo
                 ) {
                     // Editor do álbum: o Dialog cobre a tela; sem véu do
                     // host por cima do chrome vazio atrás dele.
+                } else if (trackEditOpen) {
+                    // Editor de tags: o véu do editor (o mesmo do álbum) atrás
+                    // de Cancelar/Pronto, dissolvendo o conteúdo na cor da
+                    // página. Sem o TopFadeBlur por cima: seria véu duplicado.
+                    EditorEdgeVeil(
+                        color = detailPalette.background,
+                        hazeState = hazeState,
+                        blur = pageBarColors.paint != PageBarPaint.Solid,
+                        fromTop = true,
+                        fadeFraction = 44.dp / (topBarHeight() + 44.dp),
+                        alpha = 1f,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(topBarHeight() + 44.dp),
+                    )
                 } else if (
-                    artworkTopRoute ||
-                    (route == null &&
+                    route == null &&
                         detailActiveShelf == null &&
                         isDetailVisible &&
-                        detail?.type == BrowseType.ALBUM)
+                        detail?.type == BrowseType.ALBUM
                 ) {
                     if (!reduceDynamicBlur && glassActive && progressiveBlur) {
                         TopFadeBlur(
@@ -5391,10 +5478,10 @@ private fun BitChordApp(
 
 
                 val albumSelectionChrome = albumChrome && albumTrackSelection.active
-                // O editor do álbum tem a própria barra (Cancelar/Pronto no
-                // Dialog): a barra do host (‹/✓) não aparece em nenhum
-                // estado dele. Página do álbum e editor de tags seguem aqui.
-                val artworkTopBarRoute = albumChrome || trackEditOpen
+                // Os dois editores têm o próprio topo Cancelar/Pronto (o do
+                // álbum no Dialog, o de tags logo abaixo): a barra de círculos
+                // do host é só da página do álbum.
+                val artworkTopBarRoute = albumChrome
                 if (artworkTopBarRoute) {
                     // A barra é uma só nos dois modos: o X entra no MESMO
                     // círculo do voltar (morph do glifo), a pílula da contagem
@@ -5403,8 +5490,6 @@ private fun BitChordApp(
                     val artworkAction: ArtworkTopBarAction? = when {
                         // Na seleção o ⋮ é sempre o das ações dela.
                         albumSelectionChrome -> ArtworkTopBarAction.More
-                        trackEditOpen ->
-                            if (trackEditDraft != null) ArtworkTopBarAction.Save else null
                         albumChrome ->
                             if (route == null &&
                                 detailActiveShelf == null &&
@@ -5471,18 +5556,8 @@ private fun BitChordApp(
                                         )
                                         browseMenuFromAlbumHeader = true
                                     }
-                                ArtworkTopBarAction.Edit -> {
-                                    trackVideoId?.let { navigator.push(AppRoute.TrackEditor(it)) }
-                                }
-                                ArtworkTopBarAction.Save -> {
-                                    trackEditDraft?.let { draft ->
-                                        if (draft.canSave) {
-                                            saveTrackEdit(draft)
-                                        } else {
-                                            draft.saveAttempted = true
-                                        }
-                                    }
-                                }
+                                ArtworkTopBarAction.Edit -> Unit
+                                ArtworkTopBarAction.Save -> Unit
                                 null -> Unit
                             }
                         },
@@ -5493,13 +5568,8 @@ private fun BitChordApp(
                                 stringResource(R.string.metadata_save_changes)
                             null -> null
                         },
-                        actionEnabled = if (trackEditOpen) {
-                            trackEditDraft?.dirty == true
-                        } else {
-                            true
-                        },
-                        actionSaving = trackEditOpen &&
-                            trackEditDraft?.saving == true,
+                        actionEnabled = true,
+                        actionSaving = false,
                         contentColor = detailPalette.onBackground,
                         inactiveActionColor = detailPalette.onBackgroundVariant,
                         circleColor = detailPalette.background,
@@ -5544,7 +5614,7 @@ private fun BitChordApp(
                         showRefreshPuck = !albumChrome,
                         modifier = Modifier,
                     )
-                } else if (route !is AppRoute.AlbumInfo) {
+                } else if (route !is AppRoute.AlbumInfo && !trackEditOpen) {
                     // O título colapsado de um álbum desenha o corte salvo
                     // no editor, igual ao título da página (a leitura é a
                     // mesma de DetailScreen). Com uma prateleira aberta o
@@ -5940,6 +6010,61 @@ private fun BitChordApp(
                     )
                 }
 
+                // O topo do editor de tags: Cancelar/Pronto flutuando no
+                // mesmo material e na mesma geometria do editor do álbum,
+                // sobre o véu desenhado lá em cima. Cancelar regular; Pronto
+                // SemiBold, apagado sem edição (mas presente, e tocá-lo limpo
+                // só sai), "Salvando…" com o Cancelar inerte enquanto grava.
+                if (trackEditOpen) {
+                    val draft = trackEditDraft
+                    Row(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        EditorTopButton(
+                            text = stringResource(R.string.cancel),
+                            palette = detailPalette,
+                            hazeState = hazeState,
+                            emphasised = true,
+                            primary = false,
+                            enabled = draft != null && !draft.saving,
+                            dimmed = draft?.saving == true,
+                            onClick = goBack,
+                        )
+                        EditorTopButton(
+                            text = if (draft?.saving == true) {
+                                stringResource(R.string.album_editor_saving)
+                            } else {
+                                stringResource(R.string.album_info_done)
+                            },
+                            palette = detailPalette,
+                            hazeState = hazeState,
+                            emphasised = true,
+                            primary = true,
+                            enabled = draft != null && !draft.saving,
+                            dimmed = draft?.dirty != true,
+                            onClick = {
+                                draft?.let { current ->
+                                    when {
+                                        !current.dirty -> {
+                                            trackEditPendingTab = null
+                                            navigator.pop()
+                                        }
+                                        current.canSave -> saveTrackEdit(current) {
+                                            navigator.pop()
+                                        }
+                                        else -> current.saveAttempted = true
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+
                 // Drawn before the bars so their own glass reads on top of it.
                 if (!(route == null && detailActiveShelf == null &&
                         isDetailVisible && detail?.type == BrowseType.ALBUM) &&
@@ -5962,17 +6087,18 @@ private fun BitChordApp(
 
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —
-                // routes and release pages alike — goes with it.
+                // routes and release pages alike — goes with it. Com o
+                // rascunho de tags sujo, a troca espera o alerta de descartar:
+                // tocar numa aba nunca descarta edição em silêncio.
                 val onTabSelected: (Int) -> Unit = { index ->
-                    navigator.clear()
-                    viewModel.closeMoodGenre()
-                    selectedTab = index
-
-                    // Every search tab tap resets the field, focuses it, and opens
-                    // the keyboard through SearchScreen's focus request.
-                    if (index == TAB_SEARCH) {
-                        viewModel.onQueryChange("")
-                        searchFocusRequested = true
+                    val draft = trackEditDraft
+                    when {
+                        draft?.saving == true -> Unit
+                        trackEditOpen && draft?.dirty == true -> {
+                            trackEditPendingTab = index
+                            trackEditDiscardAsk = true
+                        }
+                        else -> switchTab(index)
                     }
                 }
 
@@ -8109,23 +8235,96 @@ private fun BitChordApp(
             }
         }
 
-        // ---- Descartar a edição da faixa ----
+        // ---- A folha da capa da faixa ----
+        // Por cima das barras, como os menus do álbum; o voltar fecha só ela.
         AnimatedVisibility(
-            visible = trackEditDiscardAsk,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
+            visible = trackCoverSheetOpen && trackEditDraft != null,
+            enter = fadeIn(tween(if (reducePlayerMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reducePlayerMotion) 0 else 160)),
         ) {
             val draft = trackEditDraft
+            if (draft != null) {
+                BackHandler { trackCoverSheetOpen = false }
+                TrackCoverSheet(
+                    palette = detailPalette,
+                    draft = draft,
+                    onChooseImage = {
+                        trackCoverSheetOpen = false
+                        pickTrackCover.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    },
+                    onDismiss = { trackCoverSheetOpen = false },
+                )
+            }
+        }
+
+        // ---- Descartar a edição da faixa ----
+        // Descartar sai (ou completa a troca de aba que esperava), Salvar
+        // valida igual ao Pronto e continuar editando fecha só o alerta —
+        // pelo Cancelar, pelo véu ou pelo voltar.
+        AnimatedVisibility(
+            visible = trackEditDiscardAsk,
+            enter = fadeIn(tween(if (reducePlayerMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reducePlayerMotion) 0 else 160)),
+        ) {
+            val draft = trackEditDraft
+            // Salvando, o alerta inteiro espera: descartar no meio da
+            // gravação sairia aqui e de novo no fim dela (pop duplo).
+            BackHandler {
+                if (draft?.saving != true) {
+                    trackEditPendingTab = null
+                    trackEditDiscardAsk = false
+                }
+            }
             TrackDiscardAlert(
                 palette = detailPalette,
                 hazeState = hazeState,
+                enabled = draft?.saving != true,
                 onDiscard = {
-                    draft?.picked = null
-                    trackEditDiscardAsk = false
-                    navigator.pop()
+                    if (draft?.saving != true) {
+                        draft?.picked = null
+                        trackEditDiscardAsk = false
+                        val pendingTab = trackEditPendingTab
+                        trackEditPendingTab = null
+                        if (pendingTab != null) switchTab(pendingTab) else navigator.pop()
+                    }
                 },
                 onSave = {
-                    if (draft != null) saveTrackEdit(draft) else trackEditDiscardAsk = false
+                    when {
+                        draft == null -> trackEditDiscardAsk = false
+                        draft.saving -> Unit
+                        draft.canSave -> {
+                            // A aba pendente fica guardada até o sucesso
+                            // (saveTrackEdit a zera lá): se gravar falhar, o
+                            // alerta continua aberto e o Salvar de novo
+                            // ainda completa a troca que esperava.
+                            val pendingTab = trackEditPendingTab
+                            saveTrackEdit(draft) {
+                                if (pendingTab != null) {
+                                    switchTab(pendingTab)
+                                } else {
+                                    navigator.pop()
+                                }
+                            }
+                        }
+                        else -> {
+                            // Inválido: volta ao editor com o erro à mostra e
+                            // o foco no título, como o Pronto faz. A aba
+                            // pendente fica: corrigir e salvar pelo alerta
+                            // de novo ainda completa a troca.
+                            trackEditDiscardAsk = false
+                            draft.saveAttempted = true
+                        }
+                    }
+                },
+                onKeep = {
+                    if (draft?.saving != true) {
+                        trackEditPendingTab = null
+                        trackEditDiscardAsk = false
+                    }
                 },
             )
         }

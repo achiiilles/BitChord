@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,7 @@ import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * As cores do campo. O tema do app e o padrao; a pagina de informacoes passa a paleta.
@@ -164,6 +168,13 @@ fun ArtistChipsField(
     enabled: Boolean = true,
     /** Quantos resultados mostrar; o painel do editor reserva menos altura. */
     maxResults: Int = MAX_ARTIST_RESULTS,
+    /**
+     * Pedir o foco (e o teclado) ao compor. O painel do editor do álbum abre
+     * já escrevendo; a página de tags abre em repouso, sem teclado.
+     */
+    autoFocus: Boolean = true,
+    /** Rolar até o campo quando ele ganha foco (página rolável das tags). */
+    bringIntoViewOnFocus: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -222,8 +233,10 @@ fun ArtistChipsField(
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         // Foco junto com a abertura do painel: teclado e painel sobem como um só.
-        if (enabled) runCatching { searchFocus.requestFocus() }
+        if (enabled && autoFocus) runCatching { searchFocus.requestFocus() }
     }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val bringScope = rememberCoroutineScope()
     val ease = remember { CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
     val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
     val exitMs = if (reduceMotion) 0 else ARTIST_FADE_OUT_MS
@@ -242,7 +255,10 @@ fun ArtistChipsField(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 extraArtists.forEachIndexed { index, artist ->
-                    key(artist.name) {
+                    // Nome repetido existe (dois artistas homonimos): a chave
+                    // leva o indice junto, senao a segunda capsula derruba a
+                    // composicao com chave duplicada.
+                    key(index + pinned, artist.browseId ?: artist.name) {
                         AnimatedVisibility(
                             visibleState = remember {
                                 MutableTransitionState(false).apply { targetState = true }
@@ -315,8 +331,25 @@ fun ArtistChipsField(
                     color = colors.accent.copy(alpha = ARTIST_FIELD_LINE_ALPHA * focusLine),
                     shape = ARTIST_FIELD_SHAPE,
                 )
+                .then(
+                    if (bringIntoViewOnFocus) {
+                        Modifier.bringIntoViewRequester(bringIntoView)
+                    } else {
+                        Modifier
+                    },
+                )
                 .focusRequester(searchFocus)
-                .onFocusChanged { fieldFocused = it.isFocused }
+                .onFocusChanged { state ->
+                    fieldFocused = state.isFocused
+                    if (bringIntoViewOnFocus && state.isFocused) {
+                        bringScope.launch {
+                            delay(80)
+                            bringIntoView.bringIntoView()
+                            delay(240)
+                            bringIntoView.bringIntoView()
+                        }
+                    }
+                }
                 .padding(
                     horizontal = ARTIST_FIELD_PAD_H,
                     vertical = ARTIST_FIELD_PAD_V,
@@ -403,8 +436,11 @@ fun ArtistChipsField(
             }
         }
         // "Usar … sem pagina" e o aviso entram na mesma lista, no mesmo fade.
+        // Nome ja escolhido nao entra de novo pela linha livre: duplicar o
+        // credito nao e uma escolha, e era o caminho do nome repetido.
+        val freeNameTaken = artists.any { it.name.equals(freeName, ignoreCase = true) }
         AnimatedVisibility(
-            visible = query.isNotBlank(),
+            visible = query.isNotBlank() && !freeNameTaken,
             enter = fadeIn(tween(enterMs, easing = ease)) + expandVertically(
                 animationSpec = if (reduceMotion) {
                     tween(0)
@@ -426,7 +462,9 @@ fun ArtistChipsField(
         ) {
             Column(Modifier.padding(top = 2.dp)) {
                 ArtistFreeRow(name = freeName, colors = colors, enabled = enabled) {
-                    onChange(artists + EditArtist(query.trim()))
+                    if (artists.none { it.name.equals(query.trim(), ignoreCase = true) }) {
+                        onChange(artists + EditArtist(query.trim()))
+                    }
                     query = ""
                     results = emptyList()
                     answered = false
