@@ -13,7 +13,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -250,13 +253,29 @@ fun AlbumMenuBackdropSurface(
     veilColor: Color = VEIL,
 ) {
     val image = state.image
+    // A foto desfocada entra com fade quando a captura fica pronta: o menu
+    // já está crescendo sobre o véu tingido (a reserva), e a foto cruza
+    // por cima da página ainda nítida em vez de cortar para o borrão.
+    // Foto herdada de uma abertura de pé já nasce inteira, sem fade.
+    val imageAlpha = remember { Animatable(if (image != null) 1f else 0f) }
+    LaunchedEffect(image != null) {
+        if (image != null) {
+            imageAlpha.animateTo(1f, tween(durationMillis = 160))
+        } else {
+            imageAlpha.snapTo(0f)
+        }
+    }
     Box(
         modifier
             .fillMaxSize()
             .graphicsLayer { alpha = fade().coerceIn(0f, 1f) },
     ) {
         image?.let { bitmap ->
-            Canvas(Modifier.fillMaxSize()) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = imageAlpha.value },
+            ) {
                 drawImage(
                     image = bitmap,
                     srcSize = IntSize(bitmap.width, bitmap.height),

@@ -8,7 +8,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -79,7 +78,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -138,6 +139,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -264,7 +266,11 @@ class AlbumInfoDraft(
     startFontFamily: String? = null,
     val originalDescription: String,
     val originalExplicit: Boolean,
-    val maxSide: Int,
+    // Sem teto de resolução aqui de propósito: a foto personalizada do
+    // álbum entra intacta (CoverStore preserveOriginal, decisão
+    // deliberada), e um campo maxSide que ninguém lia fingia um teto que
+    // não existia. A preferência de resolução (AppSettings.coverMaxSide)
+    // é das capas de faixa, onde há redução de verdade.
 ) {
     /** O ano e o tipo crus; podem chegar depois (download/MusicBrainz). */
     var originalYear by mutableStateOf(startYear)
@@ -700,7 +706,6 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startFontFamily = initial?.fontFamily,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
-            maxSide = initial?.extras?.coverMaxSide ?: 2000,
         )
     }
     // #280: quando o registro baixado/MusicBrainz chegam, o ano e o tipo
@@ -787,11 +792,13 @@ fun AlbumInfoScreen(
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
     /**
-     * O Pronto do editor: grava o rascunho inteiro e chama o callback
-     * quando a página de baixo já mostra o salvo; só então a saída anima
-     * o cartão de volta até ela, sem salto de conteúdo nem de cor.
+     * O Pronto do editor: grava o rascunho inteiro e chama o callback com
+     * o resultado — true quando a página de baixo já mostra o salvo,
+     * false quando falhou e o rascunho continua de pé. A saída anima em
+     * paralelo até o piso da entrega e só completa com o true; no false
+     * o cartão volta ao repouso com o rascunho intacto.
      */
-    onSave: (() -> Unit) -> Unit,
+    onSave: ((Boolean) -> Unit) -> Unit,
     /**
      * Fecha a rota do editor no fim da saída animada, Pronto ou Cancelar.
      * Devolve se fechou: se a rota visível já não é este editor, nada de pop
@@ -813,17 +820,23 @@ fun AlbumInfoScreen(
     // inertes voltam à opacidade da página e o convite de descrição
     // some, para o crossfade não cruzar dois desenhos diferentes.
     val editorProgress = remember(draft.browseId) { Animatable(0f) }
-    val inertAlpha = 1f - (1f - INERT_ALPHA) *
-        editorProgress.value.coerceIn(0f, 1f)
+    // O alfa das linhas inertes é lido dentro do graphicsLayer de cada
+    // uma (ver os usos): ler o progresso aqui, em composição, recompunha
+    // a página espelhada inteira a cada quadro da mola.
     // A entrada assentou: só então o trabalho pesado que não faz falta no
     // primeiro quadro entra — o vídeo da capa animada (montar um ExoPlayer
     // no meio da mola) e o brilho da capa (decode + desfoque). O editor
     // abre com a capa estática que a página já tinha e o resto assenta
-    // dentro, sem disputar CPU/GPU com a animação de entrada. Uma vez
-    // assentado fica: na saída nada some no meio do caminho de volta.
+    // dentro, sem disputar CPU/GPU com a animação de entrada. É a mola
+    // TERMINADA (valor no repouso e nada rodando), não um limiar no meio
+    // dela: a 0,9 o ExoPlayer ainda disputava com o fim da entrada. Uma
+    // vez assentado fica: na saída nada some no meio do caminho de volta.
     var entrySettled by remember(draft.browseId) { mutableStateOf(false) }
-    SideEffect {
-        if (editorProgress.value > 0.9f) entrySettled = true
+    LaunchedEffect(draft.browseId) {
+        snapshotFlow {
+            editorProgress.value >= 0.999f && !editorProgress.isRunning
+        }.first { it }
+        entrySettled = true
     }
     // O duplo toque na capa: o mesmo par ligar/desligar dos toggles do app.
     val coverHaptics = rememberHaptics()
@@ -984,18 +997,13 @@ fun AlbumInfoScreen(
     // O gesto inteiro do conta-gotas. O dedo descendo já pinta o fundo e
     // levanta a lupa. Arrastar amostra ao vivo. Soltar dentro confirma e
     // soltar fora restaura. A lupa assenta encolhendo depois do soltar.
-    val pickCoverColor: (CoverPickPhase, Offset, IntSize, Rect) -> Unit =
-        { phase, offset, boxSize, coverBounds ->
+    val pickCoverColor: (CoverPickPhase, Offset, IntSize, Offset) -> Unit =
+        { phase, offset, boxSize, fingerWindow ->
             val inside = offset.x >= 0f && offset.y >= 0f &&
                 offset.x <= boxSize.width && offset.y <= boxSize.height
-            val fingerWindow = if (coverBounds.width > 0f && boxSize.width > 0) {
-                Offset(
-                    coverBounds.left + offset.x * coverBounds.width / boxSize.width,
-                    coverBounds.top + offset.y * coverBounds.height / boxSize.height,
-                )
-            } else {
-                coverBounds.topLeft + offset
-            }
+            // fingerWindow já vem convertido pelo nó do gesto
+            // (localToWindow em DetailScreen): exato sob a escala do
+            // cartão, sem reconstruir por razão de retângulo.
             val settle: () -> Unit = {
                 val current = eyedropperSample
                 if (current != null) {
@@ -1374,7 +1382,10 @@ fun AlbumInfoScreen(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .alpha(inertAlpha)
+                            .graphicsLayer {
+                                alpha = 1f - (1f - INERT_ALPHA) *
+                                    editorProgress.value.coerceIn(0f, 1f)
+                            }
                             .clearAndSetSemantics { },
                     ) {
                         AlbumActionRow(
@@ -1429,9 +1440,9 @@ fun AlbumInfoScreen(
                         )
                     } else {
                         Box(
-                            Modifier.alpha(
-                                editorProgress.value.coerceIn(0f, 1f),
-                            ),
+                            Modifier.graphicsLayer {
+                                alpha = editorProgress.value.coerceIn(0f, 1f)
+                            },
                         ) {
                             InfoDescriptionInvite(
                                 palette = palette,
@@ -1470,7 +1481,10 @@ fun AlbumInfoScreen(
                     missing = song.videoId in missingLocal,
                     hidden = song.videoId in hiddenHere,
                     modifier = Modifier
-                        .alpha(inertAlpha)
+                        .graphicsLayer {
+                            alpha = 1f - (1f - INERT_ALPHA) *
+                                editorProgress.value.coerceIn(0f, 1f)
+                        }
                         .clearAndSetSemantics { },
                     inert = true,
                 )
@@ -1752,7 +1766,7 @@ private fun InfoHeaderBlock(
     /** O retrato cresce da emoldurada (sem a opção) em vez de nascer sangrado. */
     portraitBleedFromSmall: Boolean,
     /** Conta-gotas ativo: o gesto na capa amostra a cor. Null é o gesto normal. */
-    onCoverPick: ((CoverPickPhase, Offset, IntSize, Rect) -> Unit)? = null,
+    onCoverPick: ((CoverPickPhase, Offset, IntSize, Offset) -> Unit)? = null,
     /** O ponto focal da capa estática, 0..1 (0.5 = centro). */
     coverFocusX: Float = 0.5f,
     coverFocusY: Float = 0.5f,
@@ -2185,13 +2199,18 @@ private enum class EditorExit { CANCEL, DONE }
  * uma camada só, sem escalonamento entre grupos, no trecho final da
  * mola em que o cartão já encolheu o bastante para não cobri-la.
  */
-private fun Modifier.editorChromeLayer(progress: Float): Modifier {
-    val shown = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-    return this.graphicsLayer {
+private fun Modifier.editorChromeLayer(progress: Animatable<Float, *>): Modifier =
+    this.graphicsLayer {
+        // Lido aqui dentro: a camada entra/sai sem recompor os controles
+        // a cada quadro da mola do cartão.
+        val shown = ((progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
         alpha = shown
         translationY = (1f - shown) * 12.dp.toPx()
     }
-}
+
+/** O piso da saída pelo Pronto: cartão em tela cheia e opaco (crossfade
+ *  da entrega em 1), esperando o salvar confirmar para completar. */
+private const val EDITOR_EXIT_FLOOR = 0.14f
 
 /**
  * O editor de estilo em tela cheia, como na referência: a página do álbum
@@ -2250,8 +2269,8 @@ private fun AlbumStyleEditorOverlay(
     onPrepareCancel: () -> Unit,
     /** Fecha a rota; false se a rota visível já não é este editor. */
     onCancel: () -> Boolean,
-    /** Grava e chama o callback com a página já atualizada. */
-    onSave: (() -> Unit) -> Unit,
+    /** Grava e chama o callback com o resultado (página atualizada ou falha). */
+    onSave: ((Boolean) -> Unit) -> Unit,
     /** Fecha a rota; false se a rota visível já não é este editor. */
     onDone: () -> Boolean,
 ) {
@@ -2302,38 +2321,71 @@ private fun AlbumStyleEditorOverlay(
     // enquanto a camada de controles ainda está invisível (o trecho do
     // progresso em que editorChromeLayer a mantém em alfa 0), Cancelar/
     // Pronto também não respondem: toque no que não se vê não sai nem grava.
-    val cardProgress = progress.value
+    // O progresso NÃO é lido em composição: cartão, fundo, véus e camada
+    // de controles leem dele dentro de graphicsLayer/offset/draw. Aqui só
+    // o limiar que liga os controles, derivado — ele vira uma vez na
+    // entrada e uma na saída, sem recompor o editor a cada quadro.
+    val pastChromeThreshold by remember(progress) {
+        derivedStateOf { progress.value > 0.35f }
+    }
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
-        !askRestore && cardProgress > 0.35f
+        !askRestore && pastChromeThreshold
+    val exiting = exitAction != null
     // No modo conta-gotas os controles recolhem com a mola do editor e o
     // cartao ganha destaque. Um progresso só move abas e pílulas do topo
     // e cresce o cartao de leve. Reduzir animação troca seco sem crescer.
-    val eyedropperBoost by animateFloatAsState(
+    // Na saída ele congela (tween 0): nenhuma mola secundária persegue o
+    // cartão crescendo. Lido como State, dentro dos graphicsLayer.
+    val eyedropperBoostState = animateFloatAsState(
         targetValue = if (eyedropperActive) 1f else 0f,
-        animationSpec = if (reduceMotion) {
+        animationSpec = if (reduceMotion || exiting) {
             tween(0)
         } else {
             spring(dampingRatio = 0.92f, stiffness = 300f)
         },
         label = "eyedropperBoost",
     )
+    // A geometria do cartão congelada na saída: fechar painel e teclado
+    // não pode mover escala nem topo enquanto o cartão cresce. Os valores
+    // vivos são espelhados aqui (SideEffect na caixa do cartão) para a
+    // saída capturar os do instante do toque.
+    var liveCardScale by remember(draft.browseId) { mutableStateOf<Float?>(null) }
+    var liveCardTop by remember(draft.browseId) {
+        mutableStateOf<androidx.compose.ui.unit.Dp?>(null)
+    }
+    var frozenCardScale by remember(draft.browseId) { mutableStateOf<Float?>(null) }
+    var frozenCardTop by remember(draft.browseId) {
+        mutableStateOf<androidx.compose.ui.unit.Dp?>(null)
+    }
+    val freezeCardGeometry: () -> Unit = {
+        frozenCardScale = liveCardScale
+        frozenCardTop = liveCardTop
+    }
     val chromeEnabled = controlsEnabled && !eyedropperActive
     // O retangulo da raiz na janela. A lupa recebe o dedo em coordenadas
     // da janela e desenha em coordenadas desta raiz.
     var rootBounds by remember(draft.browseId) { mutableStateOf(Rect.Zero) }
 
     val overlayFocus = LocalFocusManager.current
+    // O resultado do salvar do Pronto: null enquanto grava. A saída anima
+    // em paralelo até o piso da entrega e espera este valor para
+    // completar (true) ou voltar ao repouso (false, rascunho intacto).
+    var saveResult by remember(draft.browseId) { mutableStateOf<Boolean?>(null) }
     val startExit: (EditorExit) -> Unit = { action ->
         // O latch vale também sem animação: sem ele, toque duplo em
         // Cancelar (ou Cancelar+Pronto) podia dar dois pops.
         if (exitAction == null && !draft.saving) {
-            // Teclado cai junto com a saída, não só no fechamento do Dialog.
+            exitAction = action
+            // Congela escala/topo antes de fechar painel e teclado: os
+            // dois encolhem a área de controles, e sem o congelamento o
+            // cartão mudava de escala no meio da saída.
+            freezeCardGeometry()
+            onClosePanel()
             overlayFocus.clearFocus()
             if (draft.title.isBlank()) draft.title = draft.originalTitle
             // Cancelar desfaz a sessão já no começo: o cartão cresce com
             // o conteúdo da página, não com o rascunho descartado.
             if (action == EditorExit.CANCEL) onPrepareCancel()
-            exitAction = action
             overlayScope.launch {
                 if (reduceMotion) {
                     progress.snapTo(0f)
@@ -2352,6 +2404,8 @@ private fun AlbumStyleEditorOverlay(
                     // ficar invisível (progresso 0) com o latch da saída
                     // prendendo qualquer toque.
                     exitAction = null
+                    frozenCardScale = null
+                    frozenCardTop = null
                     progress.snapTo(1f)
                 }
             }
@@ -2385,19 +2439,69 @@ private fun AlbumStyleEditorOverlay(
     }
     val requestDone: () -> Unit = {
         if (!draft.saving && exitAction == null && !askDiscard && !askRestore) {
+            exitAction = EditorExit.DONE
+            freezeCardGeometry()
+            onClosePanel()
             overlayFocus.clearFocus()
             if (draft.title.isBlank()) draft.title = draft.originalTitle
-            // Grava primeiro, com o editor ainda de pé: a saída só começa
-            // quando a página de baixo já mostra o salvo, e o cartão
-            // cresce até ela sem salto de conteúdo nem de cor.
-            onSave { startExit(EditorExit.DONE) }
+            saveResult = null
+            // Salvar e sair JUNTOS, no toque: antes a saída só começava no
+            // callback do salvar inteiro (importação + commit), e o Pronto
+            // parecia travado. Agora o cartão cresce até o piso da entrega
+            // (progresso 0,14: tela cheia, opaco, controles já fora) e só
+            // completa o crossfade quando o salvar confirmar que a página
+            // de baixo mostra o salvo. Se falhar, volta a 1 com o
+            // rascunho intacto para tentar de novo.
+            onSave { saved -> saveResult = saved }
+            overlayScope.launch {
+                if (!reduceMotion) {
+                    // Criticamente amortecida até o piso: sem passar dele,
+                    // para o crossfade não revelar a página ainda não
+                    // salva por baixo do cartão.
+                    launch {
+                        progress.animateTo(
+                            EDITOR_EXIT_FLOOR,
+                            spring(dampingRatio = 1f, stiffness = 300f),
+                        )
+                    }
+                }
+                val saved = snapshotFlow { saveResult }.first { it != null } == true
+                if (saved) {
+                    if (reduceMotion) {
+                        progress.snapTo(0f)
+                    } else {
+                        progress.animateTo(0f, editorSpring)
+                        progress.snapTo(0f)
+                    }
+                    if (!onDone()) {
+                        exitAction = null
+                        frozenCardScale = null
+                        frozenCardTop = null
+                        progress.snapTo(1f)
+                    }
+                } else {
+                    // Falhou gravando (o host já avisou): o cartão volta
+                    // ao repouso e o editor continua de pé, rascunho
+                    // intacto. O latch e o congelamento só soltam com o
+                    // cartão de volta, para nenhum toque cair no meio.
+                    if (!reduceMotion) {
+                        progress.animateTo(1f, editorSpring)
+                    }
+                    exitAction = null
+                    frozenCardScale = null
+                    frozenCardTop = null
+                }
+            }
         }
     }
 
     // O trecho final do progresso é o crossfade curto com a página de
     // baixo: fundo e cartão entregam juntos, já na geometria dela, e
-    // nunca há duas cópias legíveis ao mesmo tempo.
-    val handoffAlpha = (cardProgress / 0.14f).coerceIn(0f, 1f)
+    // nunca há duas cópias legíveis ao mesmo tempo. Ele continua em 0,14:
+    // as cópias ainda diferem (linhas inertes voltando à opacidade,
+    // convite sumindo, miniplayer/barra da página), e encurtar para
+    // ~0,05 cruzaria os dois desenhos com geometria ainda desencontrada.
+    // O alfa é lido dentro de draw/graphicsLayer, nunca aqui.
 
     // O ambiente do editor é a cor do álbum escurecida, não preto puro:
     // quem edita continua dentro do álbum, e trocar a cor na aba CORES
@@ -2405,14 +2509,18 @@ private fun AlbumStyleEditorOverlay(
     // respeita reduzir animação. Os controles usam o mesmo contêiner da
     // página (PageBarColors) que Cancelar/Pronto já usam — um material só.
     val pageBar = rememberPageBarColors(palette = palette, active = true)
-    val editorBackground by animateColorAsState(
+    // Na saída o fundo congela sem tween: o Cancelar desfaz a cor no
+    // começo dela, e animar o ambiente por 300 ms enquanto o cartão
+    // cresce era uma segunda animação desencontrada da entrega.
+    val editorBackgroundState = animateColorAsState(
         targetValue = lerp(palette.background, Color.Black, 0.55f),
         animationSpec = tween(
-            durationMillis = if (reduceMotion) 0 else 300,
+            durationMillis = if (reduceMotion || exiting) 0 else 300,
             easing = INFO_SWAP_EASING,
         ),
         label = "editorBackdrop",
     )
+    val editorBackground by editorBackgroundState
     // Tinta dos rótulos dos seletores: eles flutuam sobre o pé do cartão,
     // então quem manda é o fundo da página, não o ambiente escurecido —
     // em álbum claro, branco sobre o cartão sumiria.
@@ -2447,7 +2555,11 @@ private fun AlbumStyleEditorOverlay(
         // a mandar nas barras dela.
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         val dialogView = LocalView.current
-        SideEffect {
+        // Configurada UMA vez: antes isto era um SideEffect a cada quadro
+        // da mola (a composição lia o progresso), reconfigurando a janela
+        // inteira 60x/s. Só os glifos das barras mudam depois, e só
+        // quando a luminância cruza o limiar (efeito abaixo).
+        LaunchedEffect(dialogWindow) {
             dialogWindow?.let { window ->
                 androidx.core.view.WindowCompat
                     .setDecorFitsSystemWindows(window, false)
@@ -2483,7 +2595,13 @@ private fun AlbumStyleEditorOverlay(
                 // Sem o véu de escurecimento da plataforma atrás do Dialog:
                 // ele tingia as faixas das barras de preto.
                 window.setDimAmount(0f)
-                val lightBars = editorBackground.luminance() > 0.35f
+            }
+        }
+        val lightBars by remember(editorBackgroundState) {
+            derivedStateOf { editorBackgroundState.value.luminance() > 0.35f }
+        }
+        LaunchedEffect(dialogWindow, lightBars) {
+            dialogWindow?.let { window ->
                 androidx.core.view.WindowCompat
                     .getInsetsController(window, dialogView)
                     .apply {
@@ -2496,7 +2614,13 @@ private fun AlbumStyleEditorOverlay(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { rootBounds = it.boundsInWindow() }
-                .background(editorBackground.copy(alpha = handoffAlpha))
+                // O alfa da entrega é lido no draw: fundo e cartão cruzam
+                // com a página no trecho final sem recompor nada.
+                .drawBehind {
+                    val handoff = (progress.value / EDITOR_EXIT_FLOOR)
+                        .coerceIn(0f, 1f)
+                    drawRect(editorBackground.copy(alpha = handoff))
+                }
                 // Tocar fora dos controles fecha o painel e o teclado.
                 // Dentro do painel (rótulo, respiro, entre cápsulas) não
                 // fecha: o painel é um lugar, não um "fora".
@@ -2540,9 +2664,12 @@ private fun AlbumStyleEditorOverlay(
                 // flutuam sobre a tracklist.
                 val controlsExcess = (controlsHeight - tabControlsHeight)
                     .coerceAtLeast(0.dp)
-                val scale = (restingScale - controlsExcess / screenHeight)
+                val liveScale = (restingScale - controlsExcess / screenHeight)
                     .coerceIn(restingScale * 0.58f, restingScale)
-                val cardTopTarget = if (panel == null) {
+                // Na saída vale a geometria congelada no toque: fechar
+                // painel/teclado não move escala nem topo do cartão.
+                val scale = frozenCardScale ?: liveScale
+                val cardTopTarget = frozenCardTop ?: if (panel == null) {
                     maxOf(
                         topBarHeight + 4.dp,
                         (maxHeight - screenHeight * restingScale) / 2f,
@@ -2550,40 +2677,32 @@ private fun AlbumStyleEditorOverlay(
                 } else {
                     topBarHeight + 6.dp
                 }
-                val cardTop by animateDpAsState(
+                val cardTopState = animateDpAsState(
                     targetValue = cardTopTarget,
-                    animationSpec = if (reduceMotion) {
+                    animationSpec = if (reduceMotion || exiting) {
                         tween(0)
                     } else {
                         spring(dampingRatio = 0.92f, stiffness = 300f)
                     },
                     label = "editorCardTop",
                 )
-                // A escala visual do cartão é a interpolação exata entre
-                // a página em tela cheia (progresso 0) e o repouso (1),
-                // com ou sem painel aberto: sem teto que parasse a 93%
-                // da tela e saltasse o resto no fechamento. O raio é
-                // concêntrico: 40dp visíveis no repouso, reto na página,
-                // dividido pelo multiplicador porque o clip mora dentro
-                // da camada escalada.
-                val visualScale = 1f + (scale - 1f) * cardProgress
-                val cardBoost = if (reduceMotion) {
-                    1f
-                } else {
-                    1f + 0.045f * eyedropperBoost
+                SideEffect {
+                    liveCardScale = liveScale
+                    liveCardTop = cardTopState.value
                 }
-                val multiplier = visualScale / scale * cardBoost
-                val corner = (40f * cardProgress.coerceIn(0f, 1f) / multiplier).dp
+                // A escala visual do cartão (interpolação exata entre a
+                // página em tela cheia e o repouso), o raio concêntrico e
+                // o alfa da entrega são lidos dentro do graphicsLayer do
+                // cartão, abaixo — nada disso recompõe por quadro.
                 // Os véus de legibilidade entram e saem com a camada de
-                // controles (o mesmo trecho do progresso); o de baixo some
-                // quando um painel abre, porque o painel já é uma superfície
-                // opaca — véu atrás dele só escureceria o cartão à toa.
-                val chromeAlpha = ((cardProgress - 0.35f) / 0.65f)
-                    .coerceIn(0f, 1f)
-                val bottomVeilAlpha by animateFloatAsState(
+                // controles (o mesmo trecho do progresso, lido no lambda
+                // de alfa deles); o de baixo some quando um painel abre,
+                // porque o painel já é uma superfície opaca — véu atrás
+                // dele só escureceria o cartão à toa. Na saída, sem tween.
+                val bottomVeilAlphaState = animateFloatAsState(
                     targetValue = if (panel == null) 1f else 0f,
                     animationSpec = tween(
-                        durationMillis = if (reduceMotion) 0 else 200,
+                        durationMillis = if (reduceMotion || exiting) 0 else 200,
                         easing = INFO_SWAP_EASING,
                     ),
                     label = "editorBottomVeil",
@@ -2607,18 +2726,42 @@ private fun AlbumStyleEditorOverlay(
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = cardTop * cardProgress)
+                        // Offset em lambda: o progresso move o cartão na
+                        // fase de layout, sem recompor a página espelhada.
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = (cardTopState.value.toPx() * progress.value)
+                                    .roundToInt(),
+                            )
+                        }
                         .size(screenWidth * scale, screenHeight * scale)
                         .graphicsLayer {
+                            val p = progress.value
+                            val visualScale = 1f + (scale - 1f) * p
+                            val cardBoost = if (reduceMotion) {
+                                1f
+                            } else {
+                                1f + 0.045f * eyedropperBoostState.value
+                            }
+                            val multiplier = visualScale / scale * cardBoost
                             scaleX = multiplier
                             scaleY = multiplier
-                            alpha = handoffAlpha
+                            alpha = (p / EDITOR_EXIT_FLOOR).coerceIn(0f, 1f)
                             // Origem no topo: a página nasce alinhada com
                             // a tela cheia e encolhe para o cartão, sem
                             // salto vertical na entrada nem na saída.
                             transformOrigin = TransformOrigin(0.5f, 0f)
+                            // O raio concêntrico mora na própria camada:
+                            // 40dp visíveis no repouso, reto na página,
+                            // dividido pelo multiplicador porque o clip
+                            // está dentro da camada escalada. Antes era um
+                            // clip(RoundedCornerShape) novo a cada quadro.
+                            shape = RoundedCornerShape(
+                                (40f * p.coerceIn(0f, 1f) / multiplier).dp,
+                            )
+                            clip = true
                         }
-                        .clip(RoundedCornerShape(corner))
                         // A fonte que os véus e as pílulas borram (ver
                         // cardHazeState). Só registrada quando há borrão:
                         // no Solid ninguém lê a camada gravada, e gravá-la
@@ -2665,7 +2808,11 @@ private fun AlbumStyleEditorOverlay(
                     blur = veilBlur,
                     fromTop = true,
                     fadeFraction = 44.dp / (topBarHeight + 44.dp),
-                    alpha = chromeAlpha * (1f - 0.55f * eyedropperBoost),
+                    alpha = {
+                        val chrome = ((progress.value - 0.35f) / 0.65f)
+                            .coerceIn(0f, 1f)
+                        chrome * (1f - 0.55f * eyedropperBoostState.value)
+                    },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
@@ -2693,7 +2840,12 @@ private fun AlbumStyleEditorOverlay(
                     blur = veilBlur,
                     fromTop = false,
                     fadeFraction = 64.dp / (bottomVeilControls + 64.dp),
-                    alpha = chromeAlpha * bottomVeilAlpha * (1f - eyedropperBoost),
+                    alpha = {
+                        val chrome = ((progress.value - 0.35f) / 0.65f)
+                            .coerceIn(0f, 1f)
+                        chrome * bottomVeilAlphaState.value *
+                            (1f - eyedropperBoostState.value)
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -2709,10 +2861,11 @@ private fun AlbumStyleEditorOverlay(
                         .onGloballyPositioned {
                             topBarHeight = with(density) { it.size.height.toDp() }
                         }
-                        .editorChromeLayer(cardProgress)
+                        .editorChromeLayer(progress)
                         .graphicsLayer {
-                            alpha = 1f - 0.78f * eyedropperBoost
-                            translationY = -26.dp.toPx() * eyedropperBoost
+                            val boost = eyedropperBoostState.value
+                            alpha = 1f - 0.78f * boost
+                            translationY = -26.dp.toPx() * boost
                         }
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -2791,8 +2944,10 @@ private fun AlbumStyleEditorOverlay(
             AnimatedContent(
                 targetState = panel,
                 transitionSpec = {
-                    val enterMs = if (reduceMotion) 0 else 220
-                    val exitMs = if (reduceMotion) 0 else 160
+                    // Na saída o painel fecha sem tween: quem anima é o
+                    // cartão, e a troca painel->abas não pode persegui-lo.
+                    val enterMs = if (reduceMotion || exiting) 0 else 220
+                    val exitMs = if (reduceMotion || exiting) 0 else 160
                     (
                         fadeIn(tween(enterMs, easing = INFO_SWAP_EASING)) +
                             slideInVertically(tween(enterMs, easing = INFO_SWAP_EASING)) {
@@ -2800,7 +2955,7 @@ private fun AlbumStyleEditorOverlay(
                             }
                         ) togetherWith
                         fadeOut(tween(exitMs, easing = INFO_SWAP_EASING)) using SizeTransform(clip = true) { _, _ ->
-                        if (reduceMotion) {
+                        if (reduceMotion || exiting) {
                             tween(0)
                         } else {
                             spring(dampingRatio = 0.92f, stiffness = 300f)
@@ -2834,10 +2989,11 @@ private fun AlbumStyleEditorOverlay(
                     // Os limites do "tocar fora" continuam sendo os do
                     // conteúdo visível, dentro do padding.
                     .onGloballyPositioned { controlsBounds = it.boundsInWindow() }
-                    .editorChromeLayer(cardProgress)
+                    .editorChromeLayer(progress)
                     .graphicsLayer {
-                        alpha = 1f - eyedropperBoost
-                        translationY = 110.dp.toPx() * eyedropperBoost
+                        val boost = eyedropperBoostState.value
+                        alpha = 1f - boost
+                        translationY = 110.dp.toPx() * boost
                     },
                 label = "editorControls",
             ) { currentPanel ->
@@ -2855,8 +3011,8 @@ private fun AlbumStyleEditorOverlay(
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        val enterMs = if (reduceMotion) 0 else 160
-                        val exitMs = if (reduceMotion) 0 else 100
+                        val enterMs = if (reduceMotion || exiting) 0 else 160
+                        val exitMs = if (reduceMotion || exiting) 0 else 100
                         fadeIn(
                             tween(
                                 enterMs,
@@ -3237,8 +3393,8 @@ private fun AlbumStyleEditorOverlay(
                     sample = eyedropperSample,
                     bitmap = pickBitmap,
                     rootBounds = rootBounds,
-                    containerWidth = LocalConfiguration.current.screenWidthDp.dp,
-                    containerHeight = LocalConfiguration.current.screenHeightDp.dp,
+                    containerColor = pageBar.container,
+                    edgeColor = pageBar.edge,
                     modifier = Modifier.zIndex(5f),
                 )
             }
@@ -3338,73 +3494,96 @@ private fun AlbumStyleEditorOverlay(
 }
 
 /**
- * A lupa do conta-gotas no jeito da Apple. Um círculo flutuando acima do
- * dedo com o trecho ampliado da capa e a mira no centro. O anel interno e
- * a pontinha embaixo enchem com a cor sob a mira em tempo real. Perto do
- * topo ela vira para baixo do dedo e nas bordas ela gruda com margem em
- * vez de sair da tela. O centro persegue o dedo numa mola curta então o
- * movimento tem o atraso macio da referência sem perder o ponto.
+ * A lupa do conta-gotas no jeito da Apple. Um círculo flutuando a 88dp do
+ * dedo (folga de ~34dp entre o aro e o dedo, igual dos dois lados) com o
+ * trecho ampliado da capa e a mira no centro. Perto do topo ela vira para
+ * baixo do dedo, com histerese de 16dp para não tremer na fronteira; nas
+ * bordas ela gruda com margem e a ponta desliza (até ±26dp) para continuar
+ * apontando o dedo.
+ *
+ * A POSIÇÃO é direta, 1:1 com o dedo via offset em lambda: a mola de
+ * perseguição de antes era reiniciada a cada MOVE, e o centro vivia ~70ms
+ * atrás do dedo com estilingue ao parar. Só o flip anima (o lift de -88
+ * para +88dp, criticamente amortecido, sem overshoot) e a entrada escala
+ * 0,84 -> 1 sem pulso. Soltar congela onde está e só some no fade.
+ * Reduzir animação: sem escala de entrada e flip seco.
+ *
+ * O aro é o material das pílulas do editor (pageBar container/edge),
+ * sólido no Android 11: fio de luz direcional (arco superior branco,
+ * inferior preto), especular radial sutil no canto superior esquerdo,
+ * sombra em degradê radial macio, anel da cor amostrada com fios edge e
+ * ponta na cor amostrada com contorno edge. Fora da capa só a imagem e o
+ * anel apagam — aro e sombra ficam inteiros.
  */
 @Composable
 private fun EyedropperLoupe(
     sample: EyedropperSample,
     bitmap: android.graphics.Bitmap?,
     rootBounds: Rect,
-    containerWidth: androidx.compose.ui.unit.Dp,
-    containerHeight: androidx.compose.ui.unit.Dp,
+    containerColor: Color,
+    edgeColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
-    val loupeSize = 112.dp
-    val radiusPx = with(density) { 56.dp.toPx() }
+    // Caixa ~120dp de largura; a altura guarda a ponta dos dois lados.
+    val boxWidth = 120.dp
+    val boxHeight = 148.dp
+    val radiusPx = with(density) { 54.dp.toPx() }
     val marginPx = with(density) { 10.dp.toPx() }
-    val liftPx = with(density) { 96.dp.toPx() }
-    val widthPx = with(density) { containerWidth.toPx() }
-    val heightPx = with(density) { containerHeight.toPx() }
+    val liftPx = with(density) { 88.dp.toPx() }
+    val hysteresisPx = with(density) { 16.dp.toPx() }
     val fingerLocal = sample.fingerWindow - rootBounds.topLeft
-    val targetX = fingerLocal.x.coerceIn(
+    val topLimit = radiusPx + marginPx
+    val bottomLimit = maxOf(topLimit, rootBounds.height - radiusPx - marginPx)
+    val centerX = fingerLocal.x.coerceIn(
         radiusPx + marginPx,
-        maxOf(radiusPx + marginPx, widthPx - radiusPx - marginPx),
+        maxOf(radiusPx + marginPx, rootBounds.width - radiusPx - marginPx),
     )
-    val aboveY = fingerLocal.y - liftPx
-    val flipped = aboveY < radiusPx + marginPx
-    val rawY = if (flipped) fingerLocal.y + liftPx else aboveY
-    val targetY = rawY.coerceIn(
-        radiusPx + marginPx,
-        maxOf(radiusPx + marginPx, heightPx - radiusPx - marginPx),
-    )
-    val target = Offset(targetX, targetY)
-    val center = remember { Animatable(target, Offset.VectorConverter) }
-    LaunchedEffect(target) {
-        if (reduceMotion) {
-            center.snapTo(target)
+    // A ponta desliza para o dedo quando o clamp segura o centro na borda.
+    val tipShiftPx = (fingerLocal.x - centerX)
+        .coerceIn(-with(density) { 26.dp.toPx() }, with(density) { 26.dp.toPx() })
+    // Flip com histerese: vira para baixo quando o centro acima encostaria
+    // no topo, e só volta para cima 16dp depois do ponto de virada.
+    // Chaveado pela geração: um gesto novo que começa com a lupa ainda
+    // assentando (sample trocado sem sair da composição) nasce do dedo
+    // dele, sem herdar flip/lift/escala da amostragem anterior.
+    var flipped by remember(sample.generation) {
+        mutableStateOf(fingerLocal.y - liftPx < topLimit)
+    }
+    LaunchedEffect(fingerLocal.y) {
+        val flipPoint = liftPx + topLimit
+        flipped = if (flipped) {
+            fingerLocal.y < flipPoint + hysteresisPx
         } else {
-            center.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 650f))
+            fingerLocal.y < flipPoint
         }
     }
-    // Nasce menor e assenta com um pulso curto. Ao soltar encolhe e some.
-    // Toque simples rápido ainda mostra a lupa antes de ela assentar.
-    val appear = remember { Animatable(if (reduceMotion) 1f else 0.55f) }
-    LaunchedEffect(sample.settling) {
+    val lift = remember(sample.generation) {
+        Animatable(if (flipped) liftPx else -liftPx)
+    }
+    LaunchedEffect(flipped) {
+        val target = if (flipped) liftPx else -liftPx
         if (reduceMotion) {
-            appear.snapTo(1f)
-        } else if (sample.settling) {
-            if (appear.value < 0.95f) {
-                appear.animateTo(1.03f, spring(dampingRatio = 0.8f, stiffness = 500f))
-            }
-            appear.animateTo(0.68f, spring(dampingRatio = 0.92f, stiffness = 300f))
+            lift.snapTo(target)
         } else {
-            appear.animateTo(1.05f, spring(dampingRatio = 0.72f, stiffness = 420f))
-            appear.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
+            lift.animateTo(target, spring(dampingRatio = 1f, stiffness = 900f))
+        }
+    }
+    // Entrada: escala 0,84 -> 1, sem pulso. Soltar: congela e fade.
+    val appear = remember(sample.generation) {
+        Animatable(if (reduceMotion) 1f else 0.84f)
+    }
+    LaunchedEffect(sample.generation) {
+        if (!reduceMotion) {
+            appear.animateTo(1f, spring(dampingRatio = 1f, stiffness = 700f))
         }
     }
     val loupeAlpha by animateFloatAsState(
         targetValue = if (sample.settling) 0f else 1f,
         animationSpec = tween(
-            durationMillis = if (reduceMotion) 60 else 190,
-            delayMillis = if (sample.settling && !reduceMotion) 90 else 0,
+            durationMillis = if (reduceMotion) 60 else 180,
             easing = INFO_SWAP_EASING,
         ),
         label = "eyedropperLoupeAlpha",
@@ -3412,57 +3591,90 @@ private fun EyedropperLoupe(
     val sampledColor = Color(sample.color)
     Box(
         modifier
-            .offset(
-                x = with(density) { (center.value.x - radiusPx).toDp() },
-                y = with(density) { (center.value.y - radiusPx).toDp() },
-            )
-            .size(loupeSize)
+            // Posição direta do dedo, sem Animatable perseguindo: o offset
+            // em lambda lê o lift animado do flip e o resto é o dedo.
+            .offset {
+                val centerY = (fingerLocal.y + lift.value)
+                    .coerceIn(topLimit, bottomLimit)
+                IntOffset(
+                    x = (centerX - boxWidth.toPx() / 2f).roundToInt(),
+                    y = (centerY - boxHeight.toPx() / 2f).roundToInt(),
+                )
+            }
+            .size(boxWidth, boxHeight)
             .graphicsLayer {
                 scaleX = appear.value
                 scaleY = appear.value
-                alpha = loupeAlpha * if (sample.inside) 1f else 0.55f
-                transformOrigin = TransformOrigin(0.5f, if (flipped) 0.08f else 0.92f)
+                alpha = loupeAlpha
+                transformOrigin = TransformOrigin(
+                    pivotFractionX = 0.5f + tipShiftPx / boxWidth.toPx(),
+                    pivotFractionY = if (flipped) 0.04f else 0.96f,
+                )
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2f, size.height * 0.46f)
-            val r = size.width * 0.43f
-            // Sombra sólida discreta. No Android 11 o material é sólido e
-            // a lupa precisa se separar da capa sem depender de desfoque.
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = radiusPx
+            val imageR = r - 12.dp.toPx()
+            // Fora da capa só imagem e anel apagam; aro e sombra ficam.
+            val insideAlpha = if (sample.inside) 1f else 0.45f
+            // Sombra em degradê radial macio, não um disco duro.
             drawCircle(
-                color = Color.Black.copy(alpha = 0.30f),
-                radius = r,
-                center = c + Offset(0f, 7.dp.toPx()),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.28f),
+                        Color.Transparent,
+                    ),
+                    center = c + Offset(0f, 6.dp.toPx()),
+                    radius = r + 16.dp.toPx(),
+                ),
+                radius = r + 16.dp.toPx(),
+                center = c + Offset(0f, 6.dp.toPx()),
             )
-            // A pontinha da gota aponta para o dedo e leva a cor amostrada.
-            val tipHalf = 11.dp.toPx()
+            // A ponta, em curvas, apontando o dedo (deslocada no clamp).
+            // Desenhada antes do aro: a base some atrás dele.
+            val direction = if (flipped) -1f else 1f
+            val tipPoint = Offset(c.x + tipShiftPx, c.y + direction * (r + 12.dp.toPx()))
+            val baseCenterX = c.x + tipShiftPx * 0.55f
+            val baseY = c.y + direction * (r - 8.dp.toPx())
+            val tipHalf = 13.dp.toPx()
             val tip = Path().apply {
-                if (flipped) {
-                    moveTo(c.x - tipHalf, c.y - r + 5.dp.toPx())
-                    lineTo(c.x + tipHalf, c.y - r + 5.dp.toPx())
-                    lineTo(c.x, 2.dp.toPx())
-                } else {
-                    moveTo(c.x - tipHalf, c.y + r - 5.dp.toPx())
-                    lineTo(c.x + tipHalf, c.y + r - 5.dp.toPx())
-                    lineTo(c.x, size.height - 2.dp.toPx())
-                }
+                moveTo(baseCenterX - tipHalf, baseY)
+                quadraticBezierTo(
+                    baseCenterX - tipHalf * 0.35f,
+                    c.y + direction * (r + 4.dp.toPx()),
+                    tipPoint.x,
+                    tipPoint.y,
+                )
+                quadraticBezierTo(
+                    baseCenterX + tipHalf * 0.35f,
+                    c.y + direction * (r + 4.dp.toPx()),
+                    baseCenterX + tipHalf,
+                    baseY,
+                )
                 close()
             }
             drawPath(tip, sampledColor)
-            drawPath(tip, Color.White, style = Stroke(2.5.dp.toPx()))
-            // O chão é a cor amostrada. Sem foto decodificada a lupa ainda
-            // mostra a cor do fundo em vez de um buraco transparente.
-            drawCircle(sampledColor, r, c)
+            drawPath(tip, edgeColor, style = Stroke(1.dp.toPx()))
+            // O aro: material das pílulas do editor.
+            drawCircle(containerColor, r, c)
+            // O chão da imagem é a cor amostrada: sem foto decodificada a
+            // lupa mostra a cor em vez de um buraco transparente.
+            drawCircle(
+                sampledColor.copy(alpha = sampledColor.alpha * insideAlpha),
+                imageR,
+                c,
+            )
             if (image != null && bitmap != null) {
                 // Trecho de 64 pixels do bitmap espalhado pelo círculo.
                 // Nas bordas da foto o recorte encolhe e o destino anda
                 // junto para a mira continuar sobre o pixel amostrado.
                 val srcDiameter = 64
-                val pxPerBitmapPx = (2f * r) / srcDiameter
+                val pxPerBitmapPx = (2f * imageR) / srcDiameter
                 var srcLeft = sample.bitmapX - srcDiameter / 2
                 var srcTop = sample.bitmapY - srcDiameter / 2
-                var dstLeft = c.x - r
-                var dstTop = c.y - r
+                var dstLeft = c.x - imageR
+                var dstTop = c.y - imageR
                 if (srcLeft < 0) {
                     dstLeft += -srcLeft * pxPerBitmapPx
                     srcLeft = 0
@@ -3476,7 +3688,14 @@ private fun EyedropperLoupe(
                 if (srcWidth > 0 && srcHeight > 0) {
                     clipPath(
                         Path().apply {
-                            addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+                            addOval(
+                                Rect(
+                                    c.x - imageR,
+                                    c.y - imageR,
+                                    c.x + imageR,
+                                    c.y + imageR,
+                                ),
+                            )
                         },
                     ) {
                         drawImage(
@@ -3491,29 +3710,81 @@ private fun EyedropperLoupe(
                                 (srcWidth * pxPerBitmapPx).roundToInt(),
                                 (srcHeight * pxPerBitmapPx).roundToInt(),
                             ),
+                            alpha = insideAlpha,
                         )
                     }
                 }
             }
-            // Anel branco por fora e anel da cor por dentro. É ele que
-            // enche com a cor sob a mira enquanto o dedo anda.
-            drawCircle(Color.White, r, c, style = Stroke(3.dp.toPx()))
+            // Especular radial sutil no canto superior esquerdo, sobre a
+            // imagem e sob o anel: o brilho do vidro sólido.
+            clipPath(
+                Path().apply {
+                    addOval(Rect(c.x - imageR, c.y - imageR, c.x + imageR, c.y + imageR))
+                },
+            ) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(c.x - imageR * 0.38f, c.y - imageR * 0.42f),
+                        radius = imageR * 0.95f,
+                    ),
+                    radius = imageR * 0.95f,
+                    center = Offset(c.x - imageR * 0.38f, c.y - imageR * 0.42f),
+                )
+            }
+            // Anel da cor amostrada (~5dp) com fios edge dos dois lados.
             drawCircle(
-                sampledColor,
-                r - 5.dp.toPx(),
+                sampledColor.copy(alpha = sampledColor.alpha * insideAlpha),
+                r - 9.5.dp.toPx(),
                 c,
-                style = Stroke(7.dp.toPx()),
+                style = Stroke(5.dp.toPx()),
             )
-            // A mira central com o ponto da cor exata no meio.
+            drawCircle(edgeColor, imageR, c, style = Stroke(1.dp.toPx()))
+            drawCircle(edgeColor, r - 7.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+            // Fio de luz direcional do aro: arco superior branco, inferior
+            // preto, 1dp — a luz vem de cima, como nas pílulas.
+            drawArc(
+                color = Color.White.copy(alpha = 0.38f),
+                startAngle = 195f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(c.x - r + 0.5.dp.toPx(), c.y - r + 0.5.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    (r - 0.5.dp.toPx()) * 2f,
+                    (r - 0.5.dp.toPx()) * 2f,
+                ),
+                style = Stroke(1.dp.toPx()),
+            )
+            drawArc(
+                color = Color.Black.copy(alpha = 0.18f),
+                startAngle = 15f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(c.x - r + 0.5.dp.toPx(), c.y - r + 0.5.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    (r - 0.5.dp.toPx()) * 2f,
+                    (r - 0.5.dp.toPx()) * 2f,
+                ),
+                style = Stroke(1.dp.toPx()),
+            )
+            // A mira discreta: anel de 7dp e o ponto da cor exata.
             drawCircle(
-                Color.Black.copy(alpha = 0.35f),
-                9.5.dp.toPx(),
+                Color.Black.copy(alpha = 0.30f),
+                7.dp.toPx(),
                 c,
-                style = Stroke(2.4.dp.toPx()),
+                style = Stroke(2.dp.toPx()),
             )
-            drawCircle(Color.White, 9.dp.toPx(), c, style = Stroke(1.6.dp.toPx()))
-            drawCircle(sampledColor, 3.2.dp.toPx(), c)
-            drawCircle(Color.White, 3.2.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+            drawCircle(
+                Color.White.copy(alpha = 0.92f),
+                7.dp.toPx(),
+                c,
+                style = Stroke(1.2.dp.toPx()),
+            )
+            drawCircle(sampledColor, 2.6.dp.toPx(), c)
+            drawCircle(Color.White, 2.6.dp.toPx(), c, style = Stroke(1.dp.toPx()))
         }
     }
 }

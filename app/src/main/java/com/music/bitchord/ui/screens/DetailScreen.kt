@@ -178,7 +178,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.localToWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -2314,10 +2316,14 @@ internal fun AlbumHeaderBlock(
                         // reiniciar (e matar o gesto) a cada quadro.
                         val coverDrag by rememberUpdatedState(editing.onCoverDrag)
                         val coverPick by rememberUpdatedState(editing.onCoverPick)
-                        // O retangulo da capa na janela. A lupa do conta-gotas
-                        // mora fora do cartao e precisa dele para flutuar
-                        // sobre o dedo sem ficar presa ao clip da capa.
-                        var coverBounds by remember { mutableStateOf(Rect.Zero) }
+                        // As coordenadas da capa: a lupa do conta-gotas mora
+                        // fora do cartão e recebe o dedo já em coordenadas
+                        // da janela, convertidas pelo nó do próprio gesto
+                        // (localToWindow) — exato com escala do cartão e
+                        // do toque, sem reconstruir por razão de retângulo.
+                        var coverCoordinates by remember {
+                            mutableStateOf<LayoutCoordinates?>(null)
+                        }
                         Box(
                             modifier = Modifier
                                 .align(
@@ -2339,10 +2345,7 @@ internal fun AlbumHeaderBlock(
                                 // reservado (largura da moldura × 4/3 quando é
                                 // retrato): antes ficava 1:1 e a foto 3:4 era
                                 // recortada dentro de um quadro quase quadrado.
-                                .onGloballyPositioned {
-                                    val bounds = it.boundsInWindow()
-                                    if (bounds != coverBounds) coverBounds = bounds
-                                }
+                                .onGloballyPositioned { coverCoordinates = it }
                                 .then(
                                     if (albumScale) {
                                         // requiredHeight: o quadro reservado
@@ -2420,7 +2423,9 @@ internal fun AlbumHeaderBlock(
                                                         CoverPickPhase.START,
                                                         down.position,
                                                         size,
-                                                        coverBounds,
+                                                        coverCoordinates
+                                                            ?.localToWindow(down.position)
+                                                            ?: down.position,
                                                     )
                                                     var finished = false
                                                     while (!finished) {
@@ -2432,7 +2437,9 @@ internal fun AlbumHeaderBlock(
                                                                 CoverPickPhase.CANCEL,
                                                                 down.position,
                                                                 size,
-                                                                coverBounds,
+                                                                coverCoordinates
+                                                                    ?.localToWindow(down.position)
+                                                                    ?: down.position,
                                                             )
                                                             finished = true
                                                         } else if (change.changedToUp()) {
@@ -2441,7 +2448,7 @@ internal fun AlbumHeaderBlock(
                                                                 CoverPickPhase.END,
                                                                 change.position,
                                                                 size,
-                                                                coverBounds,
+                                                                coverCoordinates?.localToWindow(change.position) ?: change.position,
                                                             )
                                                             finished = true
                                                         } else if (!change.pressed) {
@@ -2449,7 +2456,7 @@ internal fun AlbumHeaderBlock(
                                                                 CoverPickPhase.CANCEL,
                                                                 change.position,
                                                                 size,
-                                                                coverBounds,
+                                                                coverCoordinates?.localToWindow(change.position) ?: change.position,
                                                             )
                                                             finished = true
                                                         } else {
@@ -2458,7 +2465,7 @@ internal fun AlbumHeaderBlock(
                                                                 CoverPickPhase.MOVE,
                                                                 change.position,
                                                                 size,
-                                                                coverBounds,
+                                                                coverCoordinates?.localToWindow(change.position) ?: change.position,
                                                             )
                                                         }
                                                     }
@@ -7261,11 +7268,11 @@ internal class AlbumHeaderEditing(
     /**
      * O conta-gotas: quando presente o toque e o arrasto na capa escolhem a
      * cor de fundo em vez dos gestos normais. Cada fase leva o ponto no
-     * quadro e o tamanho do quadro para mapear ao pixel da foto e o
-     * retangulo da capa na janela para a lupa flutuar sobre o dedo.
+     * quadro e o tamanho do quadro para mapear ao pixel da foto e o dedo
+     * já em coordenadas da janela para a lupa flutuar sobre ele.
      * Null é o comportamento de sempre.
      */
-    val onCoverPick: ((CoverPickPhase, Offset, IntSize, Rect) -> Unit)? = null,
+    val onCoverPick: ((CoverPickPhase, Offset, IntSize, Offset) -> Unit)? = null,
     val onExplicit: () -> Unit,
 )
 

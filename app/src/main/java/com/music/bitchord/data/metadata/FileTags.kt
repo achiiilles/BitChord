@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.FlacTagger
 import com.music.bitchord.download.Mp3Tagger
 import kotlinx.coroutines.Dispatchers
@@ -37,8 +38,7 @@ import kotlin.math.max
  */
 object FileTags {
 
-    /** Os mesmos numeros do CoverStore e do MediaTagger. */
-    private const val COVER_MAX_SIDE = 1000
+    /** O maior lado é a preferência global, a mesma do CoverStore. */
     private const val JPEG_QUALITY = 92
 
     /** O que vai ser gravado, ja resolvido. */
@@ -306,14 +306,15 @@ object FileTags {
      */
     private fun jpeg(raw: ByteArray): ByteArray? = runCatching {
         val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@runCatching null
+        val coverMaxSide = AppSettings.coverMaxSide.value
         val longest = max(bitmap.width, bitmap.height)
-        val scaled = if (longest <= COVER_MAX_SIDE) {
+        val scaled = if (longest <= coverMaxSide) {
             bitmap
         } else {
             Bitmap.createScaledBitmap(
                 bitmap,
-                (bitmap.width.toFloat() * COVER_MAX_SIDE / longest).toInt().coerceAtLeast(1),
-                (bitmap.height.toFloat() * COVER_MAX_SIDE / longest).toInt().coerceAtLeast(1),
+                (bitmap.width.toFloat() * coverMaxSide / longest).toInt().coerceAtLeast(1),
+                (bitmap.height.toFloat() * coverMaxSide / longest).toInt().coerceAtLeast(1),
                 true,
             )
         }

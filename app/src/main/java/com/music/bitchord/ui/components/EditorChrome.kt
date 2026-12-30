@@ -111,10 +111,10 @@ internal fun EditorEdgeVeil(
     fromTop: Boolean,
     /** Fração da faixa que é só dissolução antes de os controles começarem. */
     fadeFraction: Float = 0.3f,
-    alpha: Float,
+    /** Lido dentro do graphicsLayer: o véu acompanha animações sem recompor. */
+    alpha: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    if (alpha <= 0f) return
     val maxAlpha = if (blur) 0.62f else 0.96f
     val brush = remember(color, fromTop, maxAlpha, fadeFraction) {
         val fade = fadeFraction.coerceIn(0.05f, 0.9f)
@@ -135,7 +135,7 @@ internal fun EditorEdgeVeil(
     }
     Box(
         modifier
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
             .then(
                 if (blur && hazeState != null) {
                     Modifier.optimizedHazeEffect(

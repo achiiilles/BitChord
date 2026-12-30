@@ -208,6 +208,17 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // As sobrescritas de metadados: um JSON pequeno, lido antes de a UI
         // existir, publicado na camada de leitura (MetadataOverrides).
         MetadataEditStore.init(this)
+        // A resolução da capa virou preferência global (AppSettings.
+        // coverMaxSide): semeia uma vez da escolha antiga guardada nos
+        // extras de alguma faixa/álbum, para o check da folha continuar
+        // dizendo a verdade de quem já tinha escolhido 2000/600/300.
+        // Só um dos quatro valores da folha semeia: um valor antigo fora
+        // deles não pode esconder um válido guardado depois dele.
+        (MetadataOverrides.snapshot.tracks.values.firstNotNullOfOrNull {
+            it.extras?.coverMaxSide?.takeIf { side -> side in setOf(2000, 1000, 600, 300) }
+        } ?: MetadataOverrides.snapshot.albums.values.firstNotNullOfOrNull {
+            it.extras?.coverMaxSide?.takeIf { side -> side in setOf(2000, 1000, 600, 300) }
+        })?.let { AppSettings.seedCoverMaxSide(it) }
         // As linhas locais: o mesmo arquivo de preferências, lidas antes da
         // UI, para a tracklist já nascer com elas.
         LocalTrackStore.init(this)

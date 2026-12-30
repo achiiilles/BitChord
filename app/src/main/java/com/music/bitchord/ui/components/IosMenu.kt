@@ -52,7 +52,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,12 +83,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -323,9 +319,6 @@ fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): M
 
 private val MENU_BLUR = 24.dp
 private const val MENU_BACKDROP_SCALE = 0.25f
-
-/** The longest a menu waits for its frost's still before growing without it. */
-private const val STILL_WAIT_MS = 150L
 
 /** The break between groups: a hairline inset from the panel's edges, with air either side. */
 @Composable
@@ -654,33 +647,29 @@ fun <T : Any> IosMenuPopover(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
         if (open) {
-            // The opening frame is the heaviest the menu has: every row
-            // composed and measured, the player pausing its canvas, and the
-            // still the frost blurs taken and read back. Grown from that frame,
-            // the spring — which runs on the clock — jumps across it. So the
-            // panel waits, unseen, for that frame and the still to be done;
-            // not when it is coming back from part-way out. Only a still
-            // the panel will frost with is waited for: with no glass, or the
-            // blur reduced, none is taken.
-            if (progress.value == 0f) {
-                withFrameNanos { }
-                withFrameNanos { }
-                val capture = captureState?.takeIf { !reduceDynamicBlur }
-                if (capture != null) {
-                    // Página de álbum: a mesma captura dos menus de toque
-                    // longo, com a mesma espera de 90 ms.
-                    captureToken?.let { token -> capture.end(token) }
+            // A captura começa já, em paralelo: esperar dois quadros e a
+            // foto desfocada (até 90/150 ms) com o painel em alfa 0 era o
+            // menu "travado" no toque. Mas a mola NÃO pode sair no mesmo
+            // quadro do begin: o PixelCopy é assíncrono e fotografava a
+            // janela já com o véu e o painel crescendo — escurecia duas
+            // vezes e o painel aparecia borrado atrás de si. Então, ao
+            // emitir o begin, o progresso segura em 0 por UM quadro (véu
+            // e painel em alfa 0, a foto sai da página limpa) e a mola
+            // parte logo em seguida, quase imediata; a foto desfocada
+            // entra com fade quando fica pronta, sem esperar por ela.
+            // Reabrindo no meio da saída, a captura de pé continua
+            // valendo — sem begin novo, sem segurar nada.
+            val beganCapture = if (captureToken == null) {
+                captureState?.takeIf { !reduceDynamicBlur }?.let { capture ->
                     captureToken = capture.begin(view)
-                    withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
-                        snapshotFlow { capture.settled }.first { it }
-                    }
-                } else {
-                    (backdrop as? SnapshotBackdrop)?.takeIf {
-                        isGlassSupported() && !reduceDynamicBlur
-                    }?.let { still ->
-                        withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
-                    }
-                }
+                    true
+                } ?: false
+            } else {
+                false
+            }
+            if (beganCapture) {
+                progress.snapTo(0f)
+                withFrameNanos { }
             }
             progress.animateTo(
                 1f,

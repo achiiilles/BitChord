@@ -3503,11 +3503,20 @@ private fun BitChordApp(
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
         selectedMoodGenre != null || selectedTab != TAB_HOME
     // Grava o rascunho e sai: é o check do topo.
-    val saveAlbumInfo: (AlbumInfoDraft, () -> Unit) -> Unit = { draft, afterSave ->
-        if (!draft.saving) {
+    // O callback recebe o resultado sempre: o editor já está animando a
+    // saída em paralelo e espera o true para completar a entrega, ou o
+    // false para voltar ao repouso com o rascunho intacto.
+    val saveAlbumInfo: (AlbumInfoDraft, (Boolean) -> Unit) -> Unit = { draft, afterSave ->
+        if (draft.saving) {
+            // Já há um salvar de pé: este não grava nada, mas o callback
+            // responde mesmo assim — quem chamou está esperando o false
+            // para voltar ao repouso, não um silêncio para sempre.
+            afterSave(false)
+        } else {
             draft.saving = true
             scope.launch {
                 var saved = false
+                var cancellation: kotlinx.coroutines.CancellationException? = null
                 try {
                     val imported = draft.picked?.let { uri ->
                         // Foto personalizada do album: entra intacta, na resolucao
@@ -3526,22 +3535,35 @@ private fun BitChordApp(
                         edit.backgroundColor == null && edit.fontFamily == null &&
                         edit.year == null && edit.releaseType == null &&
                         edit.explicit == null && edit.description == null && edit.extras == null
-                    if (empty) {
-                        MetadataEditStore.saveAlbum(draft.browseId, null)
-                        CoverStore.delete(context, draft.browseId)
-                    } else {
-                        MetadataEditStore.saveAlbum(draft.browseId, edit)
-                    }
-                    // O vídeo que não está mais na edição não fica no disco.
-                    if (edit.animatedCover == null) {
-                        CoverStore.deleteVideo(context, draft.browseId)
+                    // Persistir (JSON + commit síncrono) e apagar arquivos
+                    // fora da main: a saída do editor já está animando e
+                    // não pode tropeçar no commit. O mutate é
+                    // sincronizado e publica snapshot; o remap abaixo
+                    // continua na main, depois da escrita.
+                    withContext(Dispatchers.IO) {
+                        if (empty) {
+                            MetadataEditStore.saveAlbum(draft.browseId, null)
+                            CoverStore.delete(context, draft.browseId)
+                        } else {
+                            MetadataEditStore.saveAlbum(draft.browseId, edit)
+                        }
+                        // O vídeo que não está mais na edição não fica no disco.
+                        if (edit.animatedCover == null) {
+                            CoverStore.deleteVideo(context, draft.browseId)
+                        }
                     }
                     viewModel.remapDetail(draft.browseId)
                     viewModel.remapShelves()
                     MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                     saved = true
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
+                    // Não relança já: o afterSave(false) abaixo também é
+                    // devido no cancelamento, senão o editor fica preso
+                    // esperando um resultado que nunca vem. O relançar
+                    // vem depois do callback, para o cancelamento seguir
+                    // sendo cancelamento.
+                    saved = false
+                    cancellation = cancelled
                 } catch (_: Exception) {
                     // Falhou gravando: o editor continua aberto, com o
                     // rascunho intacto para tentar de novo — sem saída e
@@ -3554,14 +3576,13 @@ private fun BitChordApp(
                 } finally {
                     draft.saving = false
                 }
-                // A página de baixo já mostra o salvo: quem fecha a rota
-                // é a saída animada do editor, que começa aqui. Se o
-                // editor deste álbum não é mais a rota visível, nada de
-                // segundo pop.
-                val route = navigator.visibleRoute() as? AppRoute.AlbumInfo
-                if (saved && route?.browseId == draft.browseId) {
-                    afterSave()
-                }
+                // A página de baixo já mostra o salvo (ou o salvar
+                // falhou/cancelou): o editor, que já animou até o piso da
+                // entrega, completa a saída ou volta ao repouso. Quem
+                // impede pop em rota alheia é o onDone do editor, que
+                // confere a rota visível antes de fechar.
+                afterSave(saved)
+                cancellation?.let { throw it }
             }
         }
     }
@@ -3627,8 +3648,24 @@ private fun BitChordApp(
                 var saved = false
                 try {
                     val picked = draft.picked
-                    val imported = picked?.let { uri ->
-                        CoverStore.importTrack(context, draft.videoId, uri, draft.maxSide)
+                    // A resolução é a preferência global, lida na hora de
+                    // importar. Sem foto nova, uma capa salva maior que
+                    // ela encolhe neste salvar — baixar a resolução na
+                    // folha não fica só para a próxima foto.
+                    val coverMaxSide = AppSettings.coverMaxSide.value
+                    val imported = if (picked != null) {
+                        CoverStore.importTrack(context, draft.videoId, picked, coverMaxSide)
+                    } else if (!draft.savedCoverRemoved) {
+                        draft.savedCover?.let { savedCover ->
+                            CoverStore.shrinkTrackCover(
+                                context,
+                                draft.videoId,
+                                savedCover,
+                                coverMaxSide,
+                            )
+                        }
+                    } else {
+                        null
                     }
                     if (picked != null && imported == null) {
                         // A foto escolhida não importou: é erro, não um salvar
@@ -3647,32 +3684,35 @@ private fun BitChordApp(
                     val empty = edit.title == null && edit.artists == null &&
                         edit.number == null && edit.cover == null && edit.explicit == null &&
                         edit.lyrics == null && edit.extras == null
-                    if (empty) {
-                        MetadataEditStore.saveTrack(draft.videoId, null)
-                        CoverStore.deleteTrack(context, draft.videoId)
-                    } else {
-                        MetadataEditStore.saveTrack(
-                            draft.videoId,
-                            edit.copy(
-                                originalTitle = edit.originalTitle ?: draft.originalTitle,
-                                originalArtist = edit.originalArtist ?: draft.originalArtist,
-                                originalArtists = edit.originalArtists
-                                    ?: draft.originalArtists.takeIf { it.isNotEmpty() },
-                                originalNumber = edit.originalNumber ?: draft.originalNumber,
-                                // Só quando a capa foi trocada: sem isto, um Salvar de
-                                // título guardaria a capa do álbum como "original" da
-                                // faixa e ela ficaria presa à capa de hoje.
-                                originalCover = if (edit.cover != null) {
-                                    edit.originalCover ?: draft.originalCover
-                                } else {
-                                    null
-                                },
-                            ),
-                        )
-                        // Capa salva removida mas o resto editado: o arquivo
-                        // importado não fica órfão no disco.
-                        if (draft.savedCoverRemoved && imported == null) {
+                    // Commit e arquivos fora da main, como no salvar do álbum.
+                    withContext(Dispatchers.IO) {
+                        if (empty) {
+                            MetadataEditStore.saveTrack(draft.videoId, null)
                             CoverStore.deleteTrack(context, draft.videoId)
+                        } else {
+                            MetadataEditStore.saveTrack(
+                                draft.videoId,
+                                edit.copy(
+                                    originalTitle = edit.originalTitle ?: draft.originalTitle,
+                                    originalArtist = edit.originalArtist ?: draft.originalArtist,
+                                    originalArtists = edit.originalArtists
+                                        ?: draft.originalArtists.takeIf { it.isNotEmpty() },
+                                    originalNumber = edit.originalNumber ?: draft.originalNumber,
+                                    // Só quando a capa foi trocada: sem isto, um Salvar de
+                                    // título guardaria a capa do álbum como "original" da
+                                    // faixa e ela ficaria presa à capa de hoje.
+                                    originalCover = if (edit.cover != null) {
+                                        edit.originalCover ?: draft.originalCover
+                                    } else {
+                                        null
+                                    },
+                                ),
+                            )
+                            // Capa salva removida mas o resto editado: o arquivo
+                            // importado não fica órfão no disco.
+                            if (draft.savedCoverRemoved && imported == null) {
+                                CoverStore.deleteTrack(context, draft.videoId)
+                            }
                         }
                     }
                     trackAlbumPage?.browseId?.let { viewModel.remapDetail(it) }
@@ -4774,7 +4814,12 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
-                                coverMotionPaused = route is AppRoute.AlbumInfo,
+                                // Editor aberto ou menu de pé sobre a página:
+                                // a capa animada pausa montada atrás, sem
+                                // disputar decoder/GPU com a abertura.
+                                coverMotionPaused = route is AppRoute.AlbumInfo ||
+                                    songActions != null || browseActions != null ||
+                                    albumSelectionMenuOpen,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -5367,7 +5412,7 @@ private fun BitChordApp(
                         blur = pageBarColors.paint != PageBarPaint.Solid,
                         fromTop = true,
                         fadeFraction = 44.dp / (topBarHeight() + 44.dp),
-                        alpha = 1f,
+                        alpha = { 1f },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()

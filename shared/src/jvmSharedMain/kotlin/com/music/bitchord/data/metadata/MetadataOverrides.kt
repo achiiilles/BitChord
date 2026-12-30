@@ -125,10 +125,10 @@ class MetadataSnapshot(
  * Os campos que o BitChord guarda mas ainda não mostra em lugar nenhum.
  *
  * Ficam juntos, e não espalhados pelo TrackEdit/AlbumEdit, para a tela poder dizer
- * uma vez só, no pé do "Avançado", que nada ali é lido ainda. [coverMaxSide] é a
- * exceção: a tela da capa escolhe entre 1000, 600 e 300 e o CoverStore usa na hora de
- * gravar a próxima capa, por isso ele guarda também 1000 (o padrão), e não só o que
- * você mudou.
+ * uma vez só, no pé do "Avançado", que nada ali é lido ainda. [coverMaxSide] é
+ * legado: a resolução da capa virou preferência global
+ * (AppSettings.coverMaxSide, semeada uma vez daqui), e o campo fica só para
+ * backup antigo continuar legível — nenhum caminho novo o lê como fonte.
  */
 data class MetadataExtras(
     val genre: String? = null,

@@ -16,11 +16,13 @@ import java.security.MessageDigest
  * link do YouTube, então mora em `filesDir/metadata-artwork/`, e o JSON das
  * sobrescritas guarda só o `file://` dela.
  *
- * Mesmos números do [com.music.bitchord.download.MediaTagger]: no máximo
- * 1000px no lado maior, JPEG 92 — assim a capa editada pesa o mesmo que a
+ * Mesmos números do [com.music.bitchord.download.MediaTagger]: JPEG 92 e
+ * o maior lado da preferência global (AppSettings.coverMaxSide, padrão
+ * 1000) nas capas de faixa — assim a capa editada pesa o mesmo que a
  * baixada. A exceção é a foto personalizada do álbum ([preserveOriginal]):
  * ela é copiada intacta, sem reduzir nem recomprimir, porque quem escolheu
- * a foto quer ela em alta — a redução era a capa pixelizada no 3:4.
+ * a foto quer ela em alta — a redução era a capa pixelizada no 3:4. Sem
+ * teto de propósito: a preferência de resolução é das faixas.
  */
 object CoverStore {
     private const val COVER_MAX_SIDE = 1000
@@ -64,8 +66,9 @@ object CoverStore {
      * Copia [uri] para o arquivo do álbum, reduzida e recomprimida.
      * Devolve o `file://` dela, ou null se a imagem não puder ser lida.
      *
-     * [maxSide] é o maior lado que a capa salva pode ter. 1000 é o padrão de sempre;
-     * a linha "Resolução da capa" da tela de metadados escolhe entre 1000, 600 e 300.
+     * [maxSide] é o maior lado que a capa salva pode ter: a preferência
+     * global (AppSettings.coverMaxSide, padrão 1000), escolhida na linha
+     * "Resolução da capa" da tela de metadados entre 2000, 1000, 600 e 300.
      *
      * Com [preserveOriginal] a foto entra intacta: sem decodificar, sem reduzir
      * e sem recomprimir — o arquivo escolhido vira o arquivo da capa, na
@@ -217,6 +220,35 @@ object CoverStore {
         maxSide: Int = COVER_MAX_SIDE,
     ): String? =
         CoverStore.import(context, TRACK_KEY_PREFIX + videoId, uri, maxSide)
+
+    /**
+     * A capa já salva da faixa, encolhida para [maxSide] se ela passar
+     * dele: baixar a resolução na folha e salvar sem foto nova reduz a
+     * capa que já existe, em vez de a escolha só valer para a próxima.
+     * Devolve o `file://` novo, ou null quando ela já cabe (nada a fazer,
+     * sem recomprimir à toa) ou não pôde ser lida. Subir a resolução não
+     * inventa detalhe: capa menor que o teto fica como está.
+     */
+    suspend fun shrinkTrackCover(
+        context: Context,
+        videoId: String,
+        cover: String,
+        maxSide: Int,
+    ): String? = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(cover)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+        }
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0 || longest <= maxSide) {
+            null
+        } else {
+            importTrack(context, videoId, uri, maxSide)
+        }
+    }
 
     fun deleteTrack(context: Context, videoId: String) {
         fileFor(context, TRACK_KEY_PREFIX + videoId).delete()

@@ -1,8 +1,11 @@
 package com.music.bitchord.ui.components.backdrop.backdrops
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +51,8 @@ import kotlin.math.roundToInt
 class SnapshotBackdrop internal constructor() : Backdrop {
 
     internal var image: ImageBitmap? by mutableStateOf(null)
+    /** O fade de entrada do still: o painel já cresceu sobre o tingido. */
+    internal var imageAlpha by mutableFloatStateOf(0f)
     internal var sourceCoordinates: LayoutCoordinates? = null
     /** Read while drawing, so bumping it is what asks for a frame to record. */
     internal var requests by mutableIntStateOf(0)
@@ -68,6 +73,7 @@ class SnapshotBackdrop internal constructor() : Backdrop {
     /** Lets the still go; until the next [capture] this draws nothing. */
     fun release() {
         image = null
+        imageAlpha = 0f
         generation++
     }
 
@@ -101,7 +107,9 @@ class SnapshotBackdrop internal constructor() : Backdrop {
             if (panelScale != null && panelScale != 1f) scale(1f / panelScale, pivot = Offset.Zero)
             translate(-offset.x, -offset.y)
         }) {
-            scale(1f / SNAPSHOT_SCALE, pivot = Offset.Zero) { drawImage(image) }
+            scale(1f / SNAPSHOT_SCALE, pivot = Offset.Zero) {
+                drawImage(image, alpha = imageAlpha)
+            }
         }
     }
 
@@ -147,7 +155,19 @@ fun Modifier.snapshotBackdropSource(backdrop: SnapshotBackdrop, floor: Color = C
                 try {
                     // Only if nothing asked again, or let go, in the meantime.
                     val still = layer.toImageBitmap()
-                    if (backdrop.handled == request && backdrop.generation == generation) backdrop.image = still
+                    if (backdrop.handled == request && backdrop.generation == generation) {
+                        backdrop.image = still
+                        // O painel não espera mais o still para crescer:
+                        // ele cruza com fade sobre o tingido que já está
+                        // desenhado, em vez de cortar para o borrão.
+                        backdrop.imageAlpha = 0f
+                        val fade = Animatable(0f)
+                        fade.animateTo(1f, tween(durationMillis = 160)) {
+                            if (backdrop.generation == generation) {
+                                backdrop.imageAlpha = value
+                            }
+                        }
+                    }
                 } finally {
                     graphicsContext.releaseGraphicsLayer(layer)
                 }

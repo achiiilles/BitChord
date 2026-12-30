@@ -278,23 +278,39 @@ class TrackEditDraft(
      */
     private var returnedToOriginal by mutableStateOf(false)
 
+    /**
+     * Uma linha de resolução da folha da capa foi tocada nesta sessão. A
+     * preferência em si grava na hora (AppSettings.coverMaxSide), mas
+     * encolher a capa JÁ SALVA desta faixa para o novo teto é trabalho do
+     * salvar (CoverStore.shrinkTrackCover no host) — sem esta flag o
+     * rascunho continuava limpo, o Pronto só saía e a capa existente
+     * nunca encolhia. Com ela o rascunho fica sujo e o Pronto grava;
+     * sem tocar na resolução, limpo continua só saindo, sem salvar à toa.
+     */
+    var resolutionChanged by mutableStateOf(false)
+
     var saving by mutableStateOf(false)
 
     /** Um check já foi tocado com o formulário incompleto: a página mostra o erro. */
     var saveAttempted by mutableStateOf(false)
 
-    val maxSide: Int get() = extras.coverMaxSide ?: 1000
-
     /**
-     * Os extras como o salvar os lê: a resolução padrão (1000) não é edição,
-     * então escolher o que já valia não suja o rascunho nem segura a
-     * sobrescrita sozinha.
+     * Os extras como o salvar os lê. A resolução da capa NÃO mora mais
+     * aqui: ela é a preferência global (AppSettings.coverMaxSide), lida e
+     * escrita pela folha no toque, valendo para todas as faixas; só
+     * encolher a capa já salva desta faixa espera o Pronto (ver
+     * [resolutionChanged]). O campo continua no modelo só para backup
+     * antigo continuar legível; no caminho das tags ele é apagado, para
+     * nunca voltar a ser uma segunda fonte da verdade.
      */
     private fun MetadataExtras.trackNormalized(): MetadataExtras =
-        normalized().let { it.copy(coverMaxSide = it.coverMaxSide?.takeIf { side -> side != 1000 }) }
+        normalized().copy(coverMaxSide = null)
 
     /** Há uma edição salva por baixo do rascunho. */
     val hasSavedEdit: Boolean = initial != null
+
+    /** A capa salva da faixa (arquivo importado), se houver. */
+    val savedCover: String? get() = initial?.cover
 
     /** A capa que a página desenha agora. */
     val cover: String?
@@ -364,12 +380,15 @@ class TrackEditDraft(
 
     /**
      * Mudou desde que abriu, medido contra o estado salvo inicial — capa
-     * escolhida ou removida conta. Preencher com o original numa faixa já
-     * editada é sujo (e salvável); abrir sem tocar é limpo.
+     * escolhida ou removida conta, e tocar na resolução também (é o salvar
+     * que encolhe a capa existente para o novo teto). Preencher com o
+     * original numa faixa já editada é sujo (e salvável); abrir sem tocar
+     * é limpo.
      */
     val dirty: Boolean
         get() =
             picked != null ||
+                resolutionChanged ||
                 savedCoverRemoved ||
                 title.trim() != initialTitle.trim() ||
                 artists.map { it.name to it.browseId } !=
@@ -1183,7 +1202,11 @@ private fun TrackFooterNote(text: String) {
 
 /**
  * As opções da capa da faixa: escolher imagem e a resolução com que ela é
- * gravada (2000/1000/600/300, com check na que vale).
+ * gravada (2000/1000/600/300, com check na que vale). A resolução é a
+ * preferência global (AppSettings.coverMaxSide): o toque grava na hora e
+ * vale para a próxima capa de qualquer faixa; no rascunho ele só marca
+ * [TrackEditDraft.resolutionChanged], para o Pronto encolher também a
+ * capa que esta faixa já tem salva.
  */
 @Composable
 fun TrackCoverSheet(
@@ -1198,6 +1221,7 @@ fun TrackCoverSheet(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion = rememberReduceMotion()
     val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val coverMaxSide by AppSettings.coverMaxSide.collectAsStateWithLifecycle()
 
     // O mesmo fundo dos menus do ⋮ da página do álbum: foto da janela,
     // desfocada, com véu tingido por cima. Desfoca em qualquer versão,
@@ -1331,10 +1355,14 @@ fun TrackCoverSheet(
                                 R.string.metadata_cover_resolution_value,
                                 side,
                             ),
-                            selected = draft.maxSide == side,
+                            selected = coverMaxSide == side,
                             enabled = !draft.saving,
                             onClick = {
-                                draft.extras = draft.extras.copy(coverMaxSide = side)
+                                // A preferência grava já; a flag é o que
+                                // faz o Pronto rodar o shrink na capa
+                                // existente em vez de só sair limpo.
+                                draft.resolutionChanged = true
+                                AppSettings.setCoverMaxSide(side)
                             },
                         )
                     }
@@ -1888,9 +1916,18 @@ fun LocalTrackEditor(
             saving = true
             scope.launch {
                 // A capa escolhida (ou a embutida) vira arquivo do app,
-                // no mesmo canto e no mesmo tamanho da capa de álbum.
+                // no mesmo canto e no mesmo tamanho da capa de faixa: o
+                // teto é a preferência global de resolução, como nas
+                // outras faixas — sem passá-lo ela caía no padrão fixo.
                 val source = pickedCover ?: cover?.let(Uri::parse)
-                val saved = source?.let { CoverStore.import(context, "local:$id", it) }
+                val saved = source?.let {
+                    CoverStore.import(
+                        context,
+                        "local:$id",
+                        it,
+                        maxSide = AppSettings.coverMaxSide.value,
+                    )
+                }
                 saving = false
                 onSave(
                     LocalTrack(

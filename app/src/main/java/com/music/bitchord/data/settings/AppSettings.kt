@@ -646,6 +646,16 @@ object AppSettings {
      */
     val fullBleedDetailArtwork = MutableStateFlow(false)
 
+    /**
+     * O maior lado (px) com que uma capa de FAIXA escolhida é gravada:
+     * 2000, 1000, 600 ou 300. Fonte única da folha "Resolução da capa" do
+     * editor de tags — antes a escolha morava nos extras de cada faixa,
+     * sumia sem o Pronto, e o check mentia sobre as outras faixas.
+     * Padrão 1000, o de sempre. A foto personalizada do ÁLBUM não passa
+     * por aqui: ela entra intacta (preserveOriginal), decisão deliberada.
+     */
+    val coverMaxSide = MutableStateFlow(DEFAULT_COVER_MAX_SIDE)
+
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
 
@@ -1154,6 +1164,9 @@ object AppSettings {
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
+        coverMaxSide.value = normalizeCoverMaxSide(
+            prefs.getInt(KEY_COVER_MAX_SIDE, DEFAULT_COVER_MAX_SIDE),
+        )
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
@@ -1558,6 +1571,29 @@ object AppSettings {
         if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         editor.apply()
     }
+
+    fun setCoverMaxSide(value: Int) {
+        val normalized = normalizeCoverMaxSide(value)
+        coverMaxSide.value = normalized
+        prefs.edit().putInt(KEY_COVER_MAX_SIDE, normalized).apply()
+    }
+
+    /**
+     * Semeia [coverMaxSide] uma única vez a partir da escolha antiga
+     * guardada nos extras de uma faixa/álbum: só quando a preferência
+     * ainda nunca foi escrita. Depois disso quem manda é a preferência.
+     * Valor fora dos quatro da folha não semeia nada — normalizá-lo para
+     * o padrão gravaria a preferência e queimaria a semeadura de um
+     * valor válido guardado em outra faixa/álbum.
+     */
+    fun seedCoverMaxSide(value: Int) {
+        if (value !in COVER_MAX_SIDES) return
+        if (!this::prefs.isInitialized || prefs.contains(KEY_COVER_MAX_SIDE)) return
+        setCoverMaxSide(value)
+    }
+
+    private fun normalizeCoverMaxSide(value: Int): Int =
+        if (value in COVER_MAX_SIDES) value else DEFAULT_COVER_MAX_SIDE
 
     fun setOnboardingComplete() {
         onboardingComplete.value = true
@@ -2399,6 +2435,10 @@ object AppSettings {
 
     private const val DEFAULT_PERFORMANCE_REFRESH_RATE = 120
 
+    /** O padrão de sempre da capa de faixa; a folha oferece os quatro. */
+    const val DEFAULT_COVER_MAX_SIDE = 1000
+    private val COVER_MAX_SIDES = setOf(2000, 1000, 600, 300)
+
     private fun normalizePerformanceRefreshRate(value: Int): Int =
         value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
 
@@ -2486,6 +2526,7 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
+    private const val KEY_COVER_MAX_SIDE = "cover_max_side"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"

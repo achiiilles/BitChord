@@ -7,6 +7,7 @@ import android.net.Uri
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.model.artworkAt
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,8 +40,9 @@ object MediaTagger {
 
     private const val TAG = "BitChord"
 
-    /** Long side of the embedded cover — plenty for a lock screen or a car head unit, without ballooning the file. */
-    private const val COVER_MAX_SIDE = 1000
+    // Long side of the embedded cover: the global cover-resolution
+    // preference (AppSettings.coverMaxSide, 1000 by default — plenty for
+    // a lock screen or a car head unit, without ballooning the file).
 
     /**
      * How much of a FLAC has to be read to be sure the whole metadata chain is
@@ -442,7 +444,9 @@ object MediaTagger {
     }
 
     private fun fetchCover(track: Song): Artwork? {
-        val url = track.artworkAt(1200) ?: return null
+        // Pede a rendition já no tamanho da preferência (nunca abaixo do
+        // 1200 de sempre): baixar 1200 para gravar 2000 era ampliar.
+        val url = track.artworkAt(max(1200, AppSettings.coverMaxSide.value)) ?: return null
         return fetchCover(url, track.videoId)
     }
 
@@ -453,7 +457,7 @@ object MediaTagger {
                 if (!response.isSuccessful) return@runCatching null
                 val raw = response.body?.bytes() ?: return@runCatching null
                 val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@runCatching null
-                val scaled = downscale(bitmap, COVER_MAX_SIDE)
+                val scaled = downscale(bitmap, AppSettings.coverMaxSide.value)
                 val out = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
                 Artwork(out.toByteArray(), "image/jpeg")
