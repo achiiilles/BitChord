@@ -20,7 +20,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.using
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2348,8 +2347,7 @@ private fun AlbumStyleEditorOverlay(
                                 it / 8
                             }
                         ) togetherWith
-                        fadeOut(tween(exitMs, easing = INFO_SWAP_EASING))
-                        using SizeTransform(clip = true) { _, _ ->
+                        fadeOut(tween(exitMs, easing = INFO_SWAP_EASING)) using SizeTransform(clip = true) { _, _ ->
                         if (reduceMotion) {
                             tween(0)
                         } else {
