@@ -141,11 +141,104 @@ import java.io.File
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import dev.chrisbanes.haze.HazeState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 
 // A TELA ---------------------------------------------------------------------
 
 /** A curva do app (ease-in-out do iOS) para as trocas desta tela. */
 private val EDITOR_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+// ACABAMENTO COMPARTILHADO ----------------------------------------------------
+
+/** "Reduzir animação" dos Ajustes, lido como na página de informações do álbum. */
+@Composable
+private fun rememberReduceMotion(): Boolean {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    return reduceMotion
+}
+
+/** A duração de uma animação desta tela: zero com "reduzir animação" ligado. */
+private fun editorMs(reduceMotion: Boolean, ms: Int): Int = if (reduceMotion) 0 else ms
+
+/**
+ * A resposta de pressão dos botões e cápsulas: encolhe para [scale] (e/ou cai
+ * para [pressedAlpha] nas linhas de largura toda) na mola 0,7/500, sem o
+ * ripple do Material — o mesmo espírito do infoField da edição do álbum
+ * (alfa 0,60 sem ripple) e da capa da página do álbum (escala sem ripple).
+ * O papel de acessibilidade continua declarado no clique. Com "reduzir
+ * animação", a resposta é imediata, sem mola.
+ */
+@Composable
+private fun Modifier.editorPressable(
+    scale: Float = 0.96f,
+    pressedAlpha: Float = 1f,
+    role: Role = Role.Button,
+    onClick: () -> Unit,
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = rememberReduceMotion()
+    val pressSpec: AnimationSpec<Float> = if (reduceMotion) {
+        snap()
+    } else {
+        spring(dampingRatio = 0.7f, stiffness = 500f)
+    }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) scale else 1f,
+        animationSpec = pressSpec,
+        label = "editorPressScale",
+    )
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) pressedAlpha else 1f,
+        animationSpec = pressSpec,
+        label = "editorPressAlpha",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+            alpha = pressAlpha
+        }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = role,
+            onClick = onClick,
+        )
+}
+
+/**
+ * Rola até o campo quando ele ganha foco, para o teclado não cobrir os campos
+ * de baixo: o mesmo par de olhadas (80/240ms, com o teclado subindo animado)
+ * dos campos da edição do álbum. Vale também para o foco que o erro de
+ * título vazio pede, porque ele passa pelo mesmo onFocusChanged.
+ */
+@Composable
+private fun Modifier.editorBringIntoViewOnFocus(): Modifier {
+    val bring = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    return this
+        .bringIntoViewRequester(bring)
+        .onFocusChanged { state ->
+            if (state.isFocused) {
+                scope.launch {
+                    delay(80)
+                    bring.bringIntoView()
+                    delay(240)
+                    bring.bringIntoView()
+                }
+            }
+        }
+}
 
 // A PÁGINA DO EDITOR DA FAIXA ---------------------------------------------------
 
@@ -380,6 +473,8 @@ fun TrackEditorPage(
     }
     var coverSheet by remember(draft.videoId) { mutableStateOf(false) }
     var confirmFill by remember(draft.videoId) { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(draft.saveAttempted, draft.titleMissing) {
         if (draft.saveAttempted && draft.titleMissing) titleFocus.requestFocus()
@@ -419,13 +514,13 @@ fun TrackEditorPage(
             AnimatedVisibility(
                 visible = draft.saveAttempted && !draft.canSave,
                 enter = expandVertically(
-                    animationSpec = tween(180, easing = EDITOR_EASE),
+                    animationSpec = tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE),
                     expandFrom = Alignment.Top,
-                ) + fadeIn(tween(160)),
+                ) + fadeIn(tween(editorMs(reduceMotion, 160))),
                 exit = shrinkVertically(
-                    animationSpec = tween(180, easing = EDITOR_EASE),
+                    animationSpec = tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE),
                     shrinkTowards = Alignment.Top,
-                ) + fadeOut(tween(160)),
+                ) + fadeOut(tween(editorMs(reduceMotion, 160))),
             ) {
                 Column {
                     Spacer(Modifier.height(10.dp))
@@ -484,7 +579,13 @@ fun TrackEditorPage(
             TrackFooterNote(stringResource(R.string.metadata_priority_note))
             if (draft.hasSavedEdit) {
                 Spacer(Modifier.height(20.dp))
-                TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                TextButton(
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        onRestore()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         text = stringResource(R.string.metadata_restore),
                         style = MaterialTheme.typography.bodyLarge,
@@ -530,8 +631,8 @@ fun TrackEditorPage(
     // ---- "Trocar pelo original?" antes de preencher com o original ----
     AnimatedVisibility(
         visible = confirmFill,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(160)),
+        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
+        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
     ) {
         TrackFillOriginalAlert(
             palette = palette,
@@ -556,11 +657,16 @@ private fun TrackCoverRow(
     // falharem, fica o ícone de reserva, nunca o quadrado liso.
     var failed by remember(sources) { mutableStateOf(emptySet<String>()) }
     val shown = sources.firstOrNull { it !in failed }
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onOpen)
+            .editorPressable(scale = 0.96f) {
+                haptics.play(Haptic.Tap)
+                onOpen()
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -582,7 +688,7 @@ private fun TrackCoverRow(
             // #163 (item 15): a miniatura cruza em 200ms quando a capa troca.
             Crossfade(
                 targetState = shown,
-                animationSpec = tween(200),
+                animationSpec = tween(editorMs(reduceMotion, 200)),
                 label = "trackCoverCrossfade",
                 modifier = Modifier.fillMaxSize(),
             ) { url ->
@@ -638,10 +744,12 @@ private fun TrackSectionHeader(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium.copy(
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
         ),
-        color = MaterialTheme.colorScheme.onBackground,
+        // O cinza da página: neste esquema, onSurfaceVariant é o
+        // palette.onBackgroundVariant (mapeado no TrackEditorPage).
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -662,9 +770,10 @@ private fun TrackField(
     focusRequester: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val reduceMotion = rememberReduceMotion()
     val focusLine by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(160),
+        animationSpec = tween(editorMs(reduceMotion, 160)),
         label = "trackFieldFocus",
     )
     Column(Modifier.fillMaxWidth()) {
@@ -700,6 +809,7 @@ private fun TrackField(
                         Modifier
                     },
                 )
+                .editorBringIntoViewOnFocus()
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {
                     // #163 (item 13): o mesmo fio de foco do título da página
@@ -734,13 +844,13 @@ private fun TrackField(
         AnimatedVisibility(
             visible = error != null,
             enter = expandVertically(
-                animationSpec = tween(180, easing = EDITOR_EASE),
+                animationSpec = tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE),
                 expandFrom = Alignment.Top,
-            ) + fadeIn(tween(160)),
+            ) + fadeIn(tween(editorMs(reduceMotion, 160))),
             exit = shrinkVertically(
-                animationSpec = tween(180, easing = EDITOR_EASE),
+                animationSpec = tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE),
                 shrinkTowards = Alignment.Top,
-            ) + fadeOut(tween(160)),
+            ) + fadeOut(tween(editorMs(reduceMotion, 160))),
         ) {
             val message = error
             if (message != null) {
@@ -808,6 +918,9 @@ private fun TrackToggleRow(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
         )
+        // O azul é o padrão do app inteiro e fica. O toque já vibra dentro
+        // do IosSwitch (ToggleOn/ToggleOff ao trocar): nada a somar aqui,
+        // senão o interruptor vibraria duas vezes.
         IosSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -855,12 +968,16 @@ private fun Modifier.editorChromeSurface(
 @Composable
 private fun TrackFillOriginalButton(colors: PageBarColors, onClick: () -> Unit) {
     val shape = RoundedCornerShape(percent = 50)
+    val haptics = rememberHaptics()
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
             .editorChromeSurface(shape = shape, colors = colors)
-            .clickable(onClick = onClick),
+            .editorPressable(scale = 0.96f) {
+                haptics.play(Haptic.Tap)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -908,7 +1025,7 @@ private fun TrackFooterNote(text: String) {
         Spacer(Modifier.width(6.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
         )
     }
@@ -946,6 +1063,7 @@ private fun TrackSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val edge = if (dark) {
         Color.White.copy(alpha = TRACK_SHEET_EDGE_ALPHA_DARK)
@@ -1006,6 +1124,7 @@ private fun TrackSheet(
                 IconButton(
                     // #163 (item 15): a folha desce antes de fechar, como o resto do app.
                     onClick = {
+                        haptics.play(Haptic.Tap)
                         scope.launch {
                             runCatching { sheetState.hide() }
                             onDone()
@@ -1031,6 +1150,7 @@ private fun TrackSheet(
 /** Uma ação de texto dentro da folha, com alvo de toque cheio. */
 @Composable
 private fun TrackSheetAction(label: String, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
     Text(
         text = label,
         style = MaterialTheme.typography.bodyLarge,
@@ -1040,7 +1160,10 @@ private fun TrackSheetAction(label: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .editorPressable(scale = 1f, pressedAlpha = 0.60f) {
+                haptics.play(Haptic.Tap)
+                onClick()
+            }
             .padding(vertical = 12.dp),
     )
 }
@@ -1048,21 +1171,31 @@ private fun TrackSheetAction(label: String, onClick: () -> Unit) {
 /** Uma escolha da folha, com o check no que está valendo. */
 @Composable
 private fun TrackSheetCheck(label: String, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val checkAlpha by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(160, easing = EDITOR_EASE),
+        animationSpec = tween(editorMs(reduceMotion, 160), easing = EDITOR_EASE),
         label = "sheetCheckAlpha",
     )
     val checkScale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.8f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        },
         label = "sheetCheckScale",
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
-            .clickable(onClick = onClick),
+            .editorPressable(scale = 1f, pressedAlpha = 0.60f) {
+                // Só quando a escolha muda: tocar no que já vale não vibra.
+                if (!selected) haptics.play(Haptic.Select)
+                onClick()
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1159,9 +1292,15 @@ fun TrackDiscardAlert(
     onDiscard: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val cardScale = remember { Animatable(0.92f) }
-    LaunchedEffect(Unit) {
-        cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            cardScale.snapTo(1f)
+        } else {
+            cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        }
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
     Box(
@@ -1215,13 +1354,19 @@ fun TrackDiscardAlert(
                     label = stringResource(R.string.metadata_discard_action),
                     emphasised = false,
                     destructive = true,
-                    onClick = onDiscard,
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        onDiscard()
+                    },
                 )
                 AlertRule()
                 AlertAction(
                     label = stringResource(R.string.metadata_save),
                     emphasised = true,
-                    onClick = onSave,
+                    onClick = {
+                        haptics.play(Haptic.Select)
+                        onSave()
+                    },
                 )
             }
         }
@@ -1236,9 +1381,15 @@ private fun TrackFillOriginalAlert(
     onKeep: () -> Unit,
     hazeState: HazeState? = null,
 ) {
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val cardScale = remember { Animatable(0.92f) }
-    LaunchedEffect(Unit) {
-        cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            cardScale.snapTo(1f)
+        } else {
+            cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        }
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
     Box(
@@ -1288,13 +1439,19 @@ private fun TrackFillOriginalAlert(
                 AlertAction(
                     label = stringResource(R.string.metadata_fill_original_do),
                     emphasised = true,
-                    onClick = onFill,
+                    onClick = {
+                        haptics.play(Haptic.Select)
+                        onFill()
+                    },
                 )
                 AlertRule()
                 AlertAction(
                     label = stringResource(R.string.cancel),
                     emphasised = false,
-                    onClick = onKeep,
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        onKeep()
+                    },
                 )
             }
         }
@@ -1317,6 +1474,8 @@ private fun ArtistsField(
     var answered by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var adding by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val focus = remember { FocusRequester() }
     LaunchedEffect(adding) { if (adding) focus.requestFocus() }
     // A foto de quem está na lista: a do resultado escolhido veio junto; a de uma
@@ -1361,7 +1520,11 @@ private fun ArtistsField(
                     bottom = if (!adding) 10.dp else 0.dp,
                 )
                 .animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                    animationSpec = if (reduceMotion) {
+                        snap()
+                    } else {
+                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                    },
                 ),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1372,10 +1535,14 @@ private fun ArtistsField(
                         visibleState = remember {
                             MutableTransitionState(false).apply { targetState = true }
                         },
-                        enter = fadeIn(tween(180, easing = EDITOR_EASE)) +
+                        enter = fadeIn(tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE)) +
                             scaleIn(
-                                initialScale = 0.9f,
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                initialScale = if (reduceMotion) 1f else 0.9f,
+                                animationSpec = if (reduceMotion) {
+                                    snap()
+                                } else {
+                                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                                },
                             ),
                     ) {
                         ArtistChip(
@@ -1390,12 +1557,16 @@ private fun ArtistsField(
             key("add_artist") {
                 AnimatedVisibility(
                     visible = !adding,
-                    enter = fadeIn(tween(180, easing = EDITOR_EASE)) +
+                    enter = fadeIn(tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE)) +
                         scaleIn(
-                            initialScale = 0.9f,
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            initialScale = if (reduceMotion) 1f else 0.9f,
+                            animationSpec = if (reduceMotion) {
+                                snap()
+                            } else {
+                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                            },
                         ),
-                    exit = fadeOut(tween(140, easing = EDITOR_EASE)),
+                    exit = fadeOut(tween(editorMs(reduceMotion, 140), easing = EDITOR_EASE)),
                 ) {
                     AddArtistChip(colors = colors, onClick = { adding = true })
                 }
@@ -1421,6 +1592,7 @@ private fun ArtistsField(
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focus)
+                        .editorBringIntoViewOnFocus()
                         .padding(vertical = 4.dp),
                     decorationBox = { inner ->
                         if (query.isEmpty()) {
@@ -1442,7 +1614,8 @@ private fun ArtistsField(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
+                        .editorPressable(scale = 1f, pressedAlpha = 0.60f) {
+                            haptics.play(Haptic.Tap)
                             query = ""
                             results = emptyList()
                             answered = false
@@ -1454,8 +1627,8 @@ private fun ArtistsField(
             val options = results.filter { row -> artists.none { it.browseId == row.browseId } }
             AnimatedVisibility(
                 visible = searching || (answered && options.isEmpty()),
-                enter = fadeIn(tween(180, easing = EDITOR_EASE)),
-                exit = fadeOut(tween(140, easing = EDITOR_EASE)),
+                enter = fadeIn(tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE)),
+                exit = fadeOut(tween(editorMs(reduceMotion, 140), easing = EDITOR_EASE)),
             ) {
                 if (searching) {
                     ArtistSearchNote(stringResource(R.string.metadata_artist_searching))
@@ -1466,8 +1639,8 @@ private fun ArtistsField(
             val shownOptions = options.take(MAX_ARTIST_RESULTS)
             AnimatedVisibility(
                 visible = shownOptions.isNotEmpty(),
-                enter = fadeIn(tween(180, easing = EDITOR_EASE)),
-                exit = fadeOut(tween(140, easing = EDITOR_EASE)),
+                enter = fadeIn(tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE)),
+                exit = fadeOut(tween(editorMs(reduceMotion, 140), easing = EDITOR_EASE)),
             ) {
                 Column {
                     shownOptions.forEach { item ->
@@ -1520,6 +1693,7 @@ private fun MetadataEditorFrame(
     content: @Composable () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val haptics = rememberHaptics()
     Column(
         Modifier
             .fillMaxWidth()
@@ -1531,7 +1705,12 @@ private fun MetadataEditorFrame(
                 .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onDismiss) {
+            IconButton(
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    onDismiss()
+                },
+            ) {
                 Icon(
                     SfIcons.ArrowBack,
                     contentDescription = stringResource(R.string.back),
@@ -1565,6 +1744,7 @@ private fun MetadataEditorFrame(
             if (showRestore) {
                 TextButton(
                     onClick = {
+                        haptics.play(Haptic.Tap)
                         focusManager.clearFocus()
                         onRestore()
                     },
@@ -1574,6 +1754,7 @@ private fun MetadataEditorFrame(
             }
             Button(
                 onClick = {
+                    haptics.play(Haptic.Select)
                     focusManager.clearFocus()
                     onSave()
                 },
@@ -1617,7 +1798,9 @@ private fun MetadataField(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = keyboardType),
             keyboardActions = KeyboardActions(onDone = { }),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .editorBringIntoViewOnFocus(),
         )
     }
     if (hint != null) {
@@ -1649,6 +1832,7 @@ private fun ArtistChip(
     photo: String?,
     onRemove: () -> Unit,
 ) {
+    val haptics = rememberHaptics()
     Row(
         modifier = Modifier
             .heightIn(min = ARTIST_CHIP_HEIGHT)
@@ -1671,7 +1855,10 @@ private fun ArtistChip(
             Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onRemove),
+                .editorPressable(scale = 0.94f) {
+                    haptics.play(Haptic.Tap)
+                    onRemove()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1688,12 +1875,16 @@ private fun ArtistChip(
 @Composable
 private fun AddArtistChip(colors: PageBarColors, onClick: () -> Unit) {
     val shape = RoundedCornerShape(percent = 50)
+    val haptics = rememberHaptics()
     Row(
         modifier = Modifier
             .heightIn(min = ARTIST_CHIP_HEIGHT)
             .editorChromeSurface(shape = shape, colors = colors)
             .clip(shape)
-            .clickable(onClick = onClick)
+            .editorPressable(scale = 0.95f) {
+                haptics.play(Haptic.Tap)
+                onClick()
+            }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1709,11 +1900,15 @@ private fun AddArtistChip(colors: PageBarColors, onClick: () -> Unit) {
 /** Uma linha da busca: a foto do artista e o nome; o toque escolhe. */
 @Composable
 internal fun ArtistResultRow(item: BrowseItem, onPick: () -> Unit) {
+    val haptics = rememberHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onPick)
+            .editorPressable(scale = 1f, pressedAlpha = 0.60f) {
+                haptics.play(Haptic.Select)
+                onPick()
+            }
             .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1791,6 +1986,7 @@ fun LocalTrackEditor(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     // A chave nasce aqui e não muda mais, nem quando ele troca o arquivo:
     // é o id do registro e o videoId da linha.
     val id = remember(uri) { "lt_" + UUID.randomUUID() }
@@ -1889,6 +2085,7 @@ fun LocalTrackEditor(
             }
             TextButton(
                 onClick = {
+                    haptics.play(Haptic.Tap)
                     picker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )

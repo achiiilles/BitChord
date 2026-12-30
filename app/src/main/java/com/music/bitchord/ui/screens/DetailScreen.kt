@@ -7333,6 +7333,13 @@ private fun albumMetaTaps(segments: List<AlbumMetaSegment>): List<Triple<Int, In
     return taps
 }
 
+// Token único de pressão dos ícones soltos da fileira do álbum (+/✓,
+// download e aleatório): encolhe pouco e volta sem saltitar. O Play circular
+// não usa isto — a gelatina dele é outra, de propósito.
+private const val ALBUM_ACTION_PRESS_SCALE = 0.94f
+private val ALBUM_ACTION_PRESS_SPRING =
+    spring<Float>(dampingRatio = 0.7f, stiffness = 500f)
+
 /**
  * A fileira de controles da página de álbum: estrela, download, aleatório e o
  * play, nas caixas e nos deslocamentos de sempre.
@@ -7376,6 +7383,33 @@ internal fun AlbumActionRow(
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A mesma resposta de pressão dos vizinhos, no glifo: o alvo de 44dp
+        // não encolhe, só o +/✓ dentro dele.
+        val libraryPress = remember { MutableInteractionSource() }
+        val libraryPressed by libraryPress.collectIsPressedAsState()
+        val libraryScale = remember { Animatable(1f) }
+        var libraryTapPulse by remember { mutableStateOf(0) }
+        LaunchedEffect(libraryPressed, libraryTapPulse, reduceMotion) {
+            if (reduceMotion) {
+                libraryScale.snapTo(1f)
+            } else if (libraryPressed) {
+                libraryScale.animateTo(
+                    targetValue = ALBUM_ACTION_PRESS_SCALE,
+                    animationSpec = ALBUM_ACTION_PRESS_SPRING,
+                )
+            } else {
+                if (libraryTapPulse > 0) {
+                    libraryScale.animateTo(
+                        targetValue = ALBUM_ACTION_PRESS_SCALE,
+                        animationSpec = ALBUM_ACTION_PRESS_SPRING,
+                    )
+                }
+                libraryScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = ALBUM_ACTION_PRESS_SPRING,
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .offset(x = (-7).dp)
@@ -7385,9 +7419,10 @@ internal fun AlbumActionRow(
                 .clickable(
                     enabled = libraryEnabled && !inert,
                     onClickLabel = libraryActionLabel,
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = libraryPress,
                     indication = null,
                 ) {
+                    libraryTapPulse += 1
                     libraryHaptics.play(if (savedToLibrary) Haptic.ToggleOff else Haptic.ToggleOn)
                     onToggleLibrary?.invoke()
                 }
@@ -7433,7 +7468,9 @@ internal fun AlbumActionRow(
                         .graphicsLayer {
                             if (reduceMotion) return@graphicsLayer
                             rotationZ = (1f - shown) * (if (saved) -90f else 90f)
-                            val scale = 0.4f + 0.6f * shown
+                            // A entrada do glifo e a pressão do dedo multiplicam:
+                            // trocar de + para ✓ apertando não perde nenhum dos dois.
+                            val scale = (0.4f + 0.6f * shown) * libraryScale.value
                             scaleX = scale
                             scaleY = scale
                             alpha = shown
@@ -7526,30 +7563,32 @@ internal fun AlbumActionRow(
                 fadeOut() + shrinkOut()
             },
         ) {
-            // O toque do botão: uma molinha de gelatina no glifo, como a do
-            // play, sem encolher o alvo de 44dp.
+            // O toque do botão: o token de pressão da fileira no glifo, sem
+            // encolher o alvo de 44dp.
             val downloadPress = remember { MutableInteractionSource() }
             val downloadPressed by downloadPress.collectIsPressedAsState()
             val downloadScale = remember { Animatable(1f) }
             var downloadTapPulse by remember { mutableStateOf(0) }
-            LaunchedEffect(downloadPressed, downloadTapPulse) {
-                if (downloadPressed) {
+            LaunchedEffect(downloadPressed, downloadTapPulse, reduceMotion) {
+                if (reduceMotion) {
+                    downloadScale.snapTo(1f)
+                } else if (downloadPressed) {
                     downloadScale.animateTo(
-                        targetValue = 0.86f,
-                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                        targetValue = ALBUM_ACTION_PRESS_SCALE,
+                        animationSpec = ALBUM_ACTION_PRESS_SPRING,
                     )
                 } else {
-                    // A mesma mola no clique: encolhe até 0,86 e volta, mesmo
-                    // quando o pressed não durou um quadro.
+                    // A mesma mola no clique: encolhe até o token e volta,
+                    // mesmo quando o pressed não durou um quadro.
                     if (downloadTapPulse > 0) {
                         downloadScale.animateTo(
-                            targetValue = 0.86f,
-                            animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                            targetValue = ALBUM_ACTION_PRESS_SCALE,
+                            animationSpec = ALBUM_ACTION_PRESS_SPRING,
                         )
                     }
                     downloadScale.animateTo(
                         targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                        animationSpec = ALBUM_ACTION_PRESS_SPRING,
                     )
                 }
             }
@@ -7595,22 +7634,24 @@ internal fun AlbumActionRow(
         val shufflePressed by shufflePress.collectIsPressedAsState()
         val shuffleScale = remember { Animatable(1f) }
         var shuffleTapPulse by remember { mutableStateOf(0) }
-        LaunchedEffect(shufflePressed, shuffleTapPulse) {
-            if (shufflePressed) {
+        LaunchedEffect(shufflePressed, shuffleTapPulse, reduceMotion) {
+            if (reduceMotion) {
+                shuffleScale.snapTo(1f)
+            } else if (shufflePressed) {
                 shuffleScale.animateTo(
-                    targetValue = 0.86f,
-                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                    targetValue = ALBUM_ACTION_PRESS_SCALE,
+                    animationSpec = ALBUM_ACTION_PRESS_SPRING,
                 )
             } else {
                 if (shuffleTapPulse > 0) {
                     shuffleScale.animateTo(
-                        targetValue = 0.86f,
-                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                        targetValue = ALBUM_ACTION_PRESS_SCALE,
+                        animationSpec = ALBUM_ACTION_PRESS_SPRING,
                     )
                 }
                 shuffleScale.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 650f),
+                    animationSpec = ALBUM_ACTION_PRESS_SPRING,
                 )
             }
         }

@@ -9,7 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,6 +24,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -302,6 +306,33 @@ class AlbumInfoDraft(
     var explicit by mutableStateOf(initial?.explicit ?: originalExplicit)
     var description by mutableStateOf(initial?.description ?: originalDescription)
 
+    /**
+     * O retrato de abertura dos campos que não são estilo (título, artistas,
+     * ano, tipo, explícito, descrição): é contra ele que o Cancel do editor
+     * de estilo decide se pergunta antes de sair. O [dirty] compara com o cru
+     * e já nasce true num álbum com edição salva, então ele não serve aqui:
+     * sem mexer em nada nesta sessão, o Cancel sai direto; mexendo num campo
+     * destes, sair sem gravar perde a edição, e aí ele pergunta. Cor, fonte e
+     * capa ficam de fora de propósito: são o estilo, e o Cancel já os desfaz
+     * (cor/fonte) ou os abandona (capa) sem precisar de confirmação.
+     */
+    private var sessionTitle = title
+    private var sessionArtists = artists.map { it.name }
+    private var sessionYear = year
+    private var sessionType = type
+    private var sessionExplicit = explicit
+    private var sessionDescription = description
+
+    /** Houve edição fora do estilo desde que a página abriu. */
+    val nonStyleDirty: Boolean
+        get() =
+            title.trim() != sessionTitle.trim() ||
+                artists.map { it.name } != sessionArtists ||
+                year.trim() != sessionYear.trim() ||
+                type != sessionType ||
+                explicit != sessionExplicit ||
+                description.trim() != sessionDescription.trim()
+
     /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
     private val startPortrait = startCoverPortrait
     private val startFocusX = initial?.coverFocusX ?: 0.5f
@@ -430,8 +461,16 @@ class AlbumInfoDraft(
         val typeTouched = this.type != originalType
         originalYear = year
         originalType = type
-        if (!yearTouched) this.year = year?.toString().orEmpty()
-        if (!typeTouched) this.type = type
+        // O que chega depois sem ele ter tocado não é edição dele: o retrato
+        // de abertura acompanha, senão o Cancel perguntaria à toa.
+        if (!yearTouched) {
+            this.year = year?.toString().orEmpty()
+            sessionYear = this.year
+        }
+        if (!typeTouched) {
+            this.type = type
+            sessionType = type
+        }
     }
 
     /** O menu da capa: volta a ESTÁTICA para a capa padrão da página. */
@@ -467,6 +506,14 @@ class AlbumInfoDraft(
         fontFamily = null
         extras = null
         hasSavedEdit = false
+        // O Restaurar já apagou a edição: o retrato de abertura volta ao cru
+        // junto, para o Cancel não perguntar por edição que não existe mais.
+        sessionTitle = title
+        sessionArtists = artists.map { it.name }
+        sessionYear = year
+        sessionType = type
+        sessionExplicit = explicit
+        sessionDescription = description
     }
 }
 
@@ -1152,6 +1199,8 @@ fun AlbumInfoScreen(
     } else {
         AlbumStyleEditorOverlay(
             draft = draft,
+            palette = palette,
+            hazeState = hazeState,
             tab = editorTab,
             onTab = { editorTab = it },
             initialBackgroundColor = styleSnapshot.first,
@@ -1916,6 +1965,80 @@ private enum class AlbumEditorTab(val labelRes: Int) {
 }
 
 /**
+ * O fio claro das cápsulas/círculos/abas cinza do editor: 1dp de branco a
+ * 12%, o bastante para separar o cinza do fundo preto sem virar moldura.
+ */
+private val EDITOR_HAIRLINE = Color.White.copy(alpha = 0.12f)
+
+/** Para onde a saída animada do editor vai quando ela termina. */
+private enum class EditorExit { CANCEL, DONE }
+
+/** A saída do editor (cartão crescendo de volta, fundo e controles sumindo). */
+private const val EDITOR_EXIT_MS = 230
+
+/**
+ * A entrada de um grupo de controles do editor: fade com uma subida leve,
+ * escalonada pelo [delayMs] de cada grupo. Na saída o atraso some e o fade
+ * é mais curto, para tudo sumir junto com o cartão.
+ */
+@Composable
+private fun Modifier.editorEnter(
+    visible: Boolean,
+    delayMs: Int,
+    reduceMotion: Boolean,
+): Modifier {
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> tween(0)
+            visible -> tween(220, delayMillis = delayMs, easing = INFO_SWAP_EASING)
+            else -> tween(160, easing = INFO_SWAP_EASING)
+        },
+        label = "editorEnter",
+    )
+    return this.graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * 10.dp.toPx()
+    }
+}
+
+/**
+ * O toque dos botões do editor: sem ripple do Material, encolhendo para
+ * 0,94 com a mola curta enquanto o dedo está nele, e o toque leve do app
+ * (Select nos seletores/abas, Tap no Cancel/Done). Vai primeiro na cadeia
+ * de modificadores, para a escala pegar o fundo e o fio junto.
+ */
+@Composable
+private fun Modifier.editorPress(
+    enabled: Boolean,
+    haptic: Haptic,
+    onClick: () -> Unit,
+): Modifier {
+    val haptics = rememberHaptics()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduceMotion) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+        label = "editorPress",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+        ) {
+            haptics.play(haptic)
+            onClick()
+        }
+}
+
+/**
  * O editor de estilo em tela cheia, como na referência: a página do álbum
  * de verdade (a mesma lista, com capa, título e campos ao vivo) encolhe
  * num cartão no meio, com Cancel/Done em cima e, embaixo, os seletores
@@ -1927,10 +2050,17 @@ private enum class AlbumEditorTab(val labelRes: Int) {
  *
  * Mora num Dialog de tela cheia de propósito: assim fica por cima do mini
  * player e da barra de navegação do app, que senão cobririam os seletores.
+ *
+ * A entrada é a página em tela cheia encolhendo até o cartão (o fundo preto
+ * entra em fade e os controles sobem escalonados); a saída é o caminho
+ * inverso, e só quando ela termina o Cancel/Done de verdade é chamado, uma
+ * vez só. Gravando, nem Cancel nem voltar entram, como antes.
  */
 @Composable
 private fun AlbumStyleEditorOverlay(
     draft: AlbumInfoDraft,
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
     tab: AlbumEditorTab,
     onTab: (AlbumEditorTab) -> Unit,
     initialBackgroundColor: Int?,
@@ -1951,8 +2081,73 @@ private fun AlbumStyleEditorOverlay(
     }
     val styleDirty = draft.backgroundColor != initialBackgroundColor ||
         draft.fontFamily != initialFontFamily
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+
+    // Entrada/saída: `entered` liga no primeiro quadro e dispara as
+    // animações de entrada; `exitAction` guarda para onde a saída vai e
+    // trava qualquer outro toque até ela chamar o fechamento/salvamento.
+    var entered by remember { mutableStateOf(false) }
+    var exitAction by remember { mutableStateOf<EditorExit?>(null) }
+    var askDiscard by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    LaunchedEffect(exitAction) {
+        val action = exitAction ?: return@LaunchedEffect
+        delay(EDITOR_EXIT_MS.toLong())
+        if (action == EditorExit.CANCEL) onCancel() else onDone()
+    }
+    val shown = entered && exitAction == null
+    // Gravando ou já saindo, nada responde: um segundo pop levaria a página
+    // do álbum junto, e um segundo Done gravaria duas vezes.
+    val controlsEnabled = !draft.saving && exitAction == null && !askDiscard
+
+    val startExit: (EditorExit) -> Unit = { action ->
+        if (exitAction == null && !draft.saving) {
+            if (reduceMotion) {
+                if (action == EditorExit.CANCEL) onCancel() else onDone()
+            } else {
+                exitAction = action
+            }
+        }
+    }
+    val requestCancel: () -> Unit = {
+        when {
+            draft.saving || exitAction != null -> Unit
+            // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
+            askDiscard -> askDiscard = false
+            // Edição fora do estilo (título/artista/ano/descrição...) feita
+            // nesta sessão não some sem confirmar: o Cancel pergunta antes,
+            // com o mesmo alerta da página. Só estilo sai direto, como antes.
+            draft.nonStyleDirty -> askDiscard = true
+            else -> startExit(EditorExit.CANCEL)
+        }
+    }
+    val requestDone: () -> Unit = {
+        if (!draft.saving && exitAction == null && !askDiscard) {
+            startExit(EditorExit.DONE)
+        }
+    }
+
+    val backgroundAlpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else 200,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "editorBackground",
+    )
+    val cardProgress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> tween(0)
+            exitAction != null -> tween(220, easing = INFO_SWAP_EASING)
+            else -> spring(dampingRatio = 0.85f, stiffness = 380f)
+        },
+        label = "editorCard",
+    )
+    val tabSlidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
+
     Dialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = requestCancel,
         properties = DialogProperties(
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
@@ -1961,25 +2156,38 @@ private fun AlbumStyleEditorOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(Color.Black.copy(alpha = backgroundAlpha)),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .editorEnter(shown, delayMs = 0, reduceMotion = reduceMotion)
                         .statusBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    EditorTopButton(stringResource(R.string.cancel), Color.White, onCancel)
                     EditorTopButton(
-                        if (draft.saving) {
+                        text = stringResource(R.string.cancel),
+                        color = Color.White,
+                        enabled = controlsEnabled,
+                        dimmed = draft.saving,
+                        onClick = requestCancel,
+                    )
+                    EditorTopButton(
+                        text = if (draft.saving) {
                             stringResource(R.string.album_editor_saving)
                         } else {
                             stringResource(R.string.album_info_done)
                         },
-                        if (styleDirty || draft.saving) Color.White else Color(0xFF8E8E93),
-                        onDone,
+                        color = if (styleDirty || draft.saving) {
+                            Color.White
+                        } else {
+                            Color(0xFF8E8E93)
+                        },
+                        enabled = controlsEnabled,
+                        dimmed = false,
+                        onClick = requestDone,
                     )
                 }
                 Box(
@@ -2004,11 +2212,22 @@ private fun AlbumStyleEditorOverlay(
                             maxWidth * 0.86f / screenWidth,
                             maxHeight * 0.98f / screenHeight,
                         )
+                        // O cartão nasce no tamanho da página em tela cheia
+                        // (o inverso da escala alvo, com teto para não
+                        // estourar) e encolhe até ela; o canto acompanha,
+                        // nascendo reto como a tela e fechando nos 40dp.
+                        val startMultiplier = maxOf(1f, minOf(1f / scale, 1.5f))
+                        val multiplier = 1f + (startMultiplier - 1f) * (1f - cardProgress)
+                        val corner = (40f * cardProgress).coerceIn(0f, 44f).dp
                         Box(
                             Modifier
                                 .width(screenWidth * scale)
                                 .height(screenHeight * scale)
-                                .clip(RoundedCornerShape(40.dp)),
+                                .graphicsLayer {
+                                    scaleX = multiplier
+                                    scaleY = multiplier
+                                }
+                                .clip(RoundedCornerShape(corner)),
                         ) {
                             Box(
                                 Modifier
@@ -2038,7 +2257,33 @@ private fun AlbumStyleEditorOverlay(
                     .navigationBarsPadding()
                     .padding(bottom = 22.dp),
             ) {
-                Box(Modifier.fillMaxWidth().height(98.dp)) {
+                // A troca de aba: os círculos cruzam em fade deslizando um
+                // pouco na direção da aba nova, na curva da casa.
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val direction =
+                            if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        val enterMs = if (reduceMotion) 0 else 180
+                        val exitMs = if (reduceMotion) 0 else 140
+                        (
+                            fadeIn(tween(enterMs, easing = INFO_SWAP_EASING)) +
+                                slideInHorizontally(
+                                    tween(enterMs, easing = INFO_SWAP_EASING),
+                                ) { direction * tabSlidePx }
+                            ) togetherWith (
+                            fadeOut(tween(exitMs, easing = INFO_SWAP_EASING)) +
+                                slideOutHorizontally(
+                                    tween(exitMs, easing = INFO_SWAP_EASING),
+                                ) { -direction * tabSlidePx }
+                            )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(98.dp)
+                        .editorEnter(shown, delayMs = 30, reduceMotion = reduceMotion),
+                    label = "editorTabCircles",
+                ) { currentTab ->
                     Row(
                         Modifier
                             .fillMaxSize()
@@ -2047,11 +2292,13 @@ private fun AlbumStyleEditorOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        when (tab) {
+                        when (currentTab) {
                             AlbumEditorTab.ARTWORK -> {
                                 EditorCircle(
                                     stringResource(R.string.album_editor_photo),
                                     selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = onCoverMenu,
                                 ) {
                                     Text(
@@ -2064,6 +2311,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_portrait),
                                     selected = draft.coverPortrait,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = { draft.coverPortrait = !draft.coverPortrait },
                                 ) {
                                     Text(
@@ -2076,6 +2325,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_restore),
                                     selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = {
                                         // Só o que foi escolhido nesta sessão: a capa salva
                                         // (savedCover/savedVideo) tem setter privado de propósito.
@@ -2095,6 +2346,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_text),
                                     selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = onFocusTitle,
                                 ) {
                                     Text("Aa", color = Color.White, fontSize = 20.sp)
@@ -2102,6 +2355,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_artist),
                                     selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = onFocusArtist,
                                 ) {
                                     Text("Aa", color = Color.White, fontSize = 20.sp)
@@ -2109,6 +2364,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_info_year),
                                     selected = false,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = onFocusYear,
                                 ) {
                                     Text(
@@ -2121,6 +2378,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_explicit),
                                     selected = draft.explicit,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = { draft.explicit = !draft.explicit },
                                 ) {
                                     Text(
@@ -2135,6 +2394,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_automatic),
                                     selected = draft.backgroundColor == null,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = { draft.backgroundColor = null },
                                 ) {
                                     Icon(
@@ -2149,6 +2410,8 @@ private fun AlbumStyleEditorOverlay(
                                     EditorCircle(
                                         label = "#%06X".format(argb and 0xFFFFFF),
                                         selected = draft.backgroundColor == argb,
+                                        enabled = controlsEnabled,
+                                        dimmed = draft.saving,
                                         onClick = { draft.backgroundColor = argb },
                                         circleColor = preset,
                                     )
@@ -2156,6 +2419,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_eyedropper),
                                     selected = eyedropperActive,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = { onEyedropper(!eyedropperActive) },
                                 ) {
                                     Icon(
@@ -2168,6 +2433,8 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     "Hex",
                                     selected = hexOpen,
+                                    enabled = controlsEnabled,
+                                    dimmed = draft.saving,
                                     onClick = { hexOpen = !hexOpen },
                                 ) {
                                     Text(
@@ -2189,6 +2456,8 @@ private fun AlbumStyleEditorOverlay(
                                         label = label,
                                         selected = draft.fontFamily == key,
                                         dot = draft.fontFamily == key,
+                                        enabled = controlsEnabled,
+                                        dimmed = draft.saving,
                                         onClick = { draft.fontFamily = key },
                                     ) {
                                         Text(
@@ -2217,6 +2486,7 @@ private fun AlbumStyleEditorOverlay(
                                 }
                             }
                         },
+                        enabled = controlsEnabled,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
@@ -2229,16 +2499,18 @@ private fun AlbumStyleEditorOverlay(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .alpha(if (draft.saving) INERT_ALPHA else 1f)
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF1C1C1E))
-                            .border(1.dp, Color(0xFF3A3A3C), RoundedCornerShape(12.dp))
+                            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .editorEnter(shown, delayMs = 60, reduceMotion = reduceMotion)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2247,24 +2519,52 @@ private fun AlbumStyleEditorOverlay(
                         EditorTabPill(
                             label = stringResource(t.labelRes),
                             selected = t == tab,
+                            enabled = controlsEnabled,
+                            dimmed = draft.saving,
                             onClick = { onTab(t) },
                         )
                     }
                 }
             }
+            }
+
+            // O mesmo alerta de descartar da página, por cima do editor:
+            // confirmar sai (com a saída animada), negar volta ao editor.
+            AnimatedVisibility(
+                visible = askDiscard,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+            ) {
+                DiscardEditsAlert(
+                    palette = palette,
+                    hazeState = hazeState,
+                    onDiscard = {
+                        askDiscard = false
+                        startExit(EditorExit.CANCEL)
+                    },
+                    onKeep = { askDiscard = false },
+                )
+            }
         }
-    }
     }
 }
 
 /** Os botões Cancel/Done do topo do editor: cápsulas escuras, como na referência. */
 @Composable
-private fun EditorTopButton(text: String, color: Color, onClick: () -> Unit) {
+private fun EditorTopButton(
+    text: String,
+    color: Color,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
+            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick)
             .clip(RoundedCornerShape(999.dp))
             .background(Color(0xFF2C2C2E))
-            .clickable(onClick = onClick)
+            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(999.dp))
             .padding(horizontal = 20.dp, vertical = 11.dp),
     ) {
         Text(text, color = color, fontWeight = FontWeight.Medium, fontSize = 15.sp)
@@ -2279,23 +2579,28 @@ private fun EditorCircle(
     onClick: () -> Unit,
     circleColor: Color = Color(0xFF1C1C1E),
     dot: Boolean = false,
+    enabled: Boolean = true,
+    dimmed: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center) {
+    Column(
+        modifier = Modifier.alpha(if (dimmed) INERT_ALPHA else 1f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.editorPress(enabled = enabled, haptic = Haptic.Select, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 Modifier
                     .size(58.dp)
                     .clip(CircleShape)
                     .background(circleColor)
-                    .then(
-                        if (selected) {
-                            Modifier.border(2.dp, Color.White, CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(onClick = onClick),
+                    .border(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) Color.White else EDITOR_HAIRLINE,
+                        shape = CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 content()
@@ -2323,31 +2628,69 @@ private fun EditorCircle(
 
 /** Uma aba da barrinha de baixo: cápsula com o rótulo e o ponto quando ativa. */
 @Composable
-private fun EditorTabPill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun EditorTabPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val container by animateColorAsState(
+        targetValue = if (selected) Color(0xFF3A3A3C) else Color(0xFF1C1C1E),
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else 160,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "editorTabContainer",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (selected) Color.White else Color(0xFF9A9AA0),
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else 160,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "editorTabInk",
+    )
+    val dotScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.7f, stiffness = 500f)
+        },
+        label = "editorTabDot",
+    )
     Box(
         Modifier
+            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            .editorPress(enabled = enabled, haptic = Haptic.Select, onClick = onClick)
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) Color(0xFF3A3A3C) else Color(0xFF1C1C1E))
-            .clickable(onClick = onClick)
+            .background(container)
+            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(999.dp))
             .padding(horizontal = 22.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 label,
-                color = if (selected) Color.White else Color(0xFF9A9AA0),
+                color = ink,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
             )
-            if (selected) {
-                Spacer(Modifier.height(3.dp))
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White),
-                )
-            }
+            // O lugar do ponto fica reservado mesmo sem ele: a cápsula não
+            // muda de altura ao trocar de aba, só o ponto nasce com a mola.
+            Spacer(Modifier.height(3.dp))
+            Box(
+                Modifier
+                    .size(5.dp)
+                    .graphicsLayer {
+                        scaleX = dotScale
+                        scaleY = dotScale
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }
