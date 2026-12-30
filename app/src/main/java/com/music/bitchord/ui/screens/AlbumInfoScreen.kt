@@ -14,6 +14,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -92,6 +93,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -103,6 +105,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -129,6 +132,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -182,16 +186,22 @@ import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.PageBarPaint
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.pageBarSurface
+import com.music.bitchord.ui.components.pageGlassFrost
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -776,7 +786,6 @@ fun AlbumInfoScreen(
     onPickCoverVideo: () -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
-    hazeState: HazeState? = null,
 ) {
     // Estados do editor chaveados pelo álbum: trocar de álbum com o editor
     // composto não herda painel, aba, menu nem progresso do anterior.
@@ -788,6 +797,16 @@ fun AlbumInfoScreen(
     val editorProgress = remember(draft.browseId) { Animatable(0f) }
     val inertAlpha = 1f - (1f - INERT_ALPHA) *
         editorProgress.value.coerceIn(0f, 1f)
+    // A entrada assentou: só então o trabalho pesado que não faz falta no
+    // primeiro quadro entra — o vídeo da capa animada (montar um ExoPlayer
+    // no meio da mola) e o brilho da capa (decode + desfoque). O editor
+    // abre com a capa estática que a página já tinha e o resto assenta
+    // dentro, sem disputar CPU/GPU com a animação de entrada. Uma vez
+    // assentado fica: na saída nada some no meio do caminho de volta.
+    var entrySettled by remember(draft.browseId) { mutableStateOf(false) }
+    SideEffect {
+        if (editorProgress.value > 0.9f) entrySettled = true
+    }
     // O duplo toque na capa: o mesmo par ligar/desligar dos toggles do app.
     val coverHaptics = rememberHaptics()
 
@@ -816,23 +835,37 @@ fun AlbumInfoScreen(
     // cor de fundo em vez de abrir o menu ou mover o foco. A foto decodificada
     // é a mesma leitura da paleta (480px, fora do hardware bitmap), e o ponto
     // do toque é mapeado pelo mesmo Crop+foco com que a capa é desenhada.
+    var eyedropperActive by remember(draft.browseId) { mutableStateOf(false) }
     var pickBitmap by remember(cover) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(cover) {
-        pickBitmap = if (cover == null) {
-            null
-        } else {
-            val request = ImageRequest.Builder(context)
-                .data(cover.artworkAt(480))
-                .size(480, 480)
-                .forPixelAccess()
-                .build()
-            val result = SingletonImageLoader.get(context).execute(request)
-            (result as? SuccessResult)?.image?.toImageBitmap()?.asAndroidBitmap()
+    // O toque na capa sem foto decodificada (ainda carregando, decode
+    // falhou ou capa nenhuma) não é morto em silêncio: um Tick avisa que o
+    // toque pegou mas não escolheu cor. Uma vez por ativação, para o
+    // arrasto não virar chocalho.
+    var pickMissTicked by remember(cover) { mutableStateOf(false) }
+    // A foto decodificada do conta-gotas só é pedida quando ele liga:
+    // decodificar 480px na abertura era trabalho pesado no caminho crítico
+    // de uma ferramenta que talvez nem seja usada nesta sessão. E fica
+    // guardada entre ativações: desligar e religar na mesma capa não
+    // decodifica de novo (trocar a capa zera o remember acima). Decode que
+    // falhou deixa null e a próxima ativação tenta outra vez.
+    LaunchedEffect(cover, eyedropperActive) {
+        if (!eyedropperActive) {
+            pickMissTicked = false
+            return@LaunchedEffect
         }
+        val coverUrl = cover
+        if (pickBitmap != null || coverUrl == null) return@LaunchedEffect
+        val request = ImageRequest.Builder(context)
+            .data(coverUrl.artworkAt(480))
+            .size(480, 480)
+            .forPixelAccess()
+            .build()
+        val result = SingletonImageLoader.get(context).execute(request)
+        pickBitmap = (result as? SuccessResult)?.image?.toImageBitmap()
+            ?.asAndroidBitmap()
     }
     // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
     // volta aos gestos de sempre (menu, duplo toque, ponto focal).
-    var eyedropperActive by remember(draft.browseId) { mutableStateOf(false) }
     // O editor de estilo em tela cheia (a referência): a página encolhe no
     // cartão e os seletores circulares mexem no rascunho. O snapshot é o
     // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
@@ -845,7 +878,12 @@ fun AlbumInfoScreen(
     }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
-        if (bitmap != null && boxSize.width > 0 && boxSize.height > 0) {
+        if (bitmap == null) {
+            if (!pickMissTicked) {
+                pickMissTicked = true
+                coverHaptics.play(Haptic.Tick)
+            }
+        } else if (boxSize.width > 0 && boxSize.height > 0) {
             val scale = kotlin.math.max(
                 boxSize.width.toFloat() / bitmap.width,
                 boxSize.height.toFloat() / bitmap.height,
@@ -923,6 +961,11 @@ fun AlbumInfoScreen(
             return@LaunchedEffect
         }
         if (pagePortraitCanvas == null) {
+            // A busca da canvas automática espera a entrada assentar: o
+            // cache já entrou no primeiro quadro (acima), e a rede não
+            // disputa com a mola de abertura. Se ela achar uma canvas, o
+            // quadro vira 3:4 com a mesma mola de sempre, já dentro.
+            delay(450)
             pagePortraitCanvas = CanvasRepository.canvasForAlbum(
                 page.catalogueAlbumTitle(),
                 page.catalogueAlbumArtist(),
@@ -1040,7 +1083,13 @@ fun AlbumInfoScreen(
                         // nasce sangrado.
                         portraitBleedFromSmall = !fullBleedSetting &&
                             coverPortraitShown,
-                        animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
+                        animatedCover = if (entrySettled) {
+                            draft.pickedVideo?.toString() ?: draft.savedVideo
+                        } else {
+                            null
+                        },
+                        glowEnabled = entrySettled,
+                        titleFontKey = draft.fontFamily,
                         coverFocusX = draft.coverFocusX,
                         coverFocusY = draft.coverFocusY,
                         type = draft.type,
@@ -1199,7 +1248,6 @@ fun AlbumInfoScreen(
         progress = editorProgress,
         draft = draft,
         palette = palette,
-        hazeState = hazeState,
         tab = editorTab,
         onTab = {
             editorTab = it
@@ -1461,6 +1509,10 @@ private fun InfoHeaderBlock(
     coverFocusY: Float = 0.5f,
     /** O vídeo da capa animada em edição (escolhido ou já salvo); null sem vídeo. */
     animatedCover: String? = null,
+    /** O corte do título no rascunho (aba FONTES); null é a fonte do app. */
+    titleFontKey: String? = null,
+    /** O brilho da capa só depois da entrada assentar (decode + desfoque). */
+    glowEnabled: Boolean = true,
     type: String,
     year: String,
     page: DetailPage,
@@ -1479,7 +1531,7 @@ private fun InfoHeaderBlock(
     onYear: () -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val glowUrl = if (page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
+    val glowUrl = if (glowEnabled && page.type == BrowseType.ALBUM && !reduceDynamicBlur) {
         face.cover.artworkAt(HEADER_ART_PX)
     } else {
         null
@@ -1509,6 +1561,10 @@ private fun InfoHeaderBlock(
             genre = albumGenreName(infoGenre),
         ),
         isExplicit = face.explicit,
+        // O corte escolhido na aba FONTES desenha o título do cartão na
+        // hora: sem isto a escolha só existia no rascunho e no campo do
+        // painel, e tocar num peso não mudava nada na prévia.
+        titleFontKey = titleFontKey,
         textColor = palette.onBackground,
         secondaryTextColor = palette.onBackgroundVariant,
         artistColor = palette.onBackground,
@@ -1750,29 +1806,50 @@ private val INFO_PRESET_COLORS = listOf(
     Color(0xFF757575), Color(0xFF455A64), Color(0xFFFFFFFF), Color(0xFF000000),
 )
 
-/** Um corte do título: o id que vai para o disco e a família que o desenha. */
-private class InfoTitleFont(val key: String, val labelRes: Int, val family: FontFamily)
+/**
+ * Um corte do título: o id que vai para o disco, a família que o desenha e o
+ * peso em que ela tem de ser pedida. Cada família carrega um corte só, no
+ * peso dele: pedir outro peso faz o Compose cair no corte mais próximo da
+ * família (o único), mas pedir o peso certo é o que deixa a escolha explícita
+ * em cada lugar que desenha — cartão, página e campo do painel leem o mesmo
+ * par família+peso, então os três nunca divergem.
+ */
+internal class InfoTitleFont(
+    val key: String,
+    val labelRes: Int,
+    val family: FontFamily,
+    val weight: FontWeight,
+)
 
 /**
- * Os cinco cortes embutidos do título (SF Pro Display, os mesmos de Theme).
- * O id é o que o rascunho guarda em [AlbumEdit.fontFamily]; sem escolha, vale
- * a fonte do app.
+ * Os cinco cortes embutidos do título (SF Pro Display, os mesmos arquivos de
+ * Theme, aqui sem o deslocamento de um corte que a família do app faz: o
+ * rótulo diz o corte que desenha). O id é o que o rascunho guarda em
+ * [AlbumEdit.fontFamily]; sem escolha, vale a fonte do app.
  */
 private val INFO_TITLE_FONTS = listOf(
-    InfoTitleFont("regular", R.string.album_editor_font_regular, FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400))),
-    InfoTitleFont("medium", R.string.album_editor_font_medium, FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500))),
-    InfoTitleFont("semibold", R.string.album_editor_font_semibold, FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600))),
-    InfoTitleFont("bold", R.string.album_editor_font_bold, FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700))),
-    InfoTitleFont("heavy", R.string.album_editor_font_heavy, FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800))),
+    InfoTitleFont("regular", R.string.album_editor_font_regular, FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400)), FontWeight.W400),
+    InfoTitleFont("medium", R.string.album_editor_font_medium, FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500)), FontWeight.W500),
+    InfoTitleFont("semibold", R.string.album_editor_font_semibold, FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600)), FontWeight.W600),
+    InfoTitleFont("bold", R.string.album_editor_font_bold, FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700)), FontWeight.W700),
+    InfoTitleFont("heavy", R.string.album_editor_font_heavy, FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800)), FontWeight.W800),
 )
+
+/**
+ * O corte guardado em [AlbumEdit.fontFamily], ou null sem escolha (a fonte do
+ * app). É a leitura única da escolha: o cartão do editor passa o rascunho, a
+ * página do álbum passa o salvo, e os dois desenham pelo mesmo caminho.
+ */
+internal fun albumTitleFont(key: String?): InfoTitleFont? =
+    INFO_TITLE_FONTS.firstOrNull { it.key == key }
 
 /**
  * Seção "FONTS" do editor: a fonte do título do álbum.
  *
- * Só o título usa a escolha — o campo aberto mostra o corte escolhido ao vivo
- * e o título fechado continua com a fonte da página; o resto do app (player,
- * mini player, notificação) mantém a fonte do sistema. "Padrão do app" volta
- * para a fonte sem escolha nenhuma.
+ * Só o título usa a escolha — o cartão do editor, o campo do painel e a
+ * página do álbum desenham o corte escolhido; o resto do app (player, mini
+ * player, notificação) mantém a fonte do sistema. "Padrão do app" volta para
+ * a fonte sem escolha nenhuma.
  */
 @Composable
 private fun FontsSection(
@@ -1812,11 +1889,13 @@ private fun FontsSection(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val family = INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
+                val titleFont = albumTitleFont(key)
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                        fontFamily = titleFont?.family
+                            ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                        fontWeight = titleFont?.weight ?: FontWeight.Normal,
                     ),
                     color = palette.onBackground,
                     modifier = Modifier.weight(1f),
@@ -1930,7 +2009,6 @@ private fun AlbumStyleEditorOverlay(
     progress: Animatable<Float, *>,
     draft: AlbumInfoDraft,
     palette: ArtworkPalette,
-    hazeState: HazeState?,
     tab: AlbumEditorTab,
     onTab: (AlbumEditorTab) -> Unit,
     eyedropperActive: Boolean,
@@ -1963,6 +2041,26 @@ private fun AlbumStyleEditorOverlay(
     // dos controles separa "tocar fora" de "tocar no painel".
     var topBarHeight by remember(draft.browseId) { mutableStateOf(96.dp) }
     var controlsBounds by remember(draft.browseId) { mutableStateOf(Rect.Zero) }
+    // A altura medida da área de controles (abas ou painel, com o
+    // teclado e a barra de navegação dentro da medida) e a altura dela
+    // só com as abas: é o excesso sobre as abas que encolhe o cartão,
+    // lido direto da medida
+    // animada — painel, teclado e resultados já animam essa altura, e o
+    // cartão acompanha os mesmos quadros em vez de perseguir com outra
+    // mola por cima.
+    var controlsHeight by remember(draft.browseId) { mutableStateOf(0.dp) }
+    var tabControlsHeight by remember(draft.browseId) { mutableStateOf(0.dp) }
+    // A fonte de desfoque dos véus e das pílulas é o próprio cartão,
+    // registrado dentro do Dialog. O hazeState do host amostra a página
+    // em tela cheia atrás do Dialog: borrão desalinhado do cartão
+    // encolhido, um fantasma da página por cima dele no Android 12+.
+    // Com a fonte no cartão, véu e pílulas borram o que está de fato
+    // atrás deles. No repouso o multiplicador do cartão é 1 e a
+    // geometria medida é a desenhada, então o borrão assenta alinhado;
+    // durante a entrada/saída ele acompanha a geometria medida (sem o
+    // multiplicador visual) enquanto o véu ainda está entrando/saindo
+    // com a camada de controles, sem fantasma parado no repouso.
+    val cardHazeState = remember(draft.browseId) { HazeState() }
 
     // Um progresso só para entrada e saída: 0 é a página em tela cheia,
     // 1 é o cartão em repouso. Cartão, fundo tingido e camada de
@@ -2174,11 +2272,11 @@ private fun AlbumStyleEditorOverlay(
         ) {
             // A composição é a dos editores da Apple: o cartão grande no
             // meio, Cancelar/Pronto flutuando em cima e os controles
-            // flutuando embaixo, sobre o pé do cartão. Nada aqui é
-            // empurrado pelo teclado: o imePadding mora só nos controles,
-            // e a escala do cartão depende do estado (abas ou painel),
-            // nunca da área livre — um encolhimento só, previsível, com o
-            // topo ancorado, em vez de perseguir painel e teclado em dois
+            // flutuando embaixo, sobre o pé do cartão. O imePadding mora só
+            // nos controles; a escala do cartão lê a altura medida deles
+            // (painel que abraça o conteúdo + teclado), então um movimento
+            // só — o que já anima painel, teclado e resultados — move os
+            // dois juntos, com o topo ancorado, sem perseguição em dois
             // tempos até virar um selo.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val density = LocalDensity.current
@@ -2189,21 +2287,23 @@ private fun AlbumStyleEditorOverlay(
                     maxWidth * 0.88f / screenWidth,
                     (maxHeight - topBarHeight - 12.dp) / screenHeight,
                 ).coerceAtLeast(0.3f)
-                val panelFactor = when (panel) {
-                    null -> 1f
-                    EditorPanel.TYPE -> 0.86f
-                    EditorPanel.ARTIST, EditorPanel.DESCRIPTION -> 0.60f
-                    else -> 0.74f
-                }
-                val scale by animateFloatAsState(
-                    targetValue = restingScale * panelFactor,
-                    animationSpec = if (reduceMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.92f, stiffness = 300f)
-                    },
-                    label = "editorCardScale",
-                )
+                // Sem fator fixo por painel: o cartão encolhe o tanto que
+                // os controles cresceram além das abas (painel abraçando o
+                // conteúdo, teclado subindo, resultados aparecendo), lido
+                // da altura já animada deles — medida fora do
+                // windowInsetsPadding, então o IME entra na conta e o
+                // excesso é o teclado real, não só o painel. Uma mola só
+                // manda no movimento — a que anima
+                // painel/teclado/resultados — e o
+                // cartão anda nos mesmos quadros, sem salto nem perseguição
+                // em dois tempos. O piso segura o cartão legível quando
+                // painel e teclado juntos pedem mais do que a tela tem: aí
+                // o painel flutua sobre o pé do cartão, como as abas já
+                // flutuam sobre a tracklist.
+                val controlsExcess = (controlsHeight - tabControlsHeight)
+                    .coerceAtLeast(0.dp)
+                val scale = (restingScale - controlsExcess / screenHeight)
+                    .coerceIn(restingScale * 0.58f, restingScale)
                 val cardTopTarget = if (panel == null) {
                     maxOf(
                         topBarHeight + 4.dp,
@@ -2231,6 +2331,24 @@ private fun AlbumStyleEditorOverlay(
                 val visualScale = 1f + (scale - 1f) * cardProgress
                 val multiplier = visualScale / scale
                 val corner = (40f * cardProgress.coerceIn(0f, 1f) / multiplier).dp
+                // Os véus de legibilidade entram e saem com a camada de
+                // controles (o mesmo trecho do progresso); o de baixo some
+                // quando um painel abre, porque o painel já é uma superfície
+                // opaca — véu atrás dele só escureceria o cartão à toa.
+                val chromeAlpha = ((cardProgress - 0.35f) / 0.65f)
+                    .coerceIn(0f, 1f)
+                val bottomVeilAlpha by animateFloatAsState(
+                    targetValue = if (panel == null) 1f else 0f,
+                    animationSpec = tween(
+                        durationMillis = if (reduceMotion) 0 else 200,
+                        easing = INFO_SWAP_EASING,
+                    ),
+                    label = "editorBottomVeil",
+                )
+                // A mesma régua de material do app: Solid (Android 11 e
+                // abaixo, ou desfoque reduzido) é degradê puro; BlurTint e
+                // vidro líquido (12+) ganham o borrão progressivo atrás.
+                val veilBlur = pageBar.paint != PageBarPaint.Solid
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2245,7 +2363,19 @@ private fun AlbumStyleEditorOverlay(
                             // salto vertical na entrada nem na saída.
                             transformOrigin = TransformOrigin(0.5f, 0f)
                         }
-                        .clip(RoundedCornerShape(corner)),
+                        .clip(RoundedCornerShape(corner))
+                        // A fonte que os véus e as pílulas borram (ver
+                        // cardHazeState). Só registrada quando há borrão:
+                        // no Solid ninguém lê a camada gravada, e gravá-la
+                        // a cada quadro era o custo que o modo existe
+                        // para não pagar.
+                        .then(
+                            if (veilBlur) {
+                                Modifier.hazeSource(cardHazeState)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     // A página é medida no tamanho real da tela e
                     // posicionada escalada em (0,0) dentro do cartão, com
@@ -2271,6 +2401,49 @@ private fun AlbumStyleEditorOverlay(
                         }
                     }
                 }
+                // Véu sob Cancelar/Pronto: a capa sangrada do cartão deixa
+                // de brigar com as pílulas e com os ícones da barra de
+                // status, dissolvendo na cor do ambiente.
+                EditorEdgeVeil(
+                    color = editorBackground,
+                    hazeState = cardHazeState,
+                    blur = veilBlur,
+                    fromTop = true,
+                    fadeFraction = 44.dp / (topBarHeight + 44.dp),
+                    alpha = chromeAlpha,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(topBarHeight + 44.dp),
+                )
+                // Véu sob os controles: círculos, hex e abas flutuam sobre
+                // a tracklist do cartão; atrás deles ela dissolve na cor da
+                // página (a que os rótulos já leem bem, claro ou escuro, e
+                // que acompanha a troca em CORES). A faixa cobre os
+                // controles e sobe 64dp dissolvendo, sem borda dura.
+                // A altura é a das abas (a referência), congelada: quem o
+                // véu cobre são as abas, e ler a altura viva dos controles
+                // fazia a faixa crescer junto com o painel enquanto ela
+                // sumia no fade de saída. Com painel aberto o véu está em
+                // alfa 0 e a altura dele não importa; ao fechar, ele volta
+                // já na altura das abas, sem perseguir o painel descendo.
+                val bottomVeilControls = if (tabControlsHeight > 0.dp) {
+                    tabControlsHeight
+                } else {
+                    150.dp
+                }
+                EditorEdgeVeil(
+                    color = palette.background,
+                    hazeState = cardHazeState,
+                    blur = veilBlur,
+                    fromTop = false,
+                    fadeFraction = 64.dp / (bottomVeilControls + 64.dp),
+                    alpha = chromeAlpha * bottomVeilAlpha,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(bottomVeilControls + 64.dp),
+                )
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2289,7 +2462,7 @@ private fun AlbumStyleEditorOverlay(
                     EditorTopButton(
                         text = stringResource(R.string.cancel),
                         palette = palette,
-                        hazeState = hazeState,
+                        hazeState = cardHazeState,
                         // Cancelar regular, em tinta cheia: quem manda é o
                         // Pronto, em SemiBold, como nos alertas da Apple.
                         emphasised = true,
@@ -2305,7 +2478,7 @@ private fun AlbumStyleEditorOverlay(
                             stringResource(R.string.album_info_done)
                         },
                         palette = palette,
-                        hazeState = hazeState,
+                        hazeState = cardHazeState,
                         // Pronto acende com qualquer edição (não só estilo):
                         // ele salva o rascunho inteiro.
                         emphasised = true,
@@ -2316,8 +2489,28 @@ private fun AlbumStyleEditorOverlay(
                     )
                 }
             // A área de controles flutua embaixo: abas ou painel de edição,
-            // um movimento só entre os dois. O teclado empurra só ela
-            // (imePadding aqui, não na tela): o cartão não participa.
+            // um movimento só entre os dois. O teclado empurra ela (o
+            // windowInsetsPadding mora nela, não na tela) e a altura
+            // medida fora do padding faz o cartão encolher junto, no
+            // mesmo movimento.
+            // O teto da lista do artista é dinâmico: 360dp fixos com o
+            // teclado aberto faziam o painel inteiro (~460dp com cabeçalho
+            // e respiros) cobrir o Cancelar/Pronto. O que cabe é a tela
+            // menos a barra do topo, menos o que o teclado e a barra de
+            // navegação ocupam embaixo, menos o resto do painel (respiros
+            // de fora 14dp, padding de dentro 32dp, cabeçalho 36dp e o
+            // vão de 12dp) e um respiro de 8dp sob as pílulas. O piso de
+            // 120dp mantém o campo e um resultado usáveis em tela curta,
+            // mesmo que aí o painel encoste no topo.
+            val controlsBottomInset = with(density) {
+                WindowInsets.ime.union(WindowInsets.navigationBars)
+                    .getBottom(density)
+                    .toDp()
+            }
+            val artistPanelMaxHeight = minOf(
+                360.dp,
+                maxHeight - topBarHeight - controlsBottomInset - 102.dp,
+            ).coerceAtLeast(120.dp)
             val panelColor = lerp(editorBackground, pageBar.container, 0.55f)
             val panelInk = if (panelColor.luminance() < 0.35f) {
                 Color.White
@@ -2358,9 +2551,29 @@ private fun AlbumStyleEditorOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    // A medida mora FORA do windowInsetsPadding: dentro,
+                    // ela via só o conteúdo (abas/painel) e o teclado
+                    // subia sem encolher o cartão, que ficava atrás dele.
+                    // Fora, a altura é conteúdo + IME + barra de
+                    // navegação; a referência das abas inclui a barra, e
+                    // o excesso sobre ela é painel + teclado de verdade.
+                    .onSizeChanged { size ->
+                        val height = with(density) { size.height.toDp() }
+                        controlsHeight = height
+                        // A referência das abas é a menor altura sem painel:
+                        // fechar o painel com o teclado ainda descendo não
+                        // pode inflar a referência e fazer o cartão saltar.
+                        if (panel == null &&
+                            (tabControlsHeight == 0.dp || height < tabControlsHeight)
+                        ) {
+                            tabControlsHeight = height
+                        }
+                    }
                     .windowInsetsPadding(
                         WindowInsets.ime.union(WindowInsets.navigationBars),
                     )
+                    // Os limites do "tocar fora" continuam sendo os do
+                    // conteúdo visível, dentro do padding.
                     .onGloballyPositioned { controlsBounds = it.boundsInWindow() }
                     .editorChromeLayer(cardProgress),
                 label = "editorControls",
@@ -2583,6 +2796,11 @@ private fun AlbumStyleEditorOverlay(
                                 }
                             }
                             AlbumEditorTab.COLORS -> {
+                                // A ordem é a do gesto: primeiro os jeitos
+                                // de escolher (automática, conta-gotas,
+                                // hex), depois as cores prontas. Antes os
+                                // presets empurravam conta-gotas e hex para
+                                // o fim da rolagem.
                                 EditorCircle(
                                     stringResource(R.string.album_editor_automatic),
                                     selected = draft.backgroundColor == null,
@@ -2595,17 +2813,6 @@ private fun AlbumStyleEditorOverlay(
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                INFO_PRESET_COLORS.forEach { preset ->
-                                    val argb = preset.toArgb()
-                                    EditorCircle(
-                                        label = "#%06X".format(argb and 0xFFFFFF),
-                                        selected = draft.backgroundColor == argb,
-                                        enabled = controlsEnabled,
-                                        dimmed = draft.saving,
-                                        onClick = { draft.backgroundColor = argb },
-                                        circleColor = preset,
                                     )
                                 }
                                 EditorCircle(
@@ -2636,14 +2843,24 @@ private fun AlbumStyleEditorOverlay(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
+                                INFO_PRESET_COLORS.forEach { preset ->
+                                    val argb = preset.toArgb()
+                                    EditorCircle(
+                                        label = "#%06X".format(argb and 0xFFFFFF),
+                                        selected = draft.backgroundColor == argb,
+                                        enabled = controlsEnabled,
+                                        dimmed = draft.saving,
+                                        onClick = { draft.backgroundColor = argb },
+                                        circleColor = preset,
+                                    )
+                                }
                             }
                             AlbumEditorTab.FONTS -> {
                                 val fontOptions = listOf<Pair<String?, String>>(
                                     null to stringResource(R.string.font_default),
                                 ) + INFO_TITLE_FONTS.map { it.key to stringResource(it.labelRes) }
                                 fontOptions.forEach { (key, label) ->
-                                    val family = INFO_TITLE_FONTS
-                                        .firstOrNull { it.key == key }?.family
+                                    val titleFont = albumTitleFont(key)
                                     EditorCircle(
                                         label = label,
                                         selected = draft.fontFamily == key,
@@ -2652,11 +2869,17 @@ private fun AlbumStyleEditorOverlay(
                                         dimmed = draft.saving,
                                         onClick = { draft.fontFamily = key },
                                     ) {
+                                        // O "Aa" no corte que ele escolhe,
+                                        // família e peso: é a amostra do
+                                        // que o título do cartão vai virar.
                                         Text(
                                             "Aa",
                                             color = pageBar.title,
                                             fontSize = 20.sp,
-                                            fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                                            fontWeight = titleFont?.weight
+                                                ?: FontWeight.Normal,
+                                            fontFamily = titleFont?.family
+                                                ?: MaterialTheme.typography.bodyLarge.fontFamily,
                                         )
                                     }
                                 }
@@ -2688,6 +2911,7 @@ private fun AlbumStyleEditorOverlay(
                     draft = draft,
                     palette = palette,
                     enabled = controlsEnabled,
+                    artistMaxHeight = artistPanelMaxHeight,
                     onClose = onClosePanel,
                 )
             }
@@ -2720,7 +2944,7 @@ private fun AlbumStyleEditorOverlay(
             ) {
                 DiscardEditsAlert(
                     palette = palette,
-                    hazeState = hazeState,
+                    hazeState = cardHazeState,
                     onDiscard = {
                         askDiscard = false
                         startExit(EditorExit.CANCEL)
@@ -2738,7 +2962,7 @@ private fun AlbumStyleEditorOverlay(
             ) {
                 DiscardEditsAlert(
                     palette = palette,
-                    hazeState = hazeState,
+                    hazeState = cardHazeState,
                     onDiscard = {
                         askRestore = false
                         if (draft.hasSavedEdit) {
@@ -2787,6 +3011,84 @@ private fun AlbumStyleEditorOverlay(
             }
         }
     }
+}
+
+/**
+ * O véu de legibilidade atrás dos controles flutuantes — o scroll edge do
+ * iOS 26: a tracklist do cartão deixa de brigar com círculos, hex e abas
+ * porque, atrás deles, o conteúdo dissolve na cor do ambiente.
+ *
+ * Android 12+ (o mesmo corte de [PageBarPaint]: sem desfoque reduzido) borra
+ * o cartão atrás com o material de vidro da página, progressivo — nada no
+ * começo da faixa, inteiro junto aos controles — e o degradê entra por cima
+ * mais leve, só para assentar a tinta dos rótulos. A fonte do borrão é o
+ * próprio cartão ([hazeState] é o estado registrado nele, dentro do
+ * Dialog), nunca a página em tela cheia atrás do Dialog: amostrar ela
+ * desenhava um fantasma desalinhado do cartão encolhido. Android 11 e
+ * abaixo (ou desfoque reduzido) não têm o borrão: aí o degradê carrega sozinho, de
+ * transparente até quase a cor cheia, acompanhando a cor de CORES e o álbum
+ * claro/escuro porque [color] é a cor viva da página/ambiente. A curva
+ * gasta o trecho de dissolução ([fadeFraction] da faixa) chegando a pouco
+ * mais da metade da cor onde os controles começam e fecha o resto até o
+ * fim da faixa: o começo some sem borda e o rótulo, que mora no meio da
+ * faixa, já está sobre cor assentada — sem laje dura.
+ */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+private fun EditorEdgeVeil(
+    /** A cor em que o conteúdo dissolve: a da página embaixo, a do ambiente em cima. */
+    color: Color,
+    /** A fonte de borrão: o cartão do editor, não a página atrás do Dialog. */
+    hazeState: HazeState?,
+    /** Desfoque atrás no Android 12+ sem reduzir desfoque. Senão só o degradê. */
+    blur: Boolean,
+    /** true dissolve de cima para baixo. false dissolve de baixo para cima. */
+    fromTop: Boolean,
+    /** Fração da faixa que é só dissolução antes de os controles começarem. */
+    fadeFraction: Float = 0.3f,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    if (alpha <= 0f) return
+    val maxAlpha = if (blur) 0.62f else 0.96f
+    val brush = remember(color, fromTop, maxAlpha, fadeFraction) {
+        val fade = fadeFraction.coerceIn(0.05f, 0.9f)
+        Brush.verticalGradient(
+            colorStops = Array(25) { i ->
+                val t = i / 24f
+                // Distância até a borda dos controles: 0 onde a faixa
+                // começa dissolvendo e 1 no fim dela.
+                val run = if (fromTop) 1f - t else t
+                val settled = if (run < fade) {
+                    0.55f * EaseInOut.transform(run / fade)
+                } else {
+                    0.55f + 0.45f * EaseInOut.transform((run - fade) / (1f - fade))
+                }
+                t to color.copy(alpha = settled * maxAlpha)
+            },
+        )
+    }
+    Box(
+        modifier
+            .graphicsLayer { this.alpha = alpha }
+            .then(
+                if (blur && hazeState != null) {
+                    Modifier.optimizedHazeEffect(
+                        state = hazeState,
+                        style = pageGlassFrost(color),
+                    ) {
+                        progressive = HazeProgressive.verticalGradient(
+                            easing = EaseInOut,
+                            startIntensity = if (fromTop) 1f else 0f,
+                            endIntensity = if (fromTop) 0f else 1f,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .background(brush),
+    )
 }
 
 /**
@@ -2898,7 +3200,10 @@ private fun EditorCircle(
         targetValue = if (selected) {
             chrome.backdropInk
         } else {
-            chrome.backdropInk.copy(alpha = 0.62f)
+            // 0,78 e não 0,62: o rótulo flutua sobre o véu e a tracklist
+            // dissolvida atrás dele, e a 0,62 ele era o primeiro a sumir
+            // numa capa/tracklist clara.
+            chrome.backdropInk.copy(alpha = 0.78f)
         },
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleLabel",
@@ -3038,6 +3343,8 @@ private fun EditorFieldPanel(
     draft: AlbumInfoDraft,
     palette: ArtworkPalette,
     enabled: Boolean,
+    /** Teto da lista do artista, calculado no overlay (tela, topo, teclado). */
+    artistMaxHeight: androidx.compose.ui.unit.Dp,
     onClose: () -> Unit,
 ) {
     val chrome = LocalEditorChrome.current
@@ -3088,16 +3395,21 @@ private fun EditorFieldPanel(
             }
         }
         Spacer(Modifier.height(12.dp))
-        // Altura reservada por campo desde a abertura: resultado de busca
-        // aparecendo ou texto crescendo não muda o tamanho do painel, e o
-        // cartão não reage à digitação.
+        // O painel abraça o conteúdo: nada de altura reservada com vão
+        // vazio embaixo do campo. Quem anima a troca de altura é o
+        // SizeTransform dos controles (a mola do editor), e o cartão
+        // acompanha a altura medida dos controles no mesmo movimento —
+        // resultado de busca crescendo o painel encolhe o cartão junto,
+        // uma vez, sem perseguição em dois tempos.
         when (panel) {
-            EditorPanel.TITLE -> Box(Modifier.heightIn(min = 64.dp)) {
-                PanelTitleField(draft, palette, enabled, onClose)
-            }
+            EditorPanel.TITLE -> PanelTitleField(draft, palette, enabled, onClose)
             EditorPanel.ARTIST -> Box(
                 Modifier
-                    .height(188.dp)
+                    // Teto dinâmico (ver o cálculo no overlay): abaixo dele
+                    // o painel tem a altura do conteúdo; acima ele rola por
+                    // dentro em vez de cobrir o Cancelar/Pronto, mesmo com
+                    // o teclado aberto.
+                    .heightIn(max = artistMaxHeight)
                     .verticalScroll(rememberScrollState()),
             ) {
                 ArtistChipsField(
@@ -3119,9 +3431,7 @@ private fun EditorFieldPanel(
                     enabled = enabled,
                 )
             }
-            EditorPanel.YEAR -> Box(Modifier.heightIn(min = 64.dp)) {
-                PanelYearField(draft, palette, enabled, onClose)
-            }
+            EditorPanel.YEAR -> PanelYearField(draft, palette, enabled, onClose)
             EditorPanel.DESCRIPTION -> PanelDescriptionField(draft, palette, enabled)
             EditorPanel.TYPE -> Column {
                 ReleaseTypes.all.forEach { option ->
@@ -3167,9 +3477,7 @@ private fun EditorFieldPanel(
                     }
                 }
             }
-            EditorPanel.HEX -> Box(Modifier.heightIn(min = 64.dp)) {
-                PanelHexField(draft, palette, enabled, onClose)
-            }
+            EditorPanel.HEX -> PanelHexField(draft, palette, enabled, onClose)
         }
     }
 }
@@ -3284,11 +3592,10 @@ private fun PanelTitleField(
         }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val customFontFamily = remember(draft.fontFamily) {
-        draft.fontFamily?.let { key ->
-            INFO_TITLE_FONTS.firstOrNull { it.key == key }?.family
-        }
-    }
+    // O campo escreve no corte escolhido na aba FONTES, família e peso
+    // juntos: só a família com o SemiBold fixo de antes fazia o campo
+    // desenhar sempre o mesmo corte, fosse qual fosse a escolha.
+    val titleFont = albumTitleFont(draft.fontFamily)
     InfoFieldTheme(palette) {
         BasicTextField(
             value = value,
@@ -3311,8 +3618,8 @@ private fun PanelTitleField(
                 color = chrome.panelInk,
                 fontSize = 22.sp,
                 lineHeight = 27.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = customFontFamily,
+                fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
+                fontFamily = titleFont?.family,
             ),
             cursorBrush = SolidColor(chrome.panelInk),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -3328,7 +3635,8 @@ private fun PanelTitleField(
                         color = chrome.panelSecondaryInk,
                         fontSize = 22.sp,
                         lineHeight = 27.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
+                        fontFamily = titleFont?.family,
                     )
                 }
                 inner()

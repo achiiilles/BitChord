@@ -219,6 +219,7 @@ import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.AlbumInfoDraft
 import com.music.bitchord.ui.screens.AlbumInfoScreen
+import com.music.bitchord.ui.screens.albumTitleFont
 import com.music.bitchord.ui.screens.albumInfoDraftOf
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.LibraryReplayEntry
@@ -5544,7 +5545,24 @@ private fun BitChordApp(
                         modifier = Modifier,
                     )
                 } else if (route !is AppRoute.AlbumInfo) {
+                    // O título colapsado de um álbum desenha o corte salvo
+                    // no editor, igual ao título da página (a leitura é a
+                    // mesma de DetailScreen). Com uma prateleira aberta o
+                    // título da barra é o dela, não o do álbum: sem fonte.
+                    val collapsedAlbumFont = if (
+                        detail != null &&
+                        detailActiveShelf == null &&
+                        detail.type == BrowseType.ALBUM
+                    ) {
+                        albumTitleFont(
+                            MetadataOverrides.albumEdit(detail.browseId)?.fontFamily,
+                        )
+                    } else {
+                        null
+                    }
                     FrostedTopBar(
+                    titleFontFamily = collapsedAlbumFont?.family,
+                    titleFontWeight = collapsedAlbumFont?.weight,
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -6168,7 +6186,6 @@ private fun BitChordApp(
                         },
                         currentSong = player.song,
                         isPlaying = player.isPlaying,
-                        hazeState = hazeState,
                     )
                 }
             }
@@ -7521,6 +7538,67 @@ private fun BitChordApp(
             // A playlist imported onto this device (signed out, or YouTube
             // refused it) is the user's to rename and delete as well.
             val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+            // As condições que leem a página de baixo (detail) congelam
+            // quando o menu fecha: empurrar a rota do editor zera o detail
+            // (ele só existe sem rota visível) no mesmo quadro do toque, e
+            // sem o congelamento a linha "Editar álbum" — e as da
+            // biblioteca — sumia do painel ainda saindo, antes de o editor
+            // entrar. Com o menu aberto os valores são os vivos (a resposta
+            // da biblioteca acende a linha quando chega); fechado, vale o
+            // último retrato da abertura, e o painel sai inteiro.
+            val menuOpen = browseActions != null
+            val liveEditUnlocked = albumInLibrary &&
+                target.browseId == detail?.browseId
+            val liveLibrarySaved = detail
+                ?.takeIf {
+                    browseMenuFromAlbumHeader &&
+                        !target.fromCard &&
+                        target.type == BrowseType.ALBUM &&
+                        it.browseId == target.browseId
+                }
+                ?.library
+                ?.saved
+            val liveToggleLibrary = signedIn &&
+                browseMenuFromAlbumHeader &&
+                !target.fromCard &&
+                target.type == BrowseType.ALBUM &&
+                detail?.browseId == target.browseId &&
+                detail?.library != null
+            val liveRemoveLibrary = signedIn &&
+                target.type == BrowseType.ALBUM &&
+                !target.fromCard &&
+                detail?.browseId == target.browseId &&
+                detail?.library?.saved == true
+            val liveAlbumPageCard = albumLongPressBackground != null
+            var latchedEditUnlocked by remember(target.browseId) {
+                mutableStateOf(false)
+            }
+            var latchedLibrarySaved by remember(target.browseId) {
+                mutableStateOf<Boolean?>(null)
+            }
+            var latchedToggleLibrary by remember(target.browseId) {
+                mutableStateOf(false)
+            }
+            var latchedRemoveLibrary by remember(target.browseId) {
+                mutableStateOf(false)
+            }
+            var latchedAlbumPageCard by remember(target.browseId) {
+                mutableStateOf(false)
+            }
+            if (menuOpen) {
+                androidx.compose.runtime.SideEffect {
+                    latchedEditUnlocked = liveEditUnlocked
+                    latchedLibrarySaved = liveLibrarySaved
+                    latchedToggleLibrary = liveToggleLibrary
+                    latchedRemoveLibrary = liveRemoveLibrary
+                    latchedAlbumPageCard = liveAlbumPageCard
+                }
+            }
+            val editUnlocked = if (menuOpen) liveEditUnlocked else latchedEditUnlocked
+            val menuLibrarySaved = if (menuOpen) liveLibrarySaved else latchedLibrarySaved
+            val menuToggleLibrary = if (menuOpen) liveToggleLibrary else latchedToggleLibrary
+            val menuRemoveLibrary = if (menuOpen) liveRemoveLibrary else latchedRemoveLibrary
+            val menuAlbumPageCard = if (menuOpen) liveAlbumPageCard else latchedAlbumPageCard
             BrowseActionsMenu(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
@@ -7535,25 +7613,10 @@ private fun BitChordApp(
                     target.type == BrowseType.ALBUM,
                 // Card de uma das seções da página de álbum: o tile do
                 // download usa o mesmo glifo e o mesmo ciclo do cabeçalho.
-                albumPageCard = albumLongPressBackground != null,
-                librarySaved = detail
-                    ?.takeIf {
-                        browseMenuFromAlbumHeader &&
-                            !target.fromCard &&
-                            target.type == BrowseType.ALBUM &&
-                            it.browseId == target.browseId
-                    }
-                    ?.library
-                    ?.saved,
+                albumPageCard = menuAlbumPageCard,
+                librarySaved = menuLibrarySaved,
                 onToggleLibrary = target.browseId
-                    ?.takeIf {
-                        signedIn &&
-                            browseMenuFromAlbumHeader &&
-                            !target.fromCard &&
-                            target.type == BrowseType.ALBUM &&
-                            detail?.browseId == it &&
-                            detail?.library != null
-                    }
+                    ?.takeIf { menuToggleLibrary }
                     ?.let { albumId ->
                         {
                             browseActions = null
@@ -7565,9 +7628,7 @@ private fun BitChordApp(
                     browseMenuOrigin = null
                 },
                 // A linha abre a página de informações do álbum: rota, não folha.
-                onEditMetadata = if (
-                    albumInLibrary && target.browseId == detail?.browseId
-                ) {
+                onEditMetadata = if (editUnlocked) {
                     {
                         browseActions = null
                         target.browseId?.let { id -> navigator.push(AppRoute.AlbumInfo(id)) }
@@ -7634,13 +7695,7 @@ private fun BitChordApp(
                         }
                     },
                 onRemoveFromLibrary = target.browseId
-                    ?.takeIf {
-                        signedIn &&
-                            target.type == BrowseType.ALBUM &&
-                            !target.fromCard &&
-                            detail?.browseId == it &&
-                            detail?.library?.saved == true
-                    }
+                    ?.takeIf { menuRemoveLibrary }
                     ?.let { id ->
                         {
                             browseActions = null
@@ -7648,7 +7703,7 @@ private fun BitChordApp(
                         }
                     },
                 onOpen = target.browseId
-                    ?.takeIf { target.fromCard && albumLongPressBackground == null }
+                    ?.takeIf { target.fromCard && !menuAlbumPageCard }
                     ?.let { id ->
                         {
                             browseActions = null
@@ -7922,6 +7977,12 @@ private fun BitChordApp(
                 legacyAlbumBackground = albumLongPressBackground,
                 albumBackdrop = albumPageMenuBackdrop,
                 albumGlassTint = albumMenuGlassTint,
+                // "Editar álbum" entrega a tela ao editor no mesmo toque:
+                // o fundo capturado para de ser desenhado já neste quadro
+                // (quem pinta o ambiente passa a ser o editor) e o painel
+                // sai no tempo curto da entrega, em vez de o menu fechar
+                // inteiro sobre um buraco morto antes de o editor entrar.
+                handoff = route is AppRoute.AlbumInfo,
             ) { target ->
                 browseMenuBody(target)
             }

@@ -85,6 +85,8 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -406,13 +408,20 @@ fun RowScope.IosMenuQuickAction(
         label = "menuPress",
     )
     val color = if (enabled) colors.label else colors.secondaryLabel
+    val haptics = rememberHaptics()
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
             .clip(RoundedCornerShape(16.dp))
             .background(if (animatedPress) pressFill else if (pressed) colors.pressed else Color.Transparent)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+                // O toque registra no dedo antes de a ação andar: sem o
+                // haptic, abrir o editor pelo menu parecia não ter pegado
+                // até a tela seguinte aparecer.
+                haptics.play(Haptic.Select)
+                onClick()
+            }
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -466,6 +475,7 @@ fun IosMenuRow(
     )
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
+    val haptics = rememberHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -478,8 +488,10 @@ fun IosMenuRow(
                         interactionSource = interaction,
                         indication = null,
                         enabled = enabled,
-                        onClick = onClick,
-                    )
+                    ) {
+                        haptics.play(Haptic.Select)
+                        onClick()
+                    }
                 } else {
                     Modifier
                 },

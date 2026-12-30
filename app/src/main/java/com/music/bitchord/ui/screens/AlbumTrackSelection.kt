@@ -54,8 +54,6 @@ import com.music.bitchord.ui.components.IosMenuQuickActions
 import com.music.bitchord.ui.components.IosMenuRow
 import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.ArtworkTopBarSurface
-import com.music.bitchord.ui.haptics.Haptic
-import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import dev.chrisbanes.haze.HazeState
@@ -216,65 +214,45 @@ fun AlbumTrackSelectionMenu(
     onHideInAlbum: () -> Unit,
     onDislike: () -> Unit,
 ) {
-    val haptics = rememberHaptics()
+    // Sem haptic aqui: IosMenuRow/IosMenuQuickAction já tocam o Select no
+    // toque, e o Tap que cada onClick tocava virava vibração dupla.
     IosMenuQuickActions {
         IosMenuQuickAction(
             icon = SfIcons.Star,
             label = stringResource(R.string.like),
-            onClick = {
-                haptics.play(Haptic.Tap)
-                onLike()
-            },
+            onClick = onLike,
         )
         IosMenuQuickAction(
             icon = SfIcons.Download,
             label = stringResource(R.string.download),
-            onClick = {
-                haptics.play(Haptic.Tap)
-                onDownload()
-            },
+            onClick = onDownload,
         )
         IosMenuQuickAction(
             icon = SfIcons.AddToPlaylist,
             label = stringResource(R.string.playlist_action),
-            onClick = {
-                haptics.play(Haptic.Tap)
-                onAddToPlaylist()
-            },
+            onClick = onAddToPlaylist,
         )
     }
     IosMenuSeparator()
     IosMenuRow(
         label = stringResource(R.string.play_next),
         icon = SfIcons.PlayNext,
-        onClick = {
-            haptics.play(Haptic.Tap)
-            onPlayNext()
-        },
+        onClick = onPlayNext,
     )
     IosMenuRow(
         label = stringResource(R.string.add_to_queue),
         icon = SfIcons.PlayLast,
-        onClick = {
-            haptics.play(Haptic.Tap)
-            onAddToQueue()
-        },
+        onClick = onAddToQueue,
     )
     IosMenuSeparator()
     IosMenuRow(
         label = stringResource(R.string.hide_in_this_album),
         icon = SfIcons.AlbumMinusCircle,
-        onClick = {
-            haptics.play(Haptic.Tap)
-            onHideInAlbum()
-        },
+        onClick = onHideInAlbum,
     )
     IosMenuRow(
         label = stringResource(R.string.dislike),
         icon = SfIcons.ThumbsDown,
-        onClick = {
-            haptics.play(Haptic.Tap)
-            onDislike()
-        },
+        onClick = onDislike,
     )
 }

@@ -1964,6 +1964,13 @@ internal fun AlbumHeaderBlock(
     artistChoices: List<ArtistRef>,
     metaSegments: List<AlbumMetaSegment>,
     isExplicit: Boolean,
+    /**
+     * O corte do título escolhido no editor pelo id guardado em
+     * AlbumEdit.fontFamily. Null é a fonte do app. A página passa o salvo e o
+     * cartão do editor passa o do rascunho. Os dois desenham pelo mesmo
+     * [albumTitleFont] e nunca divergem de corte.
+     */
+    titleFontKey: String? = null,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     metaSeparatorColor: Color? = null,
@@ -2492,8 +2499,16 @@ internal fun AlbumHeaderBlock(
                 val textMeasurer = rememberTextMeasurer()
                 val density = LocalDensity.current
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
+                // O corte escolhido no editor manda no título, família e
+                // peso juntos; sem escolha, o ExtraBold de sempre na fonte
+                // do app. A medição de tamanho abaixo lê este mesmo estilo,
+                // então um corte mais largo encolhe a fonte como um título
+                // mais longo encolheria, em vez de cortar.
+                val titleFont = albumTitleFont(titleFontKey)
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = titleFont?.weight ?: FontWeight.ExtraBold,
+                    fontFamily = titleFont?.family
+                        ?: MaterialTheme.typography.headlineMedium.fontFamily,
                     lineBreak = LineBreak.Heading,
                 )
 
@@ -3306,6 +3321,10 @@ private fun ReleaseHeader(
                 // O campo do álbum, quando ele mexeu, vence o que as faixas dizem.
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit
                     ?: songs.any { it.isExplicit == true },
+                // O corte do título salvo no editor: sem ler o salvo aqui, a
+                // escolha só existia no disco e a página desenhava sempre o
+                // padrão, mesmo depois do Pronto e ao reabrir o álbum.
+                titleFontKey = MetadataOverrides.albumEdit(page.browseId)?.fontFamily,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundDetail,
                 artistColor = palette.onBackground,

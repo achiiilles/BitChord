@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,6 +182,13 @@ fun artworkTopBarContentPadding(): Dp =
 @Composable
 fun FrostedTopBar(
     title: String,
+    /**
+     * O corte do título colapsado quando ele é o título de um álbum com
+     * fonte salva no editor: família e peso juntos, igual ao título da
+     * página. Null mantém a fonte do app.
+     */
+    titleFontFamily: FontFamily? = null,
+    titleFontWeight: FontWeight? = null,
     // A lambda, not a value: this flips as a feed leaves its very top, and
     // reading it in the caller would recompose the whole app on that frame of
     // the scroll.
@@ -289,7 +297,8 @@ fun FrostedTopBar(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = titleFontFamily,
+                                fontWeight = titleFontWeight ?: FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -311,6 +320,8 @@ fun FrostedTopBar(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = titleFontFamily,
+                            fontWeight = titleFontWeight,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
