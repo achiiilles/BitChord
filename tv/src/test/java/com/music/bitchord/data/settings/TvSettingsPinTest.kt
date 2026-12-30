@@ -18,6 +18,20 @@ class TvSettingsPinTest {
         TvSettings.init(fakePrefs)
     }
 
+    /**
+     * The stored value must be a PBKDF2 record, not the PIN itself. A substring
+     * check would be flaky here: the random hex salt/hash can legitimately
+     * contain the PIN's digit sequence by chance.
+     */
+    private fun assertPinStoredAsHash(stored: String, plainPin: String) {
+        assertNotEquals("Stored value must not be the plaintext PIN", plainPin, stored)
+        val parts = stored.split(':')
+        assertEquals("Stored hash should have 4 colon-separated parts", 4, parts.size)
+        assertEquals("Algorithm prefix", "pbkdf2_sha256", parts[0])
+        assertNotEquals("Salt must not be the plaintext PIN", plainPin, parts[2])
+        assertNotEquals("Hash must not be the plaintext PIN", plainPin, parts[3])
+    }
+
     @Test
     fun testPinIsStoredAsSaltedPbkdf2HashNotPlaintext() {
         val profileId = "profile_1"
@@ -27,13 +41,10 @@ class TvSettingsPinTest {
 
         val rawStored = fakePrefs.getString("tv_profile_pin_$profileId", null)
         assertTrue("Stored value should not be null", rawStored != null)
-        // Ensure plaintext PIN is never stored directly
-        assertFalse("Raw PIN must not appear in stored preference", rawStored!!.contains(plainPin))
-        // Verify format pbkdf2_sha256:<iterations>:<saltHex>:<hashHex>
-        assertTrue("Stored value must start with pbkdf2_sha256 prefix", rawStored.startsWith("pbkdf2_sha256:"))
+        // Ensure plaintext PIN is never stored directly, and verify the
+        // pbkdf2_sha256:<iterations>:<saltHex>:<hashHex> format
+        assertPinStoredAsHash(rawStored!!, plainPin)
         val parts = rawStored.split(':')
-        assertEquals("Stored hash should have 4 colon-separated parts", 4, parts.size)
-        assertEquals("Algorithm prefix", "pbkdf2_sha256", parts[0])
         assertEquals("Iterations", "120000", parts[1])
         assertEquals("Salt length in hex (16 bytes = 32 hex chars)", 32, parts[2].length)
         assertEquals("Hash length in hex (32 bytes = 64 hex chars)", 64, parts[3].length)
@@ -123,8 +134,7 @@ class TvSettingsPinTest {
         assertTrue(TvSettings.verifyProfilePin(profileId, plainPin))
 
         val upgraded = fakePrefs.getString("tv_profile_pin_$profileId", null)!!
-        assertTrue("Legacy PIN must be migrated to PBKDF2 hash", upgraded.startsWith("pbkdf2_sha256:"))
-        assertFalse("Plaintext must no longer be present", upgraded.contains(plainPin))
+        assertPinStoredAsHash(upgraded, plainPin)
 
         // Subsequent verification works with the newly upgraded hash
         assertTrue(TvSettings.verifyProfilePin(profileId, plainPin))
