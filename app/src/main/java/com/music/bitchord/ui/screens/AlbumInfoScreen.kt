@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -20,13 +21,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -89,19 +93,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -126,6 +136,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -759,6 +770,22 @@ private fun infoSubtitleType(subtitle: String): String {
 /** O painel de edição aberto na área de controles; null mostra as abas. */
 private enum class EditorPanel { TITLE, ARTIST, YEAR, DESCRIPTION, TYPE, HEX }
 
+/**
+ * A amostragem viva do conta-gotas. O dedo vai em coordenadas da janela
+ * para a lupa morar na camada do editor e escapar do clip do cartao.
+ * O pixel vai no bitmap decodificado para a lupa ampliar o trecho sem
+ * decodificar nada por quadro. Settling é o assentamento ao soltar.
+ */
+private data class EyedropperSample(
+    val fingerWindow: Offset,
+    val bitmapX: Int,
+    val bitmapY: Int,
+    val color: Int,
+    val inside: Boolean,
+    val settling: Boolean,
+    val generation: Int,
+)
+
 @Composable
 fun AlbumInfoScreen(
     page: DetailPage,
@@ -842,13 +869,14 @@ fun AlbumInfoScreen(
     // toque pegou mas não escolheu cor. Uma vez por ativação, para o
     // arrasto não virar chocalho.
     var pickMissTicked by remember(cover) { mutableStateOf(false) }
+    var pickLoadAttempt by remember(cover) { mutableStateOf(0) }
     // A foto decodificada do conta-gotas só é pedida quando ele liga:
     // decodificar 480px na abertura era trabalho pesado no caminho crítico
     // de uma ferramenta que talvez nem seja usada nesta sessão. E fica
     // guardada entre ativações: desligar e religar na mesma capa não
     // decodifica de novo (trocar a capa zera o remember acima). Decode que
     // falhou deixa null e a próxima ativação tenta outra vez.
-    LaunchedEffect(cover, eyedropperActive) {
+    LaunchedEffect(cover, eyedropperActive, pickLoadAttempt) {
         if (!eyedropperActive) {
             pickMissTicked = false
             return@LaunchedEffect
@@ -876,51 +904,233 @@ fun AlbumInfoScreen(
     val styleSnapshot = remember(draft.browseId) {
         draft.backgroundColor to draft.fontFamily
     }
-    val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
-        val bitmap = pickBitmap
-        if (bitmap == null) {
-            if (!pickMissTicked) {
-                pickMissTicked = true
-                coverHaptics.play(Haptic.Tick)
+    // O modo conta-gotas é de uma amostragem só no jeito da Apple. Entrar
+    // recolhe os controles e soltar sobre a capa confirma e devolve os
+    // controles. Soltar fora ou cancelar restaura a cor de antes do gesto.
+    var eyedropperSample by remember(draft.browseId) {
+        mutableStateOf<EyedropperSample?>(null)
+    }
+    var colorBeforeEyedropper by remember(draft.browseId) {
+        mutableStateOf<Int?>(null)
+    }
+    var samplingGesture by remember(draft.browseId) { mutableStateOf(false) }
+    var sampleGeneration by remember(draft.browseId) { mutableStateOf(0) }
+    val pickScope = rememberCoroutineScope()
+    val pickReduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Liga e desliga o modo guardando a cor de entrada. O toque de entrar
+    // já vibra pelo círculo. Aqui só o estado muda.
+    val setEyedropper: (Boolean) -> Unit = { on ->
+        if (on) {
+            colorBeforeEyedropper = draft.backgroundColor
+            eyedropperSample = null
+            samplingGesture = false
+        }
+        eyedropperActive = on
+    }
+    // Cancelar o modo sem amostrar ou no meio do caminho volta a cor de
+    // entrada e devolve os controles.
+    val cancelEyedropper: () -> Unit = {
+        if (eyedropperActive) {
+            draft.backgroundColor = colorBeforeEyedropper
+            eyedropperActive = false
+            samplingGesture = false
+            eyedropperSample = null
+            coverHaptics.play(Haptic.Tick)
+        }
+    }
+    // Amostra o ponto no quadro da capa pelo mesmo Crop e foco do desenho.
+    // Devolve a cor média e o pixel central ou null sem foto decodificada.
+    val sampleCoverAt: (Offset, IntSize) -> Triple<Int, Int, Int>? =
+        { offset, boxSize ->
+            val bitmap = pickBitmap
+            if (bitmap == null || boxSize.width <= 0 || boxSize.height <= 0) {
+                null
+            } else {
+                val scale = kotlin.math.max(
+                    boxSize.width.toFloat() / bitmap.width,
+                    boxSize.height.toFloat() / bitmap.height,
+                )
+                val originX = (boxSize.width - bitmap.width * scale) * draft.coverFocusX
+                val originY = (boxSize.height - bitmap.height * scale) * draft.coverFocusY
+                val bx = (((offset.x - originX) / scale).roundToInt())
+                    .coerceIn(0, bitmap.width - 1)
+                val by = (((offset.y - originY) / scale).roundToInt())
+                    .coerceIn(0, bitmap.height - 1)
+                // Média de uma vizinhança de 5x5. Um pixel só carrega o
+                // ruído do JPEG e a cor tremia sob o dedo parado.
+                var r = 0L
+                var g = 0L
+                var b = 0L
+                var n = 0
+                for (dy in -2..2) {
+                    for (dx in -2..2) {
+                        val x = bx + dx
+                        val y = by + dy
+                        if (x in 0 until bitmap.width && y in 0 until bitmap.height) {
+                            val pixel = bitmap.getPixel(x, y)
+                            r += (pixel shr 16) and 0xFF
+                            g += (pixel shr 8) and 0xFF
+                            b += pixel and 0xFF
+                            n++
+                        }
+                    }
+                }
+                if (n > 0) {
+                    Triple(
+                        android.graphics.Color.rgb(
+                            (r / n).toInt(),
+                            (g / n).toInt(),
+                            (b / n).toInt(),
+                        ),
+                        bx,
+                        by,
+                    )
+                } else {
+                    null
+                }
             }
-        } else if (boxSize.width > 0 && boxSize.height > 0) {
-            val scale = kotlin.math.max(
-                boxSize.width.toFloat() / bitmap.width,
-                boxSize.height.toFloat() / bitmap.height,
-            )
-            val originX = (boxSize.width - bitmap.width * scale) * draft.coverFocusX
-            val originY = (boxSize.height - bitmap.height * scale) * draft.coverFocusY
-            val bx = (((offset.x - originX) / scale).roundToInt())
-                .coerceIn(0, bitmap.width - 1)
-            val by = (((offset.y - originY) / scale).roundToInt())
-                .coerceIn(0, bitmap.height - 1)
-            // Média de uma vizinhança de 5x5: um pixel só carrega o ruído do JPEG.
-            var r = 0L
-            var g = 0L
-            var b = 0L
-            var n = 0
-            for (dy in -2..2) {
-                for (dx in -2..2) {
-                    val x = bx + dx
-                    val y = by + dy
-                    if (x in 0 until bitmap.width && y in 0 until bitmap.height) {
-                        val pixel = bitmap.getPixel(x, y)
-                        r += (pixel shr 16) and 0xFF
-                        g += (pixel shr 8) and 0xFF
-                        b += pixel and 0xFF
-                        n++
+        }
+    // O gesto inteiro do conta-gotas. O dedo descendo já pinta o fundo e
+    // levanta a lupa. Arrastar amostra ao vivo. Soltar dentro confirma e
+    // soltar fora restaura. A lupa assenta encolhendo depois do soltar.
+    val pickCoverColor: (CoverPickPhase, Offset, IntSize, Rect) -> Unit =
+        { phase, offset, boxSize, coverBounds ->
+            val inside = offset.x >= 0f && offset.y >= 0f &&
+                offset.x <= boxSize.width && offset.y <= boxSize.height
+            val fingerWindow = if (coverBounds.width > 0f && boxSize.width > 0) {
+                Offset(
+                    coverBounds.left + offset.x * coverBounds.width / boxSize.width,
+                    coverBounds.top + offset.y * coverBounds.height / boxSize.height,
+                )
+            } else {
+                coverBounds.topLeft + offset
+            }
+            val settle: () -> Unit = {
+                val current = eyedropperSample
+                if (current != null) {
+                    val generation = current.generation
+                    eyedropperSample = current.copy(settling = true)
+                    pickScope.launch {
+                        delay(if (pickReduceMotion) 90L else 260L)
+                        val latest = eyedropperSample
+                        if (latest != null && latest.settling &&
+                            latest.generation == generation
+                        ) {
+                            eyedropperSample = null
+                        }
                     }
                 }
             }
-            if (n > 0) {
-                draft.backgroundColor = android.graphics.Color.rgb(
-                    (r / n).toInt(),
-                    (g / n).toInt(),
-                    (b / n).toInt(),
-                )
+            when (phase) {
+                CoverPickPhase.START -> {
+                    if (eyedropperActive) {
+                        samplingGesture = true
+                        sampleGeneration += 1
+                        colorBeforeEyedropper = draft.backgroundColor
+                        val sampled = sampleCoverAt(offset, boxSize)
+                        if (sampled == null && pickBitmap == null && cover != null) {
+                            pickLoadAttempt += 1
+                        }
+                        if (sampled == null) {
+                            if (!pickMissTicked) {
+                                pickMissTicked = true
+                                coverHaptics.play(Haptic.Tick)
+                            }
+                            eyedropperSample = EyedropperSample(
+                                fingerWindow = fingerWindow,
+                                bitmapX = 0,
+                                bitmapY = 0,
+                                color = draft.backgroundColor
+                                    ?: palette.background.toArgb(),
+                                inside = inside,
+                                settling = false,
+                                generation = sampleGeneration,
+                            )
+                        } else {
+                            draft.backgroundColor = sampled.first
+                            coverHaptics.play(Haptic.Tick)
+                            eyedropperSample = EyedropperSample(
+                                fingerWindow = fingerWindow,
+                                bitmapX = sampled.second,
+                                bitmapY = sampled.third,
+                                color = sampled.first,
+                                inside = inside,
+                                settling = false,
+                                generation = sampleGeneration,
+                            )
+                        }
+                    }
+                }
+                CoverPickPhase.MOVE -> {
+                    if (samplingGesture) {
+                        val previous = eyedropperSample
+                        val sampled = if (inside) {
+                            sampleCoverAt(offset, boxSize)
+                        } else {
+                            null
+                        }
+                        if (sampled != null) {
+                            draft.backgroundColor = sampled.first
+                        }
+                        eyedropperSample = EyedropperSample(
+                            fingerWindow = fingerWindow,
+                            bitmapX = sampled?.second ?: previous?.bitmapX ?: 0,
+                            bitmapY = sampled?.third ?: previous?.bitmapY ?: 0,
+                            color = sampled?.first ?: previous?.color
+                                ?: draft.backgroundColor
+                                ?: palette.background.toArgb(),
+                            inside = inside,
+                            settling = false,
+                            generation = sampleGeneration,
+                        )
+                    }
+                }
+                CoverPickPhase.END -> {
+                    if (samplingGesture) {
+                        samplingGesture = false
+                        val sampled = if (inside) {
+                            sampleCoverAt(offset, boxSize)
+                        } else {
+                            null
+                        }
+                        if (sampled != null) {
+                            draft.backgroundColor = sampled.first
+                            eyedropperSample = EyedropperSample(
+                                fingerWindow = fingerWindow,
+                                bitmapX = sampled.second,
+                                bitmapY = sampled.third,
+                                color = sampled.first,
+                                inside = true,
+                                settling = false,
+                                generation = sampleGeneration,
+                            )
+                            coverHaptics.play(Haptic.Select)
+                        } else {
+                            // Soltou fora da capa ou sem foto para amostrar.
+                            // A cor de antes do gesto volta e nada muda.
+                            draft.backgroundColor = colorBeforeEyedropper
+                            coverHaptics.play(Haptic.Tick)
+                        }
+                        // Sem foto decodificada ainda o modo fica de pé
+                        // para tentar de novo quando ela chegar. Nos
+                        // outros casos soltar encerra a amostragem.
+                        if (sampled != null || !inside || pickBitmap != null || cover == null) {
+                            eyedropperActive = false
+                        }
+                        settle()
+                    }
+                }
+                CoverPickPhase.CANCEL -> {
+                    if (samplingGesture) {
+                        samplingGesture = false
+                        draft.backgroundColor = colorBeforeEyedropper
+                        eyedropperActive = false
+                        coverHaptics.play(Haptic.Tick)
+                        settle()
+                    }
+                }
             }
         }
-    }
 
     // As linhas do celular deste álbum e as que perderam o arquivo: a página
     // marca essas com "Sem arquivo", e a cópia marca igual.
@@ -1099,11 +1309,30 @@ fun AlbumInfoScreen(
                         palette = palette,
                         playtime = playtime,
                         onCoverPick = if (eyedropperActive) pickCoverColor else null,
-                        onTitle = { openPanel(EditorPanel.TITLE) },
-                        onArtist = { openPanel(EditorPanel.ARTIST) },
+                        // No modo conta-gotas o cartao é só a capa. Tocar
+                        // num campo cancela o modo sem mudar a cor em vez
+                        // de abrir painel por cima da amostragem.
+                        onTitle = {
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else {
+                                openPanel(EditorPanel.TITLE)
+                            }
+                        },
+                        onArtist = {
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else {
+                                openPanel(EditorPanel.ARTIST)
+                            }
+                        },
                         onCover = {
-                            closePanel()
-                            coverMenuOpen = true
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else {
+                                closePanel()
+                                coverMenuOpen = true
+                            }
                         },
                         onCoverAspect = toggleCoverFormat,
                         onCoverDrag = { dx, dy ->
@@ -1112,7 +1341,9 @@ fun AlbumInfoScreen(
                             draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
                         },
                         onExplicit = {
-                            if (!draft.saving) {
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else if (!draft.saving) {
                                 draft.explicit = !draft.explicit
                                 coverHaptics.play(
                                     if (draft.explicit) {
@@ -1123,8 +1354,20 @@ fun AlbumInfoScreen(
                                 )
                             }
                         },
-                        onType = { openPanel(EditorPanel.TYPE) },
-                        onYear = { openPanel(EditorPanel.YEAR) },
+                        onType = {
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else {
+                                openPanel(EditorPanel.TYPE)
+                            }
+                        },
+                        onYear = {
+                            if (eyedropperActive) {
+                                cancelEyedropper()
+                            } else {
+                                openPanel(EditorPanel.YEAR)
+                            }
+                        },
                     )
                 }
                 // Um desenho só, ao vivo: sem cópia cruzando por cima (era o
@@ -1182,7 +1425,13 @@ fun AlbumInfoScreen(
                         AlbumDescriptionBlock(
                             text = draft.description,
                             palette = palette,
-                            onEdit = { openPanel(EditorPanel.DESCRIPTION) },
+                            onEdit = {
+                                if (eyedropperActive) {
+                                    cancelEyedropper()
+                                } else {
+                                    openPanel(EditorPanel.DESCRIPTION)
+                                }
+                            },
                             actionsGap = 0.dp,
                             descriptionTopPadding = 0.dp,
                             highlightColor = palette.onBackground,
@@ -1195,7 +1444,13 @@ fun AlbumInfoScreen(
                         ) {
                             InfoDescriptionInvite(
                                 palette = palette,
-                                onClick = { openPanel(EditorPanel.DESCRIPTION) },
+                                onClick = {
+                                    if (eyedropperActive) {
+                                        cancelEyedropper()
+                                    } else {
+                                        openPanel(EditorPanel.DESCRIPTION)
+                                    }
+                                },
                             )
                         }
                         HorizontalDivider(
@@ -1254,7 +1509,10 @@ fun AlbumInfoScreen(
             if (it != AlbumEditorTab.COLORS) eyedropperActive = false
         },
         eyedropperActive = eyedropperActive,
-        onEyedropper = { eyedropperActive = it },
+        onEyedropper = setEyedropper,
+        eyedropperSample = eyedropperSample,
+        pickBitmap = pickBitmap,
+        onEyedropperCancel = cancelEyedropper,
         pageContent = pageContent,
         panel = panel,
         onPanel = {
@@ -1502,8 +1760,8 @@ private fun InfoHeaderBlock(
     fullBleed: Boolean,
     /** O retrato cresce da emoldurada (sem a opção) em vez de nascer sangrado. */
     portraitBleedFromSmall: Boolean,
-    /** Conta-gotas ativo: o toque na capa escolhe a cor; null é o gesto normal. */
-    onCoverPick: ((Offset, IntSize) -> Unit)? = null,
+    /** Conta-gotas ativo: o gesto na capa amostra a cor. Null é o gesto normal. */
+    onCoverPick: ((CoverPickPhase, Offset, IntSize, Rect) -> Unit)? = null,
     /** O ponto focal da capa estática, 0..1 (0.5 = centro). */
     coverFocusX: Float = 0.5f,
     coverFocusY: Float = 0.5f,
@@ -2013,6 +2271,12 @@ private fun AlbumStyleEditorOverlay(
     onTab: (AlbumEditorTab) -> Unit,
     eyedropperActive: Boolean,
     onEyedropper: (Boolean) -> Unit,
+    /** A amostragem viva para a lupa. Null fora do gesto e do assentamento. */
+    eyedropperSample: EyedropperSample?,
+    /** A foto decodificada que a lupa amplia. Null enquanto ela carrega. */
+    pickBitmap: android.graphics.Bitmap?,
+    /** Sai do modo conta-gotas restaurando a cor de entrada. */
+    onEyedropperCancel: () -> Unit,
     pageContent: @Composable () -> Unit,
     /** Painel de edição aberto na área de controles; null mostra as abas. */
     panel: EditorPanel?,
@@ -2086,6 +2350,22 @@ private fun AlbumStyleEditorOverlay(
     val cardProgress = progress.value
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
         !askRestore && cardProgress > 0.35f
+    // No modo conta-gotas os controles recolhem com a mola do editor e o
+    // cartao ganha destaque. Um progresso só move abas e pílulas do topo
+    // e cresce o cartao de leve. Reduzir animação troca seco sem crescer.
+    val eyedropperBoost by animateFloatAsState(
+        targetValue = if (eyedropperActive) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.92f, stiffness = 300f)
+        },
+        label = "eyedropperBoost",
+    )
+    val chromeEnabled = controlsEnabled && !eyedropperActive
+    // O retangulo da raiz na janela. A lupa recebe o dedo em coordenadas
+    // da janela e desenha em coordenadas desta raiz.
+    var rootBounds by remember(draft.browseId) { mutableStateOf(Rect.Zero) }
 
     val overlayFocus = LocalFocusManager.current
     val startExit: (EditorExit) -> Unit = { action ->
@@ -2131,6 +2411,8 @@ private fun AlbumStyleEditorOverlay(
             // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
             askDiscard -> askDiscard = false
             askRestore -> askRestore = false
+            // Voltar no modo conta-gotas sai só do modo e restaura a cor.
+            fromBack && eyedropperActive -> onEyedropperCancel()
             // Voltar com o menu aberto fecha só ele, de volta ao editor.
             fromBack && coverMenuOpen -> onCoverMenuDismiss()
             // Voltar com um painel aberto fecha o painel e volta às abas,
@@ -2258,6 +2540,7 @@ private fun AlbumStyleEditorOverlay(
         Box(
             Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { rootBounds = it.boundsInWindow() }
                 .background(editorBackground.copy(alpha = handoffAlpha))
                 // Tocar fora dos controles fecha o painel e o teclado.
                 // Dentro do painel (rótulo, respiro, entre cápsulas) não
@@ -2329,7 +2612,12 @@ private fun AlbumStyleEditorOverlay(
                 // dividido pelo multiplicador porque o clip mora dentro
                 // da camada escalada.
                 val visualScale = 1f + (scale - 1f) * cardProgress
-                val multiplier = visualScale / scale
+                val cardBoost = if (reduceMotion) {
+                    1f
+                } else {
+                    1f + 0.045f * eyedropperBoost
+                }
+                val multiplier = visualScale / scale * cardBoost
                 val corner = (40f * cardProgress.coerceIn(0f, 1f) / multiplier).dp
                 // Os véus de legibilidade entram e saem com a camada de
                 // controles (o mesmo trecho do progresso); o de baixo some
@@ -2349,6 +2637,18 @@ private fun AlbumStyleEditorOverlay(
                 // abaixo, ou desfoque reduzido) é degradê puro; BlurTint e
                 // vidro líquido (12+) ganham o borrão progressivo atrás.
                 val veilBlur = pageBar.paint != PageBarPaint.Solid
+                // Tocar fora do cartao cancela o conta-gotas. A camada
+                // mora abaixo do cartao e dos controles então a capa e os
+                // campos recebem o toque primeiro e o resto cai aqui.
+                if (eyedropperActive) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { onEyedropperCancel() })
+                            },
+                    )
+                }
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2410,7 +2710,7 @@ private fun AlbumStyleEditorOverlay(
                     blur = veilBlur,
                     fromTop = true,
                     fadeFraction = 44.dp / (topBarHeight + 44.dp),
-                    alpha = chromeAlpha,
+                    alpha = chromeAlpha * (1f - 0.55f * eyedropperBoost),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
@@ -2438,7 +2738,7 @@ private fun AlbumStyleEditorOverlay(
                     blur = veilBlur,
                     fromTop = false,
                     fadeFraction = 64.dp / (bottomVeilControls + 64.dp),
-                    alpha = chromeAlpha * bottomVeilAlpha,
+                    alpha = chromeAlpha * bottomVeilAlpha * (1f - eyedropperBoost),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -2455,6 +2755,10 @@ private fun AlbumStyleEditorOverlay(
                             topBarHeight = with(density) { it.size.height.toDp() }
                         }
                         .editorChromeLayer(cardProgress)
+                        .graphicsLayer {
+                            alpha = 1f - 0.78f * eyedropperBoost
+                            translationY = -26.dp.toPx() * eyedropperBoost
+                        }
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2467,7 +2771,7 @@ private fun AlbumStyleEditorOverlay(
                         // Pronto, em SemiBold, como nos alertas da Apple.
                         emphasised = true,
                         primary = false,
-                        enabled = controlsEnabled,
+                        enabled = chromeEnabled,
                         dimmed = draft.saving,
                         onClick = { requestCancel(false) },
                     )
@@ -2483,7 +2787,7 @@ private fun AlbumStyleEditorOverlay(
                         // ele salva o rascunho inteiro.
                         emphasised = true,
                         primary = true,
-                        enabled = controlsEnabled,
+                        enabled = chromeEnabled,
                         dimmed = false,
                         onClick = requestDone,
                     )
@@ -2575,7 +2879,11 @@ private fun AlbumStyleEditorOverlay(
                     // Os limites do "tocar fora" continuam sendo os do
                     // conteúdo visível, dentro do padding.
                     .onGloballyPositioned { controlsBounds = it.boundsInWindow() }
-                    .editorChromeLayer(cardProgress),
+                    .editorChromeLayer(cardProgress)
+                    .graphicsLayer {
+                        alpha = 1f - eyedropperBoost
+                        translationY = 110.dp.toPx() * eyedropperBoost
+                    },
                 label = "editorControls",
             ) { currentPanel ->
             if (currentPanel == null) {
@@ -2636,7 +2944,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_photo),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = onCoverMenu,
                                 ) {
@@ -2650,7 +2958,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_portrait),
                                     selected = coverPortraitShown,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = onToggleCoverFormat,
                                 ) {
@@ -2669,7 +2977,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_restore),
                                     selected = false,
-                                    enabled = controlsEnabled &&
+                                    enabled = chromeEnabled &&
                                         (draft.hasSavedEdit ||
                                             draft.picked != null ||
                                             draft.pickedVideo != null),
@@ -2691,7 +2999,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_text),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2702,7 +3010,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_artist),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2718,7 +3026,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_info_year),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2741,7 +3049,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.metadata_explicit),
                                     selected = draft.explicit,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2762,7 +3070,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_info_description),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2781,7 +3089,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_info_type),
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
                                     labelWidth = 52.dp,
@@ -2804,7 +3112,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_automatic),
                                     selected = draft.backgroundColor == null,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { draft.backgroundColor = null },
                                 ) {
@@ -2818,7 +3126,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     stringResource(R.string.album_editor_eyedropper),
                                     selected = eyedropperActive,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { onEyedropper(!eyedropperActive) },
                                 ) {
@@ -2832,7 +3140,7 @@ private fun AlbumStyleEditorOverlay(
                                 EditorCircle(
                                     "Hex",
                                     selected = false,
-                                    enabled = controlsEnabled,
+                                    enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { onPanel(EditorPanel.HEX) },
                                 ) {
@@ -2848,7 +3156,7 @@ private fun AlbumStyleEditorOverlay(
                                     EditorCircle(
                                         label = "#%06X".format(argb and 0xFFFFFF),
                                         selected = draft.backgroundColor == argb,
-                                        enabled = controlsEnabled,
+                                        enabled = chromeEnabled,
                                         dimmed = draft.saving,
                                         onClick = { draft.backgroundColor = argb },
                                         circleColor = preset,
@@ -2865,7 +3173,7 @@ private fun AlbumStyleEditorOverlay(
                                         label = label,
                                         selected = draft.fontFamily == key,
                                         dot = draft.fontFamily == key,
-                                        enabled = controlsEnabled,
+                                        enabled = chromeEnabled,
                                         dimmed = draft.saving,
                                         onClick = { draft.fontFamily = key },
                                     ) {
@@ -2898,7 +3206,7 @@ private fun AlbumStyleEditorOverlay(
                         EditorTabPill(
                             label = stringResource(t.labelRes),
                             selected = t == tab,
-                            enabled = controlsEnabled,
+                            enabled = chromeEnabled,
                             dimmed = draft.saving,
                             onClick = { onTab(t) },
                         )
@@ -2910,13 +3218,74 @@ private fun AlbumStyleEditorOverlay(
                     panel = currentPanel,
                     draft = draft,
                     palette = palette,
-                    enabled = controlsEnabled,
+                    enabled = chromeEnabled,
                     artistMaxHeight = artistPanelMaxHeight,
                     onClose = onClosePanel,
                 )
             }
             }
             }
+            }
+
+            // A pílula discreta do modo no lugar dos controles recolhidos.
+            // Reaproveita o rótulo que já existe traduzido e tocar nela
+            // cancela o modo restaurando a cor.
+            AnimatedVisibility(
+                visible = eyedropperActive,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
+                    slideInVertically(
+                        tween(if (reduceMotion) 0 else 220, easing = INFO_SWAP_EASING),
+                    ) { it / 2 },
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)) +
+                    slideOutVertically(
+                        tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+                    ) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 26.dp)
+                    .zIndex(4f),
+            ) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(pageBar.container)
+                        .border(1.dp, pageBar.edge, RoundedCornerShape(999.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onEyedropperCancel,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        SfIcons.BlurOn,
+                        contentDescription = null,
+                        tint = pageBar.title,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.album_editor_eyedropper),
+                        color = pageBar.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            // A lupa flutua acima do dedo na camada do editor. Ela lê a
+            // amostragem viva e some assentando ao soltar.
+            if (eyedropperSample != null) {
+                EyedropperLoupe(
+                    sample = eyedropperSample,
+                    bitmap = pickBitmap,
+                    rootBounds = rootBounds,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                    modifier = Modifier.zIndex(5f),
+                )
             }
 
             // Saindo ou gravando, nada responde: nem abrir painel, menu da
@@ -3009,6 +3378,187 @@ private fun AlbumStyleEditorOverlay(
                     onDismiss = onCoverMenuDismiss,
                 )
             }
+        }
+    }
+}
+
+/**
+ * A lupa do conta-gotas no jeito da Apple. Um círculo flutuando acima do
+ * dedo com o trecho ampliado da capa e a mira no centro. O anel interno e
+ * a pontinha embaixo enchem com a cor sob a mira em tempo real. Perto do
+ * topo ela vira para baixo do dedo e nas bordas ela gruda com margem em
+ * vez de sair da tela. O centro persegue o dedo numa mola curta então o
+ * movimento tem o atraso macio da referência sem perder o ponto.
+ */
+@Composable
+private fun EyedropperLoupe(
+    sample: EyedropperSample,
+    bitmap: android.graphics.Bitmap?,
+    rootBounds: Rect,
+    containerWidth: androidx.compose.ui.unit.Dp,
+    containerHeight: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val image = remember(bitmap) { bitmap?.asImageBitmap() }
+    val loupeSize = 112.dp
+    val radiusPx = with(density) { 56.dp.toPx() }
+    val marginPx = with(density) { 10.dp.toPx() }
+    val liftPx = with(density) { 96.dp.toPx() }
+    val widthPx = with(density) { containerWidth.toPx() }
+    val heightPx = with(density) { containerHeight.toPx() }
+    val fingerLocal = sample.fingerWindow - rootBounds.topLeft
+    val targetX = fingerLocal.x.coerceIn(
+        radiusPx + marginPx,
+        maxOf(radiusPx + marginPx, widthPx - radiusPx - marginPx),
+    )
+    val aboveY = fingerLocal.y - liftPx
+    val flipped = aboveY < radiusPx + marginPx
+    val rawY = if (flipped) fingerLocal.y + liftPx else aboveY
+    val targetY = rawY.coerceIn(
+        radiusPx + marginPx,
+        maxOf(radiusPx + marginPx, heightPx - radiusPx - marginPx),
+    )
+    val target = Offset(targetX, targetY)
+    val center = remember { Animatable(target, Offset.VectorConverter) }
+    LaunchedEffect(target) {
+        if (reduceMotion) {
+            center.snapTo(target)
+        } else {
+            center.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 650f))
+        }
+    }
+    // Nasce menor e assenta com um pulso curto. Ao soltar encolhe e some.
+    // Toque simples rápido ainda mostra a lupa antes de ela assentar.
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0.55f) }
+    LaunchedEffect(sample.settling) {
+        if (reduceMotion) {
+            appear.snapTo(1f)
+        } else if (sample.settling) {
+            if (appear.value < 0.95f) {
+                appear.animateTo(1.03f, spring(dampingRatio = 0.8f, stiffness = 500f))
+            }
+            appear.animateTo(0.68f, spring(dampingRatio = 0.92f, stiffness = 300f))
+        } else {
+            appear.animateTo(1.05f, spring(dampingRatio = 0.72f, stiffness = 420f))
+            appear.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
+        }
+    }
+    val loupeAlpha by animateFloatAsState(
+        targetValue = if (sample.settling) 0f else 1f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 60 else 190,
+            delayMillis = if (sample.settling && !reduceMotion) 90 else 0,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "eyedropperLoupeAlpha",
+    )
+    val sampledColor = Color(sample.color)
+    Box(
+        modifier
+            .offset(
+                x = with(density) { (center.value.x - radiusPx).toDp() },
+                y = with(density) { (center.value.y - radiusPx).toDp() },
+            )
+            .size(loupeSize)
+            .graphicsLayer {
+                scaleX = appear.value
+                scaleY = appear.value
+                alpha = loupeAlpha * if (sample.inside) 1f else 0.55f
+                transformOrigin = TransformOrigin(0.5f, if (flipped) 0.08f else 0.92f)
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height * 0.46f)
+            val r = size.width * 0.43f
+            // Sombra sólida discreta. No Android 11 o material é sólido e
+            // a lupa precisa se separar da capa sem depender de desfoque.
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.30f),
+                radius = r,
+                center = c + Offset(0f, 7.dp.toPx()),
+            )
+            // A pontinha da gota aponta para o dedo e leva a cor amostrada.
+            val tipHalf = 11.dp.toPx()
+            val tip = Path().apply {
+                if (flipped) {
+                    moveTo(c.x - tipHalf, c.y - r + 5.dp.toPx())
+                    lineTo(c.x + tipHalf, c.y - r + 5.dp.toPx())
+                    lineTo(c.x, 2.dp.toPx())
+                } else {
+                    moveTo(c.x - tipHalf, c.y + r - 5.dp.toPx())
+                    lineTo(c.x + tipHalf, c.y + r - 5.dp.toPx())
+                    lineTo(c.x, size.height - 2.dp.toPx())
+                }
+                close()
+            }
+            drawPath(tip, sampledColor)
+            drawPath(tip, Color.White, style = Stroke(2.5.dp.toPx()))
+            // O chão é a cor amostrada. Sem foto decodificada a lupa ainda
+            // mostra a cor do fundo em vez de um buraco transparente.
+            drawCircle(sampledColor, r, c)
+            if (image != null && bitmap != null) {
+                // Trecho de 64 pixels do bitmap espalhado pelo círculo.
+                // Nas bordas da foto o recorte encolhe e o destino anda
+                // junto para a mira continuar sobre o pixel amostrado.
+                val srcDiameter = 64
+                val pxPerBitmapPx = (2f * r) / srcDiameter
+                var srcLeft = sample.bitmapX - srcDiameter / 2
+                var srcTop = sample.bitmapY - srcDiameter / 2
+                var dstLeft = c.x - r
+                var dstTop = c.y - r
+                if (srcLeft < 0) {
+                    dstLeft += -srcLeft * pxPerBitmapPx
+                    srcLeft = 0
+                }
+                if (srcTop < 0) {
+                    dstTop += -srcTop * pxPerBitmapPx
+                    srcTop = 0
+                }
+                val srcWidth = minOf(srcDiameter, bitmap.width - srcLeft)
+                val srcHeight = minOf(srcDiameter, bitmap.height - srcTop)
+                if (srcWidth > 0 && srcHeight > 0) {
+                    clipPath(
+                        Path().apply {
+                            addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+                        },
+                    ) {
+                        drawImage(
+                            image = image,
+                            srcOffset = IntOffset(srcLeft, srcTop),
+                            srcSize = IntSize(srcWidth, srcHeight),
+                            dstOffset = IntOffset(
+                                dstLeft.roundToInt(),
+                                dstTop.roundToInt(),
+                            ),
+                            dstSize = IntSize(
+                                (srcWidth * pxPerBitmapPx).roundToInt(),
+                                (srcHeight * pxPerBitmapPx).roundToInt(),
+                            ),
+                        )
+                    }
+                }
+            }
+            // Anel branco por fora e anel da cor por dentro. É ele que
+            // enche com a cor sob a mira enquanto o dedo anda.
+            drawCircle(Color.White, r, c, style = Stroke(3.dp.toPx()))
+            drawCircle(
+                sampledColor,
+                r - 5.dp.toPx(),
+                c,
+                style = Stroke(7.dp.toPx()),
+            )
+            // A mira central com o ponto da cor exata no meio.
+            drawCircle(
+                Color.Black.copy(alpha = 0.35f),
+                9.5.dp.toPx(),
+                c,
+                style = Stroke(2.4.dp.toPx()),
+            )
+            drawCircle(Color.White, 9.dp.toPx(), c, style = Stroke(1.6.dp.toPx()))
+            drawCircle(sampledColor, 3.2.dp.toPx(), c)
+            drawCircle(Color.White, 3.2.dp.toPx(), c, style = Stroke(1.dp.toPx()))
         }
     }
 }
@@ -3495,9 +4045,83 @@ private fun Modifier.panelFieldSurface(): Modifier {
 }
 
 /**
- * O Hex como painel, igual aos outros campos: rótulo, campo grande no
- * mesmo material e o # como prefixo, em vez da caixinha expandindo sob os
- * círculos no modelo antigo.
+ * O gesto dos seletores gráficos de cor. O dedo descendo já move a alça
+ * sem esperar limiar de arrasto e o movimento segue livre em duas
+ * dimensões. Soltar e cancelar avisam para a alça assentar.
+ */
+@Composable
+private fun Modifier.colorPickerDrag(
+    enabled: Boolean,
+    onPosition: (Offset, IntSize) -> Unit,
+    onActiveChange: (Boolean) -> Unit,
+): Modifier {
+    val haptics = rememberHaptics()
+    return this.pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                haptics.play(Haptic.Tick)
+                onActiveChange(true)
+                onPosition(down.position, size)
+                var finished = false
+                while (!finished) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change == null) {
+                        finished = true
+                    } else if (change.isCanceled) {
+                        finished = true
+                    } else if (change.changedToUp()) {
+                        change.consume()
+                        onPosition(change.position, size)
+                        finished = true
+                    } else {
+                        change.consume()
+                        onPosition(change.position, size)
+                    }
+                }
+                onActiveChange(false)
+            }
+        }
+    }
+}
+
+/** A alça circular dos seletores de cor com borda branca e sombra. */
+@Composable
+private fun ColorPickerHandle(
+    color: Color,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val scale by animateFloatAsState(
+        targetValue = if (active && !reduceMotion) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+        label = "colorPickerHandle",
+    )
+    Box(
+        modifier
+            .size(28.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(5.dp, CircleShape)
+            .clip(CircleShape)
+            .background(color)
+            .border(3.dp, Color.White, CircleShape),
+    )
+}
+
+/**
+ * O Hex gráfico no jeito do seletor da Apple. O quadrado mistura
+ * saturação na horizontal com brilho na vertical e a faixa embaixo anda
+ * pelo matiz. Arrastar pinta o cartão e o fundo ao vivo e o campo
+ * #RRGGBB embaixo acompanha. Digitar um hex válido move as alças para a
+ * cor digitada. As alças nascem na cor atual do álbum sem salto e o
+ * teclado só sobe ao tocar no campo de texto.
  */
 @Composable
 private fun PanelHexField(
@@ -3507,68 +4131,212 @@ private fun PanelHexField(
     onClose: () -> Unit,
 ) {
     val chrome = LocalEditorChrome.current
-    val focus = remember { FocusRequester() }
-    var hexDraft by remember {
-        mutableStateOf(
-            draft.backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty(),
-        )
+    // A cor de partida é a escolhida ou a automática da paleta. Abrir o
+    // painel não muda nada e as alças nascem exatamente nela.
+    val startArgb = remember {
+        draft.backgroundColor ?: palette.background.toArgb()
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    InfoFieldTheme(palette) {
-        BasicTextField(
-            value = hexDraft,
-            onValueChange = { next ->
-                val clean = next.uppercase()
-                    .filter { it in "0123456789ABCDEF" }
-                    .take(6)
-                hexDraft = clean
-                if (clean.length == 6) {
-                    clean.toIntOrNull(16)?.let {
-                        draft.backgroundColor = 0xFF000000.toInt() or it
-                    }
-                }
-            },
-            enabled = enabled,
-            singleLine = true,
-            textStyle = TextStyle(
-                color = chrome.panelInk,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            cursorBrush = SolidColor(chrome.panelInk),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                capitalization = KeyboardCapitalization.Characters,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { onClose() }),
-            modifier = Modifier
+    val startHsv = remember {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(startArgb, it) }
+    }
+    var hue by remember { mutableStateOf(startHsv[0]) }
+    var saturation by remember { mutableStateOf(startHsv[1]) }
+    var value by remember { mutableStateOf(startHsv[2]) }
+    var hexDraft by remember {
+        mutableStateOf("%06X".format(startArgb and 0xFFFFFF))
+    }
+    var squareActive by remember { mutableStateOf(false) }
+    var hueActive by remember { mutableStateOf(false) }
+    val currentArgb = android.graphics.Color.HSVToColor(
+        floatArrayOf(hue, saturation, value),
+    )
+    val currentColor = Color(currentArgb)
+    val pureHueColor = Color.hsv(hue, 1f, 1f)
+    // Escreve a cor dos seletores no rascunho e no campo ao mesmo tempo.
+    val applyHsv: (Float, Float, Float) -> Unit = { h, sat, v ->
+        hue = h.coerceIn(0f, 360f)
+        saturation = sat.coerceIn(0f, 1f)
+        value = v.coerceIn(0f, 1f)
+        val argb = android.graphics.Color.HSVToColor(
+            floatArrayOf(hue, saturation, value),
+        )
+        draft.backgroundColor = argb
+        hexDraft = "%06X".format(argb and 0xFFFFFF)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Saturação e brilho. Branco à esquerda e matiz puro à direita
+        // com preto dissolvendo de cima para baixo por cima dos dois.
+        BoxWithConstraints(
+            Modifier
                 .fillMaxWidth()
-                .focusRequester(focus)
-                .panelFieldSurface(),
-            decorationBox = { inner ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "#",
-                        color = chrome.panelSecondaryInk,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Box(Modifier.weight(1f)) {
-                        if (hexDraft.isEmpty()) {
-                            Text(
-                                text = "RRGGBB",
-                                color = chrome.panelSecondaryInk,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
+                .height(164.dp)
+                .colorPickerDrag(
+                    enabled = enabled,
+                    onPosition = { offset, boxSize ->
+                        if (boxSize.width > 0 && boxSize.height > 0) {
+                            applyHsv(
+                                hue,
+                                (offset.x / boxSize.width).coerceIn(0f, 1f),
+                                1f - (offset.y / boxSize.height).coerceIn(0f, 1f),
                             )
                         }
-                        inner()
+                    },
+                    onActiveChange = { squareActive = it },
+                ),
+        ) {
+            // O fundo recorta nos cantos e a alça não. Ela mora sobre a
+            // borda nos extremos como no seletor da Apple.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.White, pureHueColor),
+                        ),
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black),
+                        ),
+                    )
+                    .border(1.dp, chrome.edge, RoundedCornerShape(16.dp)),
+            )
+            ColorPickerHandle(
+                color = currentColor,
+                active = squareActive,
+                modifier = Modifier.offset(
+                    x = maxWidth * saturation - 14.dp,
+                    y = maxHeight * (1f - value) - 14.dp,
+                ),
+            )
+        }
+        // A faixa do matiz com o arco-íris inteiro de ponta a ponta.
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .colorPickerDrag(
+                    enabled = enabled,
+                    onPosition = { offset, boxSize ->
+                        if (boxSize.width > 0) {
+                            applyHsv(
+                                (offset.x / boxSize.width).coerceIn(0f, 1f) * 360f,
+                                saturation,
+                                value,
+                            )
+                        }
+                    },
+                    onActiveChange = { hueActive = it },
+                ),
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.hsv(0f, 1f, 1f),
+                                Color.hsv(60f, 1f, 1f),
+                                Color.hsv(120f, 1f, 1f),
+                                Color.hsv(180f, 1f, 1f),
+                                Color.hsv(240f, 1f, 1f),
+                                Color.hsv(300f, 1f, 1f),
+                                Color.hsv(360f, 1f, 1f),
+                            ),
+                        ),
+                    )
+                    .border(1.dp, chrome.edge, RoundedCornerShape(15.dp)),
+            )
+            ColorPickerHandle(
+                color = pureHueColor,
+                active = hueActive,
+                modifier = Modifier.offset(
+                    x = maxWidth * (hue / 360f) - 14.dp,
+                    y = 1.dp,
+                ),
+            )
+        }
+        // O campo de texto continua o mesmo material dos outros painéis.
+        // Sem foco automático. O teclado só sobe ao tocar nele.
+        InfoFieldTheme(palette) {
+            BasicTextField(
+                value = hexDraft,
+                onValueChange = { next ->
+                    val clean = next.uppercase()
+                        .filter { it in "0123456789ABCDEF" }
+                        .take(6)
+                    hexDraft = clean
+                    if (clean.length == 6) {
+                        clean.toIntOrNull(16)?.let { rgb ->
+                            val argb = 0xFF000000.toInt() or rgb
+                            val hsv = FloatArray(3)
+                            android.graphics.Color.colorToHSV(argb, hsv)
+                            // Cor cinza ou preta não tem matiz próprio. A
+                            // faixa fica onde estava para o próximo arrasto
+                            // não saltar para o vermelho sem aviso.
+                            val nextHue = if (hsv[1] > 0.001f && hsv[2] > 0.001f) {
+                                hsv[0]
+                            } else {
+                                hue
+                            }
+                            hue = nextHue
+                            saturation = hsv[1]
+                            value = hsv[2]
+                            draft.backgroundColor = argb
+                        }
                     }
-                }
-            },
-        )
+                },
+                enabled = enabled,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = chrome.panelInk,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                cursorBrush = SolidColor(chrome.panelInk),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onClose() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .panelFieldSurface(),
+                decorationBox = { inner ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "#",
+                            color = chrome.panelSecondaryInk,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Box(Modifier.weight(1f)) {
+                            if (hexDraft.isEmpty()) {
+                                Text(
+                                    text = "RRGGBB",
+                                    color = chrome.panelSecondaryInk,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            inner()
+                        }
+                        // A amostra da cor atual no fim do campo.
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(currentColor)
+                                .border(1.dp, chrome.edge, CircleShape),
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 

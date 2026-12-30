@@ -66,6 +66,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.asPaddingValues
@@ -152,6 +153,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -2312,6 +2315,10 @@ internal fun AlbumHeaderBlock(
                         // reiniciar (e matar o gesto) a cada quadro.
                         val coverDrag by rememberUpdatedState(editing.onCoverDrag)
                         val coverPick by rememberUpdatedState(editing.onCoverPick)
+                        // O retangulo da capa na janela. A lupa do conta-gotas
+                        // mora fora do cartao e precisa dele para flutuar
+                        // sobre o dedo sem ficar presa ao clip da capa.
+                        var coverBounds by remember { mutableStateOf(Rect.Zero) }
                         Box(
                             modifier = Modifier
                                 .align(
@@ -2333,6 +2340,10 @@ internal fun AlbumHeaderBlock(
                                 // reservado (largura da moldura × 4/3 quando é
                                 // retrato): antes ficava 1:1 e a foto 3:4 era
                                 // recortada dentro de um quadro quase quadrado.
+                                .onGloballyPositioned {
+                                    val bounds = it.boundsInWindow()
+                                    if (bounds != coverBounds) coverBounds = bounds
+                                }
                                 .then(
                                     if (albumScale) {
                                         // requiredHeight: o quadro reservado
@@ -2393,28 +2404,76 @@ internal fun AlbumHeaderBlock(
                                 // (1:1 ↔ 3:4), com a mola que o cabeçalho já tem.
                                 .then(
                                     if (coverPick != null) {
-                                        Modifier
-                                            .pointerInput(Unit) {
-                                                detectTapGestures(
-                                                    onTap = { coverPick?.invoke(it, size) },
-                                                )
-                                            }
-                                            .pointerInput(Unit) {
-                                                var last = Offset.Zero
-                                                detectDragGestures(
-                                                    onDragStart = { last = it },
-                                                    onDragEnd = {
-                                                        coverPick?.invoke(last, size)
-                                                    },
-                                                ) { change, _ ->
-                                                    change.consume()
-                                                    last = change.position
-                                                    // Ao vivo no arrasto, não só
-                                                    // ao soltar: a cor acompanha
-                                                    // o dedo.
-                                                    coverPick?.invoke(last, size)
+                                        // Um gesto so para o conta-gotas. O dedo
+                                        // descendo ja amostra e levanta a lupa
+                                        // sem esperar o arrasto passar do limiar
+                                        // e o toque simples confirma ao soltar.
+                                        // Sair do quadro e soltar fora cancela
+                                        // no editor que recebe as fases.
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    val down = awaitFirstDown(
+                                                        requireUnconsumed = false,
+                                                    )
+                                                    down.consume()
+                                                    coverPick?.invoke(
+                                                        CoverPickPhase.START,
+                                                        down.position,
+                                                        size,
+                                                        coverBounds,
+                                                    )
+                                                    var finished = false
+                                                    while (!finished) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes
+                                                            .firstOrNull { it.id == down.id }
+                                                        if (change == null) {
+                                                            coverPick?.invoke(
+                                                                CoverPickPhase.CANCEL,
+                                                                down.position,
+                                                                size,
+                                                                coverBounds,
+                                                            )
+                                                            finished = true
+                                                        } else if (change.isCanceled) {
+                                                            coverPick?.invoke(
+                                                                CoverPickPhase.CANCEL,
+                                                                change.position,
+                                                                size,
+                                                                coverBounds,
+                                                            )
+                                                            finished = true
+                                                        } else if (change.changedToUp()) {
+                                                            change.consume()
+                                                            coverPick?.invoke(
+                                                                CoverPickPhase.END,
+                                                                change.position,
+                                                                size,
+                                                                coverBounds,
+                                                            )
+                                                            finished = true
+                                                        } else if (change.changedToUpOrCanceled()) {
+                                                            coverPick?.invoke(
+                                                                CoverPickPhase.CANCEL,
+                                                                change.position,
+                                                                size,
+                                                                coverBounds,
+                                                            )
+                                                            finished = true
+                                                        } else {
+                                                            change.consume()
+                                                            coverPick?.invoke(
+                                                                CoverPickPhase.MOVE,
+                                                                change.position,
+                                                                size,
+                                                                coverBounds,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
+                                        }
                                     } else {
                                         Modifier
                                             .combinedClickable(
@@ -7190,6 +7249,9 @@ internal fun List<Song>.playtime(): String? {
 
 // AS PEÇAS DA PÁGINA DO ÁLBUM, COMPARTILHADAS COM A PÁGINA DE INFORMAÇÕES ---------
 
+/** As fases do gesto do conta-gotas sobre a capa. */
+internal enum class CoverPickPhase { START, MOVE, END, CANCEL }
+
 /**
  * O que a página de informações acrescenta ao cabeçalho da página de álbum: o
  * título do rascunho e o toque de cada campo. A página passa null e não sabe
@@ -7206,11 +7268,13 @@ internal class AlbumHeaderEditing(
     /** O arrasto na capa, em fração do quadro: move o ponto focal. */
     val onCoverDrag: (Float, Float) -> Unit,
     /**
-     * O conta-gotas: quando presente, o toque e o arrasto na capa escolhem a
-     * cor de fundo (ponto no quadro + tamanho do quadro, para mapear ao pixel
-     * da foto) em vez dos gestos normais. Null é o comportamento de sempre.
+     * O conta-gotas: quando presente o toque e o arrasto na capa escolhem a
+     * cor de fundo em vez dos gestos normais. Cada fase leva o ponto no
+     * quadro e o tamanho do quadro para mapear ao pixel da foto e o
+     * retangulo da capa na janela para a lupa flutuar sobre o dedo.
+     * Null é o comportamento de sempre.
      */
-    val onCoverPick: ((Offset, IntSize) -> Unit)? = null,
+    val onCoverPick: ((CoverPickPhase, Offset, IntSize, Rect) -> Unit)? = null,
     val onExplicit: () -> Unit,
 )
 
