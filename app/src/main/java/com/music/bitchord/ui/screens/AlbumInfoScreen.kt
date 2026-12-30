@@ -85,6 +85,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
@@ -149,6 +152,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -2200,6 +2204,28 @@ private fun AlbumStyleEditorOverlay(
         label = "editorZoom",
     )
 
+    // O ambiente do editor é a cor do álbum escurecida, não preto puro:
+    // quem edita continua dentro do álbum, e trocar a cor na aba CORES
+    // tinge a tela inteira junto com o cartão. A cor anima (não corta) e
+    // respeita reduzir animação. Os controles usam o mesmo contêiner da
+    // página (PageBarColors) que Cancelar/Pronto já usam — um material só.
+    val pageBar = rememberPageBarColors(palette = palette, active = true)
+    val editorBackground by animateColorAsState(
+        targetValue = lerp(palette.background, Color.Black, 0.55f),
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else 300,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "editorBackdrop",
+    )
+    // Tinta sobre o fundo escurecido (rótulos dos seletores): branca quando
+    // o fundo ficou escuro, a da página quando ele continua claro.
+    val editorInk = if (editorBackground.luminance() < 0.35f) {
+        Color.White
+    } else {
+        palette.onBackground
+    }
+
     Dialog(
         onDismissRequest = { requestCancel(true) },
         properties = DialogProperties(
@@ -2207,10 +2233,28 @@ private fun AlbumStyleEditorOverlay(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        // A janela do Dialog não pinta atrás das barras do sistema: sem
+        // isto a faixa dos gestos mostrava a cor da página do álbum contra
+        // o fundo do editor. Status e gestos acompanham o fundo do editor.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val dialogView = LocalView.current
+        SideEffect {
+            dialogWindow?.statusBarColor = editorBackground.toArgb()
+            dialogWindow?.navigationBarColor = editorBackground.toArgb()
+            dialogWindow?.let { window ->
+                val lightBars = editorBackground.luminance() > 0.35f
+                androidx.core.view.WindowCompat
+                    .getInsetsController(window, dialogView)
+                    .apply {
+                        isAppearanceLightStatusBars = lightBars
+                        isAppearanceLightNavigationBars = lightBars
+                    }
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = backgroundAlpha)),
+                .background(editorBackground.copy(alpha = backgroundAlpha)),
         ) {
             Column(Modifier.fillMaxSize().imePadding()) {
                 Row(
@@ -2259,13 +2303,13 @@ private fun AlbumStyleEditorOverlay(
                     // cartão nunca estoura nem sobra borda preta de um lado só.
                     BoxWithConstraints(
                         Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter,
+                        contentAlignment = Alignment.Center,
                     ) {
                         val configuration = LocalConfiguration.current
                         val screenWidth = configuration.screenWidthDp.dp
                         val screenHeight = configuration.screenHeightDp.dp
                         val previewScale = minOf(
-                            maxWidth * 0.86f / screenWidth,
+                            maxWidth * 0.90f / screenWidth,
                             maxHeight * 0.98f / screenHeight,
                         )
                         // Campo aberto: o cartão cresce até caber inteiro na
@@ -2291,7 +2335,7 @@ private fun AlbumStyleEditorOverlay(
                             .coerceIn(0f, 44f).dp
                         Box(
                             Modifier
-                                .align(Alignment.TopCenter)
+                                .align(Alignment.Center)
                                 .size(screenWidth * scale, screenHeight * scale)
                                 .graphicsLayer {
                                     scaleX = multiplier
@@ -2361,11 +2405,20 @@ private fun AlbumStyleEditorOverlay(
                         clip = true,
                     ),
             ) {
+            CompositionLocalProvider(
+                LocalEditorChrome provides EditorChrome(
+                    container = pageBar.container,
+                    ink = pageBar.title,
+                    secondaryInk = pageBar.secondary,
+                    edge = pageBar.edge,
+                    backdropInk = editorInk,
+                ),
+            ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 22.dp),
+                    .padding(bottom = 14.dp),
             ) {
                 // A troca de aba: os círculos cruzam em fade deslizando um
                 // pouco na direção da aba nova, na curva da casa.
@@ -2390,7 +2443,7 @@ private fun AlbumStyleEditorOverlay(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(98.dp)
+                        .height(88.dp)
                         .editorEnter(shown, delayMs = 30, reduceMotion = reduceMotion),
                     label = "editorTabCircles",
                 ) { currentTab ->
@@ -2400,7 +2453,7 @@ private fun AlbumStyleEditorOverlay(
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         when (currentTab) {
                             AlbumEditorTab.ARTWORK -> {
@@ -2413,7 +2466,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         stringResource(R.string.album_editor_photo),
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -2427,7 +2480,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         if (draft.coverPortrait) "3:4" else "1:1",
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -2447,7 +2500,7 @@ private fun AlbumStyleEditorOverlay(
                                     Icon(
                                         SfIcons.Cached,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -2460,7 +2513,7 @@ private fun AlbumStyleEditorOverlay(
                                     dimmed = draft.saving,
                                     onClick = onFocusTitle,
                                 ) {
-                                    Text("Aa", color = Color.White, fontSize = 20.sp)
+                                    Text("Aa", color = pageBar.title, fontSize = 20.sp)
                                 }
                                 EditorCircle(
                                     stringResource(R.string.metadata_artist),
@@ -2469,7 +2522,7 @@ private fun AlbumStyleEditorOverlay(
                                     dimmed = draft.saving,
                                     onClick = onFocusArtist,
                                 ) {
-                                    Text("Aa", color = Color.White, fontSize = 20.sp)
+                                    Text("Aa", color = pageBar.title, fontSize = 20.sp)
                                 }
                                 EditorCircle(
                                     stringResource(R.string.album_info_year),
@@ -2480,7 +2533,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         stringResource(R.string.album_info_year),
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -2494,7 +2547,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         "E",
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -2510,7 +2563,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         "¶",
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -2529,7 +2582,7 @@ private fun AlbumStyleEditorOverlay(
                                     Text(
                                         releaseTypeLabel(draft.type)
                                             ?: stringResource(R.string.release_type_album),
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -2547,7 +2600,7 @@ private fun AlbumStyleEditorOverlay(
                                     Icon(
                                         SfIcons.AutoAwesome,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -2572,7 +2625,7 @@ private fun AlbumStyleEditorOverlay(
                                     Icon(
                                         SfIcons.BlurOn,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -2585,7 +2638,7 @@ private fun AlbumStyleEditorOverlay(
                                 ) {
                                     Text(
                                         "#",
-                                        color = Color.White,
+                                        color = pageBar.title,
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -2608,7 +2661,7 @@ private fun AlbumStyleEditorOverlay(
                                     ) {
                                         Text(
                                             "Aa",
-                                            color = Color.White,
+                                            color = pageBar.title,
                                             fontSize = 20.sp,
                                             fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
                                         )
@@ -2656,10 +2709,10 @@ private fun AlbumStyleEditorOverlay(
                         },
                         enabled = controlsEnabled,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = Color.White,
+                            color = pageBar.title,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        cursorBrush = SolidColor(Color.White),
+                        cursorBrush = SolidColor(pageBar.title),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Done,
@@ -2671,8 +2724,8 @@ private fun AlbumStyleEditorOverlay(
                             .alpha(if (draft.saving) INERT_ALPHA else 1f)
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF1C1C1E))
-                            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(12.dp))
+                            .background(pageBar.container)
+                            .border(1.dp, pageBar.edge, RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
@@ -2694,6 +2747,7 @@ private fun AlbumStyleEditorOverlay(
                         )
                     }
                 }
+            }
             }
             }
             }
@@ -2813,13 +2867,26 @@ private fun EditorTopButton(
     }
 }
 
+/** O material dos controles do editor: o contêiner/tinta da página, um só. */
+private data class EditorChrome(
+    val container: Color,
+    val ink: Color,
+    val secondaryInk: Color,
+    val edge: Color,
+    val backdropInk: Color,
+)
+
+private val LocalEditorChrome = staticCompositionLocalOf {
+    EditorChrome(Color(0xFF1C1C1E), Color.White, Color(0xFF9A9AA0), EDITOR_HAIRLINE, Color.White)
+}
+
 /** Um seletor circular do editor, com o rótulo embaixo e o ponto quando marcado. */
 @Composable
 private fun EditorCircle(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    circleColor: Color = Color(0xFF1C1C1E),
+    circleColor: Color? = null,
     dot: Boolean = false,
     enabled: Boolean = true,
     dimmed: Boolean = false,
@@ -2827,13 +2894,18 @@ private fun EditorCircle(
     content: @Composable () -> Unit = {},
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val chrome = LocalEditorChrome.current
     val borderColor by animateColorAsState(
-        targetValue = if (selected) Color.White else EDITOR_HAIRLINE,
+        targetValue = if (selected) chrome.ink else chrome.edge,
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleBorder",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) Color.White else Color(0xFF9A9AA0),
+        targetValue = if (selected) {
+            chrome.backdropInk
+        } else {
+            chrome.backdropInk.copy(alpha = 0.62f)
+        },
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleLabel",
     )
@@ -2862,9 +2934,11 @@ private fun EditorCircle(
         ) {
             Box(
                 Modifier
-                    .size(58.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
-                    .background(circleColor)
+                    // Sem cor própria (presets têm a deles), o círculo é o
+                    // contêiner da página, como Cancelar/Pronto.
+                    .background(circleColor ?: chrome.container)
                     .border(
                         width = borderWidth,
                         color = borderColor,
@@ -2881,7 +2955,7 @@ private fun EditorCircle(
                         .offset(x = 3.dp, y = (-3).dp)
                         .size(11.dp)
                         .clip(CircleShape)
-                        .background(Color.White),
+                        .background(chrome.ink),
                 )
             }
         }
@@ -2895,7 +2969,11 @@ private fun EditorCircle(
     }
 }
 
-/** Uma aba da barrinha de baixo: cápsula com o rótulo e o ponto quando ativa. */
+/**
+ * Uma aba da barrinha de baixo: cápsula fina no contêiner da página, texto
+ * centrado. A seleção é o preenchimento mais forte + tinta cheia — sem a
+ * bolinha de antes, cujo espaço reservado descentrava o texto de todas.
+ */
 @Composable
 private fun EditorTabPill(
     label: String,
@@ -2905,8 +2983,13 @@ private fun EditorTabPill(
     onClick: () -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val chrome = LocalEditorChrome.current
     val container by animateColorAsState(
-        targetValue = if (selected) Color(0xFF3A3A3C) else Color(0xFF1C1C1E),
+        targetValue = if (selected) {
+            lerp(chrome.container, chrome.ink, 0.18f)
+        } else {
+            chrome.container.copy(alpha = 0.68f)
+        },
         animationSpec = tween(
             durationMillis = if (reduceMotion) 0 else 160,
             easing = INFO_SWAP_EASING,
@@ -2914,21 +2997,12 @@ private fun EditorTabPill(
         label = "editorTabContainer",
     )
     val ink by animateColorAsState(
-        targetValue = if (selected) Color.White else Color(0xFF9A9AA0),
+        targetValue = if (selected) chrome.ink else chrome.secondaryInk,
         animationSpec = tween(
             durationMillis = if (reduceMotion) 0 else 160,
             easing = INFO_SWAP_EASING,
         ),
         label = "editorTabInk",
-    )
-    val dotScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            spring(dampingRatio = 0.7f, stiffness = 500f)
-        },
-        label = "editorTabDot",
     )
     Box(
         Modifier
@@ -2936,31 +3010,16 @@ private fun EditorTabPill(
             .editorPress(enabled = enabled, haptic = Haptic.Select, onClick = onClick)
             .clip(RoundedCornerShape(999.dp))
             .background(container)
-            .border(1.dp, EDITOR_HAIRLINE, RoundedCornerShape(999.dp))
-            .padding(horizontal = 22.dp, vertical = 13.dp),
+            .border(1.dp, chrome.edge, RoundedCornerShape(999.dp))
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                label,
-                color = ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-            )
-            // O lugar do ponto fica reservado mesmo sem ele: a cápsula não
-            // muda de altura ao trocar de aba, só o ponto nasce com a mola.
-            Spacer(Modifier.height(3.dp))
-            Box(
-                Modifier
-                    .size(5.dp)
-                    .graphicsLayer {
-                        scaleX = dotScale
-                        scaleY = dotScale
-                    }
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
-        }
+        Text(
+            label,
+            color = ink,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+        )
     }
 }
 
