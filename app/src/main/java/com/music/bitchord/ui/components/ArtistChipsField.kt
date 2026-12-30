@@ -1,7 +1,6 @@
 package com.music.bitchord.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -192,7 +191,8 @@ fun ArtistChipsField(
     }
     LaunchedEffect(query) {
         val text = query.trim()
-        results = emptyList()
+        // Resultados anteriores ficam até a nova resposta: limpar a
+        // cada tecla colapsava e reexpandia a lista (bounce por tecla).
         answered = false
         if (text.isEmpty()) {
             searching = false
@@ -211,8 +211,7 @@ fun ArtistChipsField(
     val initialArtistNames = remember { artists.map { it.name }.toSet() }
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        // Espera o zoom do cartão assentar para o teclado não competir com ele.
-        if (!reduceMotion) delay(160)
+        // Foco junto com o zoom do cartão: teclado e cartão sobem como um só.
         runCatching { searchFocus.requestFocus() }
     }
     val ease = remember { CubicBezierEasing(0.42f, 0f, 0.58f, 1f) }
@@ -226,13 +225,9 @@ fun ArtistChipsField(
                     // #170: com o principal na linha acima, as capsulas ganham os
                     // mesmos 6dp que o campo tem embaixo delas.
                     .padding(top = if (pinned > 0) 6.dp else 0.dp)
-                    .animateContentSize(
-                        animationSpec = if (reduceMotion) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.85f, stiffness = 380f)
-                        },
-                    ),
+                        // Sem animateContentSize aninhado: o SizeTransform
+                        // do slot nomes<->editor já anima esta altura; duas
+                        // molas na mesma altura davam atraso e balanço.,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -249,8 +244,8 @@ fun ArtistChipsField(
                                     scaleIn(
                                         initialScale = 0.9f,
                                         animationSpec = spring(
-                                            dampingRatio = 0.85f,
-                                            stiffness = 380f,
+                                            dampingRatio = 0.92f,
+                                            stiffness = 300f,
                                         ),
                                     )
                             },
@@ -338,7 +333,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 expandFrom = Alignment.Top,
                 clip = true,
@@ -347,7 +342,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 shrinkTowards = Alignment.Top,
                 clip = true,
@@ -366,7 +361,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 expandFrom = Alignment.Top,
                 clip = true,
@@ -375,7 +370,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 shrinkTowards = Alignment.Top,
                 clip = true,
@@ -399,7 +394,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 expandFrom = Alignment.Top,
                 clip = true,
@@ -408,7 +403,7 @@ fun ArtistChipsField(
                 animationSpec = if (reduceMotion) {
                     tween(0)
                 } else {
-                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
                 },
                 shrinkTowards = Alignment.Top,
                 clip = true,

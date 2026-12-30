@@ -143,6 +143,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -237,8 +238,8 @@ private val INFO_NO_DESCRIPTION_ACTIONS_GAP = 12.dp
 /** #184: a linha da descrição vazia (o convite e o campo aberto), em dp. */
 private val INFO_DESCRIPTION_ROW_MIN = 44.dp
 /** #184: o convite vira o campo no mesmo lugar, em 180/160 ms (régua do ano, #163). */
-private const val INFO_DESC_ENTER_MS = 180
-private const val INFO_DESC_EXIT_MS = 160
+private const val INFO_DESC_ENTER_MS = 220
+private const val INFO_DESC_EXIT_MS = 180
 
 /**
  * #155: o fio do campo aberto: 1dp na cor de destaque, a 30%. É a única marca
@@ -885,7 +886,7 @@ fun AlbumInfoScreen(
                         draft = draft,
                         palette = palette,
                         onYear = { editingYear = true },
-                        onDone = { editingYear = false },
+                        onDone = closeFields,
                     )
                 }
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
@@ -1076,15 +1077,24 @@ fun AlbumInfoScreen(
                     else -> 1
                 }
                 Column(Modifier.fillMaxWidth()) {
-                    Spacer(
-                        Modifier.height(
-                            if (draft.description.isBlank() && !editingDescription) {
-                                INFO_NO_DESCRIPTION_ACTIONS_GAP
-                            } else {
-                                INFO_ACTIONS_DESCRIPTION_GAP
-                            },
-                        ),
+                    // O vão anima junto com a troca de estado: trocar
+                    // 12dp<->4dp num quadro era um salto seco de 8dp.
+                    val descGap by animateDpAsState(
+                        targetValue = if (
+                            draft.description.isBlank() && !editingDescription
+                        ) {
+                            INFO_NO_DESCRIPTION_ACTIONS_GAP
+                        } else {
+                            INFO_ACTIONS_DESCRIPTION_GAP
+                        },
+                        animationSpec = if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.92f, stiffness = 300f)
+                        },
+                        label = "infoDescriptionGap",
                     )
+                    Spacer(Modifier.height(descGap))
                     AnimatedContent(
                         targetState = descState,
                         transitionSpec = {
@@ -1098,7 +1108,7 @@ fun AlbumInfoScreen(
                                 if (reduceMotion) {
                                     tween(0)
                                 } else {
-                                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                                    spring(dampingRatio = 0.92f, stiffness = 300f)
                                 }
                             }
                         },
@@ -1307,7 +1317,7 @@ internal fun CoverActionsSheet(
             if (reduceMotion) {
                 tween(0)
             } else {
-                spring(dampingRatio = 0.85f, stiffness = 380f)
+                spring(dampingRatio = 0.92f, stiffness = 300f)
             },
         )
     }
@@ -1731,7 +1741,6 @@ private fun InfoYearField(draft: AlbumInfoDraft, palette: ArtworkPalette, onDone
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val line = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (!reduceMotion) delay(160)
         yearFocus.requestFocus()
         line.animateTo(
             1f,
@@ -1997,7 +2006,7 @@ private val EDITOR_HAIRLINE = Color.White.copy(alpha = 0.12f)
 private enum class EditorExit { CANCEL, DONE }
 
 /** A saída do editor (cartão crescendo de volta, fundo e controles sumindo). */
-private const val EDITOR_EXIT_MS = 230
+private const val EDITOR_EXIT_MS = 320
 
 /**
  * A entrada de um grupo de controles do editor: fade com uma subida leve,
@@ -2114,8 +2123,7 @@ private fun AlbumStyleEditorOverlay(
     val hexFocus = remember { FocusRequester() }
     LaunchedEffect(hexOpen) {
         if (hexOpen) {
-            if (!reduceMotion) delay(160)
-            runCatching { hexFocus.requestFocus() }
+                runCatching { hexFocus.requestFocus() }
         }
     }
     var hexDraft by remember(draft.backgroundColor) {
@@ -2184,10 +2192,12 @@ private fun AlbumStyleEditorOverlay(
     )
     val cardProgress by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = when {
-            reduceMotion -> tween(0)
-            exitAction != null -> tween(220, easing = INFO_SWAP_EASING)
-            else -> spring(dampingRatio = 0.85f, stiffness = 380f)
+        // Entrada e saída na mesma mola: sair é o caminho inverso de
+        // entrar, não um tween seco no fim.
+        animationSpec = if (reduceMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.92f, stiffness = 300f)
         },
         label = "editorCard",
     )
@@ -2199,7 +2209,7 @@ private fun AlbumStyleEditorOverlay(
         animationSpec = if (reduceMotion) {
             tween(0)
         } else {
-            spring(dampingRatio = 0.85f, stiffness = 380f)
+            spring(dampingRatio = 0.92f, stiffness = 300f)
         },
         label = "editorZoom",
     )
@@ -2231,17 +2241,59 @@ private fun AlbumStyleEditorOverlay(
         properties = DialogProperties(
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
+            // Edge-to-edge: o fundo do editor desenha atrás das barras do
+            // sistema, em vez de a janela parar antes delas e sobrar a
+            // faixa preta/colorida em cima e embaixo.
+            decorFitsSystemWindows = false,
         ),
     ) {
-        // A janela do Dialog não pinta atrás das barras do sistema: sem
-        // isto a faixa dos gestos mostrava a cor da página do álbum contra
-        // o fundo do editor. Status e gestos acompanham o fundo do editor.
+        // A janela do Dialog, por padrão, não desenha atrás das barras do
+        // sistema: só pintar statusBarColor/navigationBarColor não pegava
+        // no Android 11 — a barra de status ficava preta e a área dos
+        // gestos mostrava outra cor contra o fundo tingido. Para as barras
+        // serem o fundo do editor, a janela precisa ser edge-to-edge
+        // (decorFitsSystemWindows = false, para o conteúdo desenhar atrás
+        // das barras), sem as flags translúcidas, desenhando o fundo das
+        // barras, e com o fundo da própria janela na mesma cor (é ele que
+        // aparece em qualquer respiro). O conteúdo já reserva os insets
+        // (statusBarsPadding/navigationBarsPadding), então nada fica
+        // embaixo das barras. Ao fechar, o Dialog some e a Activity volta
+        // a mandar nas barras dela.
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         val dialogView = LocalView.current
         SideEffect {
-            dialogWindow?.statusBarColor = editorBackground.toArgb()
-            dialogWindow?.navigationBarColor = editorBackground.toArgb()
             dialogWindow?.let { window ->
+                val barColor = editorBackground.toArgb()
+                androidx.core.view.WindowCompat
+                    .setDecorFitsSystemWindows(window, false)
+                window.addFlags(
+                    android.view.WindowManager.LayoutParams
+                        .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+                )
+                window.clearFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                        android.view.WindowManager.LayoutParams
+                            .FLAG_TRANSLUCENT_NAVIGATION,
+                )
+                // Barras transparentes: quem pinta atrás delas é o fundo
+                // do editor (edge-to-edge), como no host — assim as faixas
+                // acompanham o fade de entrada/saída e a troca de cor sem
+                // desencontro. A cor opaca da janela só aparece se algo
+                // sobrar fora do conteúdo.
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(barColor),
+                )
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    // Sem o véu de contraste que o sistema põe sobre a
+                    // área de gestos: ele mudava a cor da faixa de baixo.
+                    window.isNavigationBarContrastEnforced = false
+                    window.isStatusBarContrastEnforced = false
+                }
+                // Sem o véu de escurecimento da plataforma atrás do Dialog:
+                // ele tingia as faixas das barras de preto.
+                window.setDimAmount(0f)
                 val lightBars = editorBackground.luminance() > 0.35f
                 androidx.core.view.WindowCompat
                     .getInsetsController(window, dialogView)
@@ -2260,6 +2312,9 @@ private fun AlbumStyleEditorOverlay(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        // Cancelar/Pronto sempre por cima do cartão, mesmo
+                        // durante a entrada/zoom: nunca somem atrás dele.
+                        .zIndex(2f)
                         .editorEnter(shown, delayMs = 0, reduceMotion = reduceMotion)
                         .statusBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2313,29 +2368,62 @@ private fun AlbumStyleEditorOverlay(
                             maxHeight * 0.98f / screenHeight,
                         )
                         // Campo aberto: o cartão cresce até caber inteiro na
-                        // área livre (largura toda, altura até o teclado), na
-                        // mesma mola da entrada. Fechar o campo encolhe de
-                        // volta ao preview — é o mesmo objeto, sem trocar de
-                        // tela nem de barra.
-                        val zoomScale = minOf(
-                            maxWidth / screenWidth,
-                            maxHeight / screenHeight,
+                        // área livre, mas sempre com respiro lateral e
+                        // vertical — nunca encosta nas bordas, então o canto
+                        // arredondado sempre existe (nada de retângulo de
+                        // canto quadrado ao editar). Fechar o campo encolhe
+                        // de volta ao preview pelo mesmo caminho: é o mesmo
+                        // objeto, sem trocar de tela nem de barra.
+                        // Só a largura manda no zoom: a altura livre muda
+                        // com o teclado e com os seletores recolhendo, e
+                        // incluí-la fazia o cartão encolher de novo depois
+                        // de crescer. O pé do cartão fica atrás do teclado,
+                        // como numa sheet do iOS; o campo fica no topo.
+                        val zoomScale = (maxWidth - 28.dp) / screenWidth
+                        // A escala é animada por mola até o alvo, não uma
+                        // função direta da altura livre: a altura muda
+                        // durante o movimento (teclado subindo, seletores
+                        // recolhendo) e, como função direta, cada mudança
+                        // entrava de uma vez no tamanho do cartão — o
+                        // salto que se via ao abrir/fechar campo. Com a
+                        // mola, o alvo muda e o cartão persegue suave,
+                        // interruptível e reversível no meio do caminho.
+                        val scale by animateFloatAsState(
+                            targetValue = if (zoomed && shown) {
+                                zoomScale
+                            } else {
+                                previewScale
+                            },
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.92f, stiffness = 300f)
+                            },
+                            label = "editorCardScale",
                         )
-                        val scale = previewScale +
-                            (zoomScale - previewScale) * zoomProgress
                         // O cartão nasce no tamanho da página em tela cheia
                         // (o inverso da escala alvo, com teto para não
                         // estourar) e encolhe até ela; o canto acompanha,
                         // nascendo reto como a tela e fechando nos 40dp. No
-                        // zoom do campo o canto abre de volta, como a tela.
+                        // zoom do campo o canto relaxa de 40 para 30dp —
+                        // concêntrico com a margem que sobra — mas nunca
+                        // chega a zero: o cartão continua um cartão.
                         val startMultiplier =
                             maxOf(1f, minOf(1f / previewScale, 1.5f))
                         val multiplier = 1f + (startMultiplier - 1f) * (1f - cardProgress)
-                        val corner = (40f * cardProgress * (1f - zoomProgress))
+                        val corner = ((40f - 10f * zoomProgress) * cardProgress)
                             .coerceIn(0f, 44f).dp
+                        // Âncora: no preview o cartão é centrado; no zoom o
+                        // topo fica fixo logo abaixo de Cancelar/Pronto. O
+                        // deslocamento interpola com o próprio zoom, então
+                        // o teclado não recentra nem empurra o cartão.
+                        val cardTop = ((maxHeight - screenHeight * scale) / 2f)
+                            .coerceAtLeast(0.dp) * (1f - zoomProgress) +
+                            8.dp * zoomProgress
                         Box(
                             Modifier
-                                .align(Alignment.Center)
+                                .align(Alignment.TopCenter)
+                                .offset(y = cardTop)
                                 .size(screenWidth * scale, screenHeight * scale)
                                 .graphicsLayer {
                                     scaleX = multiplier
@@ -2386,7 +2474,7 @@ private fun AlbumStyleEditorOverlay(
                         animationSpec = if (reduceMotion) {
                             tween(0)
                         } else {
-                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                            spring(dampingRatio = 0.92f, stiffness = 300f)
                         },
                         expandFrom = Alignment.Bottom,
                         // clip: sem ele os seletores/abas desenham fora
@@ -2399,7 +2487,7 @@ private fun AlbumStyleEditorOverlay(
                         animationSpec = if (reduceMotion) {
                             tween(0)
                         } else {
-                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                            spring(dampingRatio = 0.92f, stiffness = 300f)
                         },
                         shrinkTowards = Alignment.Bottom,
                         clip = true,
@@ -2678,7 +2766,7 @@ private fun AlbumStyleEditorOverlay(
                             animationSpec = if (reduceMotion) {
                                 tween(0)
                             } else {
-                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                                spring(dampingRatio = 0.92f, stiffness = 300f)
                             },
                             expandFrom = Alignment.Top,
                             clip = false,
@@ -2688,7 +2776,7 @@ private fun AlbumStyleEditorOverlay(
                             animationSpec = if (reduceMotion) {
                                 tween(0)
                             } else {
-                                spring(dampingRatio = 0.85f, stiffness = 380f)
+                                spring(dampingRatio = 0.92f, stiffness = 300f)
                             },
                             shrinkTowards = Alignment.Top,
                             clip = false,
@@ -3041,7 +3129,15 @@ private fun InfoYearSlot(
             val exit = if (reduceMotion) 0 else 160
             (fadeIn(tween(enter, easing = INFO_SWAP_EASING)) togetherWith
                 fadeOut(tween(exit, easing = INFO_SWAP_EASING)))
-                .using(SizeTransform(clip = false))
+                .using(
+                    SizeTransform(clip = false) { _, _ ->
+                        if (reduceMotion) {
+                            tween(0)
+                        } else {
+                            spring(dampingRatio = 0.92f, stiffness = 300f)
+                        }
+                    },
+                )
         },
         contentAlignment = Alignment.CenterStart,
         label = "infoYearSlot",
@@ -3112,7 +3208,7 @@ private fun AnimatedMetaLabel(
                 val reflow = launch {
                     width.animateTo(
                         widthDpOf(text),
-                        spring(dampingRatio = 0.85f, stiffness = 380f),
+                        spring(dampingRatio = 0.92f, stiffness = 300f),
                     )
                 }
                 fade.join()
@@ -3485,9 +3581,8 @@ private fun InfoTitleField(
         )
     }
     LaunchedEffect(Unit) {
-        // O cartão dá zoom primeiro; o teclado sobe depois, sem competir.
+        // Foco junto com o zoom: teclado e cartão sobem como um sistema só.
         // O título fica no topo: nada de bringIntoView brigando com a escala.
-        if (!reduceMotion) delay(160)
         focus.requestFocus()
     }
     val customFontFamily = remember(draft.fontFamily) {
@@ -3638,10 +3733,10 @@ private fun InfoDescriptionField(
     }
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        // Zoom do cartão primeiro, teclado depois; uma olhada só, já com ele.
-        if (!reduceMotion) delay(160)
+        // Foco, zoom e teclado sobem juntos, como um sistema só; o
+        // bringIntoView entra no mesmo movimento, sem um segundo salto
+        // tardio quando o teclado já assentou.
         focus.requestFocus()
-        if (!reduceMotion) delay(260)
         bring.bringIntoView()
     }
     InfoFieldTheme(palette) {
@@ -3690,7 +3785,7 @@ fun DiscardEditsAlert(
 ) {
     val cardScale = remember { Animatable(0.92f) }
     LaunchedEffect(Unit) {
-        cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        cardScale.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
     Box(

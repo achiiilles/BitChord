@@ -2559,14 +2559,14 @@ Column {
                         visible = showSinglePhoto,
                         enter = if (photoEntrance) {
                             expandHorizontally(
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                                 expandFrom = Alignment.Start,
                             ) + fadeIn(tween(150))
                         } else {
                             fadeIn(tween(0))
                         },
                         exit = shrinkHorizontally(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                             shrinkTowards = Alignment.Start,
                         ) + fadeOut(tween(120)),
                     ) {
@@ -2637,7 +2637,7 @@ Column {
                             !(artistEditor != null && artistEditing),
                         enter = if (photoEntrance) {
                             expandHorizontally(
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                                 expandFrom = Alignment.Start,
                                 clip = false,
                             ) + fadeIn(tween(150))
@@ -2645,7 +2645,7 @@ Column {
                             fadeIn(tween(0))
                         },
                         exit = shrinkHorizontally(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                             shrinkTowards = Alignment.Start,
                             clip = false,
                         ) + fadeOut(tween(120)),
@@ -2687,7 +2687,7 @@ Column {
                                         if (reduceMotion) {
                                             tween(0)
                                         } else {
-                                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                                            spring(dampingRatio = 0.92f, stiffness = 300f)
                                         }
                                     },
                                 )
