@@ -3510,7 +3510,12 @@ private fun BitChordApp(
                 viewModel.remapShelves()
                 MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
                 draft.saving = false
-                navigator.pop()
+                // Só sai se o editor ainda é a rota visível: uma saída
+                // concorrente durante a importação não pode levar a
+                // página do álbum junto num segundo pop.
+                if (navigator.visibleRoute() is AppRoute.AlbumInfo) {
+                    navigator.pop()
+                }
             }
         }
     }
@@ -5141,9 +5146,13 @@ private fun BitChordApp(
                 // As telas de arte não têm o degradê chapado do topo: quando o
                 // blur progressivo não está disponível, ficam sem fade nenhum,
                 // como a página do álbum, em vez do scrim escuro por cima da capa.
-                val artworkTopRoute = route is AppRoute.AlbumInfo ||
-                    route is AppRoute.TrackEditor
+                val artworkTopRoute = route is AppRoute.TrackEditor
                 if (
+                    route is AppRoute.AlbumInfo
+                ) {
+                    // Editor do álbum: o Dialog cobre a tela; sem véu do
+                    // host por cima do chrome vazio atrás dele.
+                } else if (
                     artworkTopRoute ||
                     (route == null &&
                         detailActiveShelf == null &&

@@ -2129,7 +2129,7 @@ private fun AlbumStyleEditorOverlay(
     LaunchedEffect(Unit) { entered = true }
     LaunchedEffect(exitAction) {
         val action = exitAction ?: return@LaunchedEffect
-        delay(EDITOR_EXIT_MS.toLong())
+        delay(if (reduceMotion) 0L else EDITOR_EXIT_MS.toLong())
         if (action == EditorExit.CANCEL) onCancel() else onDone()
     }
     val shown = entered && exitAction == null
@@ -2138,12 +2138,10 @@ private fun AlbumStyleEditorOverlay(
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard
 
     val startExit: (EditorExit) -> Unit = { action ->
+        // O latch vale também sem animação: sem ele, toque duplo em
+        // Cancelar (ou Cancelar+Pronto) podia dar dois pops.
         if (exitAction == null && !draft.saving) {
-            if (reduceMotion) {
-                if (action == EditorExit.CANCEL) onCancel() else onDone()
-            } else {
-                exitAction = action
-            }
+            exitAction = action
         }
     }
     // Voltar (gesto/botão do sistema) fecha primeiro o que está aberto por
