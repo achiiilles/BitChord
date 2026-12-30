@@ -224,10 +224,10 @@ fun ArtistChipsField(
                     .fillMaxWidth()
                     // #170: com o principal na linha acima, as capsulas ganham os
                     // mesmos 6dp que o campo tem embaixo delas.
-                    .padding(top = if (pinned > 0) 6.dp else 0.dp)
-                        // Sem animateContentSize aninhado: o SizeTransform
-                        // do slot nomes<->editor já anima esta altura; duas
-                        // molas na mesma altura davam atraso e balanço.,
+                    .padding(top = if (pinned > 0) 6.dp else 0.dp),
+                // Sem animateContentSize aninhado: o SizeTransform
+                // do slot nomes<->editor já anima esta altura; duas
+                // molas na mesma altura davam atraso e balanço.
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
