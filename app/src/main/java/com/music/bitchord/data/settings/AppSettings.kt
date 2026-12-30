@@ -651,8 +651,12 @@ object AppSettings {
      * 2000, 1000, 600 ou 300. Fonte única da folha "Resolução da capa" do
      * editor de tags — antes a escolha morava nos extras de cada faixa,
      * sumia sem o Pronto, e o check mentia sobre as outras faixas.
-     * Padrão 1000, o de sempre. A foto personalizada do ÁLBUM não passa
-     * por aqui: ela entra intacta (preserveOriginal), decisão deliberada.
+     * Padrão 2000, a maior qualidade; quem quiser arquivo menor diminui
+     * na folha, e essa escolha explícita ([KEY_COVER_MAX_SIDE_EXPLICIT])
+     * é respeitada para sempre — mudar o padrão de novo não a sobrescreve.
+     * Quem nunca escolheu não tem a chave gravada e simplesmente segue o
+     * padrão vigente. A foto personalizada do ÁLBUM não passa por aqui:
+     * ela entra intacta (preserveOriginal), decisão deliberada.
      */
     val coverMaxSide = MutableStateFlow(DEFAULT_COVER_MAX_SIDE)
 
@@ -1167,6 +1171,18 @@ object AppSettings {
         coverMaxSide.value = normalizeCoverMaxSide(
             prefs.getInt(KEY_COVER_MAX_SIDE, DEFAULT_COVER_MAX_SIDE),
         )
+        // Migração do padrão 1000 -> 2000: quem nunca escolheu não tem a
+        // chave gravada (o padrão antigo nunca era persistido), então o
+        // getInt acima já entrega 2000 sem tocar em nada. Quem tem valor
+        // gravado escolheu — na folha ou semeado da escolha antiga de uma
+        // faixa — e é respeitado; a marca explícita só é carimbada aqui
+        // para instalações anteriores a ela, para uma futura troca de
+        // padrão nunca sobrescrever essa escolha.
+        if (prefs.contains(KEY_COVER_MAX_SIDE) &&
+            !prefs.getBoolean(KEY_COVER_MAX_SIDE_EXPLICIT, false)
+        ) {
+            prefs.edit().putBoolean(KEY_COVER_MAX_SIDE_EXPLICIT, true).apply()
+        }
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
@@ -1575,7 +1591,12 @@ object AppSettings {
     fun setCoverMaxSide(value: Int) {
         val normalized = normalizeCoverMaxSide(value)
         coverMaxSide.value = normalized
-        prefs.edit().putInt(KEY_COVER_MAX_SIDE, normalized).apply()
+        // Escolha explícita: gravada junto, para o padrão vigente (hoje
+        // 2000) nunca passar por cima de quem diminuiu de propósito.
+        prefs.edit()
+            .putInt(KEY_COVER_MAX_SIDE, normalized)
+            .putBoolean(KEY_COVER_MAX_SIDE_EXPLICIT, true)
+            .apply()
     }
 
     /**
@@ -2435,8 +2456,8 @@ object AppSettings {
 
     private const val DEFAULT_PERFORMANCE_REFRESH_RATE = 120
 
-    /** O padrão de sempre da capa de faixa; a folha oferece os quatro. */
-    const val DEFAULT_COVER_MAX_SIDE = 1000
+    /** O padrão da capa de faixa: a maior qualidade; a folha oferece os quatro. */
+    const val DEFAULT_COVER_MAX_SIDE = 2000
     private val COVER_MAX_SIDES = setOf(2000, 1000, 600, 300)
 
     private fun normalizePerformanceRefreshRate(value: Int): Int =
@@ -2527,6 +2548,7 @@ object AppSettings {
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_COVER_MAX_SIDE = "cover_max_side"
+    private const val KEY_COVER_MAX_SIDE_EXPLICIT = "cover_max_side_explicit"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"

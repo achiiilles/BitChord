@@ -18,14 +18,15 @@ import java.security.MessageDigest
  *
  * Mesmos números do [com.music.bitchord.download.MediaTagger]: JPEG 92 e
  * o maior lado da preferência global (AppSettings.coverMaxSide, padrão
- * 1000) nas capas de faixa — assim a capa editada pesa o mesmo que a
+ * 2000) nas capas de faixa — assim a capa editada pesa o mesmo que a
  * baixada. A exceção é a foto personalizada do álbum ([preserveOriginal]):
  * ela é copiada intacta, sem reduzir nem recomprimir, porque quem escolheu
  * a foto quer ela em alta — a redução era a capa pixelizada no 3:4. Sem
  * teto de propósito: a preferência de resolução é das faixas.
  */
 object CoverStore {
-    private const val COVER_MAX_SIDE = 1000
+    /** Reserva de quem não passa a preferência: o mesmo padrão dela, 2000. */
+    private const val COVER_MAX_SIDE = 2000
     private const val JPEG_QUALITY = 92
     private const val DIR = "metadata-artwork"
 
@@ -67,7 +68,7 @@ object CoverStore {
      * Devolve o `file://` dela, ou null se a imagem não puder ser lida.
      *
      * [maxSide] é o maior lado que a capa salva pode ter: a preferência
-     * global (AppSettings.coverMaxSide, padrão 1000), escolhida na linha
+     * global (AppSettings.coverMaxSide, padrão 2000), escolhida na linha
      * "Resolução da capa" da tela de metadados entre 2000, 1000, 600 e 300.
      *
      * Com [preserveOriginal] a foto entra intacta: sem decodificar, sem reduzir

@@ -41,8 +41,9 @@ object MediaTagger {
     private const val TAG = "BitChord"
 
     // Long side of the embedded cover: the global cover-resolution
-    // preference (AppSettings.coverMaxSide, 1000 by default — plenty for
-    // a lock screen or a car head unit, without ballooning the file).
+    // preference (AppSettings.coverMaxSide, 2000 by default — the highest
+    // quality on offer; whoever wants a smaller file lowers it in the
+    // tags sheet and that choice sticks).
 
     /**
      * How much of a FLAC has to be read to be sure the whole metadata chain is
