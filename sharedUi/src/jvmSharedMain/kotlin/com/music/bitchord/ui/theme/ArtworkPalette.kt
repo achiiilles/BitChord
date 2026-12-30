@@ -22,12 +22,14 @@ import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.paletteSwatches
 import com.music.bitchord.ui.graphics.toImageBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.player.PlayerPlatform
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -208,39 +210,135 @@ private fun rememberArtworkSeed(
     albumPage: Boolean = false,
 ): Seed? {
     val context = LocalPlatformContext.current
-    // O arquivo de uma capa personalizada é trocado no MESMO caminho quando o
-    // usuário escolhe outra foto: a data do arquivo entra na chave para a
-    // paleta não ficar presa nas cores da capa anterior.
-    val cacheKey = remember(imageUrl) {
-        imageUrl?.let { url ->
-            if (url.startsWith("file://")) {
-                "$url?${File(url.removePrefix("file://")).lastModified()}"
-            } else {
-                url
-            }
-        }
-    }
-    var seed by remember(cacheKey, albumPage) {
-        mutableStateOf(cacheKey?.let { seedCache[SeedCacheKey(it, albumPage)] })
+    val cacheKey = remember(imageUrl, albumPage) { seedCacheKey(imageUrl, albumPage) }
+    var seed by remember(cacheKey) {
+        mutableStateOf(cacheKey?.let { cachedSeed(it) })
     }
 
-    LaunchedEffect(cacheKey, artPx, albumPage) {
+    LaunchedEffect(cacheKey, artPx) {
         val url = imageUrl ?: return@LaunchedEffect
         val key = cacheKey ?: return@LaunchedEffect
         if (seed != null) return@LaunchedEffect
+        seed = loadSeed(context, url, key, artPx) ?: return@LaunchedEffect
+    }
+    return seed
+}
+
+/**
+ * O fundo que a página do álbum pintaria para esta capa — a mesma conta de
+ * [rememberArtworkPalette] com `albumPage = true`, sem Compose, para quem
+ * está fora da UI (a notificação de mídia) tingir igual à página em vez de
+ * deixar o sistema extrair outra cor da capa.
+ *
+ * Com [seedColor] (a cor editada no editor) nada é decodificado: a semente
+ * passa pela derivação de sempre. Sem ela, vale a semente já lida desta
+ * capa; só uma capa nunca lida é decodificada aqui, e o que for lido fica
+ * no mesmo cache (memória e disco) que a página usa. Null quando não há
+ * capa nem semente, ou quando a capa não pôde ser lida.
+ */
+suspend fun albumPageBackgroundColor(
+    context: PlatformContext,
+    imageUrl: String?,
+    seedColor: Int?,
+    dark: Boolean,
+): Int? = try {
+    cachedAlbumPageBackgroundColor(imageUrl, seedColor, dark)
+        ?: imageUrl?.let { url ->
+            val key = seedCacheKey(url, albumPage = true)
+            val seed = key?.let { loadSeed(context, url, it, CARD_ART_PX) }
+            seed?.toAlbumPalette(dark)?.background?.toArgb()
+        }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    // Quem chama está fora da UI (a notificação): uma capa ilegível vira
+    // "sem cor", nunca um processo derrubado.
+    null
+}
+
+/**
+ * [albumPageBackgroundColor] só com o que já está em mãos — a semente
+ * editada ou a semente desta capa já no cache — sem decodificar nada.
+ * Null quando a cor só sairia lendo a capa.
+ */
+fun cachedAlbumPageBackgroundColor(
+    imageUrl: String?,
+    seedColor: Int?,
+    dark: Boolean,
+): Int? = try {
+    if (seedColor != null) {
+        albumPaletteFromSeed(Color(seedColor), dark).background.toArgb()
+    } else {
+        val key = seedCacheKey(imageUrl, albumPage = true)
+        val seed = key?.let { cachedSeed(it) }
+        seed?.toAlbumPalette(dark)?.background?.toArgb()
+    }
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * A chave da semente desta capa no cache. O arquivo de uma capa
+ * personalizada é trocado no MESMO caminho quando o usuário escolhe outra
+ * foto: a data do arquivo entra na chave para a paleta não ficar presa nas
+ * cores da capa anterior.
+ *
+ * Fora isso, a chave é a URL canonizada em [CARD_ART_PX]: a mesma capa
+ * chega em tamanhos diferentes conforme a superfície — a página com a URL
+ * crua, a notificação com a miniatura em 544 — e sem canonizar cada uma
+ * lia (e cacheava) a sua própria semente. [artworkAt] só reescreve a dica
+ * de tamanho, então aplicar de novo devolve a mesma URL. Entradas antigas
+ * em disco, gravadas com a URL crua, viram órfãs inofensivas.
+ */
+private fun seedCacheKey(imageUrl: String?, albumPage: Boolean): SeedCacheKey? =
+    imageUrl?.let { url ->
+        val keyed = if (url.startsWith("file://")) {
+            "$url?${File(url.removePrefix("file://")).lastModified()}"
+        } else {
+            url.artworkAt(CARD_ART_PX) ?: url
+        }
+        SeedCacheKey(keyed, albumPage)
+    }
+
+private fun cachedSeed(key: SeedCacheKey): Seed? =
+    synchronized(seedCache) { seedCache[key] }
+
+/**
+ * Lê a semente de [imageUrl] — do cache, se já foi lida, senão decodificando
+ * a capa em [PALETTE_PX] e guardando o resultado no cache e no disco, como
+ * a página sempre fez. Null quando a capa não pôde ser lida.
+ */
+private suspend fun loadSeed(
+    context: PlatformContext,
+    imageUrl: String,
+    key: SeedCacheKey,
+    artPx: Int,
+): Seed? {
+    cachedSeed(key)?.let { return it }
+    // Erro de leitura vira null — a página fica na cor do tema e a
+    // notificação na do sistema — em vez de derrubar quem chamou. O
+    // cancelamento, esse sim, continua subindo.
+    return try {
         val request = ImageRequest.Builder(context)
-            .data(url.artworkAt(artPx))
+            .data(imageUrl.artworkAt(artPx))
             .size(PALETTE_PX)
             .forPixelAccess()
             .build()
         val result = SingletonImageLoader.get(context).execute(request)
-        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { seedOf(bitmap, albumPage) } ?: return@LaunchedEffect
-        synchronized(seedCache) { seedCache[SeedCacheKey(key, albumPage)] = found }
-        savePaletteDisk()
-        seed = found
+        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
+        val found = bitmap?.let {
+            withContext(Dispatchers.Default) { seedOf(it, key.albumPage) }
+        }
+        if (found != null) {
+            synchronized(seedCache) { seedCache[key] = found }
+            savePaletteDisk()
+        }
+        found
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
-    return seed
 }
 
 /** Cacheia separadamente a leitura comum e a leitura orientada à página de álbum. */

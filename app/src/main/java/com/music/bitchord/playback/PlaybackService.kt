@@ -3,6 +3,7 @@ package com.music.bitchord.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -112,6 +113,7 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.metadata.HiddenTracksStore
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueEntryIdentity
@@ -146,6 +148,7 @@ import com.music.bitchord.data.scrobbling.ListenBrainzManager
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.scrobbling.ScrobbleManager
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
@@ -159,6 +162,8 @@ import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
+import com.music.bitchord.ui.theme.albumPageBackgroundColor
+import com.music.bitchord.ui.theme.cachedAlbumPageBackgroundColor
 import com.music.bitchord.ui.player.prefetchAutoMixArtwork
 import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
@@ -786,6 +791,28 @@ class PlaybackService : MediaLibraryService() {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
+    /**
+     * A cor da notificação de mídia: o fundo que a página do álbum da faixa
+     * atual pintaria (ver [refreshNotificationColor]), lido pelo
+     * [AlbumColorNotificationProvider] a cada notificação que monta. Null
+     * deixa o sistema colorizar da capa, como sempre fez — é a reserva
+     * enquanto a cor ainda está sendo lida, nunca a cor da faixa anterior.
+     */
+    private var notificationProvider: AlbumColorNotificationProvider? = null
+    // Lido pelo provider, que pode montar a notificação fora da thread
+    // principal (o callback assíncrono do delegate).
+    @Volatile private var notificationColor: Int? = null
+
+    /** O que determina [notificationColor]: capa, semente editada e tema. */
+    private var notificationColorKey: String? = null
+
+    /**
+     * A chave cuja leitura já terminou sem cor (capa ilegível): sem isto,
+     * cada notificação nova tentaria ler a mesma capa de novo.
+     */
+    private var notificationColorSettledKey: String? = null
+    private var notificationColorJob: Job? = null
+
     /** Canonical context owner for the active local bounded album/playlist. */
     private val boundedContextRegistry = ContextRegistry { snapshot ->
         scope.launch {
@@ -1199,6 +1226,7 @@ class PlaybackService : MediaLibraryService() {
             loadLyricsForCurrentTrack()
             if (exoPlayer.isPlaying) startLyricsTicker()
             refreshCustomLayouts()
+            refreshNotificationColor()
         }
 
         /**
@@ -1471,13 +1499,38 @@ class PlaybackService : MediaLibraryService() {
         measuredBitrateCache.clear()
         QualityUpgrade.forgetLastSession()
 
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this)
+        // A notificação de sempre, tingida com o fundo da página do álbum
+        // da faixa atual em vez da cor que o sistema extrairia da capa.
+        val albumColorProvider = AlbumColorNotificationProvider(
+            context = this,
+            delegate = DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(CHANNEL_ID)
                 .setChannelName(R.string.playback_channel_name)
                 .build()
                 .apply { setSmallIcon(R.drawable.ic_notification_logo) },
+            color = { notificationColor },
+            // Antes de tingir, a cor nova já entra na notificação sendo
+            // entregue: republicar seria remontá-la à toa. Postado
+            // (fora da thread principal), ela já saiu — republica.
+            onNotificationCreated = { beforeTint ->
+                refreshNotificationColor(republish = !beforeTint)
+            },
         )
+        notificationProvider = albumColorProvider
+        setMediaNotificationProvider(albumColorProvider)
+
+        // Editar a capa ou a cor do álbum, ou trocar o tema, muda o fundo
+        // da página — e o da notificação junto, sem esperar a próxima faixa.
+        scope.launch {
+            MetadataOverrides.versionFlow
+                .drop(1)
+                .collectLatest { refreshNotificationColor() }
+        }
+        scope.launch {
+            AppSettings.themeMode
+                .drop(1)
+                .collectLatest { refreshNotificationColor() }
+        }
 
         // Both the player screen and notification route their Shuffle command
         // here. Observe its state so either surface's icon follows the queue
@@ -2043,6 +2096,14 @@ class PlaybackService : MediaLibraryService() {
         CastController.attach(castPlayback)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Tema do sistema virando (claro/escuro) com o modo SYSTEM: o fundo
+        // da página muda de lado, e o da notificação junto. Nos outros
+        // modos a chave não muda e isto não faz nada.
+        refreshNotificationColor()
+    }
+
     /**
      * Keeps Previous and Next in their places even while there is nowhere to go.
      *
@@ -2398,6 +2459,112 @@ class PlaybackService : MediaLibraryService() {
         // session too, but only this per-controller call republishes the
         // platform playback state straight away.
         session.getMediaNotificationControllerInfo()?.let { session.setCustomLayout(it, buttons) }
+    }
+
+    /**
+     * Garante que a notificação está tingida com o fundo que a página do
+     * álbum da faixa atual pintaria — a mesma conta da página
+     * ([albumPageBackgroundColor]), com a mesma hierarquia de capa e cor:
+     * a capa própria editada da faixa manda sozinha; sem ela, a cor
+     * editada do álbum é a semente e a capa é a editada do álbum ou a da
+     * faixa. Faixas do mesmo álbum compartilham a chave e a cor.
+     *
+     * Cor já em mãos (semente editada ou capa já lida) entra na hora.
+     * Senão a cor anterior sai — o sistema coloriza da capa enquanto a
+     * leitura anda — e a cor lida só entra se a chave ainda for a atual
+     * quando ela voltar: uma faixa que já passou não tinge a que está
+     * tocando.
+     *
+     * [republish] falso é o caminho de dentro da montagem da notificação
+     * (ver [AlbumColorNotificationProvider]): a cor nova, ou a ausência
+     * dela, entra na notificação que está sendo entregue, e republicar
+     * remontaria a mesma coisa por cima. Os gatilhos externos — transição,
+     * edição, tema — e o fim da leitura assíncrona republicam.
+     */
+    private fun refreshNotificationColor(republish: Boolean = true) {
+        val song = player?.currentMediaItem?.toSong() ?: return
+        // Sem álbum no crédito nem no resolvedor, a fonte da fila: tocando
+        // a partir da página do álbum, é ela. Um id que não é de álbum
+        // (playlist, prateleira) não casa com edição nenhuma, então
+        // perguntar é seguro.
+        val albumId = song.albumId
+            ?: MetadataOverrides.albumIdForTrack(song.videoId)
+            ?: song.playbackSourceId.takeIf {
+                song.playbackSourceType == PlaybackSourceType.BROWSE
+            }
+        val albumEdit = MetadataOverrides.albumEdit(albumId)
+        val trackCover = MetadataOverrides.trackEdit(song.videoId)?.cover
+            ?.takeIf { it.isNotBlank() }
+        val imageUrl: String?
+        val seedColor: Int?
+        if (trackCover != null) {
+            imageUrl = trackCover
+            seedColor = null
+        } else {
+            imageUrl = albumEdit?.cover?.takeIf { it.isNotBlank() } ?: song.thumbnailUrl
+            seedColor = albumEdit?.backgroundColor
+        }
+        val dark = when (AppSettings.themeMode.value) {
+            ThemeMode.SYSTEM ->
+                (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+        // Sem o videoId: é a capa, a semente e o tema que decidem a cor, e
+        // as faixas de um álbum dividem os três. Capa editada mora num
+        // arquivo trocado no MESMO caminho: a data dele entra na chave,
+        // como na chave da semente, para a troca atualizar a cor.
+        val coverKey = if (imageUrl != null && imageUrl.startsWith("file://")) {
+            "$imageUrl?${java.io.File(imageUrl.removePrefix("file://")).lastModified()}"
+        } else {
+            imageUrl
+        }
+        val key = "$dark|$seedColor|$coverKey"
+        if (key == notificationColorKey &&
+            (notificationColor != null ||
+                notificationColorJob?.isActive == true ||
+                notificationColorSettledKey == key)
+        ) {
+            return
+        }
+        notificationColorJob?.cancel()
+        notificationColorJob = null
+        notificationColorKey = key
+        val cached = cachedAlbumPageBackgroundColor(imageUrl, seedColor, dark)
+        if (cached != null) {
+            if (cached != notificationColor) {
+                notificationColor = cached
+                if (republish) notificationProvider?.republish()
+            }
+            return
+        }
+        if (notificationColor != null) {
+            notificationColor = null
+            if (republish) notificationProvider?.republish()
+        }
+        if (imageUrl == null) {
+            notificationColorSettledKey = key
+            return
+        }
+        notificationColorJob = scope.launch {
+            val read = albumPageBackgroundColor(
+                this@PlaybackService,
+                imageUrl,
+                seedColor,
+                dark,
+            )
+            if (notificationColorKey != key) return@launch
+            notificationColorJob = null
+            if (read == null) {
+                notificationColorSettledKey = key
+                return@launch
+            }
+            if (read != notificationColor) {
+                notificationColor = read
+                notificationProvider?.republish()
+            }
+        }
     }
 
     /**

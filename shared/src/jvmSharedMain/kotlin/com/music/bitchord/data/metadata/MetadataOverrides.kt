@@ -2,6 +2,8 @@ package com.music.bitchord.data.metadata
 
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * O que foi editado numa faixa. Cada campo guarda também o que havia antes,
@@ -186,9 +188,19 @@ object MetadataOverrides {
     var version: Int = 0
         private set
 
+    private val mutableVersionFlow = MutableStateFlow(0)
+
+    /**
+     * A mesma [version], como fluxo: quem vive fora da composição — o
+     * serviço de reprodução tingindo a notificação — fica sabendo de uma
+     * edição na hora, em vez de só na próxima faixa.
+     */
+    val versionFlow: StateFlow<Int> = mutableVersionFlow
+
     fun publish(next: MetadataSnapshot) {
         snapshot = next
         version++
+        mutableVersionFlow.value = version
     }
 
     fun albumEdit(browseId: String?): AlbumEdit? = browseId?.let { snapshot.albums[it] }
@@ -203,6 +215,11 @@ object MetadataOverrides {
     fun installTrackAlbumResolver(resolver: (String) -> String?) {
         trackAlbum = resolver
     }
+
+    /** O álbum desta faixa pelo resolvedor instalado, se ele souber. */
+    fun albumIdForTrack(videoId: String?): String? =
+        videoId?.let { trackAlbum?.invoke(it) }
+
     fun trackEdit(videoId: String?): TrackEdit? = videoId?.let { snapshot.tracks[it] }
     fun numberFor(videoId: String?): Int? = trackEdit(videoId)?.number
 

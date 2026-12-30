@@ -29,6 +29,7 @@ import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.ui.player.AndroidPlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
+import com.music.bitchord.ui.theme.installArtworkPaletteCache
 import com.music.bitchord.data.canvas.CanvasCache
 import com.music.bitchord.data.smb.SmbCoverFetcher
 import com.music.bitchord.data.webdav.WebDavCoilAuth
@@ -208,6 +209,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // As sobrescritas de metadados: um JSON pequeno, lido antes de a UI
         // existir, publicado na camada de leitura (MetadataOverrides).
         MetadataEditStore.init(this)
+        // As sementes de paleta em disco, também aqui: num processo frio
+        // quem sobe primeiro pode ser o serviço de reprodução, sem
+        // Activity, e a notificação tinge com o fundo da página do álbum
+        // lendo deste cache. Idempotente; o MainActivity continua chamando.
+        installArtworkPaletteCache { cacheDir }
         // A resolução da capa virou preferência global (AppSettings.
         // coverMaxSide): semeia uma vez da escolha antiga guardada nos
         // extras de alguma faixa/álbum, para o check da folha continuar
