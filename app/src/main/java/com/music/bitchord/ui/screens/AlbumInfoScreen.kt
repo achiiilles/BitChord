@@ -1726,14 +1726,14 @@ private fun ColorsSection(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Cor de fundo",
+            text = stringResource(R.string.album_editor_background_color),
             style = MaterialTheme.typography.titleMedium,
             color = palette.onBackground,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onAutomatic) {
                 Text(
-                    text = "Automática",
+                    text = stringResource(R.string.album_editor_automatic),
                     color = if (backgroundColor == null) {
                         palette.onBackground
                     } else {
@@ -1743,7 +1743,11 @@ private fun ColorsSection(
             }
             TextButton(onClick = { onEyedropperToggle(!eyedropperActive) }) {
                 Text(
-                    text = if (eyedropperActive) "Conta-gotas: ligado" else "Conta-gotas",
+                    text = if (eyedropperActive) {
+                        stringResource(R.string.album_editor_eyedropper_on)
+                    } else {
+                        stringResource(R.string.album_editor_eyedropper)
+                    },
                     color = if (eyedropperActive) {
                         palette.onBackground
                     } else {
@@ -1803,7 +1807,7 @@ private fun ColorsSection(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
         Text(
-            text = "Hexadecimal do fundo (#RRGGBB)",
+            text = stringResource(R.string.album_editor_background_hex),
             style = MaterialTheme.typography.labelSmall,
             color = palette.onBackgroundVariant,
         )
@@ -1820,7 +1824,7 @@ private val INFO_PRESET_COLORS = listOf(
 )
 
 /** Um corte do título: o id que vai para o disco e a família que o desenha. */
-private class InfoTitleFont(val key: String, val label: String, val family: FontFamily)
+private class InfoTitleFont(val key: String, val labelRes: Int, val family: FontFamily)
 
 /**
  * Os cinco cortes embutidos do título (SF Pro Display, os mesmos de Theme).
@@ -1828,11 +1832,11 @@ private class InfoTitleFont(val key: String, val label: String, val family: Font
  * a fonte do app.
  */
 private val INFO_TITLE_FONTS = listOf(
-    InfoTitleFont("regular", "Regular", FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400))),
-    InfoTitleFont("medium", "Medium", FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500))),
-    InfoTitleFont("semibold", "Semibold", FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600))),
-    InfoTitleFont("bold", "Bold", FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700))),
-    InfoTitleFont("heavy", "Heavy", FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800))),
+    InfoTitleFont("regular", R.string.album_editor_font_regular, FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400))),
+    InfoTitleFont("medium", R.string.album_editor_font_medium, FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500))),
+    InfoTitleFont("semibold", R.string.album_editor_font_semibold, FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600))),
+    InfoTitleFont("bold", R.string.album_editor_font_bold, FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700))),
+    InfoTitleFont("heavy", R.string.album_editor_font_heavy, FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800))),
 )
 
 /**
@@ -1849,8 +1853,9 @@ private fun FontsSection(
     onFontSelected: (String?) -> Unit,
     palette: ArtworkPalette,
 ) {
-    val options = listOf<Pair<String?, String>>(null to "Padrão do app") +
-        INFO_TITLE_FONTS.map { it.key to it.label }
+    val options = listOf<Pair<String?, String>>(
+        null to stringResource(R.string.album_editor_app_default),
+    ) + INFO_TITLE_FONTS.map { it.key to stringResource(it.labelRes) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1858,7 +1863,7 @@ private fun FontsSection(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = "Fonte do título",
+            text = stringResource(R.string.album_editor_title_font),
             style = MaterialTheme.typography.titleMedium,
             color = palette.onBackground,
             modifier = Modifier.padding(bottom = 6.dp),
@@ -1903,11 +1908,11 @@ private fun FontsSection(
 }
 
 /** As abas do editor de estilo, na barrinha de baixo. */
-private enum class AlbumEditorTab(val label: String) {
-    ARTWORK("ARTWORK"),
-    TITLE("TITLE"),
-    COLORS("COLORS"),
-    FONTS("FONTS"),
+private enum class AlbumEditorTab(val labelRes: Int) {
+    ARTWORK(R.string.album_editor_tab_artwork),
+    TITLE(R.string.album_editor_tab_title),
+    COLORS(R.string.album_editor_tab_colors),
+    FONTS(R.string.album_editor_tab_fonts),
 }
 
 /**
@@ -1966,9 +1971,13 @@ private fun AlbumStyleEditorOverlay(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    EditorTopButton("Cancel", Color.White, onCancel)
+                    EditorTopButton(stringResource(R.string.cancel), Color.White, onCancel)
                     EditorTopButton(
-                        if (draft.saving) "Saving…" else "Done",
+                        if (draft.saving) {
+                            stringResource(R.string.album_editor_saving)
+                        } else {
+                            stringResource(R.string.album_info_done)
+                        },
                         if (styleDirty || draft.saving) Color.White else Color(0xFF8E8E93),
                         onDone,
                     )
@@ -2041,19 +2050,19 @@ private fun AlbumStyleEditorOverlay(
                         when (tab) {
                             AlbumEditorTab.ARTWORK -> {
                                 EditorCircle(
-                                    "Foto",
+                                    stringResource(R.string.album_editor_photo),
                                     selected = false,
                                     onClick = onCoverMenu,
                                 ) {
                                     Text(
-                                        "Foto",
+                                        stringResource(R.string.album_editor_photo),
                                         color = Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                                 EditorCircle(
-                                    "Retrato",
+                                    stringResource(R.string.album_editor_portrait),
                                     selected = draft.coverPortrait,
                                     onClick = { draft.coverPortrait = !draft.coverPortrait },
                                 ) {
@@ -2065,7 +2074,7 @@ private fun AlbumStyleEditorOverlay(
                                     )
                                 }
                                 EditorCircle(
-                                    "Restaurar",
+                                    stringResource(R.string.metadata_restore),
                                     selected = false,
                                     onClick = {
                                         // Só o que foi escolhido nesta sessão: a capa salva
@@ -2083,22 +2092,34 @@ private fun AlbumStyleEditorOverlay(
                                 }
                             }
                             AlbumEditorTab.TITLE -> {
-                                EditorCircle("Texto", selected = false, onClick = onFocusTitle) {
+                                EditorCircle(
+                                    stringResource(R.string.album_editor_text),
+                                    selected = false,
+                                    onClick = onFocusTitle,
+                                ) {
                                     Text("Aa", color = Color.White, fontSize = 20.sp)
                                 }
-                                EditorCircle("Artista", selected = false, onClick = onFocusArtist) {
+                                EditorCircle(
+                                    stringResource(R.string.metadata_artist),
+                                    selected = false,
+                                    onClick = onFocusArtist,
+                                ) {
                                     Text("Aa", color = Color.White, fontSize = 20.sp)
                                 }
-                                EditorCircle("Ano", selected = false, onClick = onFocusYear) {
+                                EditorCircle(
+                                    stringResource(R.string.album_info_year),
+                                    selected = false,
+                                    onClick = onFocusYear,
+                                ) {
                                     Text(
-                                        "Ano",
+                                        stringResource(R.string.album_info_year),
                                         color = Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                                 EditorCircle(
-                                    "Explícito",
+                                    stringResource(R.string.metadata_explicit),
                                     selected = draft.explicit,
                                     onClick = { draft.explicit = !draft.explicit },
                                 ) {
@@ -2112,7 +2133,7 @@ private fun AlbumStyleEditorOverlay(
                             }
                             AlbumEditorTab.COLORS -> {
                                 EditorCircle(
-                                    "Automática",
+                                    stringResource(R.string.album_editor_automatic),
                                     selected = draft.backgroundColor == null,
                                     onClick = { draft.backgroundColor = null },
                                 ) {
@@ -2133,7 +2154,7 @@ private fun AlbumStyleEditorOverlay(
                                     )
                                 }
                                 EditorCircle(
-                                    "Conta-gotas",
+                                    stringResource(R.string.album_editor_eyedropper),
                                     selected = eyedropperActive,
                                     onClick = { onEyedropper(!eyedropperActive) },
                                 ) {
@@ -2158,8 +2179,9 @@ private fun AlbumStyleEditorOverlay(
                                 }
                             }
                             AlbumEditorTab.FONTS -> {
-                                val fontOptions = listOf<Pair<String?, String>>(null to "Padrão") +
-                                    INFO_TITLE_FONTS.map { it.key to it.label }
+                                val fontOptions = listOf<Pair<String?, String>>(
+                                    null to stringResource(R.string.font_default),
+                                ) + INFO_TITLE_FONTS.map { it.key to stringResource(it.labelRes) }
                                 fontOptions.forEach { (key, label) ->
                                     val family = INFO_TITLE_FONTS
                                         .firstOrNull { it.key == key }?.family
@@ -2223,7 +2245,7 @@ private fun AlbumStyleEditorOverlay(
                 ) {
                     AlbumEditorTab.values().forEach { t ->
                         EditorTabPill(
-                            label = t.label,
+                            label = stringResource(t.labelRes),
                             selected = t == tab,
                             onClick = { onTab(t) },
                         )

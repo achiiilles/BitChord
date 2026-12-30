@@ -1547,6 +1547,27 @@
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
+    <!-- O editor de estilo do álbum: abas e seletores -->
+    <string name="album_editor_tab_artwork">ARTWORK</string>
+    <string name="album_editor_tab_title">TITLE</string>
+    <string name="album_editor_tab_colors">COLORS</string>
+    <string name="album_editor_tab_fonts">FONTS</string>
+    <string name="album_editor_saving">Saving…</string>
+    <string name="album_editor_photo">Photo</string>
+    <string name="album_editor_portrait">Portrait</string>
+    <string name="album_editor_text">Text</string>
+    <string name="album_editor_automatic">Automatic</string>
+    <string name="album_editor_eyedropper">Eyedropper</string>
+    <string name="album_editor_eyedropper_on">Eyedropper: on</string>
+    <string name="album_editor_background_color">Background color</string>
+    <string name="album_editor_background_hex">Background hex (#RRGGBB)</string>
+    <string name="album_editor_title_font">Title font</string>
+    <string name="album_editor_app_default">App default</string>
+    <string name="album_editor_font_regular">Regular</string>
+    <string name="album_editor_font_medium">Medium</string>
+    <string name="album_editor_font_semibold">Semibold</string>
+    <string name="album_editor_font_bold">Bold</string>
+    <string name="album_editor_font_heavy">Heavy</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

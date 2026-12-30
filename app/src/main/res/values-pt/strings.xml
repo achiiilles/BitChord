@@ -1678,6 +1678,27 @@
     <string name="album_info_done">Pronto</string>
     <string name="album_info_year">Ano</string>
     <string name="album_info_type">Tipo de mídia</string>
+    <!-- O editor de estilo do álbum: abas e seletores -->
+    <string name="album_editor_tab_artwork">CAPA</string>
+    <string name="album_editor_tab_title">TÍTULO</string>
+    <string name="album_editor_tab_colors">CORES</string>
+    <string name="album_editor_tab_fonts">FONTES</string>
+    <string name="album_editor_saving">Salvando…</string>
+    <string name="album_editor_photo">Foto</string>
+    <string name="album_editor_portrait">Retrato</string>
+    <string name="album_editor_text">Texto</string>
+    <string name="album_editor_automatic">Automática</string>
+    <string name="album_editor_eyedropper">Conta-gotas</string>
+    <string name="album_editor_eyedropper_on">Conta-gotas: ligado</string>
+    <string name="album_editor_background_color">Cor de fundo</string>
+    <string name="album_editor_background_hex">Hexadecimal do fundo (#RRGGBB)</string>
+    <string name="album_editor_title_font">Fonte do título</string>
+    <string name="album_editor_app_default">Padrão do app</string>
+    <string name="album_editor_font_regular">Regular</string>
+    <string name="album_editor_font_medium">Médio</string>
+    <string name="album_editor_font_semibold">Semibold</string>
+    <string name="album_editor_font_bold">Negrito</string>
+    <string name="album_editor_font_heavy">Pesado</string>
     <string name="metadata_artist_search">Buscar artista</string>
     <string name="metadata_artist_searching">Buscando…</string>
     <string name="metadata_artist_none">Nenhum artista com esse nome</string>
