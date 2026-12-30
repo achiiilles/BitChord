@@ -79,6 +79,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -127,7 +128,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -141,7 +142,9 @@ import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
+import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.metadata.AlbumEdit
@@ -186,7 +189,6 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import java.io.File
@@ -244,6 +246,7 @@ class AlbumInfoDraft(
     startYear: Int?,
     startType: String,
     startCoverPortrait: Boolean = false,
+    startCoverSquare: Boolean = false,
     startBackgroundColor: Int? = null,
     startFontFamily: String? = null,
     val originalDescription: String,
@@ -296,6 +299,25 @@ class AlbumInfoDraft(
     private var sessionExplicit = explicit
     private var sessionDescription = description
 
+    /**
+     * O retrato de abertura do resto do rascunho (capa, quadro, foco, cor,
+     * fonte, extras): é para ele que o Restaurar sem edição salva e o
+     * Cancelar voltam, inteiro. O Restaurar com edição salva troca o
+     * retrato pelo cru junto, então edição feita depois dele também é
+     * desfeita no Cancelar, em vez de o Cancelar pular por já ter havido
+     * um Restaurar.
+     */
+    private var sessionArtistsList = startArtists
+    private var sessionCoverPortrait = startCoverPortrait
+    private var sessionCoverSquare = startCoverSquare
+    private var sessionFocusX = initial?.coverFocusX ?: 0.5f
+    private var sessionFocusY = initial?.coverFocusY ?: 0.5f
+    private var sessionBackgroundColor = startBackgroundColor
+    private var sessionFontFamily = startFontFamily
+    private var sessionSavedCover = initial?.cover
+    private var sessionSavedVideo = initial?.animatedCover
+    private var sessionExtras = initial?.extras
+
     /** Houve edição fora do estilo desde que a página abriu. */
     val nonStyleDirty: Boolean
         get() =
@@ -307,10 +329,35 @@ class AlbumInfoDraft(
                 description.trim() != sessionDescription.trim()
 
     /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
-    private val startPortrait = startCoverPortrait
-    private val startFocusX = initial?.coverFocusX ?: 0.5f
-    private val startFocusY = initial?.coverFocusY ?: 0.5f
     var coverPortrait by mutableStateOf(startCoverPortrait)
+
+    /**
+     * O usuário escolheu 1:1 mesmo havendo capa animada: o preview fica
+     * quadrado com a estática e a animada só volta no 3:4. É uma escolha
+     * como as outras do rascunho: Cancelar desfaz, Pronto grava.
+     */
+    var coverSquare by mutableStateOf(startCoverSquare)
+
+    /** O quadro que a página mostrará: retrato só sem a escolha 1:1. */
+    fun coverPortraitShown(hasAnimated: Boolean): Boolean =
+        !coverSquare && (coverPortrait || hasAnimated)
+
+    /**
+     * Alterna o quadro de verdade, com ou sem animada: do 3:4 para o 1:1
+     * liga a escolha quadrada (o retrato da estática fica guardado por
+     * baixo); do 1:1 para o 3:4 desliga a escolha e a animada assume, ou,
+     * sem animada, o recorte retrato da estática. Devolve o quadro novo.
+     */
+    fun toggleCoverFormat(hasAnimated: Boolean): Boolean {
+        return if (coverPortraitShown(hasAnimated)) {
+            coverSquare = true
+            false
+        } else {
+            coverSquare = false
+            if (!hasAnimated) coverPortrait = true
+            true
+        }
+    }
 
     /** O ponto focal da capa, 0..1; o centro é 0.5. */
     var coverFocusX by mutableStateOf(initial?.coverFocusX ?: 0.5f)
@@ -321,10 +368,8 @@ class AlbumInfoDraft(
      * gerada da capa — o que a página abre tendo na primeira vez. Escolher por
      * conta-gotas ou swatch preenche; voltar à Automática limpa.
      */
-    private val startBackgroundColor = startBackgroundColor
     var backgroundColor by mutableStateOf(startBackgroundColor)
 
-    private val startFontFamily = startFontFamily
     var fontFamily by mutableStateOf(startFontFamily)
 
     /**
@@ -353,6 +398,20 @@ class AlbumInfoDraft(
     var hasSavedEdit by mutableStateOf(initial != null)
         private set
 
+    /** O Cancelar já desfez a sessão: a detecção da foto não roda mais. */
+    var sessionReverted by mutableStateOf(false)
+        private set
+
+    /**
+     * Quantas vezes a detecção de retrato precisa rodar de novo mesmo sem a
+     * capa mudar de texto: Restaurar e "capa padrão" podem devolver a mesma
+     * capa que já estava na tela (a salva era a original), e sem este
+     * empurrão o efeito, chaveado só na capa, não rodava e o quadro ficava
+     * o que o Restaurar tinha zerado.
+     */
+    var coverDetectionPass by mutableStateOf(0)
+        private set
+
     var saving by mutableStateOf(false)
 
     /** O ano que a linha mostra enquanto o campo está intocado. */
@@ -362,11 +421,12 @@ class AlbumInfoDraft(
         get() =
             picked != null ||
                 pickedVideo != null ||
-                backgroundColor != startBackgroundColor ||
-                fontFamily != startFontFamily ||
-                coverPortrait != startPortrait ||
-                coverFocusX != startFocusX ||
-                coverFocusY != startFocusY ||
+                backgroundColor != sessionBackgroundColor ||
+                fontFamily != sessionFontFamily ||
+                coverPortrait != sessionCoverPortrait ||
+                coverSquare != sessionCoverSquare ||
+                coverFocusX != sessionFocusX ||
+                coverFocusY != sessionFocusY ||
                 title.trim() != originalTitle.trim() ||
                 artists.map { it.name } != originalArtists.map { it.name } ||
                 year.trim() != (originalYear?.toString() ?: "") ||
@@ -399,6 +459,7 @@ class AlbumInfoDraft(
             cover = importedCover ?: savedCover,
             animatedCover = importedVideo ?: savedVideo,
             coverPortrait = coverPortrait,
+            coverSquare = coverSquare,
             coverFocusX = coverFocusX,
             coverFocusY = coverFocusY,
             backgroundColor = backgroundColor,
@@ -451,8 +512,23 @@ class AlbumInfoDraft(
         picked = null
         savedCover = null
         coverPortrait = false
+        // A capa padrão volta ao comportamento automático: havendo
+        // animada, ela manda no quadro de novo.
+        coverSquare = false
         coverFocusX = 0.5f
         coverFocusY = 0.5f
+        // A padrão pode ser a mesma capa que já estava na tela: a detecção
+        // de retrato roda de novo mesmo assim.
+        coverDetectionPass++
+    }
+
+    /**
+     * Vídeo novo escolhido: como a foto nova, ele dita o quadro de novo —
+     * a escolha 1:1 era da capa anterior, e a animada nova abre em 3:4.
+     */
+    fun pickVideo(uri: Uri) {
+        pickedVideo = uri
+        coverSquare = false
     }
 
     /** O menu da capa: remove só o vídeo da capa animada. */
@@ -473,6 +549,7 @@ class AlbumInfoDraft(
         pickedVideo = null
         savedVideo = null
         coverPortrait = false
+        coverSquare = false
         coverFocusX = 0.5f
         coverFocusY = 0.5f
         backgroundColor = null
@@ -480,13 +557,73 @@ class AlbumInfoDraft(
         extras = null
         hasSavedEdit = false
         // O Restaurar já apagou a edição: o retrato de abertura volta ao cru
-        // junto, para o Cancel não perguntar por edição que não existe mais.
+        // junto, inteiro, para o Cancel não perguntar por edição que não
+        // existe mais — e para edição feita DEPOIS do Restaurar ser desfeita
+        // no Cancelar como qualquer edição da sessão.
         sessionTitle = title
         sessionArtists = artists.map { it.name }
+        sessionArtistsList = artists
         sessionYear = year
         sessionType = type
         sessionExplicit = explicit
         sessionDescription = description
+        sessionCoverPortrait = false
+        sessionCoverSquare = false
+        sessionFocusX = 0.5f
+        sessionFocusY = 0.5f
+        sessionBackgroundColor = null
+        sessionFontFamily = null
+        sessionSavedCover = null
+        sessionSavedVideo = null
+        sessionExtras = null
+        // A capa crua pode ser a mesma que já estava na tela: a detecção de
+        // retrato roda de novo mesmo assim.
+        coverDetectionPass++
+    }
+
+    /** O rascunho inteiro de volta ao retrato de abertura da sessão. */
+    private fun applySession() {
+        title = sessionTitle
+        artists = sessionArtistsList
+        year = sessionYear
+        type = sessionType
+        explicit = sessionExplicit
+        description = sessionDescription
+        picked = null
+        pickedVideo = null
+        savedCover = sessionSavedCover
+        savedVideo = sessionSavedVideo
+        coverPortrait = sessionCoverPortrait
+        coverSquare = sessionCoverSquare
+        coverFocusX = sessionFocusX
+        coverFocusY = sessionFocusY
+        backgroundColor = sessionBackgroundColor
+        fontFamily = sessionFontFamily
+        extras = sessionExtras
+    }
+
+    /**
+     * O Restaurar sem edição salva (ou depois de um Restaurar): nada foi
+     * apagado no disco, então ele desfaz a sessão inteira — capa, quadro,
+     * foco, cor, fonte e texto — e não só a foto/vídeo escolhidos. A
+     * detecção de retrato roda de novo: o quadro de abertura pode ter vindo
+     * dela, não do retrato salvo.
+     */
+    fun restoreSession() {
+        applySession()
+        coverDetectionPass++
+    }
+
+    /**
+     * O Cancelar, no começo da saída: o rascunho volta ao que a página
+     * mostra, para o cartão crescer já com o conteúdo dela e a entrega não
+     * saltar de título, capa ou quadro. Depois do Restaurar o retrato da
+     * sessão já é o cru, então edição feita depois dele é desfeita aqui
+     * também — nada de pular o desfazer por já ter havido um Restaurar.
+     */
+    fun revertSession() {
+        sessionReverted = true
+        applySession()
     }
 }
 
@@ -545,6 +682,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startYear = resolvedYear,
             startType = resolvedType,
             startCoverPortrait = initial?.coverPortrait == true,
+            startCoverSquare = initial?.coverSquare == true,
             startBackgroundColor = initial?.backgroundColor,
             startFontFamily = initial?.fontFamily,
             originalDescription = described,
@@ -619,10 +757,19 @@ fun AlbumInfoScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
-    /** O Done do editor de estilo: grava o rascunho inteiro e sai, sem passar pela página antiga. */
-    onSave: () -> Unit,
-    /** O Cancel do editor de estilo: sai sem gravar, também sem passar pela página antiga. */
-    onExitWithoutSaving: () -> Unit,
+    /**
+     * O Pronto do editor: grava o rascunho inteiro e chama o callback
+     * quando a página de baixo já mostra o salvo; só então a saída anima
+     * o cartão de volta até ela, sem salto de conteúdo nem de cor.
+     */
+    onSave: (() -> Unit) -> Unit,
+    /**
+     * Fecha a rota do editor no fim da saída animada, Pronto ou Cancelar.
+     * Devolve se fechou: se a rota visível já não é este editor, nada de pop
+     * em rota alheia — e o editor, se ainda estiver composto, volta a ser
+     * visível em vez de ficar um Dialog invisível travado na saída.
+     */
+    onExitWithoutSaving: () -> Boolean,
     /** Escolher foto/vídeo da capa: os launchers moram no host. */
     onPickCoverPhoto: () -> Unit,
     onPickCoverVideo: () -> Unit,
@@ -630,7 +777,16 @@ fun AlbumInfoScreen(
     isPlaying: Boolean = false,
     hazeState: HazeState? = null,
 ) {
-    var panel by remember { mutableStateOf<EditorPanel?>(null) }
+    // Estados do editor chaveados pelo álbum: trocar de álbum com o editor
+    // composto não herda painel, aba, menu nem progresso do anterior.
+    var panel by remember(draft.browseId) { mutableStateOf<EditorPanel?>(null) }
+    // O progresso entrada/saída do editor (0 = página, 1 = cartão), lido
+    // também pelo conteúdo do cartão: no trecho da entrega as linhas
+    // inertes voltam à opacidade da página e o convite de descrição
+    // some, para o crossfade não cruzar dois desenhos diferentes.
+    val editorProgress = remember(draft.browseId) { Animatable(0f) }
+    val inertAlpha = 1f - (1f - INERT_ALPHA) *
+        editorProgress.value.coerceIn(0f, 1f)
     // O duplo toque na capa: o mesmo par ligar/desligar dos toggles do app.
     val coverHaptics = rememberHaptics()
 
@@ -675,15 +831,17 @@ fun AlbumInfoScreen(
     }
     // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
     // volta aos gestos de sempre (menu, duplo toque, ponto focal).
-    var eyedropperActive by remember { mutableStateOf(false) }
+    var eyedropperActive by remember(draft.browseId) { mutableStateOf(false) }
     // O editor de estilo em tela cheia (a referência): a página encolhe no
     // cartão e os seletores circulares mexem no rascunho. O snapshot é o
     // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
-    var editorTab by remember { mutableStateOf(AlbumEditorTab.COLORS) }
+    var editorTab by remember(draft.browseId) { mutableStateOf(AlbumEditorTab.COLORS) }
     // O menu da capa mora DENTRO do editor (o Dialog é uma
     // janela própria: folha desenhada no host ficaria atrás dele).
-    var coverMenuOpen by remember { mutableStateOf(false) }
-    var styleSnapshot by remember { mutableStateOf(draft.backgroundColor to draft.fontFamily) }
+    var coverMenuOpen by remember(draft.browseId) { mutableStateOf(false) }
+    val styleSnapshot = remember(draft.browseId) {
+        draft.backgroundColor to draft.fontFamily
+    }
     val pickCoverColor: (Offset, IntSize) -> Unit = { offset, boxSize ->
         val bitmap = pickBitmap
         if (bitmap != null && boxSize.width > 0 && boxSize.height > 0) {
@@ -736,31 +894,78 @@ fun AlbumInfoScreen(
     // o editor abria emoldurado enquanto a página estava sangrada.
     val fullBleedSetting by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
-    val pagePortraitCanvas = remember(page.browseId, canvasEnabled) {
-        if (canvasEnabled && page.type == BrowseType.ALBUM) {
-            CanvasRepository.cachedAlbum(
-                album = page.catalogueAlbumTitle(),
-                artist = page.catalogueAlbumArtist(),
-                requirePortrait = true,
-                portraitHeightRange = CanvasRepository.albumPortraitQuality(
-                    context.resources.displayMetrics.widthPixels,
-                ).heightRange,
-            )
-        } else {
-            null
+    val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
+    val portraitHeightRange = CanvasRepository.albumPortraitQuality(
+        context.resources.displayMetrics.widthPixels,
+    ).heightRange
+    // A animada automática que a página mostraria: cache primeiro, busca
+    // depois, com o mesmo filtro de fonte da página. Sem a busca, um
+    // álbum cuja canvas ainda não estava em cache abria o editor em 1:1
+    // e a página em 3:4, e o botão Retrato parecia não responder.
+    var pagePortraitCanvas by remember(page.browseId, canvasEnabled) {
+        mutableStateOf<CanvasArtwork?>(
+            if (canvasEnabled && page.type == BrowseType.ALBUM) {
+                CanvasRepository.cachedAlbum(
+                    album = page.catalogueAlbumTitle(),
+                    artist = page.catalogueAlbumArtist(),
+                    requirePortrait = true,
+                    portraitHeightRange = portraitHeightRange,
+                )
+            } else {
+                null
+            },
+        )
+    }
+    LaunchedEffect(page.browseId, canvasEnabled, portraitHeightRange) {
+        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
+            pagePortraitCanvas = null
+            return@LaunchedEffect
         }
+        if (pagePortraitCanvas == null) {
+            pagePortraitCanvas = CanvasRepository.canvasForAlbum(
+                page.catalogueAlbumTitle(),
+                page.catalogueAlbumArtist(),
+                requirePortrait = true,
+                portraitHeightRange = portraitHeightRange,
+            )
+        }
+    }
+    val visiblePortraitCanvas = pagePortraitCanvas?.takeIf {
+        it.portraitUrl != null &&
+            (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY)
+    }
+    // Há animada para o 3:4 (manual ou automática)? É o que decide o
+    // quadro junto com a escolha 1:1 do rascunho.
+    // Só o rascunho conta para a animada manual: savedVideo já espelha a
+    // salva na abertura, e page.animatedCover continuava contando depois de
+    // remover o vídeo — preview em 3:4 contra a página em 1:1.
+    val hasAnimatedCover = draft.pickedVideo != null ||
+        draft.savedVideo != null ||
+        visiblePortraitCanvas != null
+    val coverPortraitShown = draft.coverPortraitShown(hasAnimatedCover)
+    val toggleCoverFormat: () -> Unit = {
+        val expands = draft.toggleCoverFormat(hasAnimatedCover)
+        coverHaptics.play(
+            if (expands) Haptic.ToggleOn else Haptic.ToggleOff,
+        )
     }
 
     // A proporção da capa escolhida vem da própria imagem: retrato (até 3:4)
     // ganha o quadro alto, como a capa animada na página. Remota conta como
     // quadrada - o formato é personalização da imagem que ele escolheu.
-    var firstCoverPass by remember { mutableStateOf(true) }
-    LaunchedEffect(cover) {
+    var firstCoverPass by remember(draft.browseId) { mutableStateOf(true) }
+    LaunchedEffect(cover, draft.coverDetectionPass) {
         // Na abertura, uma escolha salva (o duplo toque) vence a detecção; a
-        // partir daí, toda troca de foto dita o quadro.
+        // partir daí, toda troca de foto dita o quadro. Na saída pelo
+        // Cancelar a capa volta à salva e a detecção não pode mexer no
+        // quadro no meio da animação.
+        if (draft.sessionReverted) return@LaunchedEffect
         val skip = firstCoverPass && draft.picked == null && draft.hasSavedPortrait
         firstCoverPass = false
         if (skip) return@LaunchedEffect
+        // Foto nova escolhida dita o quadro de novo: a escolha 1:1 era da
+        // capa anterior.
+        if (draft.picked != null) draft.coverSquare = false
         val local = cover?.takeIf {
             it.startsWith("file:") || it.startsWith("content:") || it.startsWith("/")
         }
@@ -821,34 +1026,19 @@ fun AlbumInfoScreen(
                 val draw: @Composable (InfoHeaderFace) -> Unit = { f ->
                     InfoHeaderBlock(
                         face = f,
-                        // O vídeo da capa animada também é retrato: o quadro
-                        // acompanha mesmo com a estática quadrada. E o retrato
-                        // que a página já mostra (canvas/capa animada dela)
-                        // abre aqui junto: é o mesmo quadro, 100%.
-                        portraitCover = draft.coverPortrait ||
-                            draft.pickedVideo != null ||
-                            draft.savedVideo != null ||
-                            page.animatedCover != null ||
-                            pagePortraitCanvas != null,
-                        // A sangria é a da página: a opção de tela cheia ligada
-                        // sangra mesmo sem retrato, e qualquer retrato (do
-                        // rascunho ou da página) sangra junto.
-                        fullBleed = fullBleedSetting ||
-                            draft.coverPortrait ||
-                            draft.pickedVideo != null ||
-                            draft.savedVideo != null ||
-                            page.animatedCover != null ||
-                            pagePortraitCanvas != null,
+                        // O quadro do preview é o da página: retrato 3:4
+                        // com animada ou estática retrato, 1:1 estática
+                        // quando o usuário escolheu o quadrado.
+                        portraitCover = coverPortraitShown,
+                        // A sangria é a da página: a opção de tela cheia
+                        // ligada sangra mesmo sem retrato, e o retrato
+                        // mostrado sangra junto.
+                        fullBleed = fullBleedSetting || coverPortraitShown,
                         // Sem a opção, o retrato cresce da emoldurada para a
                         // sangrada com a mola, como na página; com ela, já
                         // nasce sangrado.
-                        portraitBleedFromSmall = !fullBleedSetting && (
-                            draft.coverPortrait ||
-                                draft.pickedVideo != null ||
-                                draft.savedVideo != null ||
-                                page.animatedCover != null ||
-                                pagePortraitCanvas != null
-                            ),
+                        portraitBleedFromSmall = !fullBleedSetting &&
+                            coverPortraitShown,
                         animatedCover = draft.pickedVideo?.toString() ?: draft.savedVideo,
                         coverFocusX = draft.coverFocusX,
                         coverFocusY = draft.coverFocusY,
@@ -865,17 +1055,7 @@ fun AlbumInfoScreen(
                             closePanel()
                             coverMenuOpen = true
                         },
-                        onCoverAspect = {
-                            val expands = !draft.coverPortrait
-                            draft.coverPortrait = expands
-                            // Com capa animada o quadro visual nao muda (o video
-                            // ja e retrato): sem o toque, que mentiria o gesto.
-                            if (draft.pickedVideo == null && draft.savedVideo == null) {
-                                coverHaptics.play(
-                                    if (expands) Haptic.ToggleOn else Haptic.ToggleOff,
-                                )
-                            }
-                        },
+                        onCoverAspect = toggleCoverFormat,
                         onCoverDrag = { dx, dy ->
                             // Arrastar a foto para a direita mostra o lado esquerdo.
                             draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
@@ -910,7 +1090,7 @@ fun AlbumInfoScreen(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .alpha(INERT_ALPHA)
+                            .alpha(inertAlpha)
                             .clearAndSetSemantics { },
                     ) {
                         AlbumActionRow(
@@ -958,10 +1138,16 @@ fun AlbumInfoScreen(
                             highlightColor = palette.onBackground,
                         )
                     } else {
-                        InfoDescriptionInvite(
-                            palette = palette,
-                            onClick = { openPanel(EditorPanel.DESCRIPTION) },
-                        )
+                        Box(
+                            Modifier.alpha(
+                                editorProgress.value.coerceIn(0f, 1f),
+                            ),
+                        ) {
+                            InfoDescriptionInvite(
+                                palette = palette,
+                                onClick = { openPanel(EditorPanel.DESCRIPTION) },
+                            )
+                        }
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
                             thickness = 1.dp,
@@ -988,7 +1174,7 @@ fun AlbumInfoScreen(
                     missing = song.videoId in missingLocal,
                     hidden = song.videoId in hiddenHere,
                     modifier = Modifier
-                        .alpha(INERT_ALPHA)
+                        .alpha(inertAlpha)
                         .clearAndSetSemantics { },
                     inert = true,
                 )
@@ -1001,9 +1187,6 @@ fun AlbumInfoScreen(
                 }
             }
 
-            item(key = "info-foot") {
-                Spacer(Modifier.height(30.dp))
-            }
         }
     }
     }
@@ -1012,6 +1195,7 @@ fun AlbumInfoScreen(
     // (pageContent) só existe como conteúdo do cartão, fixo e só exibição.
     // Quem edita texto é o painel na área de controles, embaixo.
     AlbumStyleEditorOverlay(
+        progress = editorProgress,
         draft = draft,
         palette = palette,
         hazeState = hazeState,
@@ -1029,15 +1213,16 @@ fun AlbumInfoScreen(
             openPanel(it)
         },
         onClosePanel = closePanel,
+        coverPortraitShown = coverPortraitShown,
+        onToggleCoverFormat = toggleCoverFormat,
         onCoverMenu = { coverMenuOpen = true },
         coverMenuOpen = coverMenuOpen,
         onCoverMenuDismiss = { coverMenuOpen = false },
-        onRestore = {
-            onRestore()
-            // O retrato do Cancel acompanha o restaurado, senão cancelar
-            // depois do Restaurar ressuscitava cor/fonte apagados.
-            styleSnapshot = draft.backgroundColor to draft.fontFamily
-        },
+        // Quem acompanha o Restaurar é o retrato da sessão no rascunho
+        // (restoreOriginal o troca pelo cru quando o apagar termina): ler
+        // cor/fonte aqui, antes do apagar assíncrono, guardava os valores
+        // de antes e o Cancelar ressuscitava cor/fonte apagados.
+        onRestore = onRestore,
         onPickCoverPhoto = {
             coverMenuOpen = false
             onPickCoverPhoto()
@@ -1046,23 +1231,23 @@ fun AlbumInfoScreen(
             coverMenuOpen = false
             onPickCoverVideo()
         },
+        onPrepareCancel = {
+            // No começo da saída o rascunho volta ao que a página mostra:
+            // o cartão cresce já com o conteúdo dela.
+            draft.backgroundColor = styleSnapshot.first
+            draft.fontFamily = styleSnapshot.second
+            draft.revertSession()
+            eyedropperActive = false
+        },
         onCancel = {
-            // Gravando, nem Cancel nem o gesto de voltar entram: o Done já
-            // está saindo, e um segundo pop levaria a página do álbum junto.
-            if (!draft.saving) {
-                draft.backgroundColor = styleSnapshot.first
-                draft.fontFamily = styleSnapshot.second
-                eyedropperActive = false
-                onExitWithoutSaving()
-            }
+            if (!draft.saving) onExitWithoutSaving() else false
+        },
+        onSave = { afterSave ->
+            eyedropperActive = false
+            onSave(afterSave)
         },
         onDone = {
-            if (!draft.saving) {
-                eyedropperActive = false
-                // O Pronto É o salvar: grava o rascunho inteiro e sai direto
-                // para a página do álbum.
-                onSave()
-            }
+            if (!draft.saving) onExitWithoutSaving() else false
         },
     )
 }
@@ -1156,7 +1341,15 @@ internal fun CoverActionsSheet(
         contentAlignment = Alignment.BottomCenter,
     ) {
         if (!reduceDynamicBlur) {
-            AlbumMenuBackdropSurface(state = backdrop, fade = { enter.value })
+            // Véu tingido, nunca preto puro: o chão do editor já é a cor
+            // do álbum escurecida, e véu preto por cima lia como fundo
+            // preto num quadro do menu, em qualquer caminho de abertura
+            // (toque na capa, Foto ou capa animada: é a mesma folha).
+            AlbumMenuBackdropSurface(
+                state = backdrop,
+                fade = { enter.value },
+                veilColor = editorTint,
+            )
         }
         if (ready) {
             MaterialTheme(
@@ -1363,13 +1556,6 @@ private fun InfoHeaderBlock(
  * faixas, como no #134), com o toque de quem se edita. A duração é o que as
  * faixas dizem, e não se toca.
  */
-/** Página vermelha/rosa/laranja: o AccentRed se misturaria com o fundo. */
-private fun Color.clashesWithRed(): Boolean {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(toArgb(), hsv)
-    return hsv[1] > 0.35f && (hsv[0] < 45f || hsv[0] > 330f)
-}
-
 @Composable
 private fun infoMetaSegments(
     type: String,
@@ -1664,32 +1850,17 @@ private val EDITOR_HAIRLINE = Color.White.copy(alpha = 0.12f)
 /** Para onde a saída animada do editor vai quando ela termina. */
 private enum class EditorExit { CANCEL, DONE }
 
-/** A saída do editor (cartão crescendo de volta, fundo e controles sumindo). */
-private const val EDITOR_EXIT_MS = 320
-
 /**
- * A entrada de um grupo de controles do editor: fade com uma subida leve,
- * escalonada pelo [delayMs] de cada grupo. Na saída o atraso some e o fade
- * é mais curto, para tudo sumir junto com o cartão.
+ * A camada de controles do editor (Cancelar/Pronto em cima, abas e
+ * painéis embaixo) lida do MESMO progresso do cartão: entra e sai como
+ * uma camada só, sem escalonamento entre grupos, no trecho final da
+ * mola em que o cartão já encolheu o bastante para não cobri-la.
  */
-@Composable
-private fun Modifier.editorEnter(
-    visible: Boolean,
-    delayMs: Int,
-    reduceMotion: Boolean,
-): Modifier {
-    val progress by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = when {
-            reduceMotion -> tween(0)
-            visible -> tween(220, delayMillis = delayMs, easing = INFO_SWAP_EASING)
-            else -> tween(160, easing = INFO_SWAP_EASING)
-        },
-        label = "editorEnter",
-    )
+private fun Modifier.editorChromeLayer(progress: Float): Modifier {
+    val shown = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
     return this.graphicsLayer {
-        alpha = progress
-        translationY = (1f - progress) * 10.dp.toPx()
+        alpha = shown
+        translationY = (1f - shown) * 12.dp.toPx()
     }
 }
 
@@ -1742,13 +1913,20 @@ private fun Modifier.editorPress(
  * Mora num Dialog de tela cheia de propósito: assim fica por cima do mini
  * player e da barra de navegação do app, que senão cobririam os seletores.
  *
- * A entrada é a página em tela cheia encolhendo até o cartão (o fundo preto
- * entra em fade e os controles sobem escalonados); a saída é o caminho
- * inverso, e só quando ela termina o Cancel/Done de verdade é chamado, uma
- * vez só. Gravando, nem Cancel nem voltar entram, como antes.
+ * Entrada e saída são um progresso só, numa mola: 0 é a página em tela
+ * cheia, 1 é o cartão. O cartão nasce exatamente na geometria da página
+ * (que continua composta atrás do Dialog), encolhe com raio concêntrico
+ * e o fundo tingido junto; Cancelar/Pronto e controles são uma camada
+ * só nesse mesmo progresso. Na saída o caminho inverte: o cartão cresce
+ * até a tela cheia, os controles saem juntos e, no trecho final, um
+ * crossfade curto entrega para a página de baixo, com miniplayer e
+ * barra de abas voltando no mesmo movimento. Só quando a mola assenta
+ * em 0 a rota fecha, uma vez só. Reduzir animação é troca seca.
  */
 @Composable
 private fun AlbumStyleEditorOverlay(
+    /** 0 = página em tela cheia, 1 = cartão em repouso. */
+    progress: Animatable<Float, *>,
     draft: AlbumInfoDraft,
     palette: ArtworkPalette,
     hazeState: HazeState?,
@@ -1761,38 +1939,54 @@ private fun AlbumStyleEditorOverlay(
     panel: EditorPanel?,
     onPanel: (EditorPanel) -> Unit,
     onClosePanel: () -> Unit,
+    /** O quadro que a página mostrará agora: o botão Retrato lê isto. */
+    coverPortraitShown: Boolean,
+    onToggleCoverFormat: () -> Unit,
     onCoverMenu: () -> Unit,
     coverMenuOpen: Boolean,
     onCoverMenuDismiss: () -> Unit,
     onRestore: () -> Unit,
     onPickCoverPhoto: () -> Unit,
     onPickCoverVideo: () -> Unit,
-    onCancel: () -> Unit,
-    onDone: () -> Unit,
+    /** Desfaz a sessão no começo da saída pelo Cancelar. */
+    onPrepareCancel: () -> Unit,
+    /** Fecha a rota; false se a rota visível já não é este editor. */
+    onCancel: () -> Boolean,
+    /** Grava e chama o callback com a página já atualizada. */
+    onSave: (() -> Unit) -> Unit,
+    /** Fecha a rota; false se a rota visível já não é este editor. */
+    onDone: () -> Boolean,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // Medidas da composição: o topo medido ancora o cartão, e o retângulo
     // dos controles separa "tocar fora" de "tocar no painel".
-    var topBarHeight by remember { mutableStateOf(96.dp) }
-    var controlsBounds by remember { mutableStateOf(Rect.Zero) }
+    var topBarHeight by remember(draft.browseId) { mutableStateOf(96.dp) }
+    var controlsBounds by remember(draft.browseId) { mutableStateOf(Rect.Zero) }
 
-    // Entrada/saída: `entered` liga no primeiro quadro e dispara as
-    // animações de entrada; `exitAction` guarda para onde a saída vai e
-    // trava qualquer outro toque até ela chamar o fechamento/salvamento.
-    var entered by remember { mutableStateOf(false) }
-    var exitAction by remember { mutableStateOf<EditorExit?>(null) }
-    var askDiscard by remember { mutableStateOf(false) }
-    var askRestore by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    LaunchedEffect(exitAction) {
-        val action = exitAction ?: return@LaunchedEffect
-        delay(if (reduceMotion) 0L else EDITOR_EXIT_MS.toLong())
-        if (action == EditorExit.CANCEL) onCancel() else onDone()
+    // Um progresso só para entrada e saída: 0 é a página em tela cheia,
+    // 1 é o cartão em repouso. Cartão, fundo tingido e camada de
+    // controles leem todos dele, então nada entra ou sai em outro tempo.
+    // `exitAction` trava qualquer outro toque até a rota fechar.
+    val editorSpring = spring<Float>(dampingRatio = 0.92f, stiffness = 300f)
+    var exitAction by remember(draft.browseId) { mutableStateOf<EditorExit?>(null) }
+    var askDiscard by remember(draft.browseId) { mutableStateOf(false) }
+    var askRestore by remember(draft.browseId) { mutableStateOf(false) }
+    val overlayScope = rememberCoroutineScope()
+    LaunchedEffect(draft.browseId) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.animateTo(1f, editorSpring)
+        }
     }
-    val shown = entered && exitAction == null
     // Gravando ou já saindo, nada responde: um segundo pop levaria a página
-    // do álbum junto, e um segundo Done gravaria duas vezes.
-    val controlsEnabled = !draft.saving && exitAction == null && !askDiscard && !askRestore
+    // do álbum junto, e um segundo Done gravaria duas vezes. Na entrada,
+    // enquanto a camada de controles ainda está invisível (o trecho do
+    // progresso em que editorChromeLayer a mantém em alfa 0), Cancelar/
+    // Pronto também não respondem: toque no que não se vê não sai nem grava.
+    val cardProgress = progress.value
+    val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
+        !askRestore && cardProgress > 0.35f
 
     val overlayFocus = LocalFocusManager.current
     val startExit: (EditorExit) -> Unit = { action ->
@@ -1802,7 +1996,31 @@ private fun AlbumStyleEditorOverlay(
             // Teclado cai junto com a saída, não só no fechamento do Dialog.
             overlayFocus.clearFocus()
             if (draft.title.isBlank()) draft.title = draft.originalTitle
+            // Cancelar desfaz a sessão já no começo: o cartão cresce com
+            // o conteúdo da página, não com o rascunho descartado.
+            if (action == EditorExit.CANCEL) onPrepareCancel()
             exitAction = action
+            overlayScope.launch {
+                if (reduceMotion) {
+                    progress.snapTo(0f)
+                } else {
+                    // A mesma mola da entrada, ao contrário, de onde ela
+                    // estiver: a rota só fecha quando ela assenta em 0,
+                    // sem prazo fixo desencontrado da animação.
+                    progress.animateTo(0f, editorSpring)
+                    progress.snapTo(0f)
+                }
+                val popped = if (action == EditorExit.CANCEL) onCancel() else onDone()
+                if (!popped) {
+                    // A rota visível já não era este editor e o pop não
+                    // aconteceu: se este Dialog ainda está composto, ele
+                    // volta a ser o cartão visível e tocável, em vez de
+                    // ficar invisível (progresso 0) com o latch da saída
+                    // prendendo qualquer toque.
+                    exitAction = null
+                    progress.snapTo(1f)
+                }
+            }
         }
     }
     // Voltar (gesto/botão do sistema) fecha primeiro o que está aberto por
@@ -1830,30 +2048,20 @@ private fun AlbumStyleEditorOverlay(
         }
     }
     val requestDone: () -> Unit = {
-        if (!draft.saving && exitAction == null && !askDiscard) {
-            startExit(EditorExit.DONE)
+        if (!draft.saving && exitAction == null && !askDiscard && !askRestore) {
+            overlayFocus.clearFocus()
+            if (draft.title.isBlank()) draft.title = draft.originalTitle
+            // Grava primeiro, com o editor ainda de pé: a saída só começa
+            // quando a página de baixo já mostra o salvo, e o cartão
+            // cresce até ela sem salto de conteúdo nem de cor.
+            onSave { startExit(EditorExit.DONE) }
         }
     }
 
-    val backgroundAlpha by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reduceMotion) 0 else 200,
-            easing = INFO_SWAP_EASING,
-        ),
-        label = "editorBackground",
-    )
-    val cardProgress by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        // Entrada e saída na mesma mola: sair é o caminho inverso de
-        // entrar, não um tween seco no fim.
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            spring(dampingRatio = 0.92f, stiffness = 300f)
-        },
-        label = "editorCard",
-    )
+    // O trecho final do progresso é o crossfade curto com a página de
+    // baixo: fundo e cartão entregam juntos, já na geometria dela, e
+    // nunca há duas cópias legíveis ao mesmo tempo.
+    val handoffAlpha = (cardProgress / 0.14f).coerceIn(0f, 1f)
 
     // O ambiente do editor é a cor do álbum escurecida, não preto puro:
     // quem edita continua dentro do álbum, e trocar a cor na aba CORES
@@ -1951,7 +2159,7 @@ private fun AlbumStyleEditorOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(editorBackground.copy(alpha = backgroundAlpha))
+                .background(editorBackground.copy(alpha = handoffAlpha))
                 // Tocar fora dos controles fecha o painel e o teclado.
                 // Dentro do painel (rótulo, respiro, entre cápsulas) não
                 // fecha: o painel é um lugar, não um "fora".
@@ -2012,14 +2220,16 @@ private fun AlbumStyleEditorOverlay(
                     },
                     label = "editorCardTop",
                 )
-                // O cartão nasce no tamanho da página em tela cheia (o
-                // inverso da escala de repouso, com teto) e encolhe até
-                // ela; o canto acompanha, nascendo reto como a tela e
-                // fechando nos 40dp, e fica lá.
-                val startMultiplier =
-                    maxOf(1f, minOf(1f / restingScale, 1.5f))
-                val multiplier = 1f + (startMultiplier - 1f) * (1f - cardProgress)
-                val corner = (40f * cardProgress).coerceIn(0f, 44f).dp
+                // A escala visual do cartão é a interpolação exata entre
+                // a página em tela cheia (progresso 0) e o repouso (1),
+                // com ou sem painel aberto: sem teto que parasse a 93%
+                // da tela e saltasse o resto no fechamento. O raio é
+                // concêntrico: 40dp visíveis no repouso, reto na página,
+                // dividido pelo multiplicador porque o clip mora dentro
+                // da camada escalada.
+                val visualScale = 1f + (scale - 1f) * cardProgress
+                val multiplier = visualScale / scale
+                val corner = (40f * cardProgress.coerceIn(0f, 1f) / multiplier).dp
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2028,6 +2238,7 @@ private fun AlbumStyleEditorOverlay(
                         .graphicsLayer {
                             scaleX = multiplier
                             scaleY = multiplier
+                            alpha = handoffAlpha
                             // Origem no topo: a página nasce alinhada com
                             // a tela cheia e encolhe para o cartão, sem
                             // salto vertical na entrada nem na saída.
@@ -2069,7 +2280,7 @@ private fun AlbumStyleEditorOverlay(
                         .onGloballyPositioned {
                             topBarHeight = with(density) { it.size.height.toDp() }
                         }
-                        .editorEnter(shown, delayMs = 0, reduceMotion = reduceMotion)
+                        .editorChromeLayer(cardProgress)
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2151,11 +2362,7 @@ private fun AlbumStyleEditorOverlay(
                         WindowInsets.ime.union(WindowInsets.navigationBars),
                     )
                     .onGloballyPositioned { controlsBounds = it.boundsInWindow() }
-                    .editorEnter(
-                        shown,
-                        delayMs = 30,
-                        reduceMotion = reduceMotion,
-                    ),
+                    .editorChromeLayer(cardProgress),
                 label = "editorControls",
             ) { currentPanel ->
             if (currentPanel == null) {
@@ -2186,8 +2393,7 @@ private fun AlbumStyleEditorOverlay(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(88.dp)
-                        .editorEnter(shown, delayMs = 30, reduceMotion = reduceMotion),
+                        .height(88.dp),
                     label = "editorTabCircles",
                 ) { currentTab ->
                     // A aba TÍTULO cabe inteira sem rolagem (seis círculos
@@ -2230,31 +2436,35 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     stringResource(R.string.album_editor_portrait),
-                                    selected = draft.coverPortrait,
+                                    selected = coverPortraitShown,
                                     enabled = controlsEnabled,
                                     dimmed = draft.saving,
-                                    onClick = { draft.coverPortrait = !draft.coverPortrait },
+                                    onClick = onToggleCoverFormat,
                                 ) {
                                     Text(
-                                        if (draft.coverPortrait) "3:4" else "1:1",
+                                        if (coverPortraitShown) "3:4" else "1:1",
                                         color = pageBar.title,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
+                                // O único Restaurar do editor, com
+                                // confirmação: apaga a edição salva (ou
+                                // desfaz a capa escolhida nesta sessão,
+                                // quando não há edição salva). Não há
+                                // outro embaixo da tracklist do cartão.
                                 EditorCircle(
                                     stringResource(R.string.metadata_restore),
                                     selected = false,
                                     enabled = controlsEnabled &&
-                                        (draft.picked != null || draft.pickedVideo != null),
+                                        (draft.hasSavedEdit ||
+                                            draft.picked != null ||
+                                            draft.pickedVideo != null),
                                     dimmed = draft.saving ||
-                                        (draft.picked == null && draft.pickedVideo == null),
-                                    onClick = {
-                                        // Só o que foi escolhido nesta sessão: a capa salva
-                                        // (savedCover/savedVideo) tem setter privado de propósito.
-                                        draft.picked = null
-                                        draft.pickedVideo = null
-                                    },
+                                        (!draft.hasSavedEdit &&
+                                            draft.picked == null &&
+                                            draft.pickedVideo == null),
+                                    onClick = { askRestore = true },
                                 ) {
                                     Icon(
                                         SfIcons.Cached,
@@ -2457,7 +2667,6 @@ private fun AlbumStyleEditorOverlay(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .editorEnter(shown, delayMs = 60, reduceMotion = reduceMotion)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2470,31 +2679,6 @@ private fun AlbumStyleEditorOverlay(
                             dimmed = draft.saving,
                             onClick = { onTab(t) },
                         )
-                    }
-                }
-                // Restaurar a edição salva: ação destrutiva embaixo, como
-                // nas folhas da Apple. Antes morava no pé da lista do
-                // cartão, que agora é foto e não rola.
-                if (draft.hasSavedEdit) {
-                    Box(
-                        Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(
-                            onClick = { askRestore = true },
-                            enabled = controlsEnabled,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.metadata_restore),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (palette.background.clashesWithRed()) {
-                                    editorInk
-                                } else {
-                                    AccentRed
-                                },
-                            )
-                        }
                     }
                 }
             }
@@ -2511,9 +2695,10 @@ private fun AlbumStyleEditorOverlay(
             }
             }
 
-            // Saindo, nada responde: nem abrir painel pelo cartão no meio
-            // da animação de saída.
-            if (exitAction != null) {
+            // Saindo ou gravando, nada responde: nem abrir painel, menu da
+            // capa, duplo toque ou arrasto do foco pelo cartão no meio da
+            // animação de saída ou do salvamento.
+            if (exitAction != null || draft.saving) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -2556,7 +2741,15 @@ private fun AlbumStyleEditorOverlay(
                     hazeState = hazeState,
                     onDiscard = {
                         askRestore = false
-                        onRestore()
+                        if (draft.hasSavedEdit) {
+                            onRestore()
+                        } else {
+                            // Sem edição salva não há o que apagar no
+                            // disco: o Restaurar desfaz a sessão inteira
+                            // (capa, quadro, foco, cor/fonte, texto), não
+                            // só a foto/vídeo escolhidos.
+                            draft.restoreSession()
+                        }
                     },
                     onKeep = { askRestore = false },
                 )

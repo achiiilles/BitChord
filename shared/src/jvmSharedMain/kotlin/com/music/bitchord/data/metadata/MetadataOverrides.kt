@@ -62,6 +62,14 @@ data class AlbumEdit(
      */
     val coverPortrait: Boolean = false,
     /**
+     * O usuário escolheu a capa quadrada (1:1) mesmo havendo capa animada:
+     * a página mostra a estática em 1:1 e a animada (automática ou manual)
+     * só volta no retrato 3:4. Sem esta escolha, a animada manda no quadro,
+     * como sempre. [coverPortrait] continua guardando o retrato da estática
+     * por baixo da escolha, para voltar ao 3:4 ser só desligar isto.
+     */
+    val coverSquare: Boolean = false,
+    /**
      * O ponto focal da capa estática, 0..1 em cada eixo (0.5 = centro): é o
      * que o arrasto na capa do editor escolhe e o recorte `Crop` usa, para
      * nenhuma parte importante ficar fora do quadro.

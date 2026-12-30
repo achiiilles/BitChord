@@ -242,6 +242,12 @@ fun AlbumMenuBackdropSurface(
     state: AlbumMenuBackdrop,
     modifier: Modifier = Modifier,
     fade: () -> Float = { 1f },
+    /**
+     * A cor do véu. Preto nos menus da página, como sempre; o menu da capa
+     * dentro do editor passa o fundo tingido do editor, porque lá o chão já
+     * é escurecido e véu preto por cima lia como fundo preto puro.
+     */
+    veilColor: Color = VEIL,
 ) {
     val image = state.image
     Box(
@@ -259,9 +265,9 @@ fun AlbumMenuBackdropSurface(
                 )
             }
         }
-        // O véu, por cima da imagem: preto puro, sem mexer em cor nem em
-        // saturação.
-        Box(Modifier.fillMaxSize().background(VEIL.copy(alpha = VEIL_ALPHA)))
+        // O véu, por cima da imagem: preto puro nos menus da página, sem
+        // mexer em cor nem em saturação; tingido onde quem chama pede.
+        Box(Modifier.fillMaxSize().background(veilColor.copy(alpha = VEIL_ALPHA)))
     }
 }
 

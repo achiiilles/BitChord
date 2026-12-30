@@ -107,6 +107,7 @@ object MetadataEditStore {
                     e.cover?.let { put("cover", it) }
                     e.animatedCover?.let { put("animatedCover", it) }
                     if (e.coverPortrait) put("coverPortrait", true)
+                    if (e.coverSquare) put("coverSquare", true)
                     if (e.coverFocusX != 0.5f) put("coverFocusX", e.coverFocusX.toDouble())
                     if (e.coverFocusY != 0.5f) put("coverFocusY", e.coverFocusY.toDouble())
                     e.backgroundColor?.let { put("backgroundColor", it) }
@@ -171,6 +172,7 @@ object MetadataEditStore {
                                 cover = e.optStringOrNull("cover"),
                                 animatedCover = e.optStringOrNull("animatedCover"),
                                 coverPortrait = e.optBoolean("coverPortrait", false),
+                                coverSquare = e.optBoolean("coverSquare", false),
                                 coverFocusX = e.optDouble("coverFocusX", 0.5).toFloat(),
                                 coverFocusY = e.optDouble("coverFocusY", 0.5).toFloat(),
                                 backgroundColor = e.optIntOrNull("backgroundColor"),

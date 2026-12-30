@@ -146,6 +146,7 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.FileTags
@@ -3486,46 +3487,64 @@ private fun BitChordApp(
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
         selectedMoodGenre != null || selectedTab != TAB_HOME
     // Grava o rascunho e sai: é o check do topo.
-    val saveAlbumInfo: (AlbumInfoDraft) -> Unit = { draft ->
+    val saveAlbumInfo: (AlbumInfoDraft, () -> Unit) -> Unit = { draft, afterSave ->
         if (!draft.saving) {
             draft.saving = true
             scope.launch {
-                val imported = draft.picked?.let { uri ->
-                    // Foto personalizada do album: entra intacta, na resolucao
-                    // e na qualidade em que foi escolhida (sem o maxSide).
-                    CoverStore.import(context, draft.browseId, uri, preserveOriginal = true)
+                var saved = false
+                try {
+                    val imported = draft.picked?.let { uri ->
+                        // Foto personalizada do album: entra intacta, na resolucao
+                        // e na qualidade em que foi escolhida (sem o maxSide).
+                        CoverStore.import(context, draft.browseId, uri, preserveOriginal = true)
+                    }
+                    val importedVideo = draft.pickedVideo?.let { uri ->
+                        CoverStore.importVideo(context, draft.browseId, uri)
+                    }
+                    val edit = draft.toEdit(imported, importedVideo)
+                    // Cor e fonte contam como edição: sem elas aqui, um Done só
+                    // de estilo era lido como "nada mudou" e apagava a edição.
+                    val empty = edit.title == null && edit.artist == null && edit.cover == null &&
+                        edit.animatedCover == null && !edit.coverPortrait && !edit.coverSquare &&
+                        edit.coverFocusX == 0.5f && edit.coverFocusY == 0.5f &&
+                        edit.backgroundColor == null && edit.fontFamily == null &&
+                        edit.year == null && edit.releaseType == null &&
+                        edit.explicit == null && edit.description == null && edit.extras == null
+                    if (empty) {
+                        MetadataEditStore.saveAlbum(draft.browseId, null)
+                        CoverStore.delete(context, draft.browseId)
+                    } else {
+                        MetadataEditStore.saveAlbum(draft.browseId, edit)
+                    }
+                    // O vídeo que não está mais na edição não fica no disco.
+                    if (edit.animatedCover == null) {
+                        CoverStore.deleteVideo(context, draft.browseId)
+                    }
+                    viewModel.remapDetail(draft.browseId)
+                    viewModel.remapShelves()
+                    MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
+                    saved = true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Falhou gravando: o editor continua aberto, com o
+                    // rascunho intacto para tentar de novo — sem saída e
+                    // sem prender o saving ligado para sempre.
+                    Toast.makeText(
+                        context,
+                        R.string.something_went_wrong,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } finally {
+                    draft.saving = false
                 }
-                val importedVideo = draft.pickedVideo?.let { uri ->
-                    CoverStore.importVideo(context, draft.browseId, uri)
-                }
-                val edit = draft.toEdit(imported, importedVideo)
-                // Cor e fonte contam como edição: sem elas aqui, um Done só
-                // de estilo era lido como "nada mudou" e apagava a edição.
-                val empty = edit.title == null && edit.artist == null && edit.cover == null &&
-                    edit.animatedCover == null && !edit.coverPortrait &&
-                    edit.coverFocusX == 0.5f && edit.coverFocusY == 0.5f &&
-                    edit.backgroundColor == null && edit.fontFamily == null &&
-                    edit.year == null && edit.releaseType == null &&
-                    edit.explicit == null && edit.description == null && edit.extras == null
-                if (empty) {
-                    MetadataEditStore.saveAlbum(draft.browseId, null)
-                    CoverStore.delete(context, draft.browseId)
-                } else {
-                    MetadataEditStore.saveAlbum(draft.browseId, edit)
-                }
-                // O vídeo que não está mais na edição não fica no disco.
-                if (edit.animatedCover == null) {
-                    CoverStore.deleteVideo(context, draft.browseId)
-                }
-                viewModel.remapDetail(draft.browseId)
-                viewModel.remapShelves()
-                MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
-                draft.saving = false
-                // Só sai se o editor ainda é a rota visível: uma saída
-                // concorrente durante a importação não pode levar a
-                // página do álbum junto num segundo pop.
-                if (navigator.visibleRoute() is AppRoute.AlbumInfo) {
-                    navigator.pop()
+                // A página de baixo já mostra o salvo: quem fecha a rota
+                // é a saída animada do editor, que começa aqui. Se o
+                // editor deste álbum não é mais a rota visível, nada de
+                // segundo pop.
+                val route = navigator.visibleRoute() as? AppRoute.AlbumInfo
+                if (saved && route?.browseId == draft.browseId) {
+                    afterSave()
                 }
             }
         }
@@ -3537,14 +3556,27 @@ private fun BitChordApp(
         if (!draft.saving) {
             draft.saving = true
             scope.launch {
-                MetadataEditStore.saveAlbum(draft.browseId, null)
-                CoverStore.delete(context, draft.browseId)
-                CoverStore.deleteVideo(context, draft.browseId)
-                viewModel.remapDetail(draft.browseId)
-                viewModel.remapShelves()
-                MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
-                draft.restoreOriginal()
-                draft.saving = false
+                try {
+                    MetadataEditStore.saveAlbum(draft.browseId, null)
+                    CoverStore.delete(context, draft.browseId)
+                    CoverStore.deleteVideo(context, draft.browseId)
+                    viewModel.remapDetail(draft.browseId)
+                    viewModel.remapShelves()
+                    MusicBrainzCredits.prefetchAlbum(draft.originalTitle, draft.originalArtist)
+                    draft.restoreOriginal()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Falhou apagando: o editor continua aberto como estava,
+                    // sem prender o saving ligado para sempre.
+                    Toast.makeText(
+                        context,
+                        R.string.something_went_wrong,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } finally {
+                    draft.saving = false
+                }
             }
         }
     }
@@ -3558,7 +3590,8 @@ private fun BitChordApp(
     val pickAlbumCoverVideo = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) albumInfoDraft?.pickedVideo = uri
+        // Vídeo novo dita o quadro como a foto nova: zera o 1:1 anterior.
+        if (uri != null) albumInfoDraft?.pickVideo(uri)
     }
     // O check do topo do editor da faixa: grava o rascunho e sai.
     val saveTrackEdit: (TrackEditDraft) -> Unit = { draft ->
@@ -3685,7 +3718,17 @@ private fun BitChordApp(
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                // O editor do álbum é uma camada sobre a página dele, não
+                // uma página no lugar dela: a página continua composta
+                // atrás do Dialog, na mesma posição de rolagem, e é para
+                // ela que o cartão cresce na saída. Trocar o destino aqui
+                // fazia a página deslizar para fora na entrada e nascer
+                // por baixo na saída, duplicando título e artista.
+                val albumEditorOverPage = (route as? AppRoute.AlbumInfo)
+                    ?.takeIf { it.browseId == topDetail?.browseId }
                 val contentDestination = when {
+                    albumEditorOverPage != null ->
+                        AppDestination.Release(albumEditorOverPage.browseId)
                     visibleEntry != null -> AppDestination.Route(visibleEntry)
                     detail != null -> AppDestination.Release(detail.browseId)
                     else -> AppDestination.Tab(selectedTab)
@@ -3766,7 +3809,17 @@ private fun BitChordApp(
                                     (target is AppDestination.Tab || target.isShowAll())) ||
                                 (initial is AppDestination.Release &&
                                     target is AppDestination.Release)
-                        if (reducePlayerMotion &&
+                        val albumEditorSwap =
+                            (initial as? AppDestination.Route)?.entry?.route
+                                is AppRoute.AlbumInfo ||
+                                (target as? AppDestination.Route)?.entry?.route
+                                    is AppRoute.AlbumInfo
+                        if (albumEditorSwap) {
+                            // Quem anima é o editor (cartão encolhendo e
+                            // crescendo sobre a página): deslizar a rota
+                            // junto duplicava o conteúdo nos dois sentidos.
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else if (reducePlayerMotion &&
                             (initial.isAlbumStackPage() || target.isAlbumStackPage() ||
                                 releasePush)
                         ) {
@@ -4044,49 +4097,6 @@ private fun BitChordApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
-                        } else if (pageRoute is AppRoute.AlbumInfo) {
-                            val infoDraft = albumInfoDraft
-                            val infoPage = albumInfoPage
-                            if (infoDraft != null && infoPage != null) {
-                                val infoState = remember(key) { LazyListState() }
-                                albumInfoListScrolled = infoState.firstVisibleItemIndex > 0 ||
-                                    infoState.firstVisibleItemScrollOffset > 0
-                                AlbumInfoScreen(
-                                    page = infoPage,
-                                    songs = (infoPage.songs as? UiState.Success)?.data.orEmpty(),
-                                    draft = infoDraft,
-                                    palette = detailPalette,
-                                    listState = infoState,
-                                    contentPadding = artworkListPadding,
-                                    onRestore = { infoDraft.let(restoreAlbumInfo) },
-                                    // O Done do editor de estilo grava e sai
-                                    // (o saveAlbumInfo já faz o pop no fim);
-                                    // o Cancel só sai. Nenhum dos dois passa
-                                    // pela página antiga de edição.
-                                    onSave = { infoDraft.let(saveAlbumInfo) },
-                                    onExitWithoutSaving = { navigator.pop() },
-                                    // Menu da capa/tipo moram dentro do
-                                    // editor; aqui só os launchers.
-                                    onPickCoverPhoto = {
-                                        pickAlbumCover.launch(
-                                            PickVisualMediaRequest(
-                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                            ),
-                                        )
-                                    },
-                                    onPickCoverVideo = {
-                                        pickAlbumCoverVideo.launch(
-                                            PickVisualMediaRequest(
-                                                ActivityResultContracts.PickVisualMedia.VideoOnly,
-                                            ),
-                                        )
-                                    },
-                                    // A mesma linha destacada da página de trás.
-                                    currentSong = player.song,
-                                    isPlaying = player.isPlaying,
-                                    hazeState = hazeState,
-                                )
-                            }
                         } else if (pageRoute is AppRoute.TrackEditor) {
                             val draft = trackEditDraft
                             if (draft == null) {
@@ -4633,6 +4643,66 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                // Dois toques na capa alternam 3:4 animada
+                                // e 1:1 estática, gravado na edição do
+                                // álbum como as outras preferências de
+                                // capa: reabrir a página mantém a escolha.
+                                onCoverFormatChange = if (
+                                    page.type == BrowseType.ALBUM &&
+                                    !page.browseId.startsWith("local:")
+                                ) {
+                                    { portrait, square ->
+                                        val current =
+                                            MetadataOverrides.albumEdit(page.browseId)
+                                        val edit = (current ?: AlbumEdit(
+                                            originalTitle = page.originals?.title
+                                                ?: page.title,
+                                            // O crédito inteiro, não só o
+                                            // primeiro nome: truncado, ele
+                                            // virava o "original" do álbum.
+                                            originalArtist = (page.originals?.artists
+                                                ?: page.artists)
+                                                .map { it.name }
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(", ")
+                                                .ifBlank { null },
+                                            originalCover = page.originals?.thumbnailUrl
+                                                ?: page.thumbnailUrl,
+                                        )).copy(
+                                            coverPortrait = portrait,
+                                            coverSquare = square,
+                                        )
+                                        // Voltar ao padrão sem nenhum outro
+                                        // campo editado apaga a edição, com o
+                                        // mesmo teste de vazio do Pronto —
+                                        // senão o duplo toque de ida e volta
+                                        // deixava uma edição fantasma salva.
+                                        val empty = edit.title == null &&
+                                            edit.artist == null && edit.cover == null &&
+                                            edit.animatedCover == null &&
+                                            !edit.coverPortrait && !edit.coverSquare &&
+                                            edit.coverFocusX == 0.5f &&
+                                            edit.coverFocusY == 0.5f &&
+                                            edit.backgroundColor == null &&
+                                            edit.fontFamily == null &&
+                                            edit.year == null &&
+                                            edit.releaseType == null &&
+                                            edit.explicit == null &&
+                                            edit.description == null &&
+                                            edit.extras == null
+                                        if (empty) {
+                                            MetadataEditStore.saveAlbum(page.browseId, null)
+                                            CoverStore.delete(context, page.browseId)
+                                            CoverStore.deleteVideo(context, page.browseId)
+                                        } else {
+                                            MetadataEditStore.saveAlbum(page.browseId, edit)
+                                        }
+                                        viewModel.remapDetail(page.browseId)
+                                    }
+                                } else {
+                                    null
+                                },
+                                coverMotionPaused = route is AppRoute.AlbumInfo,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -5024,10 +5094,12 @@ private fun BitChordApp(
                     // #105: a página de baixo do push das rotas do álbum escurece
                     // de leve (0 → 0,12) e clareia no voltar (0,12 → 0); as
                     // outras trocas seguem sem véu.
-                    val albumFlow = destination.isAlbumStackPage() ||
-                        contentDestination.isAlbumStackPage() ||
-                        destination is AppDestination.Release ||
-                        contentDestination is AppDestination.Release
+                    val albumFlow = route !is AppRoute.AlbumInfo && (
+                        destination.isAlbumStackPage() ||
+                            contentDestination.isAlbumStackPage() ||
+                            destination is AppDestination.Release ||
+                            contentDestination is AppDestination.Release
+                        )
                     val leaving = key != contentDestination.key
                     val veil = remember(key) {
                         Animatable(
@@ -5116,9 +5188,13 @@ private fun BitChordApp(
                 // da página do álbum já entra inteiro, sem esperar a rolagem;
                 // nas demais telas continua crescendo com a rolagem. Lê o mesmo
                 // LazyListState que a página usa.
-                val albumChrome = route == null &&
+                // Com o editor aberto os círculos do topo continuam
+                // compostos atrás do Dialog: somem sob o cartão na
+                // entrada e voltam no crossfade da saída, junto com
+                // miniplayer e barra de abas, sem piscar no fechamento.
+                val albumChrome = (route == null || route is AppRoute.AlbumInfo) &&
                     detailActiveShelf == null &&
-                    detail?.type == BrowseType.ALBUM
+                    topDetail?.type == BrowseType.ALBUM
                 // #188: capa de álbum/playlist em tela cheia ligada. Na página
                 // do álbum com a capa sangrada, a capa passa por baixo da barra
                 // desde o topo; ver o véu de repouso e o efeito de borda abaixo.
@@ -6047,6 +6123,56 @@ private fun BitChordApp(
                 }
 
                 appChrome()
+
+                // O editor do álbum, sobre a página que continua composta
+                // atrás dele: é essa página que a entrada encolhe e para
+                // a qual a saída cresce, com miniplayer e barra de abas
+                // voltando no mesmo movimento do crossfade final.
+                val infoDraft = albumInfoDraft
+                val infoPage = albumInfoPage
+                if (infoDraft != null && infoPage != null) {
+                    val infoState = remember(infoPage.browseId) { LazyListState() }
+                    albumInfoListScrolled = infoState.firstVisibleItemIndex > 0 ||
+                        infoState.firstVisibleItemScrollOffset > 0
+                    AlbumInfoScreen(
+                        page = infoPage,
+                        songs = (infoPage.songs as? UiState.Success)?.data.orEmpty(),
+                        draft = infoDraft,
+                        palette = detailPalette,
+                        listState = infoState,
+                        contentPadding = artworkListPadding,
+                        onRestore = { infoDraft.let(restoreAlbumInfo) },
+                        onSave = { afterSave -> saveAlbumInfo(infoDraft, afterSave) },
+                        onExitWithoutSaving = {
+                            // Só fecha se a rota visível ainda é o editor
+                            // DESTE álbum: pop em rota alheia levaria a
+                            // página errada junto.
+                            val route = navigator.visibleRoute() as? AppRoute.AlbumInfo
+                            if (route?.browseId == infoPage.browseId) {
+                                navigator.pop()
+                            } else {
+                                false
+                            }
+                        },
+                        onPickCoverPhoto = {
+                            pickAlbumCover.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
+                        onPickCoverVideo = {
+                            pickAlbumCoverVideo.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.VideoOnly,
+                                ),
+                            )
+                        },
+                        currentSong = player.song,
+                        isPlaying = player.isPlaying,
+                        hazeState = hazeState,
+                    )
+                }
             }
 
         }

@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -40,6 +41,11 @@ fun AnimatedCover(
     cornerRadius: Dp = 0.dp,
     /** Chamado quando o primeiro quadro do vídeo está pintado na tela. */
     onFirstFrame: () -> Unit = {},
+    /**
+     * False pausa montado, com o quadro parado na tela: é o 1:1 da página
+     * do álbum, onde a estática manda e a animada espera o 3:4 voltar.
+     */
+    playing: Boolean = true,
 ) {
     val context = LocalContext.current
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
@@ -49,16 +55,17 @@ fun AnimatedCover(
             setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_ONE
             setVolume(0f)
-            playWhenReady = true
+            playWhenReady = playing
             prepare()
         }
     }
+    val playingNow = rememberUpdatedState(playing)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> player.pause()
-                Lifecycle.Event.ON_START -> player.play()
+                Lifecycle.Event.ON_START -> if (playingNow.value) player.play()
                 else -> Unit
             }
         }
@@ -67,6 +74,9 @@ fun AnimatedCover(
             lifecycle.removeObserver(observer)
             player.release()
         }
+    }
+    LaunchedEffect(player, playing) {
+        if (playing) player.play() else player.pause()
     }
     // A mesma view do começo ao fim: o raio do canto é atualizado no lugar
     // (invalidateOutline) em vez de recriar a TextureView no meio da entrada,

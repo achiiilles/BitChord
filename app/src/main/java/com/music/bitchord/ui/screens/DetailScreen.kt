@@ -879,6 +879,18 @@ fun DetailScreen(
     pullState: PullToRefreshState? = null,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    /**
+     * Dois toques na capa do álbum alternam o quadro (3:4 animada/retrato
+     * <-> 1:1 estática): a página diz o formato novo e o host grava na
+     * edição do álbum, como as outras preferências de capa. Null desliga
+     * o gesto e a página fica como era.
+     */
+    onCoverFormatChange: ((portrait: Boolean, square: Boolean) -> Unit)? = null,
+    /**
+     * O editor do álbum está aberto sobre esta página: as animadas pausam
+     * montadas atrás dele, sem gastar decoder escondidas.
+     */
+    coverMotionPaused: Boolean = false,
 ) {
     val localPull = rememberPullToRefreshState()
     // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
@@ -1280,9 +1292,47 @@ fun DetailScreen(
                 // AlbumArtworkBackground).
                 // A capa animada do usuário é retrato como a canvas: ela também
                 // abre a geometria sangrada 3:4, mesmo sem canvas do YouTube.
-                val albumHasPortrait = albumPortraitReady ||
-                    albumAnimatedCoverReady ||
-                    page.coverPortrait
+                // A escolha 1:1 do usuário vence a animada (automática ou
+                // manual): em quadrado quem aparece é a estática, e a
+                // animada só volta quando o quadro volta ao retrato 3:4.
+                val albumHasPortrait = !page.coverSquare && (
+                    albumPortraitReady ||
+                        albumAnimatedCoverReady ||
+                        page.coverPortrait
+                    )
+                // Dois toques na capa: o mesmo alternar do editor, gravado
+                // na hora. Voltar ao 3:4 só desliga a escolha quadrada (a
+                // animada ou o retrato da estática assumem); sem animada
+                // nem retrato, o 3:4 é o recorte retrato da estática.
+                val coverHaptics = rememberHaptics()
+                val onCoverDoubleTap: (() -> Unit)? =
+                    if (page.type == BrowseType.ALBUM && onCoverFormatChange != null) {
+                        {
+                            // A intenção conta antes do primeiro quadro:
+                            // dois toques com a animada ainda carregando
+                            // já escolhem o 1:1, e ela não entra depois.
+                            // Canvas que já falhou não conta como animada:
+                            // sem isto o duplo toque alternava contra um
+                            // 3:4 que nunca entra.
+                            val hasAnimated = (albumPortraitCanvas != null &&
+                                albumPortraitCanvas.url != failedPortraitCanvasUrl) ||
+                                page.animatedCover != null
+                            val portraitIntended = !page.coverSquare &&
+                                (page.coverPortrait || hasAnimated)
+                            if (portraitIntended) {
+                                coverHaptics.play(Haptic.ToggleOff)
+                                onCoverFormatChange(page.coverPortrait, true)
+                            } else {
+                                coverHaptics.play(Haptic.ToggleOn)
+                                onCoverFormatChange(
+                                    page.coverPortrait || !hasAnimated,
+                                    false,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
                 val albumPortraitBleedReady = page.type == BrowseType.ALBUM &&
                     pageCover != null &&
                     albumHasPortrait &&
@@ -1328,6 +1378,8 @@ fun DetailScreen(
                         portraitBleedFromSmall = portraitBleedFromSmall,
                         portraitFrameReady = albumPortraitFrameReady,
                         onPortraitFrameReady = { albumPortraitFrameReady = true },
+                        squareCover = page.coverSquare,
+                        motionPaused = coverMotionPaused,
                         pullOffset = { pageOverscroll.appliedOffsetYOrZero() },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -1382,6 +1434,7 @@ fun DetailScreen(
                         fullBleed = if (page.type == BrowseType.ALBUM) albumBleed else fullBleedSleeve,
                         portraitCover = albumPortraitBleed,
                         portraitBleedFromSmall = portraitBleedFromSmall,
+                        onCoverDoubleTap = onCoverDoubleTap,
                         canvas = visibleCanvas,
                         songs = songs,
                         isPlaying = isCurrentAlbum && isPlaying,
@@ -1992,6 +2045,11 @@ internal fun AlbumHeaderBlock(
      * #261: idem ReleaseHeader; padrão false mantém o desenho de hoje.
      */
     portraitBleedFromSmall: Boolean = false,
+    /**
+     * Dois toques na capa da PÁGINA (sem [editing]) alternam o quadro
+     * 3:4 <-> 1:1. No editor quem alterna é o editing.onCoverAspect.
+     */
+    onCoverDoubleTap: (() -> Unit)? = null,
 ) {
     // #178: o editor do artista entra e sai com a mola do app; com Reduzir
     // movimento ligado, nada anima (tween 0).
@@ -2196,6 +2254,26 @@ internal fun AlbumHeaderBlock(
                         .fillMaxWidth()
                         .height(inicioDoTitulo),
                 ) {
+                    // Na página a capa é a camada de trás: o gesto mora
+                    // neste retângulo invisível, exatamente sobre ela
+                    // (mesma largura, topo e altura da caixa desenhada).
+                    // Só dois toques: um toque e o arrasto de rolar seguem
+                    // sendo da lista.
+                    if (editing == null && onCoverDoubleTap != null) {
+                        val coverDoubleTap by rememberUpdatedState(onCoverDoubleTap)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth(sleeveFraction)
+                                .padding(top = topoDaCapa)
+                                .requiredHeight(capaAltura)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onDoubleTap = { coverDoubleTap?.invoke() },
+                                    )
+                                },
+                        )
+                    }
                     if (editing != null) {
                         // #142: o brilho atrás da capa, na mesma caixa e no
                         // mesmo lugar da capa da página do álbum (o Canvas
@@ -2378,10 +2456,19 @@ internal fun AlbumHeaderBlock(
                             // quadro, recortada igual, e some sozinha se não
                             // puder ser tocada.
                             if (animatedCover != null) {
+                                // No 1:1 a animada sai no mesmo progresso
+                                // em que o quadro encolhe (e volta com ele
+                                // no 3:4): sem corte seco nem fantasma.
                                 AnimatedCover(
                                     uri = animatedCover,
                                     cornerRadius = 8.dp * (1f - bleedT),
-                                    modifier = Modifier.matchParentSize(),
+                                    playing = portraitCover,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            alpha = ((coverPortraitScale - 1f) * 3f)
+                                                .coerceIn(0f, 1f)
+                                        },
                                 )
                             }
                         }
@@ -3005,6 +3092,8 @@ private fun ReleaseHeader(
      * pela mesma mola. Padrão false mantém tudo como está.
      */
     portraitBleedFromSmall: Boolean = false,
+    /** Dois toques na capa alternam 3:4 <-> 1:1; null sem o gesto. */
+    onCoverDoubleTap: (() -> Unit)? = null,
     canvas: CanvasArtwork?,
     songs: List<Song>,
     isPlaying: Boolean,
@@ -3229,6 +3318,7 @@ private fun ReleaseHeader(
                 // A guarda da capa sangrada vale para os dois: sem foto (ou com
                 // a foto falhada) o alvo da mola continua 0, como o [bleed] acima.
                 portraitBleedFromSmall = portraitBleedFromSmall && bleed,
+                onCoverDoubleTap = onCoverDoubleTap,
             )
 } else {
         if (bleed) {
@@ -4146,6 +4236,14 @@ internal fun AlbumArtworkBackground(
     portraitFrameReady: Boolean = false,
     /** #211: chamado quando o clipe retrato mostra o primeiro quadro. */
     onPortraitFrameReady: () -> Unit = {},
+    /**
+     * O usuário escolheu 1:1: a estática manda no quadro e as animadas
+     * (canvas automática e capa manual) pausam e somem no progresso da
+     * mola, prontas para voltar no 3:4 sem recarregar.
+     */
+    squareCover: Boolean = false,
+    /** Editor aberto por cima: animadas pausadas montadas. */
+    motionPaused: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -4190,7 +4288,8 @@ internal fun AlbumArtworkBackground(
     } else {
         null
     }
-    val albumPortraitAnimated = albumPortraitClip != null && portraitFrameReady
+    val albumPortraitAnimated = albumPortraitClip != null && portraitFrameReady &&
+        !squareCover
     val showSquareArtwork = page.type == BrowseType.ALBUM ||
         (canvasLookupFinished &&
             (portraitCanvas == null || portraitCanvas.url == failedPortraitCanvasUrl))
@@ -4275,7 +4374,10 @@ internal fun AlbumArtworkBackground(
         // no A15), e o título escorregava contra o pé da capa na mola. Agora
         // é a mesma grandeza: os dois são iguais em todo quadro.
         val albumCoverScale by animateFloatAsState(
-            targetValue = if (albumPortraitAnimated || animatedCoverReady || page.coverPortrait) {
+            targetValue = if (
+                !squareCover &&
+                (albumPortraitAnimated || animatedCoverReady || page.coverPortrait)
+            ) {
                 4f / 3f
             } else {
                 1f
@@ -4286,6 +4388,10 @@ internal fun AlbumArtworkBackground(
             ),
             label = "album cover scale",
         )
+        // Quanto do retrato já entrou (0 = 1:1, 1 = 3:4), lido da mesma
+        // mola da caixa: é ele que cruza animada e estática nos dois
+        // sentidos do duplo toque, sem salto nem fantasma.
+        val portraitT = ((albumCoverScale - 1f) * 3f).coerceIn(0f, 1f)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4451,7 +4557,10 @@ internal fun AlbumArtworkBackground(
                                         // capa, nos dois modos, a estática sai de
                                         // baixo; o pé dissolvido (tela cheia)
                                         // revela a cor da página, não a foto.
-                                        alpha = 1f - canvasCover
+                                        // No 1:1 a estática volta inteira
+                                        // conforme o quadro encolhe, mesmo
+                                        // com o vídeo ainda montado atrás.
+                                        alpha = 1f - canvasCover * portraitT
                                     }
                                     .then(
                                         if (bleedGeometry) {
@@ -4483,20 +4592,12 @@ internal fun AlbumArtworkBackground(
                             },
                         ),
                     ) {
-                        // A capa 1:1 não é esticada nem recortada no quadro 3:4:
-                        // enquanto a animada não tem primeiro quadro a caixa é
-                        // quadrada; depois ela fica quadrada no topo, por baixo
-                        // do vídeo que cobre a caixa 3:4 inteira.
-                        Box(
-                            modifier = if (page.type == BrowseType.ALBUM && !page.coverPortrait) {
-                                Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                            } else {
-                                Modifier.matchParentSize()
-                            },
-                        ) {
+                        // A estática ocupa o quadro inteiro o tempo todo,
+                        // recortada pelo Crop: no 3:4 ela some sob o vídeo
+                        // (alpha acima) e no caminho de volta ao 1:1 o
+                        // recorte acompanha a mola, sem faixa vazia embaixo
+                        // do quadrado parado no topo.
+                        Box(modifier = Modifier.matchParentSize()) {
                         // #163 (item 17): sem capa ou com a capa que não carrega,
                         // o mesmo ícone de reserva das outras páginas.
                         if (cover == null || coverFailed) {
@@ -4594,7 +4695,17 @@ internal fun AlbumArtworkBackground(
                         albumPortraitClip?.let { clip ->
                             CanvasArtworkPlayer(
                                 canvas = clip,
-                                isPlaying = true,
+                                // No 1:1 e atrás do editor pausa montado:
+                                // voltar ao 3:4 (ou fechar o editor) retoma
+                                // do quadro parado, sem recarregar. Quem
+                                // pausa o decoder é pausedForTransition —
+                                // isPlaying sozinho só regula a captura de
+                                // quadro, e a canvas seguia decodificando
+                                // invisível. O timeout do primeiro quadro
+                                // fica suspenso enquanto pausado e recomeça
+                                // ao retomar, sem falso erro.
+                                isPlaying = !squareCover && !motionPaused,
+                                pausedForTransition = squareCover || motionPaused,
                                 bottomFade = ALBUM_BLEED_VIDEO_FADE * albumBleedT,
                                 onCoverChanged = { canvasCover = it },
                                 onRenderedChanged = { rendered ->
@@ -4602,7 +4713,9 @@ internal fun AlbumArtworkBackground(
                                 },
                                 onPlaybackFailed = { onCanvasPlaybackFailed(clip.url) },
                                 revealInstantly = reduceMotion,
-                                modifier = Modifier.matchParentSize(),
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer { alpha = portraitT },
                                 maxVideoWidthPx = portraitQuality.maxWidthPx,
                                 maxVideoHeightPx = portraitQuality.heightRange.last,
                                 minPortraitHeightPx = portraitQuality.heightRange.first,
@@ -4627,8 +4740,10 @@ internal fun AlbumArtworkBackground(
                             uri = animatedCover,
                             cornerRadius = 8.dp * (1f - albumBleedT),
                             onFirstFrame = onAnimatedCoverFirstFrame,
+                            playing = !squareCover && !motionPaused,
                             modifier = Modifier
                                 .matchParentSize()
+                                .graphicsLayer { alpha = portraitT }
                                 .then(
                                     if (bleedGeometry) {
                                         Modifier.drawWithContent {
