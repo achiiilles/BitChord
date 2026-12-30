@@ -1,38 +1,29 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
-import androidx.compose.ui.unit.Dp
 import com.music.bitchord.ui.rememberIsForeground
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Geometry precision, not Apple animation parameters. No optical recentering. */
@@ -49,23 +40,16 @@ private object MorphGeometry {
     const val FaceBottom = 17f / 24f
 }
 
-/** Pulse numbers are APPROX fits; the footage does not isolate scale from blur. */
+/**
+ * The iOS 26 symbol morph: the triangle itself opens into the two bars (and
+ * closes back), at constant size — no shrink, dip or crossfade hiding a swap.
+ * One near-critically-damped spring, response 2π/√300 ≈ 0.36s, carries the
+ * whole transition in both directions.
+ */
 private object PlayPauseMotionSpec {
     const val Threshold = 0.0001f
-    // Same spring as NowPlayingScreen's artScale; artwork itself is untouched.
-    const val MorphDamping = Spring.DampingRatioLowBouncy
-    const val MorphStiffness = Spring.StiffnessLow
-    // The clip pinches almost to a point, not merely to 80% size. Its tiny,
-    // blurred frames cannot establish an exact minimum; 0.12 is an APPROX fit.
-    const val DipScale = 0.12f
-    const val DipStiffness = 2500f
-    const val DipDamping = 1f
-    const val DipReturnThreshold = 0.03f
-    // response ~0.35s; extra damping keeps this deeper pinch's peak near 1.05.
-    const val ReturnStiffness = 322f
-    const val ReturnDamping = 0.68f
-    const val CircleRemaining = 0.20f
-    const val CircleHoldMs = 85
+    const val MorphDamping = 0.92f
+    const val MorphStiffness = 300f
 }
 
 class PlayerPlayPauseMotion internal constructor(
@@ -75,15 +59,29 @@ class PlayerPlayPauseMotion internal constructor(
 ) {
     internal val morph = Animatable(if (playing.value) 1f else 0f,
         visibilityThreshold = PlayPauseMotionSpec.Threshold)
-    internal val pulse = Animatable(1f, visibilityThreshold = PlayPauseMotionSpec.Threshold)
     internal var previousPlaying = playing.value
     internal var wasVisible = visible.value
+    // Animatable resets its velocity when a keyed effect is cancelled. Retain
+    // the last frame's velocity so reversing mid-morph continues from the
+    // shape and speed on screen instead of restarting from rest.
     internal var morphVelocity = 0f
-    internal var pulseVelocity = 0f
-    internal var morphStart = morph.value
-    internal var taps by mutableIntStateOf(0)
 
-    fun onTap() { taps++ }
+    internal fun target(): Float = if (playing.value) 1f else 0f
+
+    /**
+     * The morph progress to draw this frame: 0 is the play triangle, 1 the
+     * pause bars. Whenever the change must not animate — first composition,
+     * hidden or backgrounded, reduced motion — this is already the settled
+     * target, so no frame ever shows a transition nobody asked to see. The
+     * spring's slight overshoot past an endpoint is clamped: the settled
+     * glyphs are the endpoints, never an extrapolation beyond them.
+     */
+    fun shownProgress(): Float =
+        if (visible.value && wasVisible && !reduceMotion.value) {
+            morph.value.coerceIn(0f, 1f)
+        } else {
+            target()
+        }
 }
 
 /** No local playback Boolean: both target and semantics come from the caller. */
@@ -99,56 +97,98 @@ fun rememberPlayerPlayPauseMotion(
     val reduceState = rememberUpdatedState(reduceMotion)
     val motion = remember { PlayerPlayPauseMotion(playingState, visibleState, reduceState) }
     LaunchedEffect(isPlaying, active, foreground, reduceMotion) {
-        val changed = isPlaying != motion.previousPlaying
-        val animate = changed && motion.wasVisible && active && foreground && !reduceMotion
+        // Only a state change seen while on screen animates. The first
+        // composition starts settled (previousPlaying begins at the current
+        // state), a change that happened while hidden or backgrounded lands
+        // already settled, and reduced motion swaps dry.
+        val animate = isPlaying != motion.previousPlaying && motion.wasVisible &&
+            active && foreground && !reduceMotion
         motion.previousPlaying = isPlaying
         motion.wasVisible = active && foreground
-        val target = if (isPlaying) 1f else 0f
-        if (!animate) {
-            motion.morph.snapTo(target)
-            motion.pulse.snapTo(1f)
-            motion.morphVelocity = 0f
-            motion.pulseVelocity = 0f
-            motion.morphStart = target
-        } else {
-            motion.morphStart = motion.morph.value
-            coroutineScope {
-                launch {
-                    motion.morph.animateTo(target,
-                        spring(PlayPauseMotionSpec.MorphDamping, PlayPauseMotionSpec.MorphStiffness,
-                            visibilityThreshold = PlayPauseMotionSpec.Threshold),
-                        initialVelocity = motion.morphVelocity) {
-                        motion.morphVelocity = velocity
-                    }
-                    motion.morphVelocity = 0f
-                }
-                launch {
-                    // A second animateTo captures velocity BEFORE Animatable
-                    // cancels the dip. Never snap the scale, even on rapid reversal.
-                    launch {
-                        motion.pulse.animateTo(PlayPauseMotionSpec.DipScale,
-                            spring(PlayPauseMotionSpec.DipDamping, PlayPauseMotionSpec.DipStiffness,
-                                visibilityThreshold = PlayPauseMotionSpec.Threshold),
-                            initialVelocity = motion.pulseVelocity) {
-                            motion.pulseVelocity = velocity
-                        }
-                    }
-                    snapshotFlow {
-                        abs(motion.pulse.value - PlayPauseMotionSpec.DipScale) <=
-                            PlayPauseMotionSpec.DipReturnThreshold
-                    }.first { it }
-                    motion.pulse.animateTo(1f,
-                        spring(PlayPauseMotionSpec.ReturnDamping, PlayPauseMotionSpec.ReturnStiffness,
-                            visibilityThreshold = PlayPauseMotionSpec.Threshold),
-                        initialVelocity = motion.pulseVelocity) {
-                        motion.pulseVelocity = velocity
-                    }
-                    motion.pulseVelocity = 0f
-                }
+        if (animate) {
+            motion.morph.animateTo(
+                targetValue = motion.target(),
+                animationSpec = spring(
+                    dampingRatio = PlayPauseMotionSpec.MorphDamping,
+                    stiffness = PlayPauseMotionSpec.MorphStiffness,
+                    visibilityThreshold = PlayPauseMotionSpec.Threshold,
+                ),
+                initialVelocity = motion.morphVelocity,
+            ) {
+                motion.morphVelocity = velocity
             }
+            motion.morphVelocity = 0f
+        } else {
+            motion.morph.snapTo(motion.target())
+            motion.morphVelocity = 0f
         }
     }
     return motion
+}
+
+/**
+ * The two halves of a play↔pause morph, sampled once: each half pairs the
+ * outline chain of one side of the triangle with the matching pause bar, so
+ * drawing at a progress between 0 and 1 interpolates the real silhouettes.
+ * Coordinates live in whatever space the source paths were built in; the
+ * caller scales/translates into place when drawing.
+ */
+class PlayPauseMorphContours internal constructor(
+    internal val halves: List<Pair<FloatArray, FloatArray>>,
+)
+// The halves are read-only once built, so a contours instance can be shared
+// from a process-wide cache; the mutable drawing scratch cannot, and belongs
+// to each glyph instance instead (see drawPlayPauseMorph).
+
+/**
+ * Builds morph contours from a play outline and the two pause bars, all in
+ * one coordinate space. [faceTop]/[faceBottom] are the y of the bars' inner
+ * straight edges' ends — the anchors the triangle's cut opens into.
+ */
+fun playPauseMorphContours(
+    play: Path,
+    pauseLeft: Path,
+    pauseRight: Path,
+    faceTop: Float,
+    faceBottom: Float,
+): PlayPauseMorphContours = PlayPauseMorphContours(
+    buildMorphContours(play, listOf(pauseLeft, pauseRight), faceTop, faceBottom),
+)
+
+/**
+ * Draws the morph at [progress] (0 play, 1 pause) in contour space; wrap in
+ * a transform to place it. [blendMode] lets a caller punch the glyph out of
+ * a filled circle with [BlendMode.Clear] exactly as it draws it in colour
+ * with [BlendMode.SrcOver] — the silhouette is the same either way.
+ *
+ * [scratch] is the caller's own reusable path (`remember { Path() }` per
+ * glyph instance): it is rewound and rewritten on every draw, so it must
+ * never be shared between glyphs the way the cached [contours] are.
+ */
+fun DrawScope.drawPlayPauseMorph(
+    contours: PlayPauseMorphContours,
+    scratch: Path,
+    progress: Float,
+    color: Color,
+    blendMode: BlendMode = BlendMode.SrcOver,
+    alpha: Float = 1f,
+) {
+    val p = progress.coerceIn(0f, 1f)
+    val path = scratch
+    path.rewind()
+    for (contour in contours.halves) {
+        val from = contour.first
+        val to = contour.second
+        var i = 0
+        while (i < from.size) {
+            val x = from[i] + (to[i] - from[i]) * p
+            val y = from[i + 1] + (to[i + 1] - from[i + 1]) * p
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            i += 2
+        }
+        path.close()
+    }
+    drawPath(path, color, alpha = alpha, blendMode = blendMode)
 }
 
 /** Original painter at exact endpoints; one compound, genuinely morphing fill between them. */
@@ -168,47 +208,32 @@ fun PlayerPlayPauseGlyph(
     val geometry = remember(play, pause) {
         if (play.root.size == 0 || pause.root.size == 0) null else morphContours(play, pause)
     }
+    // This glyph's own drawing scratch: the contours come from a shared
+    // cache, so the path rewritten each draw cannot live with them.
+    val scratch = remember { Path() }
     Icon(
         painter = if (motion.playing.value) pausePainter else playPainter,
         contentDescription = contentDescription,
         tint = tint,
         modifier = modifier.drawWithCache {
-            val path = Path()
             onDrawWithContent {
-                val visible = motion.visible.value && motion.wasVisible && !motion.reduceMotion.value
-                val p = if (visible) motion.morph.value.coerceIn(0f, 1f) else {
-                    if (motion.playing.value) 1f else 0f
-                }
-                val pulse = if (visible) motion.pulse.value else 1f
-                scale(pulse) {
-                    if (geometry == null) {
+                val p = motion.shownProgress()
+                if (geometry == null) {
+                    this@onDrawWithContent.drawContent()
+                } else if (p == 0f || p == 1f) {
+                    if ((p == 1f) == motion.playing.value) {
                         this@onDrawWithContent.drawContent()
-                    } else if (p == 0f || p == 1f) {
-                        if ((p == 1f) == motion.playing.value) {
-                            this@onDrawWithContent.drawContent()
-                        } else {
-                            // During reversal, an endpoint can still be the
-                            // outgoing state. Never draw the target icon there.
-                            with(if (p == 0f) playPainter else pausePainter) {
-                                draw(size = size, colorFilter = ColorFilter.tint(tint))
-                            }
-                        }
                     } else {
-                        path.rewind()
-                        for (contour in geometry) {
-                            val from = contour.first
-                            val to = contour.second
-                            var i = 0
-                            while (i < from.size) {
-                                val x = from[i] + (to[i] - from[i]) * p
-                                val y = from[i + 1] + (to[i + 1] - from[i + 1]) * p
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                                i += 2
-                            }
-                            path.close()
+                        // During reversal, an endpoint can still be the
+                        // outgoing state. Never draw the target icon there.
+                        with(if (p == 0f) playPainter else pausePainter) {
+                            draw(size = size, colorFilter = ColorFilter.tint(tint))
                         }
-                        scale(size.width / play.viewportWidth, size.height / play.viewportHeight,
-                            pivot = Offset.Zero) { drawPath(path, tint) }
+                    }
+                } else {
+                    scale(size.width / play.viewportWidth, size.height / play.viewportHeight,
+                        pivot = Offset.Zero) {
+                        drawPlayPauseMorph(geometry, scratch, p, tint)
                     }
                 }
             }
@@ -216,57 +241,50 @@ fun PlayerPlayPauseGlyph(
     )
 }
 
-@Composable
-internal fun Modifier.playerPlayPausePressCircle(
-    motion: PlayerPlayPauseMotion,
-    interactionSource: MutableInteractionSource,
-    tint: Color,
-    glyphSize: Dp,
-    diameter: Dp,
-): Modifier = playerPressCircle(
-    interactionSource = interactionSource,
-    trigger = motion.taps,
-    enabled = motion.visible.value,
-    reduceMotion = motion.reduceMotion.value,
-    tint = tint,
-    glyphSize = glyphSize,
-    diameter = diameter,
-    minimumHoldMs = PlayPauseMotionSpec.CircleHoldMs,
-    hasMotion = { false }, // External playback changes never synthesize a press.
-    settled = {
-        val target = if (motion.playing.value) 1f else 0f
-        abs(motion.morph.value - target) <=
-            abs(motion.morphStart - target) * PlayPauseMotionSpec.CircleRemaining
-    },
-)
-
 /**
  * The contours depend only on the two vectors, which every caller passes as the
  * same Material singletons. Sampling them is thousands of PathMeasure calls, so
  * build them once per process instead of once per MiniPlayer/glass-bar instance
- * (each of which re-enters composition as the bar density changes).
+ * (each of which re-enters composition as the bar density changes). They are
+ * read-only once built; each glyph keeps its own drawing scratch.
  */
 private val morphContourCache =
-    java.util.concurrent.ConcurrentHashMap<Pair<ImageVector, ImageVector>, List<Pair<FloatArray, FloatArray>>>()
+    java.util.concurrent.ConcurrentHashMap<Pair<ImageVector, ImageVector>, PlayPauseMorphContours>()
 
-private fun morphContours(play: ImageVector, pause: ImageVector): List<Pair<FloatArray, FloatArray>> =
-    morphContourCache.getOrPut(Pair(play, pause)) { buildMorphContours(play, pause) }
+private fun morphContours(play: ImageVector, pause: ImageVector): PlayPauseMorphContours =
+    morphContourCache.computeIfAbsent(Pair(play, pause)) {
+        val pauseNodes = (pause.root[0] as VectorPath).pathData
+        val split = pauseNodes.indexOfLast { it is PathNode.MoveTo }
+        PlayPauseMorphContours(
+            buildMorphContours(
+                play = (play.root[0] as VectorPath).pathData.toPath(),
+                bars = listOf(
+                    pauseNodes.subList(0, split).toPath(),
+                    pauseNodes.subList(split, pauseNodes.size).toPath(),
+                ),
+                faceTop = pause.viewportHeight * MorphGeometry.FaceTop,
+                faceBottom = pause.viewportHeight * MorphGeometry.FaceBottom,
+            ),
+        )
+    }
 
 /**
  * Anchor the cut's endpoints, not an arbitrary full-perimeter starting vertex.
  * Left outer chain is bottom -> top; right is top -> bottom. Closing each chain
  * makes the inner edge open linearly into the original Pause gap, without a twist.
  */
-private fun buildMorphContours(play: ImageVector, pause: ImageVector): List<Pair<FloatArray, FloatArray>> {
-    val triangle = sampleOutline((play.root[0] as VectorPath).pathData.toPath())
+private fun buildMorphContours(
+    play: Path,
+    bars: List<Path>,
+    faceTop: Float,
+    faceBottom: Float,
+): List<Pair<FloatArray, FloatArray>> {
+    val triangle = sampleOutline(play)
     var left = triangle[0].x
     var right = left
     for (point in triangle) { left = minOf(left, point.x); right = maxOf(right, point.x) }
     val cut = left + (right - left) * MorphGeometry.SplitFraction
-    val pauseNodes = (pause.root[0] as VectorPath).pathData
-    val split = pauseNodes.indexOfLast { it is PathNode.MoveTo }
-    val bars = listOf(sampleOutline(pauseNodes.subList(0, split).toPath()),
-        sampleOutline(pauseNodes.subList(split, pauseNodes.size).toPath()))
+    val barOutlines = bars.map { sampleOutline(it) }
     val result = ArrayList<Pair<FloatArray, FloatArray>>(2)
     for (side in 0..1) {
         val half = clipAtCut(triangle, cut, side == 0)
@@ -278,13 +296,17 @@ private fun buildMorphContours(play: ImageVector, pause: ImageVector): List<Pair
                 if (bottom.x != cut || point.y > bottom.y) bottom = point
             }
         }
-        val bar = bars[side]
+        val bar = barOutlines[side]
         var faceX = bar[0].x
         for (point in bar) faceX = if (side == 0) maxOf(faceX, point.x) else minOf(faceX, point.x)
-        val faceTop = Offset(faceX, pause.viewportHeight * MorphGeometry.FaceTop)
-        val faceBottom = Offset(faceX, pause.viewportHeight * MorphGeometry.FaceBottom)
+        val faceTopPoint = Offset(faceX, faceTop)
+        val faceBottomPoint = Offset(faceX, faceBottom)
         val from = if (side == 0) outerChain(half, bottom, top) else outerChain(half, top, bottom)
-        val to = if (side == 0) outerChain(bar, faceBottom, faceTop) else outerChain(bar, faceTop, faceBottom)
+        val to = if (side == 0) {
+            outerChain(bar, faceBottomPoint, faceTopPoint)
+        } else {
+            outerChain(bar, faceTopPoint, faceBottomPoint)
+        }
         result.add(Pair(from, to))
     }
     return result

@@ -1401,7 +1401,10 @@ fun AlbumInfoScreen(
                             },
                             downloadProgress = null,
                             shuffleActive = false,
-                            isPlaying = false,
+                            // O espelho acompanha o estado real da página:
+                            // tocando uma faixa deste álbum, o play vira
+                            // pause (com morph), como na página de baixo.
+                            isPlaying = isPlaying && songs.any { isCurrentRow(it) },
                             inert = true,
                         )
                     }

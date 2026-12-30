@@ -147,9 +147,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -158,6 +161,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -320,12 +324,17 @@ import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.PlayPauseMorphContours
+import com.music.bitchord.ui.player.drawPlayPauseMorph
+import com.music.bitchord.ui.player.playPauseMorphContours
+import com.music.bitchord.ui.player.rememberPlayerPlayPauseMotion
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.player.vibrantChrome
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import java.io.File
@@ -5312,6 +5321,96 @@ private const val PRESS_TAP_MAX_MS = 180L
 private const val PRESS_TAP_HOLD_MS = 160L
 
 /**
+ * Os contornos do morph play↔pause deste botão, amostrados uma vez por par de
+ * escalas e reaproveitados entre instâncias: são só leitura depois de
+ * prontos, e o rascunho do desenho é de cada botão (ver PlayCircle). A
+ * geometria é a dos desenhos assentados, no espaço de 24 unidades:
+ * o triângulo assentado (base em x=13−6,2·playScale, ponta em x=13+6,2·playScale) com o traço de
+ * 2·playScale vira a silhueta dilatada de playScale, e cada barra de traço
+ * 3,6·pauseScale e ponta redonda vira a cápsula correspondente. Assim o meio
+ * do morph encosta nos extremos sem salto de tamanho, centro ou tinta: a
+ * caixa do glifo só desliza do centro óptico do triângulo (x=13) para o das
+ * barras (x=12), como os próprios extremos já diferem.
+ */
+private val playCircleMorphCache =
+    java.util.concurrent.ConcurrentHashMap<Pair<Float, Float>, PlayPauseMorphContours>()
+
+private fun playCircleMorphContours(playScale: Float, pauseScale: Float): PlayPauseMorphContours =
+    playCircleMorphCache.computeIfAbsent(Pair(playScale, pauseScale)) {
+        playPauseMorphContours(
+            play = playCirclePlayOutline(playScale),
+            pauseLeft = playCirclePauseBarOutline(12f - 3.5f * pauseScale, pauseScale),
+            pauseRight = playCirclePauseBarOutline(12f + 3.5f * pauseScale, pauseScale),
+            // As pontas da aresta interna reta de cada cápsula: é para elas
+            // que o corte do triângulo abre.
+            faceTop = 12f - 5.4f * pauseScale,
+            faceBottom = 12f + 5.4f * pauseScale,
+        )
+    }
+
+/** A silhueta do triângulo assentado: preenchimento mais o traço redondo. */
+private fun playCirclePlayOutline(playScale: Float): Path {
+    val vertices = listOf(
+        Offset(13f - 6.2f * playScale, 12f - 7.2f * playScale),
+        Offset(13f + 6.2f * playScale, 12f),
+        Offset(13f - 6.2f * playScale, 12f + 7.2f * playScale),
+    )
+    // Metade do traço: dilatar o triângulo disso, com arcos nos vértices, é
+    // exatamente a união do preenchimento com o traço de junção redonda.
+    val radius = playScale
+    fun outwardNormal(from: Offset, to: Offset): Offset {
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val length = sqrt(dx * dx + dy * dy)
+        return Offset(dy / length, -dx / length)
+    }
+    val path = Path()
+    for (index in vertices.indices) {
+        val vertex = vertices[index]
+        val previous = vertices[(index + vertices.size - 1) % vertices.size]
+        val next = vertices[(index + 1) % vertices.size]
+        val incoming = outwardNormal(previous, vertex)
+        val outgoing = outwardNormal(vertex, next)
+        val arcStart = vertex + incoming * radius
+        if (index == 0) path.moveTo(arcStart.x, arcStart.y)
+        val startAngle = atan2(incoming.y, incoming.x) * 180f / Math.PI.toFloat()
+        var sweep = atan2(outgoing.y, outgoing.x) * 180f / Math.PI.toFloat() - startAngle
+        while (sweep <= 0f) sweep += 360f
+        path.arcTo(
+            rect = Rect(
+                vertex.x - radius,
+                vertex.y - radius,
+                vertex.x + radius,
+                vertex.y + radius,
+            ),
+            startAngleDegrees = startAngle,
+            sweepAngleDegrees = sweep,
+            forceMoveTo = false,
+        )
+        val nextArcStart = next + outgoing * radius
+        path.lineTo(nextArcStart.x, nextArcStart.y)
+    }
+    path.close()
+    return path
+}
+
+/** A silhueta de uma barra assentada: o traço de ponta redonda é uma cápsula. */
+private fun playCirclePauseBarOutline(centerX: Float, pauseScale: Float): Path {
+    val halfWidth = 1.8f * pauseScale
+    return Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = centerX - halfWidth,
+                top = 12f - 7.2f * pauseScale,
+                right = centerX + halfWidth,
+                bottom = 12f + 7.2f * pauseScale,
+                cornerRadius = CornerRadius(halfWidth, halfWidth),
+            ),
+        )
+    }
+}
+
+/**
  * The artist page's Play: a filled circle with the triangle punched out of it,
  * so the page shows through, as Apple's does.
  */
@@ -5324,6 +5423,14 @@ private fun PlayCircle(
     pauseScale: Float = 1f,
     playScale: Float = 1f,
     isPlaying: Boolean = false,
+    /**
+     * O morph play↔pause do glifo: só o play de 56dp do álbum o liga — e,
+     * pela mesma fileira, o espelho inerte dele na página de informações.
+     * Desligado (artista e ramo de 70dp, que nunca trocam de estado), não
+     * se amostram contornos nem se registra o motion: o desenho é o
+     * extremo assentado de sempre.
+     */
+    morphGlyph: Boolean = false,
     iconColor: Color? = null,
     /**
      * A tinta do toque do #52: nasce no ponto em que o dedo encostou e cresce
@@ -5355,15 +5462,42 @@ private fun PlayCircle(
     val description = stringResource(if (isPlaying) R.string.pause else R.string.play)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    // A troca play↔pause no molde do Mornye: o glifo que sai encolhe até sumir e
-    // o que entra nasce do zero numa mola com bounce, então ele estala no
-    // lugar. Os dois desenham na mesma camada, então o recorte vazado segue
-    // recorte nos dois estados assentados.
-    val swap by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = 600f),
-        label = "playPauseSwap",
-    )
+    // A troca play↔pause é o morph do iOS 26, o mesmo componente do
+    // miniplayer: o triângulo abre nas duas barras (e fecha de volta) sem
+    // encolher, piscar ou trocar de desenho no meio. Quem mexe no tamanho do
+    // botão continua sendo só a gelatina/aperto do círculo, por fora daqui.
+    // Sem animação na primeira composição nem com reduzir animação ligado:
+    // nesses casos o progresso já nasce assentado no estado real. Motion e
+    // contornos só existem com morphGlyph: os demais botões nunca trocam de
+    // estado e não pagam a amostragem nem registram animação nenhuma. O
+    // ramo é fixo por chamador (56dp sempre ligado, os outros nunca), então
+    // os hooks daqui nunca entram e saem no meio da vida do botão.
+    val morph = if (morphGlyph) {
+        val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+        // active sempre: mesmo inerte na página de informações o botão é o
+        // espelho visível da página do álbum e acompanha o estado real;
+        // quem segura a animação fora de cena é o primeiro plano, dentro
+        // do motion.
+        val motion = rememberPlayerPlayPauseMotion(
+            isPlaying = isPlaying,
+            active = true,
+            reduceMotion = reduceMotion,
+        )
+        // Os contornos do morph no espaço de 24 unidades do glifo, com as
+        // escalas ópticas deste botão: os extremos são exatamente o
+        // triângulo e as barras assentados de sempre, sem herdar o tamanho
+        // do miniplayer.
+        val contours = remember(playScale, pauseScale) {
+            playCircleMorphContours(playScale, pauseScale)
+        }
+        motion to contours
+    } else {
+        null
+    }
+    // O rascunho do desenho do morph é desta instância: os contornos vêm de
+    // um cache compartilhado entre botões, e um Path compartilhado com eles
+    // seria reescrito por outro desenho no meio deste.
+    val morphScratch = remember { Path() }
     // A tinta do toque: um número só manda no raio e na opacidade, então o
     // disco nasce no dedo, cobre o botão e se desfaz numa curva só.
     val ink = remember { Animatable(0f) }
@@ -5523,7 +5657,12 @@ private fun PlayCircle(
                     }
                 }
             }
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null) {
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onClick()
             }
@@ -5601,30 +5740,33 @@ private fun PlayCircle(
                 val centerY = origin.y + 12f * unit
                 val glyphColor = iconColor ?: Color.Black
                 val glyphBlendMode = if (iconColor == null) BlendMode.Clear else BlendMode.SrcOver
-                // No recorte vazado o alpha não apaga: quem faz a transição é a
-                // escala. Com cor própria, o alpha acompanha a troca.
-                val fadeOut = if (iconColor == null) 1f else (1f - swap).coerceIn(0f, 1f)
-                val fadeIn = if (iconColor == null) 1f else swap.coerceIn(0f, 1f)
-
-                if (swap < 0.999f) {
-                    val outgoing = (1f - swap).coerceAtLeast(0f)
-                    withTransform({ scale(outgoing, outgoing, Offset(centerX, centerY)) }) {
+                // Nos extremos o desenho é o de sempre, bit a bit: triângulo
+                // com traço arredondado de um lado, barras de ponta redonda
+                // do outro. Entre eles, o morph interpola as silhuetas
+                // desses mesmos desenhos (ver playCircleMorphContours), na
+                // mesma camada offscreen, então o recorte vazado segue
+                // recorte durante a transformação inteira.
+                // Sem morph, o progresso é o extremo assentado do estado:
+                // os ramos de baixo desenham o mesmo de sempre.
+                val progress = morph?.first?.shownProgress()
+                    ?: if (isPlaying) 1f else 0f
+                when {
+                    progress <= 0f -> {
                         val playLeftX = 13f + (6.8f - 13f) * playScale
                         val playTipX = 13f + (19.2f - 13f) * playScale
                         val playTopY = 12f + (4.8f - 12f) * playScale
                         val playBottomY = 12f + (19.2f - 12f) * playScale
-                        val triangle = androidx.compose.ui.graphics.Path().apply {
+                        val triangle = Path().apply {
                             moveTo(origin.x + playLeftX * unit, origin.y + playTopY * unit)
                             lineTo(origin.x + playTipX * unit, origin.y + 12f * unit)
                             lineTo(origin.x + playLeftX * unit, origin.y + playBottomY * unit)
                             close()
                         }
-                        drawPath(triangle, glyphColor, alpha = fadeOut, blendMode = glyphBlendMode)
+                        drawPath(triangle, glyphColor, blendMode = glyphBlendMode)
                         // Mantém o mesmo traço arredondado do triângulo original.
                         drawPath(
                             triangle,
                             glyphColor,
-                            alpha = fadeOut,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 width = 2f * unit * playScale,
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -5633,11 +5775,7 @@ private fun PlayCircle(
                             blendMode = glyphBlendMode,
                         )
                     }
-                }
-
-                if (swap > 0.001f) {
-                    val incoming = swap.coerceAtLeast(0f)
-                    withTransform({ scale(incoming, incoming, Offset(centerX, centerY)) }) {
+                    progress >= 1f -> {
                         val pauseStroke = 3.6f * unit * pauseScale
                         val pauseTop = centerY - 5.4f * unit * pauseScale
                         val pauseBottom = centerY + 5.4f * unit * pauseScale
@@ -5649,7 +5787,6 @@ private fun PlayCircle(
                             end = Offset(pauseLeftX, pauseBottom),
                             strokeWidth = pauseStroke,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            alpha = fadeIn,
                             blendMode = glyphBlendMode,
                         )
                         drawLine(
@@ -5658,9 +5795,26 @@ private fun PlayCircle(
                             end = Offset(pauseRightX, pauseBottom),
                             strokeWidth = pauseStroke,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            alpha = fadeIn,
                             blendMode = glyphBlendMode,
                         )
+                    }
+                    else -> {
+                        // Progresso entre os extremos só existe com morph
+                        // registrado; sem ele este ramo não é alcançado.
+                        morph?.second?.let { contours ->
+                            withTransform({
+                                translate(origin.x, origin.y)
+                                scale(unit, unit, Offset.Zero)
+                            }) {
+                                drawPlayPauseMorph(
+                                    contours = contours,
+                                    scratch = morphScratch,
+                                    progress = progress,
+                                    color = glyphColor,
+                                    blendMode = glyphBlendMode,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -7951,6 +8105,7 @@ internal fun AlbumActionRow(
         PlayCircle(
             onClick = { onPlay?.invoke() },
             isPlaying = isPlaying,
+            morphGlyph = true,
             size = 56.dp,
             iconScale = 0.60f,
             pauseScale = 1.20f,

@@ -530,7 +530,6 @@ fun MiniPlayer(
                 IconButton(
                     onClick = {
                         haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                        playPauseMotion.onTap()
                         onPlayPause()
                     },
                     modifier = Modifier.size(GLYPH_SLOT),
