@@ -28,7 +28,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -2026,7 +2025,9 @@ internal fun AlbumHeaderBlock(
             .filter { name -> offlineRecord?.artist?.contains(name, ignoreCase = true) == true }
         val source = when {
             fromChoices.isNotEmpty() -> fromChoices
-            fromOffline.isNotEmpty() -> fromOffline
+            // Sem distinct, um registro com artista repetido derrubava a
+            // composição pela chave duplicada do agrupamento.
+            fromOffline.isNotEmpty() -> fromOffline.distinct()
             else -> listOf(photoArtistName)
         }
         source.filter { it.isNotBlank() }.take(ARTIST_CLUSTER_MAX)
@@ -2545,124 +2546,141 @@ Column {
                             null
                         }
 
-                    // #163 (item 5): a foto entra no espaço dela com a mola e
-                    // um fade, sem empurrar o nome num quadro; sem foto o
-                    // crédito continua começando na margem.
-                    var artistEditOpened by remember { mutableStateOf(false) }
-                    LaunchedEffect(artistEditing) {
-                        if (artistEditing) artistEditOpened = true
-                    }
-                    val photoEntrance = !reduceMotion
-                    // O pop é para a foto CHEGAR; voltar da edição do
-                    // artista é só fade+expand, sem replay do gesto.
-                    val photoPop = photoEntrance && !artistEditOpened
-                    val showSinglePhoto = artistPhotoUrl != null &&
-                        artistPhotoUrl !in artistPhotoErrors &&
-                        !(artistEditor != null && artistEditing)
+                    // O lugar da foto existe desde o primeiro quadro: um
+                    // círculo no tom da página com a inicial do artista, e a
+                    // foto dissolve por cima quando chega. Antes o círculo
+                    // expandia ao chegar e empurrava o nome — a página
+                    // nascia sem foto e se remontava em estágios. Sem foto
+                    // (ou com erro), a inicial fica: é o retrato de reserva,
+                    // não um buraco.
+                    val hidePhotoForEditing = artistEditor != null && artistEditing
                     AnimatedVisibility(
-                        visible = showSinglePhoto,
-                        enter = if (photoEntrance) {
+                        visible = singleArtistPhoto &&
+                            artistPhotoNames.isNotEmpty() &&
+                            !hidePhotoForEditing,
+                        enter = if (reduceMotion) {
+                            fadeIn(tween(0))
+                        } else {
                             expandHorizontally(
                                 animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                                 expandFrom = Alignment.Start,
                             ) + fadeIn(tween(150))
-                        } else {
-                            fadeIn(tween(0))
                         },
-                        exit = shrinkHorizontally(
-                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
-                            shrinkTowards = Alignment.Start,
-                        ) + fadeOut(tween(120)),
+                        exit = if (reduceMotion) {
+                            fadeOut(tween(0))
+                        } else {
+                            shrinkHorizontally(
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+                                shrinkTowards = Alignment.Start,
+                            ) + fadeOut(tween(120))
+                        },
                     ) {
-                        // A mesma mola da pilha: o círculo entra com escala e
-                        // fade quando a foto chega (e de novo se ela troca).
-                        var singleAppeared by remember(artistPhotoUrl) { mutableStateOf(false) }
-                        LaunchedEffect(artistPhotoUrl) { singleAppeared = true }
-                        val singlePop by animateFloatAsState(
-                            targetValue = if (singleAppeared) 1f else 0f,
-                            animationSpec = if (photoPop) {
-                                spring(dampingRatio = 0.55f, stiffness = 500f)
-                            } else {
-                                tween(0)
-                            },
-                            label = "artistPhoto",
-                        )
-                        val imageModifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer {
-                                val scale = 0.6f + 0.4f * singlePop
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = singlePop
-                            }
-                            .clip(CircleShape)
-                            .let { base ->
-                                if (photoOnClick != null) {
-                                    base.clickable(onClick = photoOnClick)
-                                } else {
-                                    base
-                                }
-                            }
-
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(
-                            model = artistPhotoUrl?.let { url ->
-                                AppleArtistPhotos.portraitUrl(url)
-                            },
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            onState = { state ->
-                                val url = artistPhotoUrl
-                                if (state is AsyncImagePainter.State.Error && url != null) {
-                                    artistPhotoErrors = artistPhotoErrors + url
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(secondaryTextColor.copy(alpha = 0.18f))
+                                    .let { base ->
+                                        if (photoOnClick != null) {
+                                            base.clickable(onClick = photoOnClick)
+                                        } else {
+                                            base
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = artistPhotoNames.firstOrNull()
+                                        ?.trim()
+                                        ?.firstOrNull()
+                                        ?.uppercase()
+                                        .orEmpty(),
+                                    color = textColor.copy(alpha = 0.65f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                val photoUrl = artistPhotoUrl
+                                    ?.takeIf { it !in artistPhotoErrors }
+                                if (photoUrl != null) {
+                                    var photoLoaded by remember(photoUrl) {
+                                        mutableStateOf(false)
+                                    }
+                                    val photoAlpha by animateFloatAsState(
+                                        targetValue = if (photoLoaded) 1f else 0f,
+                                        animationSpec = tween(
+                                            if (reduceMotion) 0 else 180,
+                                        ),
+                                        label = "artistPhotoFade",
+                                    )
+                                    AsyncImage(
+                                        model = AppleArtistPhotos.portraitUrl(photoUrl),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        onState = { state ->
+                                            when (state) {
+                                                is AsyncImagePainter.State.Success ->
+                                                    photoLoaded = true
+                                                is AsyncImagePainter.State.Error ->
+                                                    artistPhotoErrors =
+                                                        artistPhotoErrors + photoUrl
+                                                else -> Unit
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .graphicsLayer { alpha = photoAlpha },
+                                    )
                                 }
-                            },
-                            modifier = imageModifier,
-                        )
-                        Spacer(Modifier.width(8.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
                         }
                     }
-                    // #228: 2+ artistas com foto: agrupamento compacto no lugar
-                    // do avatar único; sem foto alguma, fica o crédito de hoje.
+                    // #228: 2+ artistas: agrupamento compacto no lugar do
+                    // avatar único, com o lugar de cada círculo reservado
+                    // desde o primeiro quadro (inicial até a foto chegar).
                     val clusterPhotos = if (singleArtistPhoto) {
                         emptyList()
                     } else {
-                        artistPhotoNames.mapNotNull { name ->
-                            val url = shownPhotoUrls[name] ?: return@mapNotNull null
-                            if (url in artistPhotoErrors) return@mapNotNull null
-                            ArtistClusterPhoto(name = name, url = url)
+                        artistPhotoNames.map { name ->
+                            ArtistClusterPhoto(
+                                name = name,
+                                url = shownPhotoUrls[name]
+                                    ?.takeIf { it !in artistPhotoErrors },
+                            )
                         }
                     }
-                    // A pilha transborda a linha de propósito (ver o layout em
-                    // ArtistPhotoCluster): sem `clip`, a caixa animada não corta o
-                    // topo e o pé dos círculos enquanto ela entra.
                     AnimatedVisibility(
-                        visible = clusterPhotos.isNotEmpty() &&
-                            !(artistEditor != null && artistEditing),
-                        enter = if (photoEntrance) {
+                        visible = clusterPhotos.isNotEmpty() && !hidePhotoForEditing,
+                        enter = if (reduceMotion) {
+                            fadeIn(tween(0))
+                        } else {
                             expandHorizontally(
                                 animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
                                 expandFrom = Alignment.Start,
                                 clip = false,
                             ) + fadeIn(tween(150))
-                        } else {
-                            fadeIn(tween(0))
                         },
-                        exit = shrinkHorizontally(
-                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
-                            shrinkTowards = Alignment.Start,
-                            clip = false,
-                        ) + fadeOut(tween(120)),
+                        exit = if (reduceMotion) {
+                            fadeOut(tween(0))
+                        } else {
+                            shrinkHorizontally(
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+                                shrinkTowards = Alignment.Start,
+                                clip = false,
+                            ) + fadeOut(tween(120))
+                        },
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                        ArtistPhotoCluster(
-                            photos = clusterPhotos,
-                            animateEntrance = photoPop,
-                            onPhotoError = { url ->
-                                artistPhotoErrors = artistPhotoErrors + url
-                            },
-                        )
-                        Spacer(Modifier.width(8.dp))
+                            ArtistPhotoCluster(
+                                photos = clusterPhotos,
+                                placeholderColor = secondaryTextColor.copy(alpha = 0.18f),
+                                placeholderInk = textColor.copy(alpha = 0.65f),
+                                onPhotoError = { url ->
+                                    artistPhotoErrors = artistPhotoErrors + url
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
                         }
                     }
 
@@ -2767,7 +2785,8 @@ private const val ARTIST_CLUSTER_MAX = 4
 /** #228/#233: uma foto do agrupamento, sem toque. */
 private data class ArtistClusterPhoto(
     val name: String,
-    val url: String,
+    /** Null enquanto a foto não chegou (ou se ela falhou): fica a inicial. */
+    val url: String?,
 )
 
 /**
@@ -2781,17 +2800,14 @@ private data class ArtistClusterPhoto(
 @Composable
 private fun ArtistPhotoCluster(
     photos: List<ArtistClusterPhoto>,
-    animateEntrance: Boolean = true,
+    placeholderColor: Color,
+    placeholderInk: Color,
     onPhotoError: (String) -> Unit = {},
 ) {
-    // #278: com a lista vazia não desenha nada. O coerceIn(1, ...) de antes
-    // transformava vazio em 1 e o laço estourava em photos[0] - era o crash ao
-    // abrir o álbum quando uma foto falhava e a lista esvaziava durante a
-    // animação de saída.
+    // #278: com a lista vazia não desenha nada (era o crash ao abrir o
+    // álbum quando uma foto falhava e a lista esvaziava na saída).
     if (photos.isEmpty()) return
     val reduceMotionCluster by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // Na reentrada do álbum as fotos já estão lá: nada de repetir o pop.
-    val clusterMotion = animateEntrance && !reduceMotionCluster
     val shown = photos.take(ARTIST_CLUSTER_MAX)
     val count = shown.size
     val width = if (count == 1) ARTIST_CLUSTER_PHOTO else ARTIST_CLUSTER_PHOTO + ARTIST_CLUSTER_STEP
@@ -2814,7 +2830,9 @@ private fun ArtistPhotoCluster(
             }
         },
     ) {
-        // De trás para a frente: o primeiro artista fica por cima.
+        // De trás para a frente: o primeiro artista fica por cima. Cada
+        // círculo já nasce no lugar final, com a inicial no tom da página;
+        // a foto dissolve por cima quando chega, sem a pilha se remontar.
         for (index in (count - 1) downTo 0) {
             val photo = shown[index]
             val (x, y) = when {
@@ -2828,58 +2846,46 @@ private fun ArtistPhotoCluster(
                 else -> (if (index % 2 == 0) 0.dp else ARTIST_CLUSTER_STEP) to
                     (if (index >= 2) ARTIST_CLUSTER_STEP else 0.dp)
             }
-            key(photo.url) {
-                // Cada círculo entra com a mola quando a foto chega: as fotos
-                // carregam uma a uma, então a pilha se monta sozinha.
-                var appeared by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { appeared = true }
-                val pop by animateFloatAsState(
-                    targetValue = if (appeared) 1f else 0f,
-                    animationSpec = if (!clusterMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.55f, stiffness = 500f)
-                    },
-                    label = "artistClusterPhoto",
-                )
-                // O lugar de cada círculo na pilha muda quando mais uma foto
-                // chega: ele desliza até o novo lugar em vez de saltar.
-                val photoX by animateDpAsState(
-                    targetValue = x,
-                    animationSpec = if (!clusterMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.8f, stiffness = 300f)
-                    },
-                    label = "artistClusterX",
-                )
-                val photoY by animateDpAsState(
-                    targetValue = y,
-                    animationSpec = if (!clusterMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.8f, stiffness = 300f)
-                    },
-                    label = "artistClusterY",
-                )
-                AsyncImage(
-                    model = AppleArtistPhotos.portraitUrl(photo.url),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    onState = { state ->
-                        if (state is AsyncImagePainter.State.Error) onPhotoError(photo.url)
-                    },
+            key(photo.name) {
+                Box(
                     modifier = Modifier
-                        .offset(x = photoX, y = photoY)
+                        .offset(x = x, y = y)
                         .size(ARTIST_CLUSTER_PHOTO)
-                        .graphicsLayer {
-                            val scale = 0.6f + 0.4f * pop
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = pop
-                        }
-                        .clip(CircleShape),
-                )
+                        .clip(CircleShape)
+                        .background(placeholderColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = photo.name.trim().firstOrNull()?.uppercase().orEmpty(),
+                        color = placeholderInk,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val photoUrl = photo.url
+                    if (photoUrl != null) {
+                        var photoLoaded by remember(photoUrl) { mutableStateOf(false) }
+                        val photoAlpha by animateFloatAsState(
+                            targetValue = if (photoLoaded) 1f else 0f,
+                            animationSpec = tween(if (reduceMotionCluster) 0 else 180),
+                            label = "artistClusterPhotoFade",
+                        )
+                        AsyncImage(
+                            model = AppleArtistPhotos.portraitUrl(photoUrl),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            onState = { state ->
+                                when (state) {
+                                    is AsyncImagePainter.State.Success -> photoLoaded = true
+                                    is AsyncImagePainter.State.Error -> onPhotoError(photoUrl)
+                                    else -> Unit
+                                }
+                            },
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer { alpha = photoAlpha },
+                        )
+                    }
+                }
             }
         }
     }
@@ -3092,6 +3098,19 @@ private fun ReleaseHeader(
     var albumDescription by remember(descriptionKey) {
         mutableStateOf(AlbumDescriptionRepository.cached(descriptionKey))
     }
+    // A descrição já assentou? Enquanto a busca não responde, o bloco dela
+    // reserva o espaço final (duas linhas) e os vãos são os de álbum COM
+    // descrição: quando o texto chega, nada empurra a tracklist; se não há
+    // descrição, o espaço recolhe uma vez, ao assentar.
+    var descriptionSettled by remember(descriptionKey) {
+        mutableStateOf(
+            albumDescription != null ||
+                !page.description.isNullOrBlank() ||
+                MetadataOverrides.albumEdit(page.browseId)?.description != null ||
+                page.type != BrowseType.ALBUM ||
+                page.browseId.startsWith("local:"),
+        )
+    }
     val originalSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val lookupArtist = credit.ifBlank { originalSongs.firstOrNull()?.artist.orEmpty() }
 
@@ -3099,23 +3118,44 @@ private fun ReleaseHeader(
         if (
             page.type == BrowseType.ALBUM &&
             !page.browseId.startsWith("local:") &&
-            albumDescription == null
+            albumDescription == null &&
+            // Sem artista ainda não há busca que valha: assentar aqui
+            // recolheria a reserva e o texto chegaria empurrando depois.
+            lookupArtist.isNotBlank()
         ) {
+            // Teto de espera: rede travada não pode segurar a reserva
+            // para sempre; no estouro, assenta como indisponível.
             when (
-                val result = AlbumDescriptionRepository.resolve(
-                    key = descriptionKey,
-                    album = page.title,
-                    artist = lookupArtist,
-                    tracks = emptyList(),
-                    language = language,
-                )
+                val result = withTimeoutOrNull(8_000L) {
+                    AlbumDescriptionRepository.resolve(
+                        key = descriptionKey,
+                        album = page.title,
+                        artist = lookupArtist,
+                        tracks = emptyList(),
+                        language = language,
+                    )
+                } ?: AlbumDescriptionLookup.Unavailable
             ) {
-                is AlbumDescriptionLookup.Found -> albumDescription = result.description
-                AlbumDescriptionLookup.Missing -> albumDescription = null
-                // Não limpar a descrição existente se a rede ou o formato falhar.
-                AlbumDescriptionLookup.Unavailable -> Unit
+                is AlbumDescriptionLookup.Found -> {
+                    albumDescription = result.description
+                    descriptionSettled = true
+                }
+                AlbumDescriptionLookup.Missing -> {
+                    albumDescription = null
+                    descriptionSettled = true
+                }
+                // Não limpar a descrição existente se a rede ou o formato
+                // falhar; o espaço reservado recolhe do mesmo jeito.
+                AlbumDescriptionLookup.Unavailable -> descriptionSettled = true
             }
         }
+    }
+    // Faixas assentadas sem artista para buscar: a reserva recolhe em vez
+    // de ficar eterna esperando um crédito que não vem.
+    LaunchedEffect(page.songs, lookupArtist) {
+        val songsSettled = page.songs is UiState.Error ||
+            (page.songs as? UiState.Success)?.data.isNullOrEmpty()
+        if (songsSettled && lookupArtist.isBlank()) descriptionSettled = true
     }
     val headerCover = offlineAlbumCover(page)
     var artFailed by remember(headerCover) { mutableStateOf(false) }
@@ -3137,9 +3177,12 @@ private fun ReleaseHeader(
     } else {
         page.description
     }
-    // #256: só o álbum sem descrição muda os vãos; com descrição fica como no #241.
+    // #256: só o álbum sem descrição muda os vãos; com descrição fica como
+    // no #241. Enquanto a busca não assenta, vale o desenho COM descrição.
     val albumWithoutDescription =
-        page.type == BrowseType.ALBUM && visibleDescription.isNullOrBlank()
+        page.type == BrowseType.ALBUM &&
+            descriptionSettled &&
+            visibleDescription.isNullOrBlank()
 
     Column(
         modifier = Modifier
@@ -3533,6 +3576,7 @@ private fun ReleaseHeader(
             if (page.type == BrowseType.ALBUM) {
                 AlbumDescriptionBlock(
                     text = visibleDescription,
+                    reserveSpace = !descriptionSettled,
                     palette = albumDividerPalette(palette),
                     actionsGap = if (albumWithoutDescription) {
                         ALBUM_NO_DESCRIPTION_ACTIONS_GAP
@@ -7128,7 +7172,11 @@ internal fun AlbumMetaLine(
     // enquanto a largura animava. Quem anima a largura agora é só o
     // AnimatedContent, com SizeTransform(clip = false), desenhando o texto
     // inteiro por cima da caixa que cresce.
+    // Altura de uma linha reservada desde o primeiro quadro: sem segmentos
+    // ainda (gênero/ano a caminho), a linha não nasce depois empurrando a
+    // fileira de ações e a tracklist.
     Row(
+        modifier = Modifier.heightIn(min = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if ((explicit && segments.isNotEmpty()) || onExplicit != null) {
@@ -7708,6 +7756,8 @@ internal fun AlbumActionRow(
 internal fun AlbumDescriptionBlock(
     text: String?,
     palette: ArtworkPalette,
+    /** Busca da descrição ainda a caminho: reserva as duas linhas finais. */
+    reserveSpace: Boolean = false,
     onEdit: (() -> Unit)? = null,
     actionsGap: Dp = 16.dp,
     /** #241: respiro de cima da descrição; 8dp mantém a página de informações igual. */
@@ -7729,7 +7779,42 @@ internal fun AlbumDescriptionBlock(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Spacer(Modifier.height(actionsGap))
-        if (!text.isNullOrBlank()) {
+        if (text.isNullOrBlank() && reserveSpace) {
+            // Duas linhas de 21sp + o respiro de baixo do bloco recolhido:
+            // o mesmo tamanho que a descrição ocupa ao chegar, com barras
+            // no tom da página em vez de um vão.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ABOUT_GUTTER)
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                // Cada barra mora na caixa de uma linha (21dp), centrada:
+                // a reserva tem a altura exata do texto que vai chegar.
+                listOf(1f, 0.62f).forEach { fraction ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(21.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fraction)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(palette.onBackground.copy(alpha = 0.14f)),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+                thickness = 1.dp,
+                color = palette.divider,
+            )
+        } else if (!text.isNullOrBlank()) {
             AboutSection(
                 title = stringResource(R.string.about_album),
                 text = text,

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -274,7 +275,14 @@ private suspend fun captureWindow(
     val width = view.width
     val height = view.height
     if (width <= 0 || height <= 0) return null
-    val window = view.context.findActivity()?.window ?: return null
+    // Dentro de um Dialog (o editor do álbum), a janela a fotografar é a do
+    // próprio Dialog: a da Activity atrás dele não é o que está na tela, e
+    // fotografá-la devolvia preto/rejeitado — o menu da capa abria sobre
+    // fundo preto em vez do desfoque do menu do álbum. Fora de Dialog, a
+    // janela da Activity, como sempre.
+    val window = (view.parent as? DialogWindowProvider)?.window
+        ?: view.context.findActivity()?.window
+        ?: return null
 
     // PixelCopy não reduz: copia 1:1, então o destino precisa ter o tamanho
     // da janela. É o único bitmap grande da operação — e ele é reaproveitado

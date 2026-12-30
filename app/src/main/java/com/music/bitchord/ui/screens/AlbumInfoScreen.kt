@@ -18,9 +18,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1132,9 +1130,23 @@ internal fun CoverActionsSheet(
             captureToken = null
         }
     }
+    // Sem foto (captura falhou ou desfoque reduzido), o chão é o fundo
+    // tingido do editor com o véu por cima — nunca preto puro. Só entra
+    // depois da captura: antes, ele mesmo seria fotografado no lugar do
+    // editor.
+    val editorTint = lerp(palette.background, Color.Black, 0.55f)
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                // Só na falha de captura: com desfoque reduzido o editor
+                // continua visível sob o véu, como nos menus do álbum.
+                if (!reduceDynamicBlur && ready && backdrop.image == null) {
+                    Modifier.background(editorTint)
+                } else {
+                    Modifier
+                },
+            )
             .then(if (reduceDynamicBlur) Modifier.background(SCRIM_COLOR) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1842,7 +1854,6 @@ private fun AlbumStyleEditorOverlay(
         },
         label = "editorCard",
     )
-    val tabSlidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
 
     // O ambiente do editor é a cor do álbum escurecida, não preto puro:
     // quem edita continua dentro do álbum, e trocar a cor na aba CORES
@@ -2153,26 +2164,25 @@ private fun AlbumStyleEditorOverlay(
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
             ) {
-                // A troca de aba: os círculos cruzam em fade deslizando um
-                // pouco na direção da aba nova, na curva da casa.
+                // A troca de aba: um conjunto sai, o outro entra, no mesmo
+                // lugar. Cruzar os dois deslizando duplicava os rótulos no
+                // meio do movimento (fantasma de Texto/Artista/Ano sobre a
+                // fileira anterior); em sequência, sem deslize, a fileira
+                // final já nasce alinhada.
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        val direction =
-                            if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        val enterMs = if (reduceMotion) 0 else 180
-                        val exitMs = if (reduceMotion) 0 else 140
-                        (
-                            fadeIn(tween(enterMs, easing = INFO_SWAP_EASING)) +
-                                slideInHorizontally(
-                                    tween(enterMs, easing = INFO_SWAP_EASING),
-                                ) { direction * tabSlidePx }
-                            ) togetherWith (
-                            fadeOut(tween(exitMs, easing = INFO_SWAP_EASING)) +
-                                slideOutHorizontally(
-                                    tween(exitMs, easing = INFO_SWAP_EASING),
-                                ) { -direction * tabSlidePx }
-                            )
+                        val enterMs = if (reduceMotion) 0 else 160
+                        val exitMs = if (reduceMotion) 0 else 100
+                        fadeIn(
+                            tween(
+                                enterMs,
+                                delayMillis = exitMs,
+                                easing = INFO_SWAP_EASING,
+                            ),
+                        ) togetherWith fadeOut(
+                            tween(exitMs, easing = INFO_SWAP_EASING),
+                        ) using SizeTransform(clip = true) { _, _ -> tween(0) }
                     },
                     modifier = Modifier
                         .fillMaxWidth()

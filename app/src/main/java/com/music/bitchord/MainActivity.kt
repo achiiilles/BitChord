@@ -3027,7 +3027,18 @@ private fun BitChordApp(
         imageUrl = if (albumInfoDraftCover != null) {
             albumInfoDraftCover
         } else {
-            detailApple?.heroUrl ?: topDetail?.thumbnailUrl
+            // A MESMA capa que a página lê (albumPaletteCover): a editada
+            // vence a do catálogo. Fontes diferentes faziam chrome e página
+            // assentarem a cor em tempos diferentes na entrada do álbum.
+            detailApple?.heroUrl
+                ?: topDetail?.let { page ->
+                    page.takeIf { it.type == BrowseType.ALBUM }
+                        ?.let { album ->
+                            MetadataOverrides.albumEdit(album.browseId)?.cover
+                                ?.takeIf { it.isNotBlank() }
+                        }
+                        ?: page.thumbnailUrl
+                }
         },
         keyColors = detailApple?.keyColors(),
         // A cor de fundo personalizada: no editor vale a do rascunho (ao vivo,
@@ -3683,16 +3694,28 @@ private fun BitChordApp(
                 // cima; pop = o contrário), para o véu da página de baixo.
                 val lastDestination = remember { mutableStateOf(contentDestination) }
                 val lastForward = remember { mutableStateOf(true) }
+                // A profundidade anterior decide push/pop entre páginas de
+                // lançamento: browseId sozinho é ambíguo quando o mesmo
+                // álbum volta a aparecer na pilha (álbum -> artista -> o
+                // mesmo álbum -> voltar animava como push).
+                val lastDetailDepth = remember { mutableStateOf(detailStack.size) }
                 val pageForward = if (lastDestination.value == contentDestination) {
                     lastForward.value
                 } else {
-                    albumRouteForward(navigator.entries, lastDestination.value, contentDestination)
+                    destinationForward(
+                        navigator.entries,
+                        lastDetailDepth.value,
+                        detailStack.size,
+                        lastDestination.value,
+                        contentDestination,
+                    )
                 }
                 androidx.compose.runtime.SideEffect {
                     if (lastDestination.value != contentDestination) {
                         lastDestination.value = contentDestination
                         lastForward.value = pageForward
                     }
+                    lastDetailDepth.value = detailStack.size
                 }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
@@ -3730,13 +3753,35 @@ private fun BitChordApp(
                         val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
                             (target.isShowAll() && initial == libraryTab)
                         // #105: as rotas abertas de dentro do álbum fazem o
-                        // push/pop do iOS; todo o resto continua como era.
-                        if (initial.isAlbumStackPage() || target.isAlbumStackPage()) {
+                        // push/pop do iOS. A página de álbum/artista/playlist
+                        // também: entrar nela em crossfade duplicava título
+                        // e capa do cartão com os da página (fantasma), e a
+                        // cor assentava em estágios sobre a biblioteca. Um
+                        // movimento só, opaco, como no iOS; o resto continua
+                        // como era.
+                        val releasePush =
+                            (target is AppDestination.Release &&
+                                (initial is AppDestination.Tab || initial.isShowAll())) ||
+                                (initial is AppDestination.Release &&
+                                    (target is AppDestination.Tab || target.isShowAll())) ||
+                                (initial is AppDestination.Release &&
+                                    target is AppDestination.Release)
+                        if (reducePlayerMotion &&
+                            (initial.isAlbumStackPage() || target.isAlbumStackPage() ||
+                                releasePush)
+                        ) {
+                            // Reduzir animação: a troca é seca, sem deslize.
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else if (initial.isAlbumStackPage() ||
+                            target.isAlbumStackPage() || releasePush
+                        ) {
                             val spec = androidx.compose.animation.core.tween<IntOffset>(
                                 ROUTE_PUSH_MS,
                                 easing = ROUTE_PUSH_EASING,
                             )
-                            val forward = albumRouteForward(navigator.entries, initial, target)
+                            // A direção já foi decidida na composição, com
+                            // a profundidade anterior da pilha.
+                            val forward = pageForward
                             val transform = if (forward) {
                                 // Push: a página nova entra pela direita; a de
                                 // baixo recua 30% e escurece de leve.
@@ -3753,7 +3798,18 @@ private fun BitChordApp(
                                     slideOutHorizontally(spec) { full -> full }
                             }
                             transform.apply {
-                                targetContentZIndex = albumPageZIndex(target, navigator.entries)
+                                targetContentZIndex = if (
+                                    initial.isAlbumStackPage() ||
+                                    target.isAlbumStackPage()
+                                ) {
+                                    albumPageZIndex(target, navigator.entries)
+                                } else if (forward) {
+                                    1f
+                                } else {
+                                    // No pop quem fica por cima é a página
+                                    // que sai, deslizando para a direita.
+                                    -1f
+                                }
                             }
                         } else if (tabSwap || libraryShowAllSwap) {
                             EnterTransition.None togetherWith ExitTransition.None
@@ -4969,16 +5025,18 @@ private fun BitChordApp(
                     // de leve (0 → 0,12) e clareia no voltar (0,12 → 0); as
                     // outras trocas seguem sem véu.
                     val albumFlow = destination.isAlbumStackPage() ||
-                        contentDestination.isAlbumStackPage()
+                        contentDestination.isAlbumStackPage() ||
+                        destination is AppDestination.Release ||
+                        contentDestination is AppDestination.Release
                     val leaving = key != contentDestination.key
                     val veil = remember(key) {
                         Animatable(
                             if (albumFlow && !pageForward && !leaving) ROUTE_BEHIND_DIM else 0f,
                         )
                     }
-                    LaunchedEffect(key, albumFlow, pageForward, leaving) {
+                    LaunchedEffect(key, albumFlow, pageForward, leaving, reducePlayerMotion) {
                         val to = if (albumFlow && pageForward && leaving) ROUTE_BEHIND_DIM else 0f
-                        if (albumFlow) {
+                        if (albumFlow && !reducePlayerMotion) {
                             veil.animateTo(
                                 to,
                                 androidx.compose.animation.core.tween<Float>(
@@ -8476,6 +8534,36 @@ private fun albumRouteForward(
     val fromIndex = entries.indexOfFirst { it.id == fromEntry.id }
     val toIndex = entries.indexOfFirst { it.id == toEntry.id }
     return fromIndex >= 0 && toIndex > fromIndex
+}
+
+/**
+ * Direção de qualquer troca de página: push (true) ou pop (false). Página de
+ * lançamento aberta de uma aba é push; voltar dela para a aba é pop; entre
+ * duas páginas de lançamento, quem decide é a profundidade da pilha (o
+ * browseId se repete quando o mesmo álbum reaparece). As rotas do álbum
+ * seguem a regra delas.
+ */
+private fun destinationForward(
+    entries: List<RouteEntry>,
+    fromDetailDepth: Int,
+    toDetailDepth: Int,
+    from: AppDestination,
+    to: AppDestination,
+): Boolean {
+    if (from.isAlbumStackPage() || to.isAlbumStackPage()) {
+        return albumRouteForward(entries, from, to)
+    }
+    val fromRelease = from as? AppDestination.Release
+    val toRelease = to as? AppDestination.Release
+    fun AppDestination.isShowAll() =
+        (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
+    return when {
+        // Pilha cresceu: abriu por cima. Encolheu: voltou.
+        fromRelease != null && toRelease != null -> toDetailDepth > fromDetailDepth
+        toRelease != null && (from is AppDestination.Tab || from.isShowAll()) -> true
+        fromRelease != null && (to is AppDestination.Tab || to.isShowAll()) -> false
+        else -> true
+    }
 }
 
 /** zIndex pela profundidade na pilha: a página de cima fica sempre por cima. */
