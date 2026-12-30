@@ -46,8 +46,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -598,6 +599,10 @@ fun AlbumInfoScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRestore: () -> Unit,
+    /** O Done do editor de estilo: grava o rascunho inteiro e sai, sem passar pela página antiga. */
+    onSave: () -> Unit,
+    /** O Cancel do editor de estilo: sai sem gravar, também sem passar pela página antiga. */
+    onExitWithoutSaving: () -> Unit,
     /** O toque na capa: o app abre o menu da capa, no rodapé da tela. */
     onCoverMenu: () -> Unit,
     onTypeClick: (Rect) -> Unit,
@@ -1168,14 +1173,23 @@ fun AlbumInfoScreen(
                 editingYear = true
             },
             onCancel = {
-                draft.backgroundColor = styleSnapshot.first
-                draft.fontFamily = styleSnapshot.second
-                eyedropperActive = false
-                editorOpen = false
+                // Gravando, nem Cancel nem o gesto de voltar entram: o Done já
+                // está saindo, e um segundo pop levaria a página do álbum junto.
+                if (!draft.saving) {
+                    draft.backgroundColor = styleSnapshot.first
+                    draft.fontFamily = styleSnapshot.second
+                    eyedropperActive = false
+                    onExitWithoutSaving()
+                }
             },
             onDone = {
-                eyedropperActive = false
-                editorOpen = false
+                if (!draft.saving) {
+                    eyedropperActive = false
+                    // O Done É o salvar: grava e sai direto para a página do
+                    // álbum. Antes ele só fechava o editor e caía na página
+                    // antiga, onde ainda era preciso tocar no check do topo.
+                    onSave()
+                }
             },
         )
     }
@@ -1902,8 +1916,9 @@ private enum class AlbumEditorTab(val label: String) {
  * num cartão no meio, com Cancel/Done em cima e, embaixo, os seletores
  * circulares da aba escolhida sobre a barrinha de abas. Como é a página
  * mesma, cor e fonte mudam na tela na hora (a paleta usa a cor do rascunho
- * como semente). O Done fecha o editor (quem salva é o check da barra do
- * topo, como sempre); o Cancel desfaz cor e fonte e fecha.
+ * como semente). O Done grava o rascunho inteiro e sai direto para a
+ * página do álbum; o Cancel desfaz cor e fonte e sai sem gravar. Nenhum
+ * dos dois cai na página antiga de edição.
  *
  * Mora num Dialog de tela cheia de propósito: assim fica por cima do mini
  * player e da barra de navegação do app, que senão cobririam os seletores.
@@ -1953,8 +1968,8 @@ private fun AlbumStyleEditorOverlay(
                 ) {
                     EditorTopButton("Cancel", Color.White, onCancel)
                     EditorTopButton(
-                        "Done",
-                        if (styleDirty) Color.White else Color(0xFF8E8E93),
+                        if (draft.saving) "Saving…" else "Done",
+                        if (styleDirty || draft.saving) Color.White else Color(0xFF8E8E93),
                         onDone,
                     )
                 }
@@ -1964,25 +1979,47 @@ private fun AlbumStyleEditorOverlay(
                         .weight(1f),
                     contentAlignment = Alignment.TopCenter,
                 ) {
+                    // A tela inteira do celular, encolhida por igual nos dois
+                    // eixos — é o cartão redondo da referência. A escala é a
+                    // menor entre a que cabe na largura e a que cabe na
+                    // altura que sobrou entre o topo e os seletores, então o
+                    // cartão nunca estoura nem sobra borda preta de um lado só.
                     BoxWithConstraints(
-                        Modifier
-                            .fillMaxWidth(0.82f)
-                            .fillMaxHeight(0.96f)
-                            .clip(RoundedCornerShape(40.dp)),
+                        Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
-                        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                        val scale = maxWidth / screenWidth
+                        val configuration = LocalConfiguration.current
+                        val screenWidth = configuration.screenWidthDp.dp
+                        val screenHeight = configuration.screenHeightDp.dp
+                        val scale = minOf(
+                            maxWidth * 0.86f / screenWidth,
+                            maxHeight * 0.98f / screenHeight,
+                        )
                         Box(
                             Modifier
-                                .width(screenWidth)
-                                .height(maxHeight / scale)
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = TransformOrigin(0f, 0f)
-                                },
+                                .width(screenWidth * scale)
+                                .height(screenHeight * scale)
+                                .clip(RoundedCornerShape(40.dp)),
                         ) {
-                            pageContent()
+                            Box(
+                                Modifier
+                                    // required*: a página é medida no tamanho
+                                    // real da tela, ignorando o teto do cartão.
+                                    // Com width/height comuns o pai cortava a
+                                    // medida no tamanho do cartão e o
+                                    // graphicsLayer encolhia de novo por cima:
+                                    // a página saía cortada, com a borda preta
+                                    // à direita e o canto reto em vez de redondo.
+                                    .requiredWidth(screenWidth)
+                                    .requiredHeight(screenHeight)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    },
+                            ) {
+                                pageContent()
+                            }
                         }
                     }
                 }

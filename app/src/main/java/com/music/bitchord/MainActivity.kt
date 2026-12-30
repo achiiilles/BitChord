@@ -3500,9 +3500,12 @@ private fun BitChordApp(
                     CoverStore.importVideo(context, draft.browseId, uri)
                 }
                 val edit = draft.toEdit(imported, importedVideo)
+                // Cor e fonte contam como edição: sem elas aqui, um Done só
+                // de estilo era lido como "nada mudou" e apagava a edição.
                 val empty = edit.title == null && edit.artist == null && edit.cover == null &&
                     edit.animatedCover == null && !edit.coverPortrait &&
                     edit.coverFocusX == 0.5f && edit.coverFocusY == 0.5f &&
+                    edit.backgroundColor == null && edit.fontFamily == null &&
                     edit.year == null && edit.releaseType == null &&
                     edit.explicit == null && edit.description == null && edit.extras == null
                 if (empty) {
@@ -4010,6 +4013,12 @@ private fun BitChordApp(
                                     listState = infoState,
                                     contentPadding = artworkListPadding,
                                     onRestore = { infoDraft.let(restoreAlbumInfo) },
+                                    // O Done do editor de estilo grava e sai
+                                    // (o saveAlbumInfo já faz o pop no fim);
+                                    // o Cancel só sai. Nenhum dos dois passa
+                                    // pela página antiga de edição.
+                                    onSave = { infoDraft.let(saveAlbumInfo) },
+                                    onExitWithoutSaving = { navigator.pop() },
                                     onCoverMenu = { coverMenuOpen = true },
                                     onTypeClick = { rect ->
                                         albumInfoTypeAnchor = rect
