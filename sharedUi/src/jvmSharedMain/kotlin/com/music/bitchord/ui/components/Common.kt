@@ -169,11 +169,20 @@ val TRACK_NUMBER_WIDTH = 24.dp
 private val ALBUM_TRACK_NUMBER_WIDTH = 20.dp
 
 /**
- * Diâmetro externo do anel vazio da seleção: o mesmo do círculo cheio do
- * Icons.Rounded.CheckCircle, que ocupa 20 das 24 unidades do ícone —
- * em 20dp, 16,67dp. O anel não pode ler maior que o check.
+ * Diâmetro do círculo da seleção, vazio ou marcado: um só para os dois, para
+ * o anel virar disco sem mudar de tamanho no meio do morph. 18dp na coluna de
+ * 20dp do número — o respiro de 1dp de cada lado é o que separa o círculo do
+ * título e da estrela, e o disco lê no peso dos outros glifos da página.
  */
-private val ALBUM_SELECTION_RING_SIZE = ALBUM_TRACK_NUMBER_WIDTH * (20f / 24f)
+private val ALBUM_SELECTION_CIRCLE_SIZE = 18.dp
+
+/**
+ * A caixa do check dentro do disco. O glifo que o app passa é o checkmark do
+ * pacote SF (SfIcons.Check, o mesmo dos menus), desenhado no canvas de 31
+ * unidades da família: em 16dp a tinta fica em torno de 10dp de largura, a
+ * proporção do check dentro do círculo cheio da Apple, centrada no disco.
+ */
+private val ALBUM_SELECTION_CHECK_SIZE = 16.dp
 
 /**
  * The star column, to the left of the number: on a favourite row the mini
@@ -352,6 +361,15 @@ fun SongRow(
     onMore: (() -> Unit)? = null,
     onSwipeToQueue: (() -> Unit)? = null,
     /**
+     * Desliga o arrasto sem desmontar o [SwipeToQueueBox]: a linha continua
+     * composta no mesmo lugar, com o mesmo estado, e só o gesto morre. É o
+     * que o modo seleção da tracklist do álbum usa — trocar o wrapper por
+     * null remontava a linha e o morph número/círculo nascia já no valor
+     * final, num quadro só. Sem [onSwipeToQueue] não há wrapper nenhum,
+     * como sempre.
+     */
+    queueSwipeEnabled: Boolean = true,
+    /**
      * A faixa de fila cresce com o arrasto: o "+" sai pequeno e chega ao
      * tamanho padrão, em vez de aparecer no tamanho final. Ligado só na
      * tracklist da página de álbum; nas outras listas fica o desenho de hoje.
@@ -484,6 +502,28 @@ fun SongRow(
      */
     selectionChecked: Boolean? = null,
     /**
+     * O check da faixa marcada, desenhado dentro do disco da cor de
+     * destaque. A página de álbum passa o checkmark do pacote SF do app
+     * (SfIcons.Check); null mantém o CheckCircle do Material de antes, para
+     * quem não tem o pacote (o desktop) não mudar.
+     */
+    selectionCheckIcon: ImageVector? = null,
+    /**
+     * A cor do check dentro do disco. O padrão é o branco de antes; a página
+     * de álbum passa palette.onAccent (preto ou branco pela luminância do
+     * accent), porque no tema escuro o accent é claro e o check branco
+     * sumia nele.
+     */
+    selectionCheckTint: Color = Color.White,
+    /** "Reduzir animação" do app: a seleção troca de estado sem morph. */
+    selectionReduceMotion: Boolean = false,
+    /**
+     * Primeira linha da tracklist: o lavado da seleção sobe 1dp sobre a faixa
+     * da divisória do cabeçalho, para o bloco marcado não nascer com entalhe
+     * nas bordas. Falso em todo o resto.
+     */
+    selectionWashExtendsTop: Boolean = false,
+    /**
      * Faixa oculta neste álbum: linha cinza, ⊖ no lugar do número, sem
      * indicador de tocando. Falso em todo o resto: nenhuma outra lista muda.
      */
@@ -513,6 +553,7 @@ fun SongRow(
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
         modifier = modifier,
+        enabled = queueSwipeEnabled,
         growsWithDrag = queueSwipeGrows,
         plusTint = queueSwipePlusTint,
     ) {
@@ -558,6 +599,10 @@ fun SongRow(
             inert = inert,
             longPressSelects = longPressSelects,
             selectionChecked = selectionChecked,
+            selectionCheckIcon = selectionCheckIcon,
+            selectionCheckTint = selectionCheckTint,
+            selectionReduceMotion = selectionReduceMotion,
+            selectionWashExtendsTop = selectionWashExtendsTop,
             albumHidden = albumHidden,
             hiddenIcon = hiddenIcon,
             playingIndicatorColor = playingIndicatorColor,
@@ -641,12 +686,19 @@ fun SongRowPreview(
  * Wraps content with a swipe gesture revealing [QueueSwipeBackground] that
  * triggers [onSwipeToQueue] when swiped past 45% of width and snaps back.
  * If [onSwipeToQueue] is null, renders [content] directly.
+ *
+ * [enabled] falso mantém o wrapper composto e só desliga o arrasto: quem
+ * entra e sai de um modo em que o swipe não vale (a seleção da tracklist
+ * do álbum) não remonta o conteúdo, então o estado dele — as animações da
+ * linha — atravessa a troca em vez de nascer no valor final.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Falso desliga o arrasto mantendo o wrapper; o padrão é o de hoje. */
+    enabled: Boolean = true,
     /** O "+" cresce com o arrasto. Desligado, tudo igual a hoje. */
     growsWithDrag: Boolean = false,
     /** A cor do "+". O padrão é a de hoje. */
@@ -663,10 +715,13 @@ fun SwipeToQueueBox(
     var boxWidth by remember { mutableFloatStateOf(0f) }
 
     val currentOnSwipeToQueue by rememberUpdatedState(onSwipeToQueue)
+    val currentEnabled by rememberUpdatedState(enabled)
 
     val swipeState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled && currentOnSwipeToQueue != null) {
+            if (value != SwipeToDismissBoxValue.Settled && currentEnabled &&
+                currentOnSwipeToQueue != null
+            ) {
                 val offset = try { swipeStateHolder.value?.requireOffset() ?: 0f } catch (e: Exception) { 0f }
                 // Only queue if the physical drag reached half the box width, ignoring short accidental flings.
                 // Só o arrasto para a esquerda (offset negativo) enfileira.
@@ -691,6 +746,12 @@ fun SwipeToQueueBox(
         var armed = false
         snapshotFlow { try { swipeState.requireOffset() } catch (e: Exception) { 0f } }
             .collect { offset ->
+                // Arrasto desligado no meio do gesto (entrou na seleção):
+                // desarma em silêncio, sem tique pelo caminho de volta.
+                if (!currentEnabled) {
+                    armed = false
+                    return@collect
+                }
                 // Só o sentido que vale (para a esquerda) arma o tique.
                 val travelled = -offset
                 when {
@@ -711,9 +772,11 @@ fun SwipeToQueueBox(
         modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
         // Um lado só, como no Apple Music: a linha corre para a esquerda e o
         // mais aparece à direita. O outro sentido fica morto, e com ele some
-        // o enfileiramento por escorregão quando a página é passada.
+        // o enfileiramento por escorregão quando a página é passada. Com
+        // enabled falso os dois lados morrem e a caixa vira só o lugar onde
+        // a linha mora: sem gesto, sem fundo revelado (o offset fica em 0).
         enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
+        enableDismissFromEndToStart = enabled,
         backgroundContent = { QueueSwipeBackground(swipeState, growsWithDrag = growsWithDrag, plusTint = plusTint) },
     ) {
         // O lado desativado ainda recebe o resto do rubber-band (offset
@@ -894,6 +957,10 @@ private fun SongRowContent(
     inert: Boolean = false,
     longPressSelects: Boolean = false,
     selectionChecked: Boolean? = null,
+    selectionCheckIcon: ImageVector? = null,
+    selectionCheckTint: Color = Color.White,
+    selectionReduceMotion: Boolean = false,
+    selectionWashExtendsTop: Boolean = false,
     albumHidden: Boolean = false,
     hiddenIcon: ImageVector? = null,
 ) {
@@ -912,26 +979,35 @@ private fun SongRowContent(
     // a estrela e o indicador saem por fade e escala; o anel vazio e o check
     // entram por cima, no mesmo lugar. selectionAmount e checkedAmount animam
     // os dois sentidos, e selectionWash é o fundo lavado só das marcadas.
+    // O lavado e a coluna andam no mesmo tween, e a faixa da divisória (na
+    // página) usa a mesma duração e curva: o bloco marcado entra e sai como
+    // uma peça só, sem fio de fundo aparecendo entre a linha e a divisória.
+    // Com "reduzir animação" os três trocam no mesmo quadro.
+    val selectionFadeMs = if (selectionReduceMotion) 0 else ALBUM_SELECTION_FADE_MS
     val selectionAmount by animateFloatAsState(
         targetValue = if (selectionChecked != null) 1f else 0f,
         animationSpec = tween(
-            durationMillis = ALBUM_SELECTION_FADE_MS,
+            durationMillis = selectionFadeMs,
             easing = ALBUM_SELECTION_EASING,
         ),
         label = "album selection column",
     )
     val checkedAmount by animateFloatAsState(
         targetValue = if (selectionChecked == true) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = ALBUM_SELECTION_SPRING_DAMPING,
-            stiffness = ALBUM_SELECTION_SPRING_STIFFNESS,
-        ),
+        animationSpec = if (selectionReduceMotion) {
+            tween(durationMillis = 0)
+        } else {
+            spring(
+                dampingRatio = ALBUM_SELECTION_SPRING_DAMPING,
+                stiffness = ALBUM_SELECTION_SPRING_STIFFNESS,
+            )
+        },
         label = "album selection check",
     )
     val selectionWash by animateFloatAsState(
         targetValue = if (selectionChecked == true) 1f else 0f,
         animationSpec = tween(
-            durationMillis = ALBUM_SELECTION_FADE_MS,
+            durationMillis = selectionFadeMs,
             easing = ALBUM_SELECTION_EASING,
         ),
         label = "album selection wash",
@@ -1033,8 +1109,29 @@ private fun SongRowContent(
             // No card levantado o realce e a propria placa, e a linha nao leva
             // gesto nenhum: o card e amostra, nao alvo.
             .background(if (preview) Color.Transparent else activeBackground)
+            // O lavado da seleção sangra a linha inteira, de borda a borda e
+            // de divisória a divisória (o fundo vem antes do padding): quem
+            // fecha o bloco nas faixas de 1dp das divisórias é a página, com
+            // o mesmo alfa animado — sem entalhe fino onde a linha recuada
+            // da divisória termina perto da borda.
             .background(
                 if (preview) Color.Transparent else activeTint.copy(alpha = 0.10f * selectionWash),
+            )
+            .then(
+                if (selectionWashExtendsTop && !preview) {
+                    Modifier.drawBehind {
+                        if (selectionWash > 0f) {
+                            val strip = 1.dp.toPx()
+                            drawRect(
+                                color = activeTint.copy(alpha = 0.10f * selectionWash),
+                                topLeft = Offset(0f, -strip),
+                                size = Size(size.width, strip),
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                },
             )
             .then(
                 if (preview || inert) {
@@ -1082,47 +1179,102 @@ private fun SongRowContent(
                             if (compactAlbumTracklist) Modifier else Modifier.height(52.dp),
                         ),
                 ) {
-                    // Modo seleção: o anel vazio e o check ficam sempre
-                    // compostos na coluna e aparecem por alfa e escala; o
-                    // número, a estrela e o indicador de tocando saem pelo
-                    // caminho inverso. Assim a saída também anima depois que
-                    // selectionChecked volta a null.
+                    // Modo seleção: o anel vazio e o disco marcado ficam
+                    // sempre compostos na coluna e aparecem por alfa e
+                    // escala; o número, a estrela e o indicador de tocando
+                    // saem pelo caminho inverso. Assim a saída também anima
+                    // depois que selectionChecked volta a null.
+                    //
+                    // Um movimento só, sem dois desenhos legíveis ao mesmo
+                    // tempo: o número some na primeira metade do caminho
+                    // (encolhendo) e o círculo só entra depois que ele já
+                    // foi, crescendo até o tamanho final. Na volta é o
+                    // espelho: o círculo sai primeiro, o número encaixa por
+                    // último. As curvas abaixo são esse desencontro de
+                    // propósito entre a saída e a entrada.
+                    val numberOut = (1f - selectionAmount * 1.7f).coerceIn(0f, 1f)
+                    val ringIn = ((selectionAmount - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    val checkIn = ((checkedAmount - 0.1f) / 0.9f).coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(ALBUM_SELECTION_RING_SIZE)
+                            .size(ALBUM_SELECTION_CIRCLE_SIZE)
                             .graphicsLayer {
-                                alpha = selectionAmount * (1f - checkedAmount) * (1f - hiddenAlpha)
-                                val ringScale = 0.85f + 0.15f * selectionAmount
+                                alpha = ringIn * (1f - checkIn) * (1f - hiddenAlpha)
+                                val ringScale = 0.82f + 0.18f * ringIn
                                 scaleX = ringScale
                                 scaleY = ringScale
                             }
                             .border(
+                                // O mesmo peso de traço dos círculos da
+                                // página (o ⊖ da faixa oculta lê assim neste
+                                // tamanho), na tinta de detalhe da linha.
                                 width = 1.5.dp,
                                 color = subtitleColor.copy(alpha = 0.55f),
                                 shape = CircleShape,
                             ),
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = if (selectionChecked == true) {
-                            stringResource(Res.string.selected)
-                        } else {
-                            null
-                        },
-                        tint = activeTint,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(ALBUM_TRACK_NUMBER_WIDTH)
-                            .graphicsLayer {
-                                alpha = checkedAmount * (1f - hiddenAlpha)
-                                val checkScale = 0.85f + 0.15f * checkedAmount
-                                scaleX = checkScale
-                                scaleY = checkScale
+                    if (selectionCheckIcon != null) {
+                        // O disco marcado: o círculo cheio na cor de destaque
+                        // com o checkmark do pacote SF por cima, na cor de
+                        // contraste do accent (selectionCheckTint), no mesmo
+                        // diâmetro do anel vazio. O disco nasce menor e a
+                        // mola passa um fio do tamanho final antes de
+                        // assentar — o "pop" da marcação da Apple. O alfa
+                        // também espera o ringIn: entrando na seleção com a
+                        // faixa já marcada, o disco só aparece depois que o
+                        // número saiu, igual ao anel; dentro da seleção o
+                        // ringIn é 1 e marcar/desmarcar não muda.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(ALBUM_SELECTION_CIRCLE_SIZE)
+                                .graphicsLayer {
+                                    alpha = checkIn * ringIn * (1f - hiddenAlpha)
+                                    val discScale = 0.7f + 0.3f * checkedAmount
+                                    scaleX = discScale
+                                    scaleY = discScale
+                                }
+                                .clip(CircleShape)
+                                .background(activeTint),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = selectionCheckIcon,
+                                contentDescription = if (selectionChecked == true) {
+                                    stringResource(Res.string.selected)
+                                } else {
+                                    null
+                                },
+                                tint = selectionCheckTint,
+                                modifier = Modifier.size(ALBUM_SELECTION_CHECK_SIZE),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = if (selectionChecked == true) {
+                                stringResource(Res.string.selected)
+                            } else {
+                                null
                             },
-                    )
-                    val normalScale = 1f - 0.15f * selectionAmount
-                    val normalFade = 1f - selectionAmount
+                            tint = activeTint,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(ALBUM_TRACK_NUMBER_WIDTH)
+                                .graphicsLayer {
+                                    // Mesmo gate do disco: espera o ringIn
+                                    // para não nascer sobre o número na
+                                    // entrada da seleção.
+                                    alpha = checkIn * ringIn * (1f - hiddenAlpha)
+                                    val checkScale = 0.7f + 0.3f * checkedAmount
+                                    scaleX = checkScale
+                                    scaleY = checkScale
+                                },
+                        )
+                    }
+                    val normalScale = 1f - 0.18f * selectionAmount
+                    val normalFade = numberOut
                     // O número e o indicador de tocando se cruzam em vez de
                     // trocar de um quadro para o outro: ao sair do destaque a
                     // linha parecia travar antes de o número encaixar de volta.

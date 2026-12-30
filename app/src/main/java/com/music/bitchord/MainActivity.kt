@@ -5333,8 +5333,9 @@ private fun BitChordApp(
                             (albumCircleFadeEnd - albumCircleFadeStart)).coerceIn(0f, 1f)
                     }
                 }
-                // #163 (item 18): o véu atrás da faixa da barra cresce com a
-                // rolagem, valendo para a barra normal e a da seleção.
+                // O efeito de borda do topo cresce com a rolagem na capa
+                // sangrada (topFadeAlpha, logo abaixo), igual nos dois modos
+                // da barra — normal e seleção dividem o mesmo véu.
                 val albumBarScrim by remember(
                     detailListState,
                     albumChrome,
@@ -5501,24 +5502,13 @@ private fun BitChordApp(
                                 ),
                         )
                     }
-                    // #163: degradê do topo só para o modo seleção (a
-                    // mesma ArtworkTopBar, com o X e a contagem).
-                    if (albumTrackSelection.active) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(topBarHeight() + 4.dp)
-                                .graphicsLayer { alpha = albumBarScrim }
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to chromePageColor.copy(alpha = 0.94f),
-                                        0.70f to chromePageColor.copy(alpha = 0.72f),
-                                        1f to Color.Transparent,
-                                    ),
-                                ),
-                        )
-                    }
+                    // O véu do topo é um só nos dois modos: o modo seleção
+                    // não ganha degradê próprio. Antes ele desenhava um véu
+                    // extra da altura da barra inteira (topBarHeight + 4dp,
+                    // bem mais forte) só na seleção, e o topo mudava de
+                    // tamanho ao entrar e sair dela. A pílula da contagem e
+                    // o X têm a mesma superfície dos círculos do modo normal,
+                    // então não precisam de véu a mais para ler.
                 }
 
 
@@ -5552,11 +5542,12 @@ private fun BitChordApp(
                         onBack = {
                             if (albumSelectionChrome) albumTrackSelection.clear() else goBack()
                         },
-                        backIcon = if (albumSelectionChrome) {
-                            SelectionClose
-                        } else {
-                            SfIcons.AlbumChevronBack
-                        },
+                        backIcon = SfIcons.AlbumChevronBack,
+                        // O voltar vira X por morph no mesmo círculo, sem
+                        // trocar de glifo num quadro só.
+                        backMorphIcon = SelectionClose,
+                        backMorphed = albumSelectionChrome,
+                        backMorphDescription = stringResource(R.string.close),
                         centerContent = if (albumChrome) {
                             {
                                 AlbumSelectionCountPill(

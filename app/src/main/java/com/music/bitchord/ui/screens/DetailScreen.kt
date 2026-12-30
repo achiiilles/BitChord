@@ -1054,6 +1054,9 @@ fun DetailScreen(
     // seleção antes de sair da página.
     val albumSelectionHaptics = rememberHaptics()
     BackHandler(enabled = albumSelection?.active == true) { albumSelection?.clear() }
+    // O morph da seleção (número ↔ círculo, lavado, divisórias) respeita o
+    // "reduzir animação" como o resto da página.
+    val selectionReduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     // What marks a row as already downloaded, tinted from the sleeve like the
     // rest of the page. Null on any page that is itself a reading of this
@@ -1716,34 +1719,54 @@ fun DetailScreen(
                             } else {
                                 null
                             },
-                            onSwipe = if (inSelection || hidden) {
-                                null
-                            } else {
-                                { onSongSwipe(song) }
-                            },
+                            // O swipe continua presente na seleção e na
+                            // faixa oculta, só desligado: tirar o wrapper
+                            // remontava a linha e o morph número/círculo
+                            // (e o lavado) trocava num quadro só, enquanto
+                            // as divisórias desvaneciam. Com o wrapper no
+                            // lugar, o estado da linha atravessa a entrada
+                            // e a saída e tudo anima junto.
+                            onSwipe = { onSongSwipe(song) },
+                            swipeEnabled = !inSelection && !hidden,
                             longPressSelects = selectionEnabled,
                             selectionChecked = if (inSelection) {
                                 albumSelection?.isSelected(song.videoId) == true
                             } else {
                                 null
                             },
+                            selectionReduceMotion = selectionReduceMotion,
+                            // Com a busca aberta não há divisória encostada
+                            // na primeira linha: o lavado não sobe para o
+                            // respiro acima dela.
+                            selectionWashExtendsTop = position == 0 && !searching,
                         )
                         if (position < matches.lastIndex) {
                             val nextSong = matches[position + 1].value
-                            val joinSelection = inSelection &&
-                                albumSelection?.isSelected(song.videoId) == true &&
-                                albumSelection?.isSelected(nextSong.videoId) == true
+                            // A faixa de 1dp da divisória faz parte do bloco
+                            // marcado: ela recebe o lavado quando qualquer
+                            // uma das vizinhas está marcada, para a cor não
+                            // afinar no nada onde a linha recuada termina.
                             AlbumRowDivider(
                                 palette = if (numbered) albumDividerPalette(palette) else palette,
                                 numbered = numbered,
-                                selectionJoin = joinSelection,
+                                selectionAbove = inSelection &&
+                                    albumSelection?.isSelected(song.videoId) == true,
+                                selectionBelow = inSelection &&
+                                    albumSelection?.isSelected(nextSong.videoId) == true,
+                                selectionReduceMotion = selectionReduceMotion,
                             )
 
                         }
                     }
                     if (numbered && matches.isNotEmpty()) {
                         item(key = "album-tracklist-end") {
-                            AlbumTracklistEnd(albumDividerPalette(palette))
+                            val lastSong = matches.last().value
+                            AlbumTracklistEnd(
+                                palette = albumDividerPalette(palette),
+                                selectionAbove = albumSelection?.active == true &&
+                                    albumSelection?.isSelected(lastSong.videoId) == true,
+                                selectionReduceMotion = selectionReduceMotion,
+                            )
                         }
                     }
                     // #164/#181: o pé da tracklist fecha a lista como no Apple
@@ -8069,23 +8092,47 @@ internal fun AlbumDescriptionBlock(
 }
 
 /**
+ * A duração e a curva do lavado da seleção, as mesmas da linha
+ * (ALBUM_SELECTION_FADE_MS/EASING em Common.kt): a faixa da divisória e o
+ * fundo da linha sobem e descem juntos, como uma peça só.
+ */
+private const val ALBUM_SELECTION_WASH_MS = 200
+private val ALBUM_SELECTION_WASH_EASING = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+/**
  * A divisória entre duas linhas da tracklist, na medida da página.
  *
- * Com as duas linhas vizinhas marcadas no modo seleção (selectionJoin), a
- * divisória some e o 1dp entre elas recebe o mesmo lavado do destaque das
- * linhas: o bloco marcado fica contínuo, sem faixa da cor da página no meio.
- * O padrão é falso, e assim a divisória de todo o resto continua idêntica.
+ * No modo seleção a faixa de 1dp da divisória pertence ao bloco marcado: se
+ * qualquer uma das vizinhas está marcada ([selectionAbove]/[selectionBelow]),
+ * a faixa inteira, de borda a borda, recebe o mesmo lavado do destaque das
+ * linhas — a cor fica tão grossa quanto a linha, sem afinar no nada onde a
+ * divisória recuada termina perto da borda. A linha recuada continua sobre o
+ * lavado separando a marcada da não marcada, e só some quando as duas
+ * vizinhas estão marcadas: aí o bloco é contínuo, sem fio no meio. Fora da
+ * seleção os dois padrões são falsos e a divisória é a de sempre.
  */
 @Composable
 internal fun AlbumRowDivider(
     palette: ArtworkPalette,
     numbered: Boolean = true,
-    selectionJoin: Boolean = false,
+    selectionAbove: Boolean = false,
+    selectionBelow: Boolean = false,
+    selectionReduceMotion: Boolean = false,
 ) {
-    val join by animateFloatAsState(
-        targetValue = if (selectionJoin) 1f else 0f,
-        label = "album selection join",
+    val washMs = if (selectionReduceMotion) 0 else ALBUM_SELECTION_WASH_MS
+    val above by animateFloatAsState(
+        targetValue = if (selectionAbove) 1f else 0f,
+        animationSpec = tween(durationMillis = washMs, easing = ALBUM_SELECTION_WASH_EASING),
+        label = "album selection divider above",
     )
+    val below by animateFloatAsState(
+        targetValue = if (selectionBelow) 1f else 0f,
+        animationSpec = tween(durationMillis = washMs, easing = ALBUM_SELECTION_WASH_EASING),
+        label = "album selection divider below",
+    )
+    // O lavado acompanha a vizinha mais marcada; a linha só some com as duas.
+    val wash = maxOf(above, below)
+    val join = minOf(above, below)
     Box(
         Modifier
             .fillMaxWidth()
@@ -8094,7 +8141,7 @@ internal fun AlbumRowDivider(
         Box(
             Modifier
                 .matchParentSize()
-                .background(palette.accent.copy(alpha = 0.10f * join)),
+                .background(palette.accent.copy(alpha = 0.10f * wash)),
         )
         HorizontalDivider(
             modifier = Modifier
@@ -8109,14 +8156,42 @@ internal fun AlbumRowDivider(
     }
 }
 
-/** A divisória que fecha a tracklist do álbum. */
+/**
+ * A divisória que fecha a tracklist do álbum. Com a última faixa marcada, a
+ * faixa de 1dp recebe o lavado de borda a borda como as divisórias do meio —
+ * o bloco fecha grosso, sem entalhe nas pontas — e a linha de fecho continua
+ * sobre ele, marcando o fim da lista.
+ */
 @Composable
-internal fun AlbumTracklistEnd(palette: ArtworkPalette) {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
-        thickness = 1.dp,
-        color = palette.divider,
+internal fun AlbumTracklistEnd(
+    palette: ArtworkPalette,
+    selectionAbove: Boolean = false,
+    selectionReduceMotion: Boolean = false,
+) {
+    val wash by animateFloatAsState(
+        targetValue = if (selectionAbove) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (selectionReduceMotion) 0 else ALBUM_SELECTION_WASH_MS,
+            easing = ALBUM_SELECTION_WASH_EASING,
+        ),
+        label = "album selection tracklist end",
     )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp),
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(palette.accent.copy(alpha = 0.10f * wash)),
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
+            thickness = 1.dp,
+            color = palette.divider,
+        )
+    }
 }
 
 /**
@@ -8287,10 +8362,19 @@ internal fun AlbumTrackRow(
     onClick: () -> Unit = {},
     onLongPress: (() -> Unit)? = null,
     onSwipe: (() -> Unit)? = null,
+    /**
+     * Falso desliga o arrasto para a fila sem desmontar a linha (seleção,
+     * faixa oculta): o morph da coluna anima em vez de trocar num quadro.
+     */
+    swipeEnabled: Boolean = true,
     inert: Boolean = false,
     modifier: Modifier = Modifier,
     longPressSelects: Boolean = false,
     selectionChecked: Boolean? = null,
+    /** "Reduzir animação" para o morph da seleção; falso mantém o de hoje. */
+    selectionReduceMotion: Boolean = false,
+    /** Primeira linha: o lavado sobe sobre a faixa da divisória do cabeçalho. */
+    selectionWashExtendsTop: Boolean = false,
     onMore: (() -> Unit)? = null,
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
@@ -8356,8 +8440,19 @@ internal fun AlbumTrackRow(
         onLongPress = onLongPress,
         longPressSelects = longPressSelects,
         selectionChecked = selectionChecked,
+        // O check da faixa marcada é o checkmark do pacote SF do app, o
+        // mesmo dos menus — não o CheckCircle do Material que a linha
+        // desenhava por conta própria.
+        selectionCheckIcon = SfIcons.Check,
+        // O check contrasta com o disco (palette.accent): no tema escuro o
+        // accent é claro e o branco sumia; onAccent escolhe preto ou branco
+        // pela luminância dele.
+        selectionCheckTint = palette.onAccent,
+        selectionReduceMotion = selectionReduceMotion,
+        selectionWashExtendsTop = selectionWashExtendsTop,
         onMore = onMore,
         onSwipeToQueue = onSwipe,
+        queueSwipeEnabled = swipeEnabled,
         queueSwipeGrows = numbered,
         queueSwipePlusTint = if (numbered) SELECTED_TAB_BLUE else MaterialTheme.colorScheme.primary,
         rowBackground = Color.Transparent,

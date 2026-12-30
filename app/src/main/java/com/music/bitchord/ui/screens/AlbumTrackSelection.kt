@@ -21,9 +21,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,8 +106,11 @@ private val SELECTION_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /**
  * O X do modo seleção: 24dp, traço de 2dp e ponta redonda, no mesmo estilo do
- * AlbumChevronBack do voltar. Tinta de 12dp x 12dp centrada (x e y de 6 a 18),
- * então a borda esquerda da tinta fica 6dp dentro da caixa, como a do chevron.
+ * AlbumChevronBack do voltar — os glifos da barra são desenhados à mão nessa
+ * régua (chevron, ⋮, lápis, check), e o X segue a mesma para o morph entre
+ * ele e o chevron não trocar de peso no meio do caminho. Tinta de 12dp x
+ * 12dp centrada (x e y de 6 a 18), então a borda esquerda da tinta fica 6dp
+ * dentro da caixa, como a do chevron.
  */
 internal val SelectionClose: ImageVector by lazy {
     ImageVector.Builder(
@@ -143,18 +149,27 @@ internal fun AlbumSelectionCountPill(
     circleEdgeWidth: Dp,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val enterMs = if (reduceMotion) 0 else 200
-    val exitMs = if (reduceMotion) 0 else 160
+    // Nos mesmos tempos do morph do voltar em X: a barra inteira troca de
+    // modo num movimento só, e a pílula nasce e morre no centro, sem empurrar
+    // os círculos das pontas.
+    val enterMs = if (reduceMotion) 0 else 220
+    val exitMs = if (reduceMotion) 0 else 180
+    // Ao sair da seleção a contagem zera no mesmo quadro em que a pílula
+    // começa a sumir: sem guardar a última, ela desvanecia dizendo
+    // "0 selecionadas". O texto mostra a última contagem de verdade.
+    var lastCount by remember { mutableIntStateOf(count) }
+    val shownCount = if (count > 0) count else lastCount
+    SideEffect { if (count > 0) lastCount = count }
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(enterMs, easing = SELECTION_EASE)) +
             scaleIn(
-                initialScale = 0.9f,
+                initialScale = 0.92f,
                 animationSpec = tween(enterMs, easing = SELECTION_EASE),
             ),
         exit = fadeOut(tween(exitMs, easing = SELECTION_EASE)) +
             scaleOut(
-                targetScale = 0.9f,
+                targetScale = 0.92f,
                 animationSpec = tween(exitMs, easing = SELECTION_EASE),
             ),
     ) {
@@ -165,7 +180,7 @@ internal fun AlbumSelectionCountPill(
                 .clip(CircleShape)
                 .animateContentSize(
                     animationSpec = tween(
-                        durationMillis = if (reduceMotion) 0 else 200,
+                        durationMillis = if (reduceMotion) 0 else 220,
                         easing = SELECTION_EASE,
                     ),
                     alignment = Alignment.Center,
@@ -185,7 +200,7 @@ internal fun AlbumSelectionCountPill(
                 edgeWidth = circleEdgeWidth,
             )
             Text(
-                text = pluralStringResource(R.plurals.album_selection_count, count, count),
+                text = pluralStringResource(R.plurals.album_selection_count, shownCount, shownCount),
                 style = MaterialTheme.typography.titleMedium,
                 color = contentColor,
                 maxLines = 1,

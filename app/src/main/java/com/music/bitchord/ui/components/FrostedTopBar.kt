@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -424,8 +425,18 @@ enum class ArtworkTopBarAction { More, Edit, Save }
 fun ArtworkTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    /** O glifo do voltar; o modo seleção passa o X, que faz morph no mesmo círculo. */
+    /** O glifo do voltar, no mesmo círculo de sempre. */
     backIcon: ImageVector = SfIcons.AlbumChevronBack,
+    /**
+     * O glifo que o voltar vira no modo seleção (o X), com morph dentro do
+     * mesmo círculo: um progresso só gira, encolhe e cruza os dois desenhos,
+     * sem os dois legíveis ao mesmo tempo. Null mantém a troca comum.
+     */
+    backMorphIcon: ImageVector? = null,
+    /** True enquanto o voltar está no glifo do morph (modo seleção ligado). */
+    backMorphed: Boolean = false,
+    /** Descrição do voltar morphed; null mantém a do voltar. */
+    backMorphDescription: String? = null,
     /** O conteúdo central da barra (a pílula da contagem na seleção); null nas demais. */
     centerContent: (@Composable () -> Unit)? = null,
     action: ArtworkTopBarAction? = null,
@@ -481,6 +492,9 @@ fun ArtworkTopBar(
                 onClick = onBack,
                 contentDescription = stringResource(R.string.back),
                 icon = backIcon,
+                morphIcon = backMorphIcon,
+                morphed = backMorphed,
+                morphContentDescription = backMorphDescription,
                 tint = activeColor,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -550,6 +564,9 @@ fun ArtworkTopBar(
 }
 
 
+/** A curva das trocas de glifo da barra, a mesma da seleção da tracklist. */
+private val TOP_GLYPH_EASE = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
 @Composable
 internal fun ArtworkTopControl(
     onClick: () -> Unit,
@@ -567,6 +584,10 @@ internal fun ArtworkTopControl(
     solidColor: Color? = null,
     circleEdgeColor: Color = Color.Unspecified,
     circleEdgeWidth: Dp = 0.dp,
+    /** O glifo do morph (o X da seleção); null mantém a troca comum de glifo. */
+    morphIcon: ImageVector? = null,
+    morphed: Boolean = false,
+    morphContentDescription: String? = null,
 ) {
     IconButton(
         onClick = onClick,
@@ -584,35 +605,114 @@ internal fun ArtworkTopControl(
             edgeColor = circleEdgeColor,
             edgeWidth = circleEdgeWidth,
         )
+        val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
         val animatedTint by animateColorAsState(
             targetValue = tint,
-            animationSpec = tween(200),
+            // Reduzir animação zera também a cor: sem isto o glifo trocava
+            // seco mas a tinta ainda escorria por 200ms.
+            animationSpec = tween(if (reduceMotion) 0 else 200),
             label = "topBarActionTint",
         )
-        // O glifo troca DENTRO do mesmo círculo: entre o voltar e o X do modo
-        // seleção é um morph de escala e fade, sem dois desenhos concorrentes.
-        AnimatedContent(
-            targetState = if (saving) null else icon,
-            transitionSpec = {
-                (fadeIn(tween(150)) + scaleIn(initialScale = 0.7f, animationSpec = tween(150))) togetherWith
-                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)))
-            },
-            contentAlignment = Alignment.Center,
-            label = "topBarActionSwap",
-        ) { vector ->
-            if (vector == null) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = animatedTint,
-                    strokeWidth = 2.dp,
-                )
-            } else {
+        if (morphIcon != null && !saving) {
+            // O morph do voltar em X (e de volta), dentro do mesmo círculo e
+            // sem o círculo se mexer: um progresso só dirige os dois glifos.
+            // Quem sai some na primeira metade, encolhendo e girando; quem
+            // entra só aparece depois, crescendo e completando o mesmo giro
+            // — nunca os dois legíveis sobrepostos, e sem salto de tamanho
+            // ou de posição porque a caixa é uma só, de 24dp.
+            val amount by animateFloatAsState(
+                targetValue = if (morphed) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 0 else 220,
+                    easing = TOP_GLYPH_EASE,
+                ),
+                label = "topBarBackMorph",
+            )
+            val outAlpha = (1f - amount * 1.7f).coerceIn(0f, 1f)
+            val inAlpha = ((amount - 0.3f) / 0.7f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier.size(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
-                    imageVector = vector,
-                    contentDescription = contentDescription,
+                    imageVector = icon,
+                    contentDescription = if (morphed) null else contentDescription,
                     tint = animatedTint,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            alpha = outAlpha
+                            val glyphScale = 1f - 0.2f * amount
+                            scaleX = glyphScale
+                            scaleY = glyphScale
+                            rotationZ = -18f * amount
+                        },
                 )
+                Icon(
+                    imageVector = morphIcon,
+                    contentDescription = if (morphed) {
+                        morphContentDescription ?: contentDescription
+                    } else {
+                        null
+                    },
+                    tint = animatedTint,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            alpha = inAlpha
+                            val glyphScale = 0.8f + 0.2f * amount
+                            scaleX = glyphScale
+                            scaleY = glyphScale
+                            rotationZ = 18f * (1f - amount)
+                        },
+                )
+            }
+        } else {
+            // A troca comum de glifo (lápis, check, ⋮) dentro do mesmo
+            // círculo: quem entra espera um fio e cresce até o tamanho, quem
+            // sai some antes — sem os dois desenhos concorrentes no meio.
+            val enterMs = if (reduceMotion) 0 else 190
+            val exitMs = if (reduceMotion) 0 else 110
+            AnimatedContent(
+                targetState = if (saving) null else icon,
+                transitionSpec = {
+                    val enter = fadeIn(
+                        tween(enterMs, delayMillis = if (reduceMotion) 0 else 50, easing = TOP_GLYPH_EASE),
+                    ) + scaleIn(
+                        initialScale = 0.78f,
+                        animationSpec = tween(
+                            if (reduceMotion) 0 else 240,
+                            delayMillis = if (reduceMotion) 0 else 50,
+                            easing = TOP_GLYPH_EASE,
+                        ),
+                    )
+                    val exit = fadeOut(tween(exitMs, easing = TOP_GLYPH_EASE)) +
+                        scaleOut(
+                            targetScale = 0.78f,
+                            animationSpec = tween(
+                                if (reduceMotion) 0 else 140,
+                                easing = TOP_GLYPH_EASE,
+                            ),
+                        )
+                    enter togetherWith exit
+                },
+                contentAlignment = Alignment.Center,
+                label = "topBarActionSwap",
+            ) { vector ->
+                if (vector == null) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = animatedTint,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = vector,
+                        contentDescription = contentDescription,
+                        tint = animatedTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
         }
     }
