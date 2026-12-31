@@ -1726,6 +1726,14 @@
     <string name="album_editor_font_style_condensed">窄体</string>
     <string name="album_editor_font_style_script">手写</string>
     <string name="album_editor_font_style_mono">复古等宽</string>
+    <string name="album_editor_font_style_fashion">时尚奢华</string>
+    <string name="album_editor_font_style_poster">重型海报</string>
+    <string name="album_editor_font_style_scifi">科幻</string>
+    <string name="album_editor_font_style_wide">宽阔空间</string>
+    <string name="album_editor_font_style_retro_script">复古手写</string>
+    <string name="album_editor_font_style_gothic">哥特</string>
+    <string name="album_editor_font_style_pixel">像素街机</string>
+    <string name="album_editor_font_style_slab">质朴粗衬线</string>
     <string name="album_editor_font_style_imported">已导入</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>

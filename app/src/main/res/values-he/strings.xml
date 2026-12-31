@@ -1767,6 +1767,14 @@
     <string name="album_editor_font_style_condensed">צר</string>
     <string name="album_editor_font_style_script">כתב יד</string>
     <string name="album_editor_font_style_mono">מונו רטרו</string>
+    <string name="album_editor_font_style_fashion">אופנה יוקרה</string>
+    <string name="album_editor_font_style_poster">פוסטר כבד</string>
+    <string name="album_editor_font_style_scifi">מדע בדיוני</string>
+    <string name="album_editor_font_style_wide">רחבה מרחבית</string>
+    <string name="album_editor_font_style_retro_script">תסריט רטרו</string>
+    <string name="album_editor_font_style_gothic">גותית</string>
+    <string name="album_editor_font_style_pixel">פיקסל ארקייד</string>
+    <string name="album_editor_font_style_slab">סלאב כפרית</string>
     <string name="album_editor_font_style_imported">מיובא</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
