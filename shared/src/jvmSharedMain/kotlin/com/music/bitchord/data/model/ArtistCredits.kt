@@ -461,3 +461,75 @@ private val TRAILING_CREDIT_CONNECTOR =
 
 private val CREDIT_CONNECTOR_WORD =
     Regex("""(?:feat\.?|ft\.?|featuring|with|and|x|&)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Os artistas do álbum derivados da tracklist, para quando a página não
+ * traz os dela (cabeçalho sem artistas ligados, cartão sem crédito).
+ *
+ * Nunca é o crédito da primeira faixa: um feat na abertura ("Britney
+ * Spears, Madonna" num álbum só da Britney) virava o artista do álbum no
+ * cabeçalho, nas cápsulas do editor e na busca da foto — que procurava o
+ * crédito inteiro, não achava ninguém e deixava a inicial para sempre.
+ *
+ * O que a tracklist inteira sustenta: quem é creditado em mais da metade
+ * das faixas é do álbum; num álbum colaborativo de faixas alternadas, quem
+ * lidera pelo menos duas e aparece em pelo menos um terço também é. Um
+ * feat aparece uma vez e nunca lidera, então fica de fora. Coletânea sem
+ * ninguém em comum devolve vazio — quem chama mostra o crédito que a
+ * página deu ("Various Artists") ou o espaço reservado, sem inventar um
+ * dono a partir da primeira faixa. Álbum de uma faixa só: só o principal,
+ * porque um feat nela não é coautor do álbum.
+ */
+fun albumArtistsOf(songs: List<Song>): List<ArtistRef> {
+    if (songs.isEmpty()) return emptyList()
+    val credited = songs.map { creditedArtistsOf(it) }
+    if (songs.size == 1) {
+        // "Tyler, The Creator" é um nome só; sem artistas ligados, o
+        // "The" depois da vírgula é o que separa nome de feat.
+        val only = songs.first()
+        val parts = credited.first()
+        if (
+            only.artists.isEmpty() && parts.size == 2 &&
+            parts[1].name.startsWith("The ", ignoreCase = true)
+        ) {
+            return listOf(ArtistRef(only.artist.trim(), only.artistId))
+        }
+        return parts.take(1)
+    }
+    // Sem artistas ligados para cortar por, uma linha de crédito que se
+    // repete na maioria das faixas é um ato só — "Simon & Garfunkel",
+    // "Tyler, The Creator" — e não fragmentos de um feat. Com artistas
+    // ligados, o corte abaixo já sabe quem é quem.
+    val repeatedLine = songs
+        .filter { it.artists.isEmpty() && it.artist.isNotBlank() }
+        .groupBy { normalizedArtistName(it.artist) }
+        .maxByOrNull { it.value.size }
+        ?.takeIf { it.value.size * 2 > songs.size }
+        ?.value?.first()
+    if (repeatedLine != null && creditedArtistsOf(repeatedLine).size > 1) {
+        return listOf(ArtistRef(repeatedLine.artist.trim(), repeatedLine.artistId))
+    }
+
+    val appearances = LinkedHashMap<String, Int>()
+    val leads = HashMap<String, Int>()
+    val refs = LinkedHashMap<String, ArtistRef>()
+    credited.forEach { credits ->
+        credits.forEachIndexed { index, ref ->
+            val key = normalizedArtistName(ref.name)
+            if (key.isEmpty()) return@forEachIndexed
+            appearances[key] = (appearances[key] ?: 0) + 1
+            if (index == 0) leads[key] = (leads[key] ?: 0) + 1
+            val known = refs[key]
+            if (known == null || (known.browseId.isNullOrBlank() && !ref.browseId.isNullOrBlank())) {
+                refs[key] = ref
+            }
+        }
+    }
+    val total = songs.size
+    return refs.entries
+        .filter { (key, _) ->
+            val seen = appearances[key] ?: 0
+            seen * 2 > total || ((leads[key] ?: 0) >= 2 && seen * 3 >= total)
+        }
+        .map { it.value }
+}

@@ -283,6 +283,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.model.albumArtistsOf
 import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
@@ -1090,7 +1091,9 @@ fun DetailScreen(
     // The credit line the header shows is the artist as far as the catalogue
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
-    val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    val credit = page.headerLines(songs.size).first.ifBlank {
+        albumArtistsOf(songs).joinToString(", ") { it.name }
+    }
     // #163 (item 22): a linha de selo do pé ("℗ 2024 Selo"), lida do mesmo
     // pedido do álbum que já traz o selo para Fontes. Só quando existe.
     val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
@@ -2124,7 +2127,11 @@ internal fun AlbumHeaderBlock(
     // the photo seconds behind the page it belongs to. So it starts here,
     // in a scope the tracklist landing cannot cancel, and the rows' titles
     // get their own pass if the album title proved nothing.
-    val photoArtistName = artist?.artist ?: credit.substringBefore(',').trim()
+    // A foto é do artista do álbum (o primeiro das escolhas/do crédito),
+    // nunca do crédito inteiro da primeira faixa: buscar "A, B" não acha
+    // ninguém e a inicial ficava para sempre.
+    val photoArtistName = artistChoices.firstOrNull()?.name
+        ?: credit.substringBefore(',').trim()
     // #228: os artistas do álbum, na ordem, até 4. Artista único segue o
     // caminho de sempre; 2+ viram o agrupamento compacto de fotos.
     val offlinePhotoVersion by AppleArtistPhotos.updates.collectAsStateWithLifecycle()
@@ -2738,16 +2745,19 @@ Column {
                     },
                 ) {
                     val matchingPhotoArtist = artist?.let { selectedArtist ->
+                        // O principal da faixa, não a linha inteira: com feat
+                        // na abertura, a linha é "A, B" e a escolha é só "A".
+                        val lead = creditedArtistsOf(selectedArtist)
+                            .firstOrNull()?.name ?: selectedArtist.artist
                         artistChoices
-                            .filter { it.name == selectedArtist.artist }
+                            .filter { it.name == lead }
                             .singleOrNull()
                     }
                     val photoArtistId = matchingPhotoArtist?.browseId
                         ?.takeIf { it.isNotBlank() }
                         ?: artist
-                            ?.takeIf { selectedArtist ->
+                            ?.takeIf {
                                 matchingPhotoArtist != null &&
-                                    selectedArtist.artist == matchingPhotoArtist.name &&
                                     artistChoices.count {
                                         it.name == matchingPhotoArtist.name
                                     } == 1
@@ -3151,7 +3161,8 @@ private fun ArtistNamesFlow(
     FlowRow(modifier = modifier) {
         artistChoices.forEachIndexed { index, choice ->
             val matchingLeadId = artist?.takeIf { selectedArtist ->
-                selectedArtist.artist == choice.name &&
+                (creditedArtistsOf(selectedArtist).firstOrNull()?.name
+                    ?: selectedArtist.artist) == choice.name &&
                     artistChoices.count {
                         it.name == choice.name
                     } == 1
@@ -3334,7 +3345,9 @@ private fun ReleaseHeader(
         )
     }
     val originalSongs = (page.songs as? UiState.Success)?.data.orEmpty()
-    val lookupArtist = credit.ifBlank { originalSongs.firstOrNull()?.artist.orEmpty() }
+    val lookupArtist = credit.ifBlank {
+        albumArtistsOf(originalSongs).firstOrNull()?.name.orEmpty()
+    }
 
     LaunchedEffect(descriptionKey, page.title, lookupArtist) {
         if (
@@ -3421,20 +3434,10 @@ private fun ReleaseHeader(
                 page = page,
                 credit = credit,
                 artist = artist,
-                // O elenco das faixas não é o artista do álbum: a página
-                // abre antes dos artistas dela, e o aglomerado de fotos
-                // montava com os feats da tracklist. No álbum, só o
-                // principal; a playlist segue com a lista inteira.
-                artistChoices = page.artists.ifEmpty {
-                    if (page.type == BrowseType.ALBUM) {
-                        listOfNotNull(
-                            artist?.takeIf { it.artist.isNotBlank() }
-                                ?.let { ArtistRef(it.artist, it.artistId) },
-                        )
-                    } else {
-                        artist?.artists.orEmpty()
-                    }
-                },
+                // Sem artistas da página, quem sustenta o álbum é o consenso
+                // da tracklist (albumArtistsOf): o crédito da primeira faixa
+                // traz o feat dela junto e ele não é coautor do álbum.
+                artistChoices = page.artists.ifEmpty { albumArtistsOf(songs) },
                 metaSegments = albumMetaSegments(meta),
                 // O campo do álbum, quando ele mexeu, vence o que as faixas dizem.
                 isExplicit = MetadataOverrides.albumEdit(page.browseId)?.explicit

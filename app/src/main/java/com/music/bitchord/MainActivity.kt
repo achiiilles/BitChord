@@ -177,6 +177,7 @@ import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.CrashLog
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.model.albumArtistsOf
 import com.music.bitchord.data.model.creditedArtistsOf
 import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.data.model.withoutVideos
@@ -1034,9 +1035,13 @@ private fun BitChordApp(
     // #183: junto com o prefetch do MusicBrainz, a foto do artista do álbum
     // aberto começa a ser buscada na mesma passada; o cabeçalho do álbum
     // encontra a URL pronta (memória ou disco) em vez de buscá-la na tela.
+    // A foto é do artista do álbum: o crédito do cabeçalho primeiro e, sem
+    // ele, o consenso da tracklist. O crédito da primeira faixa traz o feat
+    // dela e a busca por "A, B" não encontra ninguém.
     val albumPhotoArtist = remember(albumCreditsSongs, albumCreditsArtist) {
-        albumCreditsSongs?.firstOrNull()?.artist?.trim()?.takeIf { it.isNotBlank() }
-            ?: AppleArtistPhotos.artistNameFromSubtitle(albumCreditsArtist)
+        AppleArtistPhotos.artistNameFromSubtitle(albumCreditsArtist)
+            .takeIf { it.isNotBlank() }
+            ?: albumArtistsOf(albumCreditsSongs.orEmpty()).firstOrNull()?.name
     }
     // #202: TODOS os artistas creditados nas faixas do álbum, não só o
     // principal do cabeçalho — a mesma lista que o "Abrir artista" oferece
@@ -2872,7 +2877,11 @@ private fun BitChordApp(
                     OfflineAlbums.Request(
                         albumId = from.id,
                         title = from.title,
-                        artist = requested.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
+                        // O artista do álbum, não o crédito da primeira
+                        // faixa (que traz o feat dela para o registro).
+                        artist = albumArtistsOf(requested)
+                            .joinToString(", ") { it.name }
+                            .takeIf { it.isNotBlank() }
                             ?: AppleArtistPhotos.artistNameFromSubtitle(from.subtitle),
                         coverUrl = from.thumbnailUrl,
                         subtitle = from.subtitle,
@@ -3380,7 +3389,7 @@ private fun BitChordApp(
                 viewModel.openDetail(
                     id,
                     song.albumName ?: song.title,
-                    song.artist,
+                    creditedArtistsOf(song).firstOrNull()?.name ?: song.artist,
                     song.thumbnailUrl,
                     BrowseType.ALBUM,
                 )
@@ -6777,7 +6786,9 @@ private fun BitChordApp(
                     openPage(
                         id,
                         song.albumName ?: song.title,
-                        song.artist,
+                        // Só o principal: o crédito inteiro semeia a página
+                        // com o feat da faixa como artista do álbum.
+                        creditedArtistsOf(song).firstOrNull()?.name ?: song.artist,
                         BrowseType.ALBUM,
                     )
                 },
@@ -7133,7 +7144,13 @@ private fun BitChordApp(
                             song.albumId?.let { id ->
                                 songActions = null
                                 dismissPlayer()
-                                viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                                viewModel.openDetail(
+                                    id,
+                                    song.albumName ?: song.title,
+                                    creditedArtistsOf(song).firstOrNull()?.name ?: song.artist,
+                                    song.thumbnailUrl,
+                                    BrowseType.ALBUM,
+                                )
                             }
                         },
                     ) { song ->
@@ -7280,7 +7297,11 @@ private fun BitChordApp(
                         val rows = (page?.songs as? UiState.Success)?.data.orEmpty()
                         val position = rows.indexOfFirst { it.videoId == song.videoId }
                         val credit = page
-                            ?.let { it.headerLines(rows.size).first.ifBlank { rows.firstOrNull()?.artist.orEmpty() } }
+                            ?.let {
+                                it.headerLines(rows.size).first.ifBlank {
+                                    albumArtistsOf(rows).joinToString(", ") { ref -> ref.name }
+                                }
+                            }
                             .orEmpty()
                         // Decidido uma vez, quando o card abre: a faixa mudar ou
                         // a musica pausar com o card na tela nao troca a amostra
@@ -7323,7 +7344,13 @@ private fun BitChordApp(
                         song.albumId?.let { id ->
                             songActions = null
                             dismissPlayer()
-                            viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                            viewModel.openDetail(
+                                id,
+                                song.albumName ?: song.title,
+                                creditedArtistsOf(song).firstOrNull()?.name ?: song.artist,
+                                song.thumbnailUrl,
+                                BrowseType.ALBUM,
+                            )
                         }
                     }
                 },

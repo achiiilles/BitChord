@@ -3,6 +3,8 @@ package com.music.bitchord
 import com.music.bitchord.data.model.ArtistCredit
 import com.music.bitchord.data.model.ArtistNameIndex
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.albumArtistsOf
 import com.music.bitchord.data.model.completeArtistCredits
 import com.music.bitchord.data.model.creditSegments
 import com.music.bitchord.data.scrobbling.primaryArtist
@@ -234,5 +236,60 @@ class ArtistCreditsTest {
     @Test
     fun `an empty line is no stretches at all`() {
         assertEquals(emptyList<String>(), creditSegments("", split("")).map { it.text })
+    }
+
+    // --- o artista do álbum derivado da tracklist
+
+    private fun track(artist: String) =
+        Song(videoId = artist, title = "t", artist = artist, thumbnailUrl = null)
+
+    @Test
+    fun `a feat on the opening track is not an album artist`() {
+        val songs = listOf(
+            track("Britney Spears, Madonna"),
+            track("Britney Spears"),
+            track("Britney Spears, Ying Yang Twins"),
+            track("Britney Spears"),
+        )
+        assertEquals(listOf("Britney Spears"), albumArtistsOf(songs).map { it.name })
+    }
+
+    @Test
+    fun `a collaborative album keeps both artists`() {
+        val songs = listOf(
+            track("A, B"), track("B, A"), track("A"), track("B"), track("A, B"),
+        )
+        assertEquals(listOf("A", "B"), albumArtistsOf(songs).map { it.name })
+    }
+
+    @Test
+    fun `a compilation with nobody in common has no derived artist`() {
+        val songs = listOf(track("A"), track("B"), track("C"), track("D"))
+        assertEquals(emptyList<String>(), albumArtistsOf(songs).map { it.name })
+    }
+
+    @Test
+    fun `a duo name repeated on most tracks stays one artist`() {
+        val songs = listOf(
+            track("Simon & Garfunkel"),
+            track("Simon & Garfunkel"),
+            track("Simon & Garfunkel"),
+        )
+        assertEquals(
+            listOf("Simon & Garfunkel"),
+            albumArtistsOf(songs).map { it.name },
+        )
+        assertEquals(
+            listOf("Tyler, The Creator"),
+            albumArtistsOf(listOf(track("Tyler, The Creator"))).map { it.name },
+        )
+    }
+
+    @Test
+    fun `a single-track album keeps only the lead`() {
+        assertEquals(
+            listOf("Britney Spears"),
+            albumArtistsOf(listOf(track("Britney Spears, Madonna"))).map { it.name },
+        )
     }
 }

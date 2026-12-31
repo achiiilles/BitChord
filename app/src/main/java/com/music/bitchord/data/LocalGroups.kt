@@ -1,6 +1,7 @@
 package com.music.bitchord.data
 
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.albumArtistsOf
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadedCollection
@@ -137,7 +138,11 @@ object LocalGroups {
                 // A playlist's tracks are off forty releases, so the first
                 // one's artist is no credit for it.
                 subtitle = collection.subtitle.ifBlank {
-                    if (collection.playlist) "" else collection.songs.firstOrNull()?.artist.orEmpty()
+                    if (collection.playlist) {
+                        ""
+                    } else {
+                        albumArtistsOf(collection.songs).joinToString(", ") { it.name }
+                    }
                 },
                 thumbnailUrl = collection.localArtwork ?: collection.thumbnailUrl,
                 type = if (collection.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM,
@@ -206,7 +211,7 @@ object LocalGroups {
     private fun album(folderId: String, name: String, songs: List<Song>) = LocalGroup(
         browseId = albumPageId(folderId, name),
         title = name,
-        subtitle = songs.firstOrNull()?.artist.orEmpty(),
+        subtitle = albumArtistsOf(songs).joinToString(", ") { it.name },
         thumbnailUrl = songs.firstNotNullOfOrNull { it.thumbnailUrl },
         type = BrowseType.ALBUM,
         songs = songs.sortedForAlbum(),

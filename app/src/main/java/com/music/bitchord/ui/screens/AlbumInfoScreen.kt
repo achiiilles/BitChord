@@ -172,6 +172,7 @@ import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.TitleFontStore
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.albumArtistsOf
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
@@ -747,16 +748,22 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
     }
     val resolvedYear = page.releaseYear(storedYear)?.toIntOrNull()
     val resolvedType = infoSubtitleType(listOf(page.subtitle, base?.subtitle.orEmpty()).joinToString(" • "))
+    // Sem artistas da página, o consenso da tracklist — nunca o crédito da
+    // primeira faixa, que traz o feat dela para as cápsulas do editor.
     val rawArtists = (base?.artists ?: page.artists)
+        .ifEmpty { albumArtistsOf(songs) }
         .map { EditArtist(it.name, it.browseId) }
     // Fora do remember: headerLines é @Composable.
     val credit = page.headerLines(songs.size).first
-        .ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+        .ifBlank { rawArtists.joinToString(", ") { it.name } }
     val described = AlbumDescriptionRepository.cached("${page.browseId}|$language")?.text
         ?: page.description.orEmpty()
     val draft = remember(page.browseId) {
         val initial = MetadataOverrides.albumEdit(page.browseId)
-        val originalArtist = initial?.originalArtist ?: credit
+        // A identidade crua é a dos artistas do álbum, não o crédito cru do
+        // subtítulo, que pode trazer o feat da primeira faixa.
+        val originalArtist = initial?.originalArtist
+            ?: rawArtists.joinToString(", ") { it.name }.ifBlank { credit }
         AlbumInfoDraft(
             browseId = page.browseId,
             initial = initial,
