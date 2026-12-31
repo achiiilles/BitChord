@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.HorizontalDivider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
@@ -175,6 +176,19 @@ fun ArtistChipsField(
     autoFocus: Boolean = true,
     /** Rolar até o campo quando ele ganha foco (página rolável das tags). */
     bringIntoViewOnFocus: Boolean = false,
+    /**
+     * Respiro interno da cápsula de busca. O padrão é o bloco inline
+     * compacto (36dp); o painel do editor do álbum passa o respiro dos
+     * outros campos dele (52dp, 20dp nas laterais).
+     */
+    searchFieldPadH: Dp = ARTIST_FIELD_PAD_H,
+    searchFieldPadV: Dp = ARTIST_FIELD_PAD_V,
+    /**
+     * Resultados dentro de um contêiner agrupado (raio concêntrico,
+     * divisórias recuadas), como as listas do iOS. O padrão é a lista
+     * solta do bloco inline.
+     */
+    groupedResults: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -351,8 +365,8 @@ fun ArtistChipsField(
                     }
                 }
                 .padding(
-                    horizontal = ARTIST_FIELD_PAD_H,
-                    vertical = ARTIST_FIELD_PAD_V,
+                    horizontal = searchFieldPadH,
+                    vertical = searchFieldPadV,
                 ),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
@@ -393,9 +407,19 @@ fun ArtistChipsField(
             ),
         ) {
             if (searching) {
-                ArtistNote(stringResource(R.string.metadata_artist_searching), colors.secondary)
+                ArtistNote(
+                    stringResource(R.string.metadata_artist_searching),
+                    colors.secondary,
+                    startPad = if (groupedResults) 20.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 8.dp else 4.dp,
+                )
             } else if (answered && options.isEmpty()) {
-                ArtistNote(stringResource(R.string.metadata_artist_none), colors.secondary)
+                ArtistNote(
+                    stringResource(R.string.metadata_artist_none),
+                    colors.secondary,
+                    startPad = if (groupedResults) 20.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 8.dp else 4.dp,
+                )
             }
         }
         val shownOptions = if (answered && resultsFor == query.trim()) {
@@ -424,9 +448,51 @@ fun ArtistChipsField(
                 clip = true,
             ),
         ) {
-            Column(Modifier.padding(top = 2.dp)) {
-                shownOptions.forEach { item ->
-                    ArtistPickRow(item = item, colors = colors, enabled = enabled) {
+            Column(
+                Modifier
+                    .padding(top = if (groupedResults) 10.dp else 2.dp)
+                    .then(
+                        if (groupedResults) {
+                            Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(colors.chip)
+                                .then(
+                                    if (colors.chipEdgeWidth > 0.dp &&
+                                        colors.chipEdge != Color.Unspecified
+                                    ) {
+                                        Modifier.border(
+                                            colors.chipEdgeWidth,
+                                            colors.chipEdge,
+                                            RoundedCornerShape(24.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                shownOptions.forEachIndexed { index, item ->
+                    if (groupedResults && index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 48.dp),
+                            thickness = 0.5.dp,
+                            color = colors.ink.copy(alpha = 0.14f),
+                        )
+                    }
+                    ArtistPickRow(
+                        item = item,
+                        colors = colors,
+                        enabled = enabled,
+                        padH = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
+                        faceBackground = if (groupedResults) {
+                            colors.ink.copy(alpha = 0.14f)
+                        } else {
+                            null
+                        },
+                    ) {
                         onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
                         query = ""
                         results = emptyList()
@@ -460,8 +526,38 @@ fun ArtistChipsField(
                 clip = true,
             ),
         ) {
-            Column(Modifier.padding(top = 2.dp)) {
-                ArtistFreeRow(name = freeName, colors = colors, enabled = enabled) {
+            Column(
+                Modifier
+                    .padding(top = if (groupedResults) 10.dp else 2.dp)
+                    .then(
+                        if (groupedResults) {
+                            Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(colors.chip)
+                                .then(
+                                    if (colors.chipEdgeWidth > 0.dp &&
+                                        colors.chipEdge != Color.Unspecified
+                                    ) {
+                                        Modifier.border(
+                                            colors.chipEdgeWidth,
+                                            colors.chipEdge,
+                                            RoundedCornerShape(24.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                ArtistFreeRow(
+                    name = freeName,
+                    colors = colors,
+                    enabled = enabled,
+                    padH = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
+                ) {
                     if (artists.none { it.name.equals(query.trim(), ignoreCase = true) }) {
                         onChange(artists + EditArtist(query.trim()))
                     }
@@ -472,8 +568,9 @@ fun ArtistChipsField(
                 ArtistNote(
                     text = stringResource(R.string.metadata_artist_plain_hint),
                     color = colors.secondary,
-                    topPad = 0.dp,
-                    bottomPad = 2.dp,
+                    startPad = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 8.dp else 0.dp,
+                    bottomPad = if (groupedResults) 12.dp else 2.dp,
                 )
             }
         }
@@ -537,6 +634,8 @@ private fun ArtistPickRow(
     item: BrowseItem,
     colors: ArtistFieldColors,
     enabled: Boolean = true,
+    padH: Dp = ARTIST_ROW_PAD_H,
+    faceBackground: Color? = null,
     onPick: () -> Unit,
 ) {
     Row(
@@ -550,7 +649,7 @@ private fun ArtistPickRow(
                 enabled = enabled,
                 onClick = onPick,
             )
-            .padding(horizontal = ARTIST_ROW_PAD_H),
+            .padding(horizontal = padH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
     ) {
@@ -559,6 +658,7 @@ private fun ArtistPickRow(
             photo = item.thumbnailUrl,
             side = ARTIST_FACE_SIDE,
             colors = colors,
+            background = faceBackground,
         )
         Text(
             text = item.title,
@@ -579,6 +679,7 @@ private fun ArtistFreeRow(
     name: String,
     colors: ArtistFieldColors,
     enabled: Boolean = true,
+    padH: Dp = ARTIST_ROW_PAD_H,
     onPick: () -> Unit,
 ) {
     Row(
@@ -592,7 +693,7 @@ private fun ArtistFreeRow(
                 enabled = enabled,
                 onClick = onPick,
             )
-            .padding(horizontal = ARTIST_ROW_PAD_H),
+            .padding(horizontal = padH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
     ) {
@@ -616,12 +717,18 @@ private fun ArtistFreeRow(
 
 /** A foto do artista, ou a inicial do nome quando nao ha foto nenhuma. */
 @Composable
-private fun ArtistFace(name: String, photo: String?, side: Dp, colors: ArtistFieldColors) {
+private fun ArtistFace(
+    name: String,
+    photo: String?,
+    side: Dp,
+    colors: ArtistFieldColors,
+    background: Color? = null,
+) {
     Box(
         Modifier
             .size(side)
             .clip(CircleShape)
-            .background(colors.chip),
+            .background(background ?: colors.chip),
         contentAlignment = Alignment.Center,
     ) {
         if (photo != null) {
