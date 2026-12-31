@@ -360,7 +360,7 @@ internal fun EditorTopButton(
             ),
             modifier = Modifier
                 .widthIn(max = 140.dp)
-                .padding(horizontal = 20.dp, vertical = 11.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
         )
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
@@ -3412,12 +3413,19 @@ private fun AlbumStyleEditorOverlay(
                     // A aba DETALHES cabe inteira sem rolagem (seis círculos
                     // menores, distribuídos); as outras rolam como antes.
                     val detailsTab = currentTab == AlbumEditorTab.DETAILS
+                    // Seis células na margem da casa: em tela estreita o
+                    // círculo encolhe com a célula em vez de virar
+                    // elipse coagido só na largura.
+                    val detailsCircleSize = minOf(
+                        50.dp,
+                        (LocalConfiguration.current.screenWidthDp.dp - 40.dp) / 6,
+                    )
                     Row(
                         Modifier
                             .fillMaxSize()
                             .then(
                                 if (detailsTab) {
-                                    Modifier.padding(horizontal = 12.dp)
+                                    Modifier.padding(horizontal = 20.dp)
                                 } else {
                                     Modifier
                                         .horizontalScroll(rememberScrollState())
@@ -3449,7 +3457,11 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     stringResource(R.string.album_editor_format),
-                                    selected = coverPortraitShown,
+                                    // 3:4 e 1:1 são dois estados válidos,
+                                    // não ligado/desligado: sem marca de
+                                    // seleção, quem diz o formato é o
+                                    // próprio símbolo (e o TalkBack).
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = onToggleCoverFormat,
@@ -3531,7 +3543,7 @@ private fun AlbumStyleEditorOverlay(
                                     ),
                                 ) {
                                     Icon(
-                                        SfIcons.MusicNote,
+                                        SfIcons.AddTrack,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
@@ -3567,8 +3579,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TITLE) },
                                 ) {
@@ -3576,7 +3588,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.Font,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 EditorCircle(
@@ -3584,8 +3596,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.ARTIST) },
                                 ) {
@@ -3593,7 +3605,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.Person,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 EditorCircle(
@@ -3601,8 +3613,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.YEAR) },
                                 ) {
@@ -3610,7 +3622,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.Calendar,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 // Explícito alterna direto no círculo, com o
@@ -3624,8 +3636,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = draft.explicit,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     haptic = if (draft.explicit) {
                                         Haptic.ToggleOff
@@ -3638,7 +3650,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.Explicit,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 EditorCircle(
@@ -3646,8 +3658,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.DESCRIPTION) },
                                 ) {
@@ -3655,7 +3667,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.Description,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 // O tipo pelo glifo, sem o valor espremido no
@@ -3666,8 +3678,8 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    circleSize = 44.dp,
                                     modifier = Modifier.weight(1f),
+                                    circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TYPE) },
                                 ) {
@@ -3675,7 +3687,7 @@ private fun AlbumStyleEditorOverlay(
                                         SfIcons.ReleaseType,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -3813,29 +3825,20 @@ private fun AlbumStyleEditorOverlay(
                         }
                     }
                 }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AlbumEditorTab.values().forEach { t ->
-                        EditorTabPill(
-                            label = stringResource(t.labelRes),
-                            selected = t == tab,
-                            enabled = chromeEnabled,
-                            dimmed = draft.saving,
-                            changed = when (t) {
-                                AlbumEditorTab.ARTWORK -> draft.artworkDirty
-                                AlbumEditorTab.DETAILS -> draft.nonStyleDirty
-                                AlbumEditorTab.COLORS -> draft.colorsDirty
-                                AlbumEditorTab.FONTS -> draft.fontsDirty
-                            },
-                            onClick = { onTab(t) },
-                        )
-                    }
-                }
+                EditorSegmentedTabs(
+                    tab = tab,
+                    enabled = chromeEnabled,
+                    dimmed = draft.saving,
+                    changed = { t ->
+                        when (t) {
+                            AlbumEditorTab.ARTWORK -> draft.artworkDirty
+                            AlbumEditorTab.DETAILS -> draft.nonStyleDirty
+                            AlbumEditorTab.COLORS -> draft.colorsDirty
+                            AlbumEditorTab.FONTS -> draft.fontsDirty
+                        }
+                    },
+                    onTab = onTab,
+                )
             }
             } else {
                 EditorFieldPanel(
@@ -4855,7 +4858,7 @@ private fun FontSampleAa(
         albumTitleFont(choice.id, choice.sampleWeight)
     }
     val fallbackFamily = MaterialTheme.typography.bodyLarge.fontFamily
-    // O tamanho que põe o desenho na fração alvo do círculo de 52dp:
+    // O tamanho que põe o desenho na fração alvo do círculo de 50dp:
     // altura manda, largura larga demais segura pelo teto. O limite
     // de cima é rede para fonte patológica de glifo minúsculo no
     // corpo não virar um "Aa" maior que o círculo.
@@ -4899,7 +4902,7 @@ private fun FontSampleAa(
             val sizePx = with(density) { fontSize.toPx() }
             val glyphCenterX = bounds.centerX * sizePx
             val glyphCenterY = layout.firstBaseline + bounds.centerY * sizePx
-            // A caixa de verdade mora no círculo de 52dp: avanço
+            // A caixa de verdade mora no círculo de 50dp: avanço
             // maior que ele (bearing enorme de manuscrita) é capado
             // na medição do layout, e o centro é o da caixa capada.
             val circlePx = with(density) { FONT_SAMPLE_CIRCLE.toPx() }
@@ -4931,13 +4934,13 @@ private fun FontSampleAa(
 }
 
 /** O diâmetro do círculo que guarda o "Aa" (o do EditorCircle). */
-private val FONT_SAMPLE_CIRCLE = 52.dp
+private val FONT_SAMPLE_CIRCLE = 50.dp
 
 /** A altura visual que o "Aa" ocupa no círculo. */
 private val FONT_SAMPLE_TARGET_HEIGHT = 16.dp
 
 /** O teto de largura visual: fonte larga não encosta na borda. */
-private val FONT_SAMPLE_MAX_WIDTH = 34.dp
+private val FONT_SAMPLE_MAX_WIDTH = 32.dp
 
 /** Piso e teto do corpo calculado, rede para métrica patológica. */
 private val FONT_SAMPLE_MIN_SIZE = 6.dp
@@ -5646,7 +5649,7 @@ private fun EditorCircle(
     dot: Boolean = false,
     enabled: Boolean = true,
     dimmed: Boolean = false,
-    circleSize: androidx.compose.ui.unit.Dp = 52.dp,
+    circleSize: androidx.compose.ui.unit.Dp = 50.dp,
     /** A célula na fileira (peso igual na aba TÍTULO). */
     modifier: Modifier = Modifier,
     /**
@@ -5662,26 +5665,53 @@ private fun EditorCircle(
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val chrome = LocalEditorChrome.current
+    // Selecionado lê por preenchimento, como um botão do SwiftUI: o
+    // anel branco grosso de antes lia Android. O fio continua hairline
+    // nos dois estados, só um degrau mais presente no selecionado.
     val borderColor by animateColorAsState(
-        targetValue = if (selected == true) chrome.ink else chrome.edge,
+        targetValue = if (selected == true) {
+            lerp(chrome.edge, chrome.ink, 0.35f)
+        } else {
+            chrome.edge
+        },
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleBorder",
+    )
+    // O preenchimento do selecionado: no sólido quem carrega é o
+    // contêiner clareado em direção à tinta; nos translúcidos, o
+    // reforço por cima do frost/vidro (mesma régua das abas).
+    val fillColor by animateColorAsState(
+        targetValue = if (selected == true) {
+            lerp(chrome.container, chrome.ink, 0.22f)
+        } else {
+            chrome.container
+        },
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleFill",
+    )
+    val fillOverlay by animateFloatAsState(
+        targetValue = if (selected == true) 0.22f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleFillOverlay",
+    )
+    // Quem não está escolhido recua um degrau (ícone e "Aa" juntos);
+    // botão de navegação (selected null) fica em tinta cheia.
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (selected == false) 0.72f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
+        label = "editorCircleContent",
     )
     val labelColor by animateColorAsState(
         targetValue = if (selected == true) {
             chrome.backdropInk
         } else {
-            // 0,88: o rótulo flutua sobre o véu assentado, e mesmo
-            // assim era o primeiro a sumir numa capa/tracklist clara.
-            chrome.backdropInk.copy(alpha = 0.88f)
+            // 0,78: o rótulo flutua sobre o véu assentado; atenuado
+            // o bastante para o selecionado mandar, sem sumir numa
+            // capa/tracklist clara.
+            chrome.backdropInk.copy(alpha = 0.78f)
         },
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleLabel",
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (selected == true) 2.dp else 1.dp,
-        animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
-        label = "editorCircleWidth",
     )
     // Capturado fora do bloco de semântica: lá dentro, o parâmetro
     // `selected` sombreia a propriedade do receptor, então a escrita
@@ -5725,23 +5755,52 @@ private fun EditorCircle(
                             Modifier
                                 .clip(CircleShape)
                                 .background(circleColor)
-                                .border(borderWidth, borderColor, CircleShape)
+                                .border(1.dp, borderColor, CircleShape)
                         } else {
                             // Sem cor própria, o círculo é o material do
                             // editor, como Cancelar/Pronto: sólido
                             // tingido, frost ou vidro conforme o modo.
                             Modifier.editorMaterial(
                                 shape = CircleShape,
-                                solidColor = chrome.container,
+                                solidColor = fillColor,
+                                tintColor = chrome.container,
+                                overlay = chrome.ink.copy(alpha = fillOverlay),
                                 edgeColor = borderColor,
-                                edgeWidth = borderWidth,
+                                edgeWidth = 1.dp,
                                 hazeState = chrome.hazeState,
                             )
                         },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                content()
+                Box(Modifier.alpha(contentAlpha)) {
+                    content()
+                }
+                // Sugestão de cor escolhida: check discreto no meio,
+                // na tinta que contrasta com a própria cor — sem anel
+                // grosso em volta do círculo.
+                if (circleColor != null) {
+                    val checkAlpha by animateFloatAsState(
+                        targetValue = if (selected == true) 1f else 0f,
+                        animationSpec = tween(
+                            if (reduceMotion) 0 else 160,
+                            easing = INFO_SWAP_EASING,
+                        ),
+                        label = "editorCircleCheck",
+                    )
+                    Icon(
+                        SfIcons.Check,
+                        contentDescription = null,
+                        tint = if (circleColor.luminance() < 0.18f) {
+                            Color.White
+                        } else {
+                            Color.Black
+                        },
+                        modifier = Modifier
+                            .size(20.dp)
+                            .alpha(checkAlpha),
+                    )
+                }
             }
             if (dot) {
                 // Metade do pontinho mora sobre o véu: o anel do
@@ -5789,44 +5848,123 @@ private fun EditorCircle(
 }
 
 /**
- * Uma aba da barrinha de baixo: cápsula fina no contêiner da página, texto
- * centrado. A seleção é o preenchimento mais forte + tinta cheia — sem a
- * bolinha de antes, cujo espaço reservado descentrava o texto de todas.
+ * As abas do editor como um controle segmentado só, na língua do
+ * SwiftUI/iOS 26: uma cápsula-container no material do editor e, dentro
+ * dela, a pílula selecionada deslizando com a mola da casa entre os
+ * segmentos — em vez de quatro cápsulas soltas com borda e caixa alta,
+ * que liam Material. Rótulos em caixa normal (a tradução continua como
+ * está; só a exibição normaliza), 13sp SemiBold, selecionado em tinta
+ * cheia e os demais atenuados. Segmentos de largura igual dentro das
+ * margens da casa; idioma comprido encolhe a letra até caber, nunca
+ * corta. O pontinho de aba alterada mora no canto do segmento.
  */
 @Composable
-private fun EditorTabPill(
-    label: String,
-    selected: Boolean,
+private fun EditorSegmentedTabs(
+    tab: AlbumEditorTab,
     enabled: Boolean,
     dimmed: Boolean,
-    /** Há alteração da sessão nesta aba: pontinho no canto, sem mover nada. */
-    changed: Boolean = false,
+    changed: (AlbumEditorTab) -> Boolean,
+    onTab: (AlbumEditorTab) -> Unit,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val chrome = LocalEditorChrome.current
+    val tabs = AlbumEditorTab.values()
+    val selectedIndex = tabs.indexOf(tab).coerceAtLeast(0)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .alpha(if (dimmed) INERT_ALPHA else 1f),
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .editorMaterial(
+                    shape = RoundedCornerShape(999.dp),
+                    solidColor = chrome.container.copy(alpha = 0.68f),
+                    tintColor = chrome.container,
+                    edgeColor = chrome.edge,
+                    edgeWidth = 1.dp,
+                    hazeState = chrome.hazeState,
+                ),
+        ) {
+            // A largura do segmento já existe na primeira composição
+            // (BoxWithConstraints): voltar de um painel nasce com a
+            // pílula no lugar, sem deslizar desde a primeira aba.
+            val segmentWidth = maxWidth / tabs.size
+            val pillOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex,
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+                label = "editorTabPillOffset",
+            )
+            // A pílula selecionada: preenchimento mais claro dentro do
+            // container, sem borda própria — quem desenha o contorno é
+            // o container, um objeto só. Ela não reamostra o material:
+            // no sólido é o contêiner clareado; no desfoque/vidro, só
+            // o reforço de tinta sobre o material do container (vidro
+            // dentro de vidro ganharia rim e sombra próprios). O
+            // offset já é ciente de direção: acompanha a fileira em
+            // RTL sem fórmula manual.
+            val pillShape = RoundedCornerShape(999.dp)
+            Box(
+                Modifier
+                    .offset(x = pillOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .padding(3.dp)
+                    .then(
+                        if (rememberPageBarPaint() == PageBarPaint.Solid) {
+                            Modifier.editorMaterial(
+                                shape = pillShape,
+                                solidColor = lerp(
+                                    chrome.container,
+                                    chrome.ink,
+                                    0.20f,
+                                ),
+                                edgeColor = Color.Transparent,
+                                edgeWidth = 0.dp,
+                                hazeState = chrome.hazeState,
+                            )
+                        } else {
+                            Modifier
+                                .clip(pillShape)
+                                .background(chrome.ink.copy(alpha = 0.20f))
+                        },
+                    ),
+            )
+            Row(Modifier.fillMaxSize()) {
+                tabs.forEach { t ->
+                    EditorTabSegment(
+                        label = stringResource(t.labelRes),
+                        selected = t == tab,
+                        changed = changed(t),
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onTab(t) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Um segmento do controle: rótulo em caixa normal, tinta cheia ou atenuada. */
+@Composable
+private fun EditorTabSegment(
+    label: String,
+    selected: Boolean,
+    changed: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val chrome = LocalEditorChrome.current
-    val container by animateColorAsState(
-        targetValue = if (selected) {
-            lerp(chrome.container, chrome.ink, 0.18f)
-        } else {
-            chrome.container.copy(alpha = 0.68f)
-        },
-        animationSpec = tween(
-            durationMillis = if (reduceMotion) 0 else 160,
-            easing = INFO_SWAP_EASING,
-        ),
-        label = "editorTabContainer",
-    )
-    // O reforço da seleção nos modos translúcidos anima junto com a
-    // tinta (no sólido quem anima é o contêiner acima).
-    val overlayAlpha by animateFloatAsState(
-        targetValue = if (selected) 0.18f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reduceMotion) 0 else 160,
-            easing = INFO_SWAP_EASING,
-        ),
-        label = "editorTabOverlay",
-    )
     val ink by animateColorAsState(
         targetValue = if (selected) chrome.ink else chrome.secondaryInk,
         animationSpec = tween(
@@ -5835,57 +5973,55 @@ private fun EditorTabPill(
         ),
         label = "editorTabInk",
     )
+    // Caixa normal na exibição: "CAPA" vira "Capa" sem tocar nas
+    // traduções.
+    val labelLocale = LocalConfiguration.current.locales[0]
+    val shownLabel = label
+        .lowercase(labelLocale)
+        .replaceFirstChar { it.uppercase(labelLocale) }
     val isSelected = selected
     Box(
-        Modifier
-            .alpha(if (dimmed) INERT_ALPHA else 1f)
-            // Aba de verdade para o TalkBack: nome, papel e selecionada.
+        modifier
+            .fillMaxHeight()
             .semantics(mergeDescendants = true) {
-                contentDescription = label
+                contentDescription = shownLabel
                 this.selected = isSelected
                 role = Role.Tab
                 if (!enabled) disabled()
-            },
+            }
+            .editorPress(
+                enabled = enabled,
+                haptic = Haptic.Select,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .editorPress(
-                    enabled = enabled,
-                    haptic = Haptic.Select,
-                    role = Role.Tab,
-                    onClick = onClick,
-                )
-                .editorMaterial(
-                    shape = RoundedCornerShape(999.dp),
-                    solidColor = container,
-                    tintColor = chrome.container,
-                    overlay = chrome.ink.copy(alpha = overlayAlpha),
-                    edgeColor = chrome.edge,
-                    edgeWidth = 1.dp,
-                    hazeState = chrome.hazeState,
-                )
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                label,
+        BasicText(
+            text = shownLabel,
+            style = TextStyle(
                 color = ink,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.clearAndSetSemantics { },
-            )
-        }
-        // O mesmo pontinho da fonte selecionada, agora dizendo "mexeu
-        // aqui": sobreposto no canto, sem reservar espaço nem descentrar
-        // o texto (era o problema da bolinha antiga de seleção).
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 8.5.sp,
+                maxFontSize = 13.sp,
+                stepSize = 0.5.sp,
+            ),
+            modifier = Modifier
+                .padding(horizontal = 6.dp)
+                .clearAndSetSemantics { },
+        )
         if (changed) {
             EditorDot(
-                size = 12.dp,
+                size = 10.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-4).dp)
+                    .offset(x = (-6).dp, y = 4.dp)
                     .clearAndSetSemantics { },
             )
         }
