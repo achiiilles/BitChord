@@ -1025,14 +1025,14 @@ fun AlbumInfoScreen(
     // O alfa das linhas inertes é lido dentro do graphicsLayer de cada
     // uma (ver os usos): ler o progresso aqui, em composição, recompunha
     // a página espelhada inteira a cada quadro da mola.
-    // A entrada assentou: só então o trabalho pesado que não faz falta no
-    // primeiro quadro entra — o vídeo da capa animada (montar um ExoPlayer
-    // no meio da mola) e o brilho da capa (decode + desfoque). O editor
-    // abre com a capa estática que a página já tinha e o resto assenta
-    // dentro, sem disputar CPU/GPU com a animação de entrada. É a mola
-    // TERMINADA (valor no repouso e nada rodando), não um limiar no meio
-    // dela: a 0,9 o ExoPlayer ainda disputava com o fim da entrada. Uma
-    // vez assentado fica: na saída nada some no meio do caminho de volta.
+    // A entrada assentou: só então entra o brilho da capa (decode +
+    // desfoque), trabalho pesado que não faz falta no primeiro quadro e
+    // disputaria CPU/GPU com a mola. A capa animada NÃO espera isto: ela
+    // monta na abertura e o primeiro quadro vem do cache em disco que a
+    // página já populou — esperar a mola terminar era metade dos segundos
+    // que ela levava para aparecer no cartão. É a mola TERMINADA (valor
+    // no repouso e nada rodando), não um limiar no meio dela. Uma vez
+    // assentado fica: na saída nada some no meio do caminho de volta.
     var entrySettled by remember(draft.browseId) { mutableStateOf(false) }
     LaunchedEffect(draft.browseId) {
         snapshotFlow {
@@ -1367,9 +1367,10 @@ fun AlbumInfoScreen(
     val fullBleedSetting by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
-    val portraitHeightRange = CanvasRepository.albumPortraitQuality(
+    val portraitQuality = CanvasRepository.albumPortraitQuality(
         context.resources.displayMetrics.widthPixels,
-    ).heightRange
+    )
+    val portraitHeightRange = portraitQuality.heightRange
     // A animada automática que a página mostraria: cache primeiro, busca
     // depois, com o mesmo filtro de fonte da página. Sem a busca, um
     // álbum cuja canvas ainda não estava em cache abria o editor em 1:1
@@ -1394,11 +1395,11 @@ fun AlbumInfoScreen(
             return@LaunchedEffect
         }
         if (pagePortraitCanvas == null) {
-            // A busca da canvas automática espera a entrada assentar: o
-            // cache já entrou no primeiro quadro (acima), e a rede não
-            // disputa com a mola de abertura. Se ela achar uma canvas, o
-            // quadro vira 3:4 com a mesma mola de sempre, já dentro.
-            delay(450)
+            // Sem espera artificial: a busca é rede/IO e a fila do
+            // repositório já serializa com a da página — abrir o editor
+            // enquanto a página ainda resolve a canvas só espera a mesma
+            // resposta, em vez de somar um atraso próprio a ela. O cache,
+            // quando a página já resolveu, entrou no primeiro quadro acima.
             pagePortraitCanvas = CanvasRepository.canvasForAlbum(
                 page.catalogueAlbumTitle(),
                 page.catalogueAlbumArtist(),
@@ -1542,13 +1543,20 @@ fun AlbumInfoScreen(
                         // acima toca aqui também — sem ela, desligar a
                         // animada num álbum de estática retrato não
                         // mudava nada visível no cartão.
-                        animatedCover = if (entrySettled && animatedPreviewMounted) {
+                        // A animada monta já na abertura, junto com a
+                        // mola: a estática embaixo é o pôster e o vídeo
+                        // dissolve sobre ela no primeiro quadro, que vem
+                        // do cache em disco da página. Esperar a entrada
+                        // assentar somava a mola inteira ao buffer e a
+                        // capa levava segundos para aparecer no cartão.
+                        animatedCover = if (animatedPreviewMounted) {
                             draft.pickedVideo?.toString() ?: draft.savedVideo
                                 ?: visiblePortraitCanvas?.portraitUrl
                         } else {
                             null
                         },
                         animatedCoverEnabled = !draft.animatedCoverDisabled,
+                        animatedCoverQuality = portraitQuality,
                         glowEnabled = entrySettled,
                         titleFontKey = draft.fontFamily,
                         titleFontWeight = draft.fontWeight,
@@ -2048,6 +2056,8 @@ private fun InfoHeaderBlock(
     animatedCover: String? = null,
     /** A animada ligada no rascunho; desligada, o preview é só a estática. */
     animatedCoverEnabled: Boolean = true,
+    /** A régua do 3:4 da página: mesma variante HLS, mesmo cache em disco. */
+    animatedCoverQuality: CanvasRepository.AlbumPortraitQuality? = null,
     /** A fonte do título no rascunho (aba FONTES); null é a fonte do app. */
     titleFontKey: String? = null,
     /** O peso do título no rascunho; null é o padrão da fonte. */
@@ -2119,6 +2129,7 @@ private fun InfoHeaderBlock(
         coverFocusY = coverFocusY,
         animatedCover = animatedCover,
         animatedCoverEnabled = animatedCoverEnabled,
+        animatedCoverQuality = animatedCoverQuality,
         coverBackground = palette.elevated,
         // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.
         coverFootFadeColor = palette.background,

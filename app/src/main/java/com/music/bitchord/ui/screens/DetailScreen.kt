@@ -2130,6 +2130,12 @@ internal fun AlbumHeaderBlock(
      * estática em vez de sumir num corte. Reduzir animação é troca seca.
      */
     animatedCoverEnabled: Boolean = true,
+    /**
+     * A régua de qualidade do 3:4 da página, para a animada automática do
+     * cartão escolher a mesma variante HLS que a página escolheu e acertar
+     * o cache em disco dela. Null fora do editor.
+     */
+    animatedCoverQuality: CanvasRepository.AlbumPortraitQuality? = null,
     /** O fundo do quadrado da capa enquanto a foto não chega. */
     coverBackground: Color = Color.Transparent,
     /**
@@ -2658,6 +2664,12 @@ internal fun AlbumHeaderBlock(
                                     uri = animatedCover,
                                     cornerRadius = 8.dp * (1f - bleedT),
                                     playing = portraitCover && animatedCoverEnabled,
+                                    maxVideoWidthPx = animatedCoverQuality?.maxWidthPx,
+                                    maxVideoHeightPx = animatedCoverQuality?.heightRange?.last,
+                                    minPortraitHeightPx = animatedCoverQuality
+                                        ?.heightRange?.first ?: 1080,
+                                    requirePortrait3x4 = animatedCoverQuality != null,
+                                    revealInstantly = reduceMotion,
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
@@ -5160,6 +5172,7 @@ internal fun AlbumArtworkBackground(
                             cornerRadius = 8.dp * (1f - albumBleedT),
                             onFirstFrame = onAnimatedCoverFirstFrame,
                             playing = !squareCover && !motionPaused,
+                            revealInstantly = reduceMotion,
                             modifier = Modifier
                                 .matchParentSize()
                                 .graphicsLayer { alpha = portraitT },
