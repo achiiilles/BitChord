@@ -16,9 +16,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -130,6 +132,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -220,8 +224,10 @@ import com.music.bitchord.ui.components.IosMenuShape
 import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
 import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.SELECTED_TAB_BLUE
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
+import com.music.bitchord.ui.components.rememberPageBarPaint
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
@@ -3163,14 +3169,24 @@ private fun AlbumStyleEditorOverlay(
                     .padding(bottom = 14.dp),
             ) {
                 // A aba FONTES é mais alta: o arrastador de peso mora
-                // acima dos círculos. A altura anima com a mesma mola do
-                // editor e o cartão encolhe junto pela medida dos
-                // controles; reduzir animação é troca seca.
+                // acima dos círculos. Fonte de peso único não tem
+                // arrastador: a aba encolhe o espaço dele (44dp) em vez
+                // de mostrar uma barra apagada que não responde. A
+                // altura anima com a mesma mola do editor e o cartão
+                // acompanha pela medida dos controles; reduzir
+                // animação é troca seca.
+                val importedFonts by TitleFontStore.imported
+                    .collectAsStateWithLifecycle()
+                val selectedFontSingleWeight = (
+                    ALBUM_TITLE_FONTS +
+                        importedFonts.map { importedTitleFontChoice(it) }
+                    ).firstOrNull { it.id == draft.fontFamily }
+                    ?.let { it.weightMax <= it.weightMin } ?: false
                 val tabCirclesHeight by animateDpAsState(
-                    targetValue = if (tab == AlbumEditorTab.FONTS) {
-                        162.dp
-                    } else {
-                        88.dp
+                    targetValue = when {
+                        tab != AlbumEditorTab.FONTS -> 88.dp
+                        selectedFontSingleWeight -> 118.dp
+                        else -> 162.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -4222,6 +4238,35 @@ private fun FontsTabControls(
     val effectiveId = choices.firstOrNull { it.id == draft.fontFamily }?.id
     val selected = choices.first { it.id == effectiveId }
     val shownWeight = albumTitleFontShownWeight(selected, draft.fontWeight)
+    // Peso único (Anton, Pacifico, Pirata, Silkscreen, importada de um
+    // corte só): não há o que arrastar, então a barra some e a leitura
+    // diz isso em vez do número.
+    val singleWeight = selected.weightMax <= selected.weightMin
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // A barra que está saindo continua desenhando a última fonte
+    // ajustável: recompor com a de peso único jogava a alça para o
+    // centro no meio do fade.
+    // Holder sem delegate: lido só no peso único, escrever nele a
+    // cada tick do arrasto não agenda recomposição da aba.
+    val lastAdjustable = remember { mutableStateOf(selected to shownWeight) }
+    SideEffect {
+        if (!singleWeight &&
+            (lastAdjustable.value.first.id != selected.id ||
+                lastAdjustable.value.second != shownWeight)
+        ) {
+            lastAdjustable.value = selected to shownWeight
+        }
+    }
+    val sliderChoice = if (singleWeight) {
+        lastAdjustable.value.first
+    } else {
+        selected
+    }
+    val sliderWeight = if (singleWeight) {
+        lastAdjustable.value.second
+    } else {
+        shownWeight
+    }
     val selectedImported = imported.firstOrNull { it.id == effectiveId }
     val removeLabel = stringResource(R.string.remove) +
         (selectedImported?.let { ", ${it.familyName}" } ?: "")
@@ -4252,8 +4297,14 @@ private fun FontsTabControls(
             // Nome da fonte (importada pode ser longo), estética e peso
             // inteiros: encolhe até 10sp e quebra em duas linhas em vez
             // de cortar com reticências.
+            val singleWeightLabel =
+                stringResource(R.string.album_editor_font_weight_single)
             BasicText(
-                text = "$selectedLabel · $selectedStyle · $shownWeight",
+                text = if (singleWeight) {
+                    "$selectedLabel · $selectedStyle · $singleWeightLabel"
+                } else {
+                    "$selectedLabel · $selectedStyle · $shownWeight"
+                },
                 style = TextStyle(
                     color = chrome.backdropInk.copy(alpha = 0.78f),
                     fontSize = 13.sp,
@@ -4266,7 +4317,9 @@ private fun FontsTabControls(
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (selectedImported != null) {
                 Spacer(Modifier.width(2.dp))
@@ -4310,16 +4363,47 @@ private fun FontsTabControls(
                 }
             }
         }
-        FontWeightSlider(
-            choice = selected,
-            weight = shownWeight,
-            enabled = enabled,
-            dimmed = dimmed,
-            onWeight = { draft.fontWeight = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-        )
+        // A barra entra e sai encolhendo o próprio espaço com a mola
+        // do editor, junto com a altura da aba: trocar para uma fonte
+        // de peso único não salta os círculos nem o cartão.
+        AnimatedVisibility(
+            visible = !singleWeight,
+            enter = fadeIn(tween(if (reduceMotion) 0 else 160)) +
+                expandVertically(
+                    expandFrom = Alignment.Top,
+                    // Sem clip: a sombra e o crescimento da alça
+                    // pressionada vazam do espaço da barra.
+                    clip = false,
+                    animationSpec = if (reduceMotion) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.92f, stiffness = 300f)
+                    },
+                ),
+            exit = fadeOut(tween(if (reduceMotion) 0 else 100)) +
+                shrinkVertically(
+                    shrinkTowards = Alignment.Top,
+                    clip = false,
+                    animationSpec = if (reduceMotion) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.92f, stiffness = 300f)
+                    },
+                ),
+        ) {
+            FontWeightSlider(
+                choice = sliderChoice,
+                weight = sliderWeight,
+                // Saindo, a barra não responde: toque ou TalkBack no
+                // meio do fade não grava peso numa fonte única.
+                enabled = enabled && !singleWeight,
+                dimmed = dimmed,
+                onWeight = { draft.fontWeight = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            )
+        }
         // A fileira abre com a selecionada à vista (ela pode estar no
         // fim, importada ou nova) e o Importar continua no fim dela.
         val selectedIndex = choices.indexOfFirst { it.id == effectiveId }
@@ -4414,26 +4498,26 @@ private fun FontsTabControls(
 }
 
 /**
- * O arrastador de peso da fonte selecionada, na linguagem das barras do
- * iOS 26: trilho grosso em cápsula (30dp, a mesma altura da faixa de
- * matiz do Hex), trecho percorrido na tinta legível do editor, restante
- * no contêiner tingido da página e alça de vidro claro — cápsula com
- * especular, fio de luz direcional e sombra macia, como a lupa do
- * conta-gotas. Sólido primeiro: no Android 11, sem desfoque nem vidro,
- * é contêiner/tinta/fio da página e a alça branca continua legível em
- * álbum claro e escuro.
+ * O arrastador de peso da fonte selecionada, no desenho dos sliders do
+ * iOS: trilho fino arredondado, trecho percorrido no azul do sistema
+ * (#0A84FF, o mesmo da aba selecionada), restante na tinta do fundo
+ * apagada e alça oval branca maior que o trilho, com sombra macia.
+ * Sólido primeiro: no Android 11 é azul/branco/tinta legível em álbum
+ * claro e escuro; no vidro líquido a alça vira vidro claro e o azul
+ * continua azul.
  *
  * Pegar a alça faz ela crescer e levantar com a mola do editor
  * (0,92/300); arrastar segue o dedo 1:1, sem mola perseguindo; soltar
  * assenta. Toque em qualquer ponto do trilho leva o valor para lá e a
  * alça desliza até ele; arrasto de verdade assume o dedo na hora.
  *
- * Fonte variável: o arrasto é contínuo entre os limites do eixo wght
- * dela e o título do cartão acompanha quadro a quadro. Fonte de cortes
- * discretos: pontinhos dentro do trilho marcam os pesos que existem, o
- * arrasto encaixa neles (a alça desliza de parada em parada) e cada
- * parada vibra um Tick ao passar. Fonte importada estática tem uma
- * parada só, o peso dela.
+ * Fonte variável é o slider Continuous: sem marcas, o arrasto anda
+ * livre entre os limites do eixo wght e o título do cartão acompanha
+ * quadro a quadro. Fonte de cortes discretos é o Stepped: pontinhos
+ * abaixo do trilho marcam os pesos que existem (azuis até o valor,
+ * apagados depois), o arrasto encaixa neles e cada parada vibra um
+ * Tick ao passar. Fonte de peso único nem chega aqui: a aba esconde a
+ * barra e a leitura diz "Peso único".
  */
 @Composable
 private fun FontWeightSlider(
@@ -4512,15 +4596,7 @@ private fun FontWeightSlider(
     BoxWithConstraints(
         modifier = modifier
             .height(44.dp)
-            // Peso único (Anton, Pacifico...): a barra apaga e não
-            // responde — a leitura ao lado mostra o peso que existe.
-            .alpha(
-                when {
-                    dimmed -> INERT_ALPHA
-                    choice.weightMax <= choice.weightMin -> 0.45f
-                    else -> 1f
-                },
-            )
+            .alpha(if (dimmed) INERT_ALPHA else 1f)
             .semantics {
                 contentDescription = weightLabel
                 stateDescription = "$weight"
@@ -4653,60 +4729,31 @@ private fun FontWeightSlider(
         } else {
             shown.value
         }.coerceIn(0f, 1f)
-        val shownFraction = valueFraction
-        // O trilho: contêiner tingido da página com o fio do editor e
-        // um degradê de vidro sólido por cima (luz em cima, sombra
-        // embaixo), legível sem desfoque.
+        // O trilho fino da referência: restante na tinta do fundo
+        // apagada (legível em álbum claro e escuro, nos três modos),
+        // percorrido no azul do sistema até o centro da alça. A linha
+        // do trilho mora um pouco acima do centro do alvo de toque
+        // para os pontinhos do Stepped caberem embaixo dela.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
+                .offset(y = (-2).dp)
                 .fillMaxWidth()
-                .height(30.dp)
-                .editorMaterial(
-                    shape = capsule,
-                    solidColor = chrome.container,
-                    edgeColor = chrome.edge,
-                    edgeWidth = 1.dp,
-                    hazeState = chrome.hazeState,
-                )
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.10f),
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.08f),
-                        ),
-                    ),
-                ),
-        )
-        // O trecho percorrido, na tinta legível, até o centro da alça.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .width(23.dp + travel * valueFraction)
-                .height(30.dp)
+                .height(6.dp)
                 .clip(capsule)
-                .background(chrome.backdropInk)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.16f),
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.10f),
-                        ),
-                    ),
-                ),
+                .background(chrome.backdropInk.copy(alpha = 0.30f)),
         )
-        // O fio do trilho de novo por cima: o preenchimento não come a
-        // borda por onde passa.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .fillMaxWidth()
-                .height(30.dp)
-                .border(1.dp, chrome.edge, capsule),
+                .offset(y = (-2).dp)
+                .width(23.dp + travel * valueFraction)
+                .height(6.dp)
+                .clip(capsule)
+                .background(SELECTED_TAB_BLUE),
         )
-        // As paradas dos cortes discretos, dentro do trilho grosso.
+        // As paradas dos cortes discretos, abaixo do trilho como no
+        // Stepped da referência: azuis até o valor, apagadas depois.
         stops?.forEach { stop ->
             val at = if (choice.weightMax > choice.weightMin) {
                 (stop - choice.weightMin).toFloat() /
@@ -4717,38 +4764,58 @@ private fun FontWeightSlider(
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = 20.dp + travel * at)
-                    .size(6.dp)
+                    .offset(x = 20.5.dp + travel * at, y = 16.5.dp)
+                    .size(5.dp)
                     .clip(CircleShape)
                     .background(
-                        if (at <= valueFraction) {
-                            chrome.container
+                        if (stop <= weight) {
+                            SELECTED_TAB_BLUE
                         } else {
-                            chrome.backdropInk.copy(alpha = 0.45f)
+                            chrome.backdropInk.copy(alpha = 0.35f)
                         },
                     ),
             )
         }
-        // A alça de vidro claro: cápsula branca com especular e fio de
-        // luz direcional, crescendo e levantando ao pegar.
+        // A alça oval branca, maior que o trilho, com sombra macia;
+        // no vidro líquido ela é o vidro claro da casa. Cresce e
+        // levanta ao pegar.
+        val glassThumb = rememberPageBarPaint() == PageBarPaint.LiquidGlass
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = travel * shownFraction)
-                .size(width = 46.dp, height = 26.dp)
+                .offset(x = travel * valueFraction, y = (-2).dp)
+                .size(width = 46.dp, height = 28.dp)
                 .graphicsLayer {
                     scaleX = thumbScale
                     scaleY = thumbScale
                     translationY = -thumbLift.toPx()
                 }
                 .shadow(thumbShadow, capsule)
-                .clip(capsule)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.White, Color(0xFFE8E8ED)),
-                    ),
-                )
-                .border(1.dp, Color.Black.copy(alpha = 0.10f), capsule),
+                .then(
+                    if (glassThumb) {
+                        Modifier.editorMaterial(
+                            shape = capsule,
+                            solidColor = Color.White,
+                            edgeColor = Color.Black.copy(alpha = 0.10f),
+                            edgeWidth = 1.dp,
+                            hazeState = chrome.hazeState,
+                            tintColor = Color.White,
+                        )
+                    } else {
+                        Modifier
+                            .clip(capsule)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White, Color(0xFFE8E8ED)),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                Color.Black.copy(alpha = 0.10f),
+                                capsule,
+                            )
+                    },
+                ),
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 // Especular no canto superior esquerdo, o brilho do

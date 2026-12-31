@@ -1795,6 +1795,7 @@
     <string name="album_editor_font_bold">Gruba</string>
     <string name="album_editor_font_heavy">Bardzo gruba</string>
     <string name="album_editor_font_weight">Grubość</string>
+    <string name="album_editor_font_weight_single">Jedna grubość</string>
     <string name="album_editor_font_import">Importuj</string>
     <string name="album_editor_font_invalid">Ten plik nie jest użyteczną czcionką. Wybierz plik czcionki TTF, OTF lub TTC.</string>
     <string name="album_editor_font_remove_message">Usunąć „%1$s”? Albumy, które jej używają, wrócą do czcionki domyślnej.</string>

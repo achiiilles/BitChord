@@ -1656,6 +1656,7 @@
     <string name="album_editor_font_bold">Đậm</string>
     <string name="album_editor_font_heavy">Rất đậm</string>
     <string name="album_editor_font_weight">Độ đậm</string>
+    <string name="album_editor_font_weight_single">Một độ đậm</string>
     <string name="album_editor_font_import">Nhập</string>
     <string name="album_editor_font_invalid">Tệp đó không phải phông chữ dùng được. Hãy chọn tệp phông TTF, OTF hoặc TTC.</string>
     <string name="album_editor_font_remove_message">Xóa “%1$s”? Các album dùng nó sẽ trở về phông mặc định.</string>

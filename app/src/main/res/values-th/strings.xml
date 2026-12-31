@@ -1722,6 +1722,7 @@
     <string name="album_editor_font_bold">หนา</string>
     <string name="album_editor_font_heavy">หนามาก</string>
     <string name="album_editor_font_weight">น้ำหนัก</string>
+    <string name="album_editor_font_weight_single">น้ำหนักเดียว</string>
     <string name="album_editor_font_import">นำเข้า</string>
     <string name="album_editor_font_invalid">ไฟล์นั้นไม่ใช่ฟอนต์ที่ใช้งานได้ เลือกไฟล์ฟอนต์ TTF, OTF หรือ TTC</string>
     <string name="album_editor_font_remove_message">ลบ “%1$s” ไหม? อัลบั้มที่ใช้จะกลับไปใช้ฟอนต์เริ่มต้น</string>

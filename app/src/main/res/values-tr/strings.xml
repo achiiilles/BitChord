@@ -1702,6 +1702,7 @@
     <string name="album_editor_font_bold">Kalın</string>
     <string name="album_editor_font_heavy">Çok kalın</string>
     <string name="album_editor_font_weight">Kalınlık</string>
+    <string name="album_editor_font_weight_single">Tek kalınlık</string>
     <string name="album_editor_font_import">İçe aktar</string>
     <string name="album_editor_font_invalid">Bu dosya kullanılabilir bir yazı tipi değil. TTF, OTF veya TTC yazı tipi dosyası seç.</string>
     <string name="album_editor_font_remove_message">“%1$s” kaldırılsın mı? Onu kullanan albümler varsayılan yazı tipine döner.</string>

@@ -1592,6 +1592,7 @@
     <string name="album_editor_font_bold">볼드</string>
     <string name="album_editor_font_heavy">헤비</string>
     <string name="album_editor_font_weight">굵기</string>
+    <string name="album_editor_font_weight_single">단일 굵기</string>
     <string name="album_editor_font_import">가져오기</string>
     <string name="album_editor_font_invalid">해당 파일은 사용할 수 있는 글꼴이 아닙니다. TTF, OTF 또는 TTC 글꼴 파일을 선택하세요.</string>
     <string name="album_editor_font_remove_message">“%1$s”을(를) 삭제할까요? 사용하는 앨범은 기본 글꼴로 돌아갑니다.</string>

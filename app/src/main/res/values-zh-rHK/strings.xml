@@ -1645,6 +1645,7 @@
     <string name="album_editor_font_bold">粗體</string>
     <string name="album_editor_font_heavy">特粗</string>
     <string name="album_editor_font_weight">字重</string>
+    <string name="album_editor_font_weight_single">單一字重</string>
     <string name="album_editor_font_import">匯入</string>
     <string name="album_editor_font_invalid">該檔案不是可用的字體。請選擇 TTF、OTF 或 TTC 字體檔案。</string>
     <string name="album_editor_font_remove_message">要移除「%1$s」嗎？使用它的專輯將恢復為預設字體。</string>

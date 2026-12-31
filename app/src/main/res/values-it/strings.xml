@@ -1689,6 +1689,7 @@
     <string name="album_editor_font_bold">Grassetto</string>
     <string name="album_editor_font_heavy">Extra grassetto</string>
     <string name="album_editor_font_weight">Peso</string>
+    <string name="album_editor_font_weight_single">Peso unico</string>
     <string name="album_editor_font_import">Importa</string>
     <string name="album_editor_font_invalid">Quel file non è un carattere utilizzabile. Scegli un file di carattere TTF, OTF o TTC.</string>
     <string name="album_editor_font_remove_message">Rimuovere «%1$s»? Gli album che lo usano tornano al carattere predefinito.</string>

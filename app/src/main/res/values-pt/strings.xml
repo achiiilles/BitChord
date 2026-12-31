@@ -1701,6 +1701,7 @@
     <string name="album_editor_font_bold">Negrito</string>
     <string name="album_editor_font_heavy">Pesado</string>
     <string name="album_editor_font_weight">Peso</string>
+    <string name="album_editor_font_weight_single">Peso único</string>
     <string name="album_editor_font_import">Importar</string>
     <string name="album_editor_font_invalid">Esse arquivo não é uma fonte utilizável. Escolha um arquivo de fonte TTF, OTF ou TTC.</string>
     <string name="album_editor_font_remove_message">Remover “%1$s”? Os álbuns que usam ela voltam à fonte padrão.</string>

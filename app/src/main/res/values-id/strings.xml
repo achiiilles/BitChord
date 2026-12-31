@@ -1714,6 +1714,7 @@
     <string name="album_editor_font_bold">Tebal</string>
     <string name="album_editor_font_heavy">Sangat tebal</string>
     <string name="album_editor_font_weight">Ketebalan</string>
+    <string name="album_editor_font_weight_single">Satu ketebalan</string>
     <string name="album_editor_font_import">Impor</string>
     <string name="album_editor_font_invalid">File itu bukan font yang dapat digunakan. Pilih file font TTF, OTF atau TTC.</string>
     <string name="album_editor_font_remove_message">Hapus “%1$s”? Album yang menggunakannya kembali ke font bawaan.</string>

@@ -1743,6 +1743,7 @@
     <string name="album_editor_font_bold">बोल्ड</string>
     <string name="album_editor_font_heavy">हेवी</string>
     <string name="album_editor_font_weight">मोटाई</string>
+    <string name="album_editor_font_weight_single">एक ही मोटाई</string>
     <string name="album_editor_font_import">आयात करें</string>
     <string name="album_editor_font_invalid">वह फ़ाइल उपयोग योग्य फ़ॉन्ट नहीं है। TTF, OTF या TTC फ़ॉन्ट फ़ाइल चुनें।</string>
     <string name="album_editor_font_remove_message">“%1$s” हटाएँ? इसका उपयोग करने वाले एल्बम डिफ़ॉल्ट फ़ॉन्ट पर लौट जाएँगे।</string>

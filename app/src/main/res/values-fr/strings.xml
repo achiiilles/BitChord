@@ -1749,6 +1749,7 @@
     <string name="album_editor_font_bold">Gras</string>
     <string name="album_editor_font_heavy">Très gras</string>
     <string name="album_editor_font_weight">Graisse</string>
+    <string name="album_editor_font_weight_single">Graisse unique</string>
     <string name="album_editor_font_import">Importer</string>
     <string name="album_editor_font_invalid">Ce fichier n’est pas une police utilisable. Choisissez un fichier de police TTF, OTF ou TTC.</string>
     <string name="album_editor_font_remove_message">Supprimer « %1$s » ? Les albums qui l’utilisent reviennent à la police par défaut.</string>

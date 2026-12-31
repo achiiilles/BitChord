@@ -1755,6 +1755,7 @@
     <string name="album_editor_font_bold">מודגש</string>
     <string name="album_editor_font_heavy">כבד</string>
     <string name="album_editor_font_weight">עובי</string>
+    <string name="album_editor_font_weight_single">עובי אחד</string>
     <string name="album_editor_font_import">ייבוא</string>
     <string name="album_editor_font_invalid">הקובץ הזה אינו גופן שמיש. בחר קובץ גופן TTF, OTF או TTC.</string>
     <string name="album_editor_font_remove_message">להסיר את „%1$s“? אלבומים שמשתמשים בו יחזרו לגופן ברירת המחדל.</string>

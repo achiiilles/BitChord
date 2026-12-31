@@ -1715,6 +1715,7 @@
     <string name="album_editor_font_bold">ボールド</string>
     <string name="album_editor_font_heavy">ヘビー</string>
     <string name="album_editor_font_weight">太さ</string>
+    <string name="album_editor_font_weight_single">太さは1種類</string>
     <string name="album_editor_font_import">インポート</string>
     <string name="album_editor_font_invalid">そのファイルは使用できるフォントではありません。TTF、OTFまたはTTCのフォントファイルを選んでください。</string>
     <string name="album_editor_font_remove_message">「%1$s」を削除しますか？使用しているアルバムはデフォルトのフォントに戻ります。</string>
