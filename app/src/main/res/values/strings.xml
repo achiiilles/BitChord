@@ -1549,14 +1549,13 @@
     <string name="album_info_type">Media type</string>
     <!-- O editor de estilo do álbum: abas e seletores -->
     <string name="album_editor_tab_artwork">ARTWORK</string>
-    <string name="album_editor_tab_title">TITLE</string>
+    <string name="album_editor_tab_details">DETAILS</string>
     <string name="album_editor_tab_colors">COLORS</string>
     <string name="album_editor_tab_fonts">FONTS</string>
     <string name="album_editor_saving">Saving…</string>
     <string name="album_editor_photo">Photo</string>
     <string name="album_editor_portrait">Portrait</string>
     <string name="album_editor_animated">Animated</string>
-    <string name="album_editor_text">Text</string>
     <string name="album_editor_type">Type</string>
     <string name="album_editor_automatic">Automatic</string>
     <string name="album_editor_eyedropper">Eyedropper</string>

@@ -1678,7 +1678,7 @@
     <string name="album_mix_title">มิกซ์ของ %1$s</string>
     <string name="album_mix_started">เริ่มมิกซ์ของ %1$s แล้ว</string>
     <string name="edit_metadata">แก้ไขข้อมูลเมตา</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">ชื่อ</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1701,14 +1701,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">ปก</string>
-    <string name="album_editor_tab_title">ชื่อ</string>
+    <string name="album_editor_tab_details">รายละเอียด</string>
     <string name="album_editor_tab_colors">สี</string>
     <string name="album_editor_tab_fonts">แบบอักษร</string>
     <string name="album_editor_saving">กำลังบันทึก…</string>
     <string name="album_editor_photo">รูปภาพ</string>
     <string name="album_editor_portrait">ภาพบุคคล</string>
     <string name="album_editor_animated">เคลื่อนไหว</string>
-    <string name="album_editor_text">ข้อความ</string>
     <string name="album_editor_type">ประเภท</string>
     <string name="album_editor_automatic">อัตโนมัติ</string>
     <string name="album_editor_eyedropper">หลอดดูดสี</string>

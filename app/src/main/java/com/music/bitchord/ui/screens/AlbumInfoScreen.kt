@@ -2090,7 +2090,7 @@ private fun infoMetaSegments(
 /** As abas do editor de estilo, na barrinha de baixo. */
 private enum class AlbumEditorTab(val labelRes: Int) {
     ARTWORK(R.string.album_editor_tab_artwork),
-    TITLE(R.string.album_editor_tab_title),
+    DETAILS(R.string.album_editor_tab_details),
     COLORS(R.string.album_editor_tab_colors),
     FONTS(R.string.album_editor_tab_fonts),
 }
@@ -2990,14 +2990,14 @@ private fun AlbumStyleEditorOverlay(
                         )
                         return@AnimatedContent
                     }
-                    // A aba TÍTULO cabe inteira sem rolagem (seis círculos
+                    // A aba DETALHES cabe inteira sem rolagem (seis círculos
                     // menores, distribuídos); as outras rolam como antes.
-                    val titleTab = currentTab == AlbumEditorTab.TITLE
+                    val detailsTab = currentTab == AlbumEditorTab.DETAILS
                     Row(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (titleTab) {
+                                if (detailsTab) {
                                     Modifier.padding(horizontal = 12.dp)
                                 } else {
                                     Modifier
@@ -3006,7 +3006,7 @@ private fun AlbumStyleEditorOverlay(
                                 },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (titleTab) {
+                        horizontalArrangement = if (detailsTab) {
                             Arrangement.Start
                         } else {
                             Arrangement.spacedBy(14.dp)
@@ -3112,9 +3112,9 @@ private fun AlbumStyleEditorOverlay(
                                     )
                                 }
                             }
-                            AlbumEditorTab.TITLE -> {
+                            AlbumEditorTab.DETAILS -> {
                                 EditorCircle(
-                                    stringResource(R.string.album_editor_text),
+                                    stringResource(R.string.metadata_title),
                                     selected = false,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
@@ -3203,7 +3203,7 @@ private fun AlbumStyleEditorOverlay(
                                     onClick = { onPanel(EditorPanel.DESCRIPTION) },
                                 ) {
                                     Icon(
-                                        SfIcons.Paragraph,
+                                        SfIcons.Description,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(21.dp),
@@ -3223,7 +3223,7 @@ private fun AlbumStyleEditorOverlay(
                                     onClick = { onPanel(EditorPanel.TYPE) },
                                 ) {
                                     Icon(
-                                        SfIcons.Album,
+                                        SfIcons.ReleaseType,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(21.dp),

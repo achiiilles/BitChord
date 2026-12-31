@@ -1548,7 +1548,7 @@
     <string name="album_mix_title">%1$s 믹스</string>
     <string name="album_mix_started">%1$s 믹스를 시작했습니다</string>
     <string name="edit_metadata">메타데이터 편집</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">제목</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1571,14 +1571,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">아트워크</string>
-    <string name="album_editor_tab_title">제목</string>
+    <string name="album_editor_tab_details">상세</string>
     <string name="album_editor_tab_colors">색상</string>
     <string name="album_editor_tab_fonts">글꼴</string>
     <string name="album_editor_saving">저장 중…</string>
     <string name="album_editor_photo">사진</string>
     <string name="album_editor_portrait">인물 사진</string>
     <string name="album_editor_animated">움직이는</string>
-    <string name="album_editor_text">텍스트</string>
     <string name="album_editor_type">종류</string>
     <string name="album_editor_automatic">자동</string>
     <string name="album_editor_eyedropper">스포이트</string>

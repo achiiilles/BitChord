@@ -1743,7 +1743,7 @@
     <string name="album_mix_title">Микс %1$s</string>
     <string name="album_mix_started">Микс для %1$s запущен</string>
     <string name="edit_metadata">Изменить метаданные</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">Название</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1766,14 +1766,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">ОБЛОЖКА</string>
-    <string name="album_editor_tab_title">НАЗВАНИЕ</string>
+    <string name="album_editor_tab_details">ДЕТАЛИ</string>
     <string name="album_editor_tab_colors">ЦВЕТА</string>
     <string name="album_editor_tab_fonts">ШРИФТЫ</string>
     <string name="album_editor_saving">Сохранение…</string>
     <string name="album_editor_photo">Фото</string>
     <string name="album_editor_portrait">Портрет</string>
     <string name="album_editor_animated">Анимированная</string>
-    <string name="album_editor_text">Текст</string>
     <string name="album_editor_type">Тип</string>
     <string name="album_editor_automatic">Автоматически</string>
     <string name="album_editor_eyedropper">Пипетка</string>

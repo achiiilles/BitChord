@@ -1699,7 +1699,7 @@
     <string name="album_mix_title">%1$s-Mix</string>
     <string name="album_mix_started">Mix für %1$s gestartet</string>
     <string name="edit_metadata">Metadaten bearbeiten</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">Titel</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1722,14 +1722,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">COVER</string>
-    <string name="album_editor_tab_title">TITEL</string>
+    <string name="album_editor_tab_details">DETAILS</string>
     <string name="album_editor_tab_colors">FARBEN</string>
     <string name="album_editor_tab_fonts">SCHRIFTEN</string>
     <string name="album_editor_saving">Speichern…</string>
     <string name="album_editor_photo">Foto</string>
     <string name="album_editor_portrait">Porträt</string>
     <string name="album_editor_animated">Animiert</string>
-    <string name="album_editor_text">Text</string>
     <string name="album_editor_type">Typ</string>
     <string name="album_editor_automatic">Automatisch</string>
     <string name="album_editor_eyedropper">Pipette</string>

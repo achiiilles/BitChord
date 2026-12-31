@@ -1670,7 +1670,7 @@
     <string name="album_mix_title">%1$s 的混音</string>
     <string name="album_mix_started">已开始播放 %1$s 的混音</string>
     <string name="edit_metadata">编辑元数据</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">标题</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1693,14 +1693,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">封面</string>
-    <string name="album_editor_tab_title">标题</string>
+    <string name="album_editor_tab_details">详情</string>
     <string name="album_editor_tab_colors">颜色</string>
     <string name="album_editor_tab_fonts">字体</string>
     <string name="album_editor_saving">正在保存…</string>
     <string name="album_editor_photo">照片</string>
     <string name="album_editor_portrait">肖像</string>
     <string name="album_editor_animated">动态</string>
-    <string name="album_editor_text">文本</string>
     <string name="album_editor_type">类型</string>
     <string name="album_editor_automatic">自动</string>
     <string name="album_editor_eyedropper">取色器</string>

@@ -1658,7 +1658,7 @@
     <string name="album_mix_title">%1$s miksi</string>
     <string name="album_mix_started">%1$s miksi başlatıldı</string>
     <string name="edit_metadata">Meta verileri düzenle</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">Başlık</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1681,14 +1681,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">KAPAK</string>
-    <string name="album_editor_tab_title">BAŞLIK</string>
+    <string name="album_editor_tab_details">AYRINTILAR</string>
     <string name="album_editor_tab_colors">RENKLER</string>
     <string name="album_editor_tab_fonts">YAZI TİPLERİ</string>
     <string name="album_editor_saving">Kaydediliyor…</string>
     <string name="album_editor_photo">Fotoğraf</string>
     <string name="album_editor_portrait">Portre</string>
     <string name="album_editor_animated">Hareketli</string>
-    <string name="album_editor_text">Metin</string>
     <string name="album_editor_type">Tür</string>
     <string name="album_editor_automatic">Otomatik</string>
     <string name="album_editor_eyedropper">Damlalık</string>

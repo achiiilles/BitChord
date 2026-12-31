@@ -79,8 +79,8 @@ import com.composables.sfsymbols.monochrome.SFMusicNoteHouse
 import com.composables.sfsymbols.monochrome.SFMusicNoteList
 import com.composables.sfsymbols.monochrome.SFMusicNoteSlash
 import com.composables.sfsymbols.monochrome.SFNumber
+import com.composables.sfsymbols.monochrome.SFOpticaldisc
 import com.composables.sfsymbols.monochrome.SFPaintbrushPointed
-import com.composables.sfsymbols.monochrome.SFParagraphsign
 import com.composables.sfsymbols.monochrome.SFPencil
 import com.composables.sfsymbols.monochrome.SFPencilTip
 import com.composables.sfsymbols.monochrome.SFPhoto
@@ -436,15 +436,22 @@ object SfIcons {
     // ---- Editor do álbum ----
     // Os glifos dos círculos do editor, todos do mesmo pacote e do mesmo
     // bold() dos vizinhos: nada de letra desenhada em fonte do sistema
-    // (Aa, E, ¶, #) misturada com símbolo SF na mesma fileira.
+    // (Aa, E, #) misturada com símbolo SF na mesma fileira.
     val Photo: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPhoto) }
     val PortraitFrame: ImageVector by lazy {
         bold(SfSymbols.Monochrome.SFRectanglePortrait)
     }
     val SquareFrame: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSquare) }
     val Calendar: ImageVector by lazy { bold(SfSymbols.Monochrome.SFCalendar) }
-    val Paragraph: ImageVector by lazy {
-        bold(SfSymbols.Monochrome.SFParagraphsign)
+    // Descrição são linhas de texto (text.alignleft): o paragraphsign (¶)
+    // não lia nada para quem não conhece o sinal.
+    val Description: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFTextAlignleft)
+    }
+    // Tipo de lançamento (álbum/single/EP) é o disco (opticaldisc): a
+    // pilha de quadrados do square.stack, pequena e engrossada, lia pote.
+    val ReleaseType: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFOpticaldisc)
     }
     val Eyedropper: ImageVector by lazy {
         bold(SfSymbols.Monochrome.SFEyedropper)

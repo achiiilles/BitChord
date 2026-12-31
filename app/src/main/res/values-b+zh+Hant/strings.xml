@@ -1601,7 +1601,7 @@
     <string name="replay_year_mute">將故事靜音</string>
     <string name="replay_year_unmute">取消故事靜音</string>
     <string name="edit_metadata">編輯中繼資料</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">標題</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1624,14 +1624,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">封面</string>
-    <string name="album_editor_tab_title">標題</string>
+    <string name="album_editor_tab_details">詳情</string>
     <string name="album_editor_tab_colors">顏色</string>
     <string name="album_editor_tab_fonts">字體</string>
     <string name="album_editor_saving">正在儲存…</string>
     <string name="album_editor_photo">照片</string>
     <string name="album_editor_portrait">肖像</string>
     <string name="album_editor_animated">動態</string>
-    <string name="album_editor_text">文字</string>
     <string name="album_editor_type">類型</string>
     <string name="album_editor_automatic">自動</string>
     <string name="album_editor_eyedropper">取色器</string>

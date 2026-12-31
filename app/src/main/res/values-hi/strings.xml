@@ -1699,7 +1699,7 @@
     <string name="album_mix_title">%1$s मिक्स</string>
     <string name="album_mix_started">%1$s का मिक्स शुरू हुआ</string>
     <string name="edit_metadata">मेटाडेटा संपादित करें</string>
-    <string name="metadata_title">Title</string>
+    <string name="metadata_title">शीर्षक</string>
     <string name="metadata_artist">Artist</string>
     <string name="metadata_artists">Artists</string>
     <string name="metadata_add_artist">＋ Add artist</string>
@@ -1722,14 +1722,13 @@
     <string name="album_info_year">Year</string>
     <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">कवर</string>
-    <string name="album_editor_tab_title">शीर्षक</string>
+    <string name="album_editor_tab_details">विवरण</string>
     <string name="album_editor_tab_colors">रंग</string>
     <string name="album_editor_tab_fonts">फ़ॉन्ट</string>
     <string name="album_editor_saving">सेव हो रहा है…</string>
     <string name="album_editor_photo">फ़ोटो</string>
     <string name="album_editor_portrait">पोर्ट्रेट</string>
     <string name="album_editor_animated">एनिमेटेड</string>
-    <string name="album_editor_text">टेक्स्ट</string>
     <string name="album_editor_type">प्रकार</string>
     <string name="album_editor_automatic">स्वचालित</string>
     <string name="album_editor_eyedropper">आईड्रॉपर</string>
