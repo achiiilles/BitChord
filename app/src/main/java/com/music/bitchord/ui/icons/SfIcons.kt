@@ -23,6 +23,7 @@ import com.composables.sfsymbols.monochrome.SFArrowUpDocument
 import com.composables.sfsymbols.monochrome.SFArrowUpLeftAndArrowDownRight
 import com.composables.sfsymbols.monochrome.SFArrowUturnBackward
 import com.composables.sfsymbols.monochrome.SFCableConnector
+import com.composables.sfsymbols.monochrome.SFCalendar
 import com.composables.sfsymbols.monochrome.SFCellularbars
 import com.composables.sfsymbols.monochrome.SFCharacterBubble
 import com.composables.sfsymbols.monochrome.SFChartBar
@@ -42,9 +43,11 @@ import com.composables.sfsymbols.monochrome.SFDotRadiowavesLeftAndRight
 import com.composables.sfsymbols.monochrome.SFDrop
 import com.composables.sfsymbols.monochrome.SFDropHalffull
 import com.composables.sfsymbols.monochrome.SFEllipsisCircle
+import com.composables.sfsymbols.monochrome.SFESquareFill
 import com.composables.sfsymbols.monochrome.SFExclamationmarkCircle
 import com.composables.sfsymbols.monochrome.SFExclamationmarkTriangle
 import com.composables.sfsymbols.monochrome.SFEyeSlash
+import com.composables.sfsymbols.monochrome.SFEyedropper
 import com.composables.sfsymbols.monochrome.SFFigureWalkMotion
 import com.composables.sfsymbols.monochrome.SFFolder
 import com.composables.sfsymbols.monochrome.SFGaugeWithDotsNeedle67percent
@@ -75,9 +78,12 @@ import com.composables.sfsymbols.monochrome.SFMusicNote
 import com.composables.sfsymbols.monochrome.SFMusicNoteHouse
 import com.composables.sfsymbols.monochrome.SFMusicNoteList
 import com.composables.sfsymbols.monochrome.SFMusicNoteSlash
+import com.composables.sfsymbols.monochrome.SFNumber
 import com.composables.sfsymbols.monochrome.SFPaintbrushPointed
+import com.composables.sfsymbols.monochrome.SFParagraphsign
 import com.composables.sfsymbols.monochrome.SFPencil
 import com.composables.sfsymbols.monochrome.SFPencilTip
+import com.composables.sfsymbols.monochrome.SFPhoto
 import com.composables.sfsymbols.monochrome.SFPerson
 import com.composables.sfsymbols.monochrome.SFPerson2
 import com.composables.sfsymbols.monochrome.SFPerson2BadgeGearshape
@@ -92,6 +98,7 @@ import com.composables.sfsymbols.monochrome.SFPlayFill
 import com.composables.sfsymbols.monochrome.SFPlus
 import com.composables.sfsymbols.monochrome.SFPuzzlepieceExtension
 import com.composables.sfsymbols.monochrome.SFRecordCircle
+import com.composables.sfsymbols.monochrome.SFRectanglePortrait
 import com.composables.sfsymbols.monochrome.SFRectanglePortraitAndArrowRight
 import com.composables.sfsymbols.monochrome.SFRectangleSlash
 import com.composables.sfsymbols.monochrome.SFServerRack
@@ -101,6 +108,7 @@ import com.composables.sfsymbols.monochrome.SFSparkles
 import com.composables.sfsymbols.monochrome.SFSpeakerSlash
 import com.composables.sfsymbols.monochrome.SFSpeakerWave2
 import com.composables.sfsymbols.monochrome.SFSquareAndArrowUp
+import com.composables.sfsymbols.monochrome.SFSquare
 import com.composables.sfsymbols.monochrome.SFSquareGrid2x2
 import com.composables.sfsymbols.monochrome.SFSquareStack
 import com.composables.sfsymbols.monochrome.SFStar
@@ -424,6 +432,30 @@ object SfIcons {
     val Upgrade: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSparkles) }
     val Upload: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowUpCircle) }
     val Video: ImageVector by lazy { bold(SfSymbols.Monochrome.SFVideo) }
+
+    // ---- Editor do álbum ----
+    // Os glifos dos círculos do editor, todos do mesmo pacote e do mesmo
+    // bold() dos vizinhos: nada de letra desenhada em fonte do sistema
+    // (Aa, E, ¶, #) misturada com símbolo SF na mesma fileira.
+    val Photo: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPhoto) }
+    val PortraitFrame: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFRectanglePortrait)
+    }
+    val SquareFrame: ImageVector by lazy { bold(SfSymbols.Monochrome.SFSquare) }
+    val Calendar: ImageVector by lazy { bold(SfSymbols.Monochrome.SFCalendar) }
+    val Paragraph: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFParagraphsign)
+    }
+    val Eyedropper: ImageVector by lazy {
+        bold(SfSymbols.Monochrome.SFEyedropper)
+    }
+    val Number: ImageVector by lazy { bold(SfSymbols.Monochrome.SFNumber) }
+    /**
+     * O E de explícito da Apple (e.square.fill): quadrado cheio com o E
+     * vazado. Sem o traço do bold(), que entraria pelo vazado e comeria a
+     * letra, como no [CheckmarkCircleFill]; o peso vem do preenchimento.
+     */
+    val Explicit: ImageVector by lazy { plain(SfSymbols.Monochrome.SFESquareFill) }
 
     /** Added to every line, in the symbols' own units: Regular's ~1.7 to Bold's ~2.6. */
     internal const val BOLD_STROKE = 0.9f

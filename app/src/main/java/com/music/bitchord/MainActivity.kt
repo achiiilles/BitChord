@@ -3527,14 +3527,11 @@ private fun BitChordApp(
                         CoverStore.importVideo(context, draft.browseId, uri)
                     }
                     val edit = draft.toEdit(imported, importedVideo)
-                    // Cor e fonte contam como edição: sem elas aqui, um Done só
-                    // de estilo era lido como "nada mudou" e apagava a edição.
-                    val empty = edit.title == null && edit.artist == null && edit.cover == null &&
-                        edit.animatedCover == null && !edit.coverPortrait && !edit.coverSquare &&
-                        edit.coverFocusX == 0.5f && edit.coverFocusY == 0.5f &&
-                        edit.backgroundColor == null && edit.fontFamily == null &&
-                        edit.year == null && edit.releaseType == null &&
-                        edit.explicit == null && edit.description == null && edit.extras == null
+                    // Cor, fonte e o liga/desliga da animada contam como
+                    // edição (AlbumEdit.isEmpty): sem eles no teste, um
+                    // Pronto só de estilo (ou só desligando a animada) era
+                    // lido como "nada mudou" e apagava a edição.
+                    val empty = edit.isEmpty
                     // Persistir (JSON + commit síncrono) e apagar arquivos
                     // fora da main: a saída do editor já está animando e
                     // não pode tropeçar no commit. O mutate é
@@ -4793,10 +4790,12 @@ private fun BitChordApp(
                                             edit.artist == null && edit.cover == null &&
                                             edit.animatedCover == null &&
                                             !edit.coverPortrait && !edit.coverSquare &&
+                                            !edit.animatedCoverDisabled &&
                                             edit.coverFocusX == 0.5f &&
                                             edit.coverFocusY == 0.5f &&
                                             edit.backgroundColor == null &&
                                             edit.fontFamily == null &&
+                                            edit.fontWeight == null &&
                                             edit.year == null &&
                                             edit.releaseType == null &&
                                             edit.explicit == null &&
@@ -5662,6 +5661,7 @@ private fun BitChordApp(
                     ) {
                         albumTitleFont(
                             MetadataOverrides.albumEdit(detail.browseId)?.fontFamily,
+                            MetadataOverrides.albumEdit(detail.browseId)?.fontWeight,
                         )
                     } else {
                         null

@@ -1201,7 +1201,15 @@ fun DetailScreen(
     LaunchedEffect(artistVideo, canvasEnabled) {
         if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
     }
-    val visibleCanvas = canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }
+    // A animada desligada no editor vale para a automática e para a manual:
+    // a canvas nem entra no desenho (a busca continua, para o editor saber
+    // que ela existe e oferecer o religar), e quem manda é a estática.
+    // Página de artista não tem essa escolha e segue como sempre.
+    val animatedCoverDisabled = page.type == BrowseType.ALBUM && page.animatedCoverDisabled
+    val visibleCanvas = canvas?.takeIf {
+        (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY) &&
+            !animatedCoverDisabled
+    }
 
     // Opening the search carries the page up to it, so the field lands just
     // clear of the frosted bar with the tracks under it rather than at the foot
@@ -1298,8 +1306,8 @@ fun DetailScreen(
                 ) {
                     mutableStateOf(false)
                 }
-                val albumAnimatedCoverReady = page.animatedCover != null &&
-                    animatedCoverFrameReady
+                val albumAnimatedCoverReady = !animatedCoverDisabled &&
+                    page.animatedCover != null && animatedCoverFrameReady
                 // #260/#261: a capa ANIMADA 3:4 usa sempre a geometria da capa
                 // cheia; com a chave desligada a passagem da capa pequena
                 // (66%) para a sangrada (100%) é animada pela mola
@@ -1329,9 +1337,14 @@ fun DetailScreen(
                             // Canvas que já falhou não conta como animada:
                             // sem isto o duplo toque alternava contra um
                             // 3:4 que nunca entra.
-                            val hasAnimated = (albumPortraitCanvas != null &&
-                                albumPortraitCanvas.url != failedPortraitCanvasUrl) ||
-                                page.animatedCover != null
+                            // Com a animada desligada o duplo toque alterna
+                            // só o quadro da estática (1:1 ↔ 3:4 dela): ele
+                            // nunca religa a animada, quem religa é o botão
+                            // do editor.
+                            val hasAnimated = !animatedCoverDisabled &&
+                                ((albumPortraitCanvas != null &&
+                                    albumPortraitCanvas.url != failedPortraitCanvasUrl) ||
+                                    page.animatedCover != null)
                             val portraitIntended = !page.coverSquare &&
                                 (page.coverPortrait || hasAnimated)
                             if (portraitIntended) {
@@ -1377,7 +1390,7 @@ fun DetailScreen(
                     AlbumArtworkBackground(
                         page = page,
                         coverUrl = pageCover?.takeIf { it != page.thumbnailUrl },
-                        animatedCover = page.animatedCover,
+                        animatedCover = page.animatedCover.takeUnless { animatedCoverDisabled },
                         animatedCoverReady = albumAnimatedCoverReady,
                         onAnimatedCoverFirstFrame = { animatedCoverFrameReady = true },
                         coverFocusX = page.coverFocusX,
@@ -2000,12 +2013,14 @@ internal fun AlbumHeaderBlock(
     metaSegments: List<AlbumMetaSegment>,
     isExplicit: Boolean,
     /**
-     * O corte do título escolhido no editor pelo id guardado em
+     * A fonte do título escolhida no editor pelo id guardado em
      * AlbumEdit.fontFamily. Null é a fonte do app. A página passa o salvo e o
      * cartão do editor passa o do rascunho. Os dois desenham pelo mesmo
-     * [albumTitleFont] e nunca divergem de corte.
+     * [albumTitleFont] e nunca divergem.
      */
     titleFontKey: String? = null,
+    /** O peso do título guardado ao lado da fonte; null é o padrão dela. */
+    titleFontWeight: Int? = null,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     metaSeparatorColor: Color? = null,
@@ -2022,6 +2037,11 @@ internal fun AlbumHeaderBlock(
     /** O vídeo da capa animada, tocando em loop por cima da estática no mesmo
      *  quadro. Só o editor o desenha aqui; a página tem a camada dela. */
     animatedCover: String? = null,
+    /**
+     * A animada está ligada (editor): desligada, ela pausa e cruza para a
+     * estática em vez de sumir num corte. Reduzir animação é troca seca.
+     */
+    animatedCoverEnabled: Boolean = true,
     /** O fundo do quadrado da capa enquanto a foto não chega. */
     coverBackground: Color = Color.Transparent,
     /**
@@ -2553,16 +2573,26 @@ internal fun AlbumHeaderBlock(
                             if (animatedCover != null) {
                                 // No 1:1 a animada sai no mesmo progresso
                                 // em que o quadro encolhe (e volta com ele
-                                // no 3:4): sem corte seco nem fantasma.
+                                // no 3:4): sem corte seco nem fantasma. O
+                                // liga/desliga do editor cruza no mesmo
+                                // espírito: pausada, ela dissolve na
+                                // estática; religada, volta por cima dela.
+                                val animatedCoverFade by animateFloatAsState(
+                                    targetValue = if (animatedCoverEnabled) 1f else 0f,
+                                    animationSpec = tween(
+                                        durationMillis = if (reduceMotion) 0 else 220,
+                                    ),
+                                    label = "animated cover enabled fade",
+                                )
                                 AnimatedCover(
                                     uri = animatedCover,
                                     cornerRadius = 8.dp * (1f - bleedT),
-                                    playing = portraitCover,
+                                    playing = portraitCover && animatedCoverEnabled,
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
                                             alpha = ((coverPortraitScale - 1f) * 3f)
-                                                .coerceIn(0f, 1f)
+                                                .coerceIn(0f, 1f) * animatedCoverFade
                                         },
                                 )
                             }
@@ -2592,7 +2622,7 @@ internal fun AlbumHeaderBlock(
                 // do app. A medição de tamanho abaixo lê este mesmo estilo,
                 // então um corte mais largo encolhe a fonte como um título
                 // mais longo encolheria, em vez de cortar.
-                val titleFont = albumTitleFont(titleFontKey)
+                val titleFont = albumTitleFont(titleFontKey, titleFontWeight)
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = titleFont?.weight ?: FontWeight.ExtraBold,
                     fontFamily = titleFont?.family
@@ -3413,6 +3443,7 @@ private fun ReleaseHeader(
                 // escolha só existia no disco e a página desenhava sempre o
                 // padrão, mesmo depois do Pronto e ao reabrir o álbum.
                 titleFontKey = MetadataOverrides.albumEdit(page.browseId)?.fontFamily,
+                titleFontWeight = MetadataOverrides.albumEdit(page.browseId)?.fontWeight,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundDetail,
                 artistColor = palette.onBackground,

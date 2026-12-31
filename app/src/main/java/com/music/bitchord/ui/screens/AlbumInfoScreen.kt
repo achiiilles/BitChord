@@ -3,6 +3,8 @@ package com.music.bitchord.ui.screens
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -13,8 +15,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -33,8 +37,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +60,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
@@ -67,7 +71,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +83,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -119,9 +123,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -129,7 +134,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -163,7 +167,9 @@ import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.LocalTrackRows
+import com.music.bitchord.data.metadata.ImportedTitleFont
 import com.music.bitchord.data.metadata.MetadataOverrides
+import com.music.bitchord.data.metadata.TitleFontStore
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.DetailPage
@@ -203,12 +209,13 @@ import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.theme.AlbumColorSuggestion
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.rememberAlbumColorSuggestions
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * A página de informações do álbum é a página de álbum desenhada pelas mesmas
@@ -262,8 +269,10 @@ class AlbumInfoDraft(
     startType: String,
     startCoverPortrait: Boolean = false,
     startCoverSquare: Boolean = false,
+    startAnimatedCoverDisabled: Boolean = false,
     startBackgroundColor: Int? = null,
     startFontFamily: String? = null,
+    startFontWeight: Int? = null,
     val originalDescription: String,
     val originalExplicit: Boolean,
     // Sem teto de resolução aqui de propósito: a foto personalizada do
@@ -329,10 +338,12 @@ class AlbumInfoDraft(
     private var sessionArtistsList = startArtists
     private var sessionCoverPortrait = startCoverPortrait
     private var sessionCoverSquare = startCoverSquare
+    private var sessionAnimatedCoverDisabled = startAnimatedCoverDisabled
     private var sessionFocusX = initial?.coverFocusX ?: 0.5f
     private var sessionFocusY = initial?.coverFocusY ?: 0.5f
     private var sessionBackgroundColor = startBackgroundColor
     private var sessionFontFamily = startFontFamily
+    private var sessionFontWeight = startFontWeight
     private var sessionSavedCover = initial?.cover
     private var sessionSavedVideo = initial?.animatedCover
     private var sessionExtras = initial?.extras
@@ -357,7 +368,26 @@ class AlbumInfoDraft(
      */
     var coverSquare by mutableStateOf(startCoverSquare)
 
-    /** O quadro que a página mostrará: retrato só sem a escolha 1:1. */
+    /**
+     * O usuário desligou a capa animada (automática ou manual) neste álbum:
+     * o preview e a página mostram só a estática, também em 3:4. É escolha
+     * do rascunho como as outras: Cancelar desfaz, Pronto grava — inclusive
+     * quando só ela mudou. O quadro ([coverSquare]/[coverPortrait]) fica
+     * guardado por baixo, então religar devolve o desenho de antes.
+     */
+    var animatedCoverDisabled by mutableStateOf(startAnimatedCoverDisabled)
+
+    /** Liga/desliga a animada no rascunho. Devolve se ela ficou ligada. */
+    fun toggleAnimatedCover(): Boolean {
+        animatedCoverDisabled = !animatedCoverDisabled
+        return !animatedCoverDisabled
+    }
+
+    /**
+     * O quadro que a página mostrará: retrato só sem a escolha 1:1.
+     * [hasAnimated] é a animada EFETIVA (existe e está ligada): desligada,
+     * quem decide o 3:4 é o retrato da estática.
+     */
     fun coverPortraitShown(hasAnimated: Boolean): Boolean =
         !coverSquare && (coverPortrait || hasAnimated)
 
@@ -390,6 +420,12 @@ class AlbumInfoDraft(
     var backgroundColor by mutableStateOf(startBackgroundColor)
 
     var fontFamily by mutableStateOf(startFontFamily)
+
+    /**
+     * O peso do título na fonte escolhida, do arrastador da aba FONTES.
+     * Null é o padrão da fonte; escolher fonte ou arrastar preenche.
+     */
+    var fontWeight by mutableStateOf(startFontWeight)
 
     /**
      * Há uma edição salva: o quadro dela (3:4 ou 1:1, inclusive o forçado pelo
@@ -442,8 +478,10 @@ class AlbumInfoDraft(
                 pickedVideo != null ||
                 backgroundColor != sessionBackgroundColor ||
                 fontFamily != sessionFontFamily ||
+                fontWeight != sessionFontWeight ||
                 coverPortrait != sessionCoverPortrait ||
                 coverSquare != sessionCoverSquare ||
+                animatedCoverDisabled != sessionAnimatedCoverDisabled ||
                 coverFocusX != sessionFocusX ||
                 coverFocusY != sessionFocusY ||
                 title.trim() != originalTitle.trim() ||
@@ -479,10 +517,12 @@ class AlbumInfoDraft(
             animatedCover = importedVideo ?: savedVideo,
             coverPortrait = coverPortrait,
             coverSquare = coverSquare,
+            animatedCoverDisabled = animatedCoverDisabled,
             coverFocusX = coverFocusX,
             coverFocusY = coverFocusY,
             backgroundColor = backgroundColor,
             fontFamily = fontFamily,
+            fontWeight = fontWeight,
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -531,8 +571,9 @@ class AlbumInfoDraft(
         picked = null
         savedCover = null
         coverPortrait = false
-        // A capa padrão volta ao comportamento automático: havendo
-        // animada, ela manda no quadro de novo.
+        // A capa padrão volta ao quadro automático: havendo animada ligada,
+        // ela manda no quadro de novo. O liga/desliga da animada não muda:
+        // é preferência própria, como o vídeo manual, que também fica.
         coverSquare = false
         coverFocusX = 0.5f
         coverFocusY = 0.5f
@@ -548,9 +589,15 @@ class AlbumInfoDraft(
     fun pickVideo(uri: Uri) {
         pickedVideo = uri
         coverSquare = false
+        // Vídeo novo é intenção explícita de animada: religa junto, senão
+        // ele entrava invisível atrás do desligado anterior.
+        animatedCoverDisabled = false
     }
 
-    /** O menu da capa: remove só o vídeo da capa animada. */
+    /**
+     * O menu da capa: remove só o vídeo da capa animada. O liga/desliga
+     * fica como está: remover o manual não religa a automática por tabela.
+     */
     fun removeAnimatedCover() {
         pickedVideo = null
         savedVideo = null
@@ -569,10 +616,13 @@ class AlbumInfoDraft(
         savedVideo = null
         coverPortrait = false
         coverSquare = false
+        // Restaurar volta ao automático inteiro: animada ligada.
+        animatedCoverDisabled = false
         coverFocusX = 0.5f
         coverFocusY = 0.5f
         backgroundColor = null
         fontFamily = null
+        fontWeight = null
         extras = null
         hasSavedEdit = false
         // O Restaurar já apagou a edição: o retrato de abertura volta ao cru
@@ -588,10 +638,12 @@ class AlbumInfoDraft(
         sessionDescription = description
         sessionCoverPortrait = false
         sessionCoverSquare = false
+        sessionAnimatedCoverDisabled = false
         sessionFocusX = 0.5f
         sessionFocusY = 0.5f
         sessionBackgroundColor = null
         sessionFontFamily = null
+        sessionFontWeight = null
         sessionSavedCover = null
         sessionSavedVideo = null
         sessionExtras = null
@@ -614,10 +666,12 @@ class AlbumInfoDraft(
         savedVideo = sessionSavedVideo
         coverPortrait = sessionCoverPortrait
         coverSquare = sessionCoverSquare
+        animatedCoverDisabled = sessionAnimatedCoverDisabled
         coverFocusX = sessionFocusX
         coverFocusY = sessionFocusY
         backgroundColor = sessionBackgroundColor
         fontFamily = sessionFontFamily
+        fontWeight = sessionFontWeight
         extras = sessionExtras
     }
 
@@ -643,6 +697,20 @@ class AlbumInfoDraft(
     fun revertSession() {
         sessionReverted = true
         applySession()
+    }
+
+    /**
+     * Fonte importada removida de vez (arquivo e registro apagados, álbuns
+     * que a usavam já voltaram ao padrão no disco): o retrato da sessão
+     * esquece o id junto. Sem isto o Cancelar devolvia o id morto ao
+     * rascunho e um Pronto depois gravava o órfão de volta. O peso da
+     * sessão só cai se era o dela; peso da fonte padrão fica.
+     */
+    fun forgetTitleFont(id: String) {
+        if (sessionFontFamily == id) {
+            sessionFontFamily = null
+            sessionFontWeight = null
+        }
     }
 }
 
@@ -702,8 +770,10 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startType = resolvedType,
             startCoverPortrait = initial?.coverPortrait == true,
             startCoverSquare = initial?.coverSquare == true,
+            startAnimatedCoverDisabled = initial?.animatedCoverDisabled == true,
             startBackgroundColor = initial?.backgroundColor,
             startFontFamily = initial?.fontFamily,
+            startFontWeight = initial?.fontWeight,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
         )
@@ -899,15 +969,37 @@ fun AlbumInfoScreen(
     // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
     // volta aos gestos de sempre (menu, duplo toque, ponto focal).
     // O editor de estilo em tela cheia (a referência): a página encolhe no
-    // cartão e os seletores circulares mexem no rascunho. O snapshot é o
-    // par cor/fonte ao abrir, para o Cancel desfazer só o estilo.
-    var editorTab by remember(draft.browseId) { mutableStateOf(AlbumEditorTab.COLORS) }
+    // cartão e os seletores circulares mexem no rascunho. O Cancelar desfaz
+    // a sessão pelo retrato de abertura do rascunho (revertSession), cor,
+    // fonte e peso dentro dele.
+    // O editor abre sempre na primeira seção, CAPA: nenhuma aba anterior é
+    // lembrada entre aberturas.
+    var editorTab by remember(draft.browseId) { mutableStateOf(AlbumEditorTab.ARTWORK) }
+    // As sugestões da aba CORES vêm da capa em edição (a escolhida vence a
+    // salva, que vence a original): trocar a foto dentro do editor refaz a
+    // grade para a capa nova. A leitura só começa com a entrada assentada
+    // ou com a aba CORES aberta, para a abertura em CAPA não decodificar
+    // nada disputando com a mola; capa já lida responde do cache. A
+    // semente de reserva fica congelada por capa (a cor salva ao abrir ou
+    // o fundo daquele instante): sem capa ou sem leitura, as harmonias
+    // dela preenchem a grade sem se refazerem a cada toque numa sugestão.
+    val suggestionFallbackSeed = remember(draft.browseId, cover) {
+        draft.backgroundColor ?: palette.background.toArgb()
+    }
+    // A cor salva ao abrir, congelada: ela entra como primeira sugestão se
+    // a grade refeita não a trouxer (harmonia salva vira a semente de
+    // reserva e as harmonias novas nascem em volta dela, sem ela), para o
+    // círculo salvo estar sempre presente e marcado ao reabrir.
+    val savedSuggestionSeed = remember(draft.browseId) { draft.backgroundColor }
+    val colorSuggestions = rememberAlbumColorSuggestions(
+        imageUrl = cover,
+        fallbackSeedColor = suggestionFallbackSeed,
+        savedSeedColor = savedSuggestionSeed,
+        enabled = entrySettled || editorTab == AlbumEditorTab.COLORS,
+    )
     // O menu da capa mora DENTRO do editor (o Dialog é uma
     // janela própria: folha desenhada no host ficaria atrás dele).
     var coverMenuOpen by remember(draft.browseId) { mutableStateOf(false) }
-    val styleSnapshot = remember(draft.browseId) {
-        draft.backgroundColor to draft.fontFamily
-    }
     // O modo conta-gotas é de uma amostragem só no jeito da Apple. Entrar
     // recolhe os controles e soltar sobre a capa confirma e devolve os
     // controles. Soltar fora ou cancelar restaura a cor de antes do gesto.
@@ -1195,9 +1287,23 @@ fun AlbumInfoScreen(
     val hasAnimatedCover = draft.pickedVideo != null ||
         draft.savedVideo != null ||
         visiblePortraitCanvas != null
-    val coverPortraitShown = draft.coverPortraitShown(hasAnimatedCover)
+    // A animada efetiva: existe e está ligada no rascunho. É ela que manda
+    // no quadro e no preview; desligada, a estática decide sozinha
+    // (inclusive o 3:4 dela, sem a animada por cima).
+    val animatedCoverShown = hasAnimatedCover && !draft.animatedCoverDisabled
+    val coverPortraitShown = draft.coverPortraitShown(animatedCoverShown)
+    // O vídeo do preview monta na primeira vez que a animada está ligada e
+    // fica montado (pausado, dissolvido) ao desligar, para a troca cruzar
+    // em vez de cortar. Quem abre já desligado não paga decoder nenhum
+    // até religar.
+    var animatedPreviewMounted by remember(draft.browseId) {
+        mutableStateOf(!draft.animatedCoverDisabled)
+    }
+    LaunchedEffect(draft.animatedCoverDisabled) {
+        if (!draft.animatedCoverDisabled) animatedPreviewMounted = true
+    }
     val toggleCoverFormat: () -> Unit = {
-        val expands = draft.toggleCoverFormat(hasAnimatedCover)
+        val expands = draft.toggleCoverFormat(animatedCoverShown)
         coverHaptics.play(
             if (expands) Haptic.ToggleOn else Haptic.ToggleOff,
         )
@@ -1292,13 +1398,21 @@ fun AlbumInfoScreen(
                         // nasce sangrado.
                         portraitBleedFromSmall = !fullBleedSetting &&
                             coverPortraitShown,
-                        animatedCover = if (entrySettled) {
+                        // Preview fiel: a manual vence a automática, como
+                        // na página; sem manual, a automática buscada
+                        // acima toca aqui também — sem ela, desligar a
+                        // animada num álbum de estática retrato não
+                        // mudava nada visível no cartão.
+                        animatedCover = if (entrySettled && animatedPreviewMounted) {
                             draft.pickedVideo?.toString() ?: draft.savedVideo
+                                ?: visiblePortraitCanvas?.portraitUrl
                         } else {
                             null
                         },
+                        animatedCoverEnabled = !draft.animatedCoverDisabled,
                         glowEnabled = entrySettled,
                         titleFontKey = draft.fontFamily,
+                        titleFontWeight = draft.fontWeight,
                         coverFocusX = draft.coverFocusX,
                         coverFocusY = draft.coverFocusY,
                         type = draft.type,
@@ -1518,6 +1632,7 @@ fun AlbumInfoScreen(
         },
         eyedropperActive = eyedropperActive,
         onEyedropper = setEyedropper,
+        colorSuggestions = colorSuggestions,
         eyedropperSample = eyedropperSample,
         pickBitmap = pickBitmap,
         onEyedropperCancel = cancelEyedropper,
@@ -1530,6 +1645,8 @@ fun AlbumInfoScreen(
         onClosePanel = closePanel,
         coverPortraitShown = coverPortraitShown,
         onToggleCoverFormat = toggleCoverFormat,
+        hasAnimatedCover = hasAnimatedCover,
+        onToggleAnimatedCover = { draft.toggleAnimatedCover() },
         onCoverMenu = { coverMenuOpen = true },
         coverMenuOpen = coverMenuOpen,
         onCoverMenuDismiss = { coverMenuOpen = false },
@@ -1548,9 +1665,10 @@ fun AlbumInfoScreen(
         },
         onPrepareCancel = {
             // No começo da saída o rascunho volta ao que a página mostra:
-            // o cartão cresce já com o conteúdo dela.
-            draft.backgroundColor = styleSnapshot.first
-            draft.fontFamily = styleSnapshot.second
+            // o cartão cresce já com o conteúdo dela. O retrato da sessão
+            // já cobre cor, fonte e peso (e acompanha o Restaurar e a
+            // remoção de fonte importada, que um snapshot à parte não
+            // acompanhava).
             draft.revertSession()
             eyedropperActive = false
         },
@@ -1775,8 +1893,12 @@ private fun InfoHeaderBlock(
     coverFocusY: Float = 0.5f,
     /** O vídeo da capa animada em edição (escolhido ou já salvo); null sem vídeo. */
     animatedCover: String? = null,
-    /** O corte do título no rascunho (aba FONTES); null é a fonte do app. */
+    /** A animada ligada no rascunho; desligada, o preview é só a estática. */
+    animatedCoverEnabled: Boolean = true,
+    /** A fonte do título no rascunho (aba FONTES); null é a fonte do app. */
     titleFontKey: String? = null,
+    /** O peso do título no rascunho; null é o padrão da fonte. */
+    titleFontWeight: Int? = null,
     /** O brilho da capa só depois da entrada assentar (decode + desfoque). */
     glowEnabled: Boolean = true,
     type: String,
@@ -1831,6 +1953,7 @@ private fun InfoHeaderBlock(
         // hora: sem isto a escolha só existia no rascunho e no campo do
         // painel, e tocar num peso não mudava nada na prévia.
         titleFontKey = titleFontKey,
+        titleFontWeight = titleFontWeight,
         textColor = palette.onBackground,
         secondaryTextColor = palette.onBackgroundVariant,
         artistColor = palette.onBackground,
@@ -1842,6 +1965,7 @@ private fun InfoHeaderBlock(
         coverFocusX = coverFocusX,
         coverFocusY = coverFocusY,
         animatedCover = animatedCover,
+        animatedCoverEnabled = animatedCoverEnabled,
         coverBackground = palette.elevated,
         // O pé da capa 3:4 se dissolve no fundo da página, igual à tela do álbum.
         coverFootFadeColor = palette.background,
@@ -1945,240 +2069,6 @@ private fun infoMetaSegments(
     return segments
 }
 
-/**
- * Seção "Cores" da aba COLORS do editor: a cor-semente da página.
- *
- * A automática (null) é a cor que o app gera da capa; ao escolher outra, a
- * paleta deriva fundo, textos e botões a partir desta semente, pela mesma
- * derivação de sempre (#290: o "Restaurar" apaga a cor e volta à automática).
- * O conta-gotas liga o toque na capa à escolha: com ele ligado, tocar (ou
- * arrastar) na foto do editor pinta o fundo com o pixel tocado; desligado, a
- * capa volta aos gestos de sempre.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ColorsSection(
-    backgroundColor: Int?,
-    onAutomatic: () -> Unit,
-    onColorPicked: (Int) -> Unit,
-    eyedropperActive: Boolean,
-    onEyedropperToggle: (Boolean) -> Unit,
-    palette: ArtworkPalette,
-) {
-    var hexDraft by remember(backgroundColor) {
-        mutableStateOf(backgroundColor?.let { "%06X".format(it and 0xFFFFFF) }.orEmpty())
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.album_editor_background_color),
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.onBackground,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onAutomatic) {
-                Text(
-                    text = stringResource(R.string.album_editor_automatic),
-                    color = if (backgroundColor == null) {
-                        palette.onBackground
-                    } else {
-                        palette.onBackgroundVariant
-                    },
-                )
-            }
-            TextButton(onClick = { onEyedropperToggle(!eyedropperActive) }) {
-                Text(
-                    text = if (eyedropperActive) {
-                        stringResource(R.string.album_editor_eyedropper_on)
-                    } else {
-                        stringResource(R.string.album_editor_eyedropper)
-                    },
-                    color = if (eyedropperActive) {
-                        palette.onBackground
-                    } else {
-                        palette.onBackgroundVariant
-                    },
-                )
-            }
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            INFO_PRESET_COLORS.forEach { preset ->
-                val selected = backgroundColor == preset.toArgb()
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(preset)
-                        .border(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) {
-                                palette.onBackground
-                            } else {
-                                palette.onBackgroundVariant.copy(alpha = 0.4f)
-                            },
-                            shape = CircleShape,
-                        )
-                        .clickable { onColorPicked(preset.toArgb()) },
-                )
-            }
-        }
-        BasicTextField(
-            value = hexDraft,
-            onValueChange = { next ->
-                val clean = next.uppercase()
-                    .filter { it in "0123456789ABCDEF" }
-                    .take(6)
-                hexDraft = clean
-                if (clean.length == 6) {
-                    clean.toIntOrNull(16)?.let { onColorPicked(0xFF000000.toInt() or it) }
-                }
-            },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                color = palette.onBackground,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            cursorBrush = SolidColor(palette.onBackground),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done,
-            ),
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, palette.onBackgroundVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        )
-        Text(
-            text = stringResource(R.string.album_editor_background_hex),
-            style = MaterialTheme.typography.labelSmall,
-            color = palette.onBackgroundVariant,
-        )
-    }
-}
-
-/** As cores prontas da grade: do vermelho ao cinza-azulado, mais branco e preto. */
-private val INFO_PRESET_COLORS = listOf(
-    Color(0xFFE53935), Color(0xFFD81B60), Color(0xFF8E24AA), Color(0xFF5E35B1),
-    Color(0xFF3949AB), Color(0xFF1E88E5), Color(0xFF00ACC1), Color(0xFF00897B),
-    Color(0xFF43A047), Color(0xFF7CB342), Color(0xFFC0CA33), Color(0xFFFDD835),
-    Color(0xFFFFB300), Color(0xFFFB8C00), Color(0xFFF4511E), Color(0xFF6D4C41),
-    Color(0xFF757575), Color(0xFF455A64), Color(0xFFFFFFFF), Color(0xFF000000),
-)
-
-/**
- * Um corte do título: o id que vai para o disco, a família que o desenha e o
- * peso em que ela tem de ser pedida. Cada família carrega um corte só, no
- * peso dele: pedir outro peso faz o Compose cair no corte mais próximo da
- * família (o único), mas pedir o peso certo é o que deixa a escolha explícita
- * em cada lugar que desenha — cartão, página e campo do painel leem o mesmo
- * par família+peso, então os três nunca divergem.
- */
-internal class InfoTitleFont(
-    val key: String,
-    val labelRes: Int,
-    val family: FontFamily,
-    val weight: FontWeight,
-)
-
-/**
- * Os cinco cortes embutidos do título (SF Pro Display, os mesmos arquivos de
- * Theme, aqui sem o deslocamento de um corte que a família do app faz: o
- * rótulo diz o corte que desenha). O id é o que o rascunho guarda em
- * [AlbumEdit.fontFamily]; sem escolha, vale a fonte do app.
- */
-private val INFO_TITLE_FONTS = listOf(
-    InfoTitleFont("regular", R.string.album_editor_font_regular, FontFamily(Font(R.font.sf_pro_display_regular, FontWeight.W400)), FontWeight.W400),
-    InfoTitleFont("medium", R.string.album_editor_font_medium, FontFamily(Font(R.font.sf_pro_display_medium, FontWeight.W500)), FontWeight.W500),
-    InfoTitleFont("semibold", R.string.album_editor_font_semibold, FontFamily(Font(R.font.sf_pro_display_semibold, FontWeight.W600)), FontWeight.W600),
-    InfoTitleFont("bold", R.string.album_editor_font_bold, FontFamily(Font(R.font.sf_pro_display_bold, FontWeight.W700)), FontWeight.W700),
-    InfoTitleFont("heavy", R.string.album_editor_font_heavy, FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W800)), FontWeight.W800),
-)
-
-/**
- * O corte guardado em [AlbumEdit.fontFamily], ou null sem escolha (a fonte do
- * app). É a leitura única da escolha: o cartão do editor passa o rascunho, a
- * página do álbum passa o salvo, e os dois desenham pelo mesmo caminho.
- */
-internal fun albumTitleFont(key: String?): InfoTitleFont? =
-    INFO_TITLE_FONTS.firstOrNull { it.key == key }
-
-/**
- * Seção "FONTS" do editor: a fonte do título do álbum.
- *
- * Só o título usa a escolha — o cartão do editor, o campo do painel e a
- * página do álbum desenham o corte escolhido; o resto do app (player, mini
- * player, notificação) mantém a fonte do sistema. "Padrão do app" volta para
- * a fonte sem escolha nenhuma.
- */
-@Composable
-private fun FontsSection(
-    fontFamily: String?,
-    onFontSelected: (String?) -> Unit,
-    palette: ArtworkPalette,
-) {
-    val options = listOf<Pair<String?, String>>(
-        null to stringResource(R.string.album_editor_app_default),
-    ) + INFO_TITLE_FONTS.map { it.key to stringResource(it.labelRes) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.album_editor_title_font),
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.onBackground,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        options.forEach { (key, label) ->
-            val selected = fontFamily == key
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (selected) {
-                            palette.onBackground.copy(alpha = 0.1f)
-                        } else {
-                            Color.Transparent
-                        },
-                    )
-                    .clickable { onFontSelected(key) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val titleFont = albumTitleFont(key)
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = titleFont?.family
-                            ?: MaterialTheme.typography.bodyLarge.fontFamily,
-                        fontWeight = titleFont?.weight ?: FontWeight.Normal,
-                    ),
-                    color = palette.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(palette.onBackground),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** As abas do editor de estilo, na barrinha de baixo. */
 private enum class AlbumEditorTab(val labelRes: Int) {
     ARTWORK(R.string.album_editor_tab_artwork),
@@ -2248,6 +2138,8 @@ private fun AlbumStyleEditorOverlay(
     onTab: (AlbumEditorTab) -> Unit,
     eyedropperActive: Boolean,
     onEyedropper: (Boolean) -> Unit,
+    /** As sugestões da capa para a aba CORES; vazia enquanto a capa é lida. */
+    colorSuggestions: List<AlbumColorSuggestion>,
     /** A amostragem viva para a lupa. Null fora do gesto e do assentamento. */
     eyedropperSample: EyedropperSample?,
     /** A foto decodificada que a lupa amplia. Null enquanto ela carrega. */
@@ -2262,6 +2154,9 @@ private fun AlbumStyleEditorOverlay(
     /** O quadro que a página mostrará agora: o botão Retrato lê isto. */
     coverPortraitShown: Boolean,
     onToggleCoverFormat: () -> Unit,
+    /** Há capa animada (automática ou manual): só então o botão Animada existe. */
+    hasAnimatedCover: Boolean,
+    onToggleAnimatedCover: () -> Unit,
     onCoverMenu: () -> Unit,
     coverMenuOpen: Boolean,
     onCoverMenuDismiss: () -> Unit,
@@ -2311,6 +2206,17 @@ private fun AlbumStyleEditorOverlay(
     var exitAction by remember(draft.browseId) { mutableStateOf<EditorExit?>(null) }
     var askDiscard by remember(draft.browseId) { mutableStateOf(false) }
     var askRestore by remember(draft.browseId) { mutableStateOf(false) }
+    // Os alertas da aba FONTES: arquivo que não é fonte e remover importada.
+    var fontImportFailed by remember(draft.browseId) { mutableStateOf(false) }
+    var fontToRemove by remember(draft.browseId) {
+        mutableStateOf<ImportedTitleFont?>(null)
+    }
+    // Importação de fonte em voo: mora aqui, e não na aba FONTES, porque
+    // ela trava o editor inteiro (controlsEnabled) — Pronto/Cancelar no
+    // meio da importação gravavam/saíam sem a fonte que estava chegando,
+    // ou o resultado caía num rascunho já descartado. Trocar de aba no
+    // meio também cancelava o escopo da aba e perdia o resultado.
+    var fontImporting by remember(draft.browseId) { mutableStateOf(false) }
     val overlayScope = rememberCoroutineScope()
     LaunchedEffect(draft.browseId) {
         if (reduceMotion) {
@@ -2332,7 +2238,8 @@ private fun AlbumStyleEditorOverlay(
         derivedStateOf { progress.value > 0.35f }
     }
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
-        !askRestore && pastChromeThreshold
+        !askRestore && !fontImportFailed && fontToRemove == null &&
+        !fontImporting && pastChromeThreshold
     val exiting = exitAction != null
     // No modo conta-gotas os controles recolhem com a mola do editor e o
     // cartao ganha destaque. Um progresso só move abas e pílulas do topo
@@ -2377,7 +2284,7 @@ private fun AlbumStyleEditorOverlay(
     val startExit: (EditorExit) -> Unit = { action ->
         // O latch vale também sem animação: sem ele, toque duplo em
         // Cancelar (ou Cancelar+Pronto) podia dar dois pops.
-        if (exitAction == null && !draft.saving) {
+        if (exitAction == null && !draft.saving && !fontImporting) {
             exitAction = action
             // Congela escala/topo antes de fechar painel e teclado: os
             // dois encolhem a área de controles, e sem o congelamento o
@@ -2419,10 +2326,12 @@ private fun AlbumStyleEditorOverlay(
     // cancela de verdade, mesmo com um campo aberto.
     val requestCancel: (Boolean) -> Unit = { fromBack ->
         when {
-            draft.saving || exitAction != null -> Unit
+            draft.saving || exitAction != null || fontImporting -> Unit
             // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
             askDiscard -> askDiscard = false
             askRestore -> askRestore = false
+            fontImportFailed -> fontImportFailed = false
+            fontToRemove != null -> fontToRemove = null
             // Voltar no modo conta-gotas sai só do modo e restaura a cor.
             fromBack && eyedropperActive -> onEyedropperCancel()
             // Voltar com o menu aberto fecha só ele, de volta ao editor.
@@ -2441,7 +2350,9 @@ private fun AlbumStyleEditorOverlay(
         }
     }
     val requestDone: () -> Unit = {
-        if (!draft.saving && exitAction == null && !askDiscard && !askRestore) {
+        if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
+            !fontImportFailed && fontToRemove == null && !fontImporting
+        ) {
             exitAction = EditorExit.DONE
             freezeCardGeometry()
             onClosePanel()
@@ -2883,7 +2794,7 @@ private fun AlbumStyleEditorOverlay(
                         emphasised = true,
                         primary = false,
                         enabled = chromeEnabled,
-                        dimmed = draft.saving,
+                        dimmed = draft.saving || fontImporting,
                         onClick = { requestCancel(false) },
                     )
                     EditorTopButton(
@@ -2899,7 +2810,7 @@ private fun AlbumStyleEditorOverlay(
                         emphasised = true,
                         primary = true,
                         enabled = chromeEnabled,
-                        dimmed = false,
+                        dimmed = fontImporting,
                         onClick = requestDone,
                     )
                 }
@@ -3006,6 +2917,23 @@ private fun AlbumStyleEditorOverlay(
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
             ) {
+                // A aba FONTES é mais alta: o arrastador de peso mora
+                // acima dos círculos. A altura anima com a mesma mola do
+                // editor e o cartão encolhe junto pela medida dos
+                // controles; reduzir animação é troca seca.
+                val tabCirclesHeight by animateDpAsState(
+                    targetValue = if (tab == AlbumEditorTab.FONTS) {
+                        152.dp
+                    } else {
+                        88.dp
+                    },
+                    animationSpec = if (reduceMotion || exiting) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.92f, stiffness = 300f)
+                    },
+                    label = "editorTabHeight",
+                )
                 // A troca de aba: um conjunto sai, o outro entra, no mesmo
                 // lugar. Cruzar os dois deslizando duplicava os rótulos no
                 // meio do movimento (fantasma de Texto/Artista/Ano sobre a
@@ -3028,9 +2956,22 @@ private fun AlbumStyleEditorOverlay(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(88.dp),
+                        .height(tabCirclesHeight),
                     label = "editorTabCircles",
                 ) { currentTab ->
+                    if (currentTab == AlbumEditorTab.FONTS) {
+                        FontsTabControls(
+                            draft = draft,
+                            enabled = chromeEnabled,
+                            dimmed = draft.saving,
+                            ink = pageBar.title,
+                            importing = fontImporting,
+                            onImportingChange = { fontImporting = it },
+                            onImportFailed = { fontImportFailed = true },
+                            onRemoveFont = { fontToRemove = it },
+                        )
+                        return@AnimatedContent
+                    }
                     // A aba TÍTULO cabe inteira sem rolagem (seis círculos
                     // menores, distribuídos); as outras rolam como antes.
                     val titleTab = currentTab == AlbumEditorTab.TITLE
@@ -3039,7 +2980,7 @@ private fun AlbumStyleEditorOverlay(
                             .fillMaxSize()
                             .then(
                                 if (titleTab) {
-                                    Modifier.padding(horizontal = 16.dp)
+                                    Modifier.padding(horizontal = 12.dp)
                                 } else {
                                     Modifier
                                         .horizontalScroll(rememberScrollState())
@@ -3048,7 +2989,7 @@ private fun AlbumStyleEditorOverlay(
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = if (titleTab) {
-                            Arrangement.SpaceBetween
+                            Arrangement.Start
                         } else {
                             Arrangement.spacedBy(14.dp)
                         },
@@ -3062,11 +3003,11 @@ private fun AlbumStyleEditorOverlay(
                                     dimmed = draft.saving,
                                     onClick = onCoverMenu,
                                 ) {
-                                    Text(
-                                        stringResource(R.string.album_editor_photo),
-                                        color = pageBar.title,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                    Icon(
+                                        SfIcons.Photo,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 EditorCircle(
@@ -3076,12 +3017,54 @@ private fun AlbumStyleEditorOverlay(
                                     dimmed = draft.saving,
                                     onClick = onToggleCoverFormat,
                                 ) {
-                                    Text(
-                                        if (coverPortraitShown) "3:4" else "1:1",
-                                        color = pageBar.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
+                                    // A moldura no formato que a página
+                                    // mostra: retrato ou quadrada, no
+                                    // mesmo símbolo SF dos vizinhos em
+                                    // vez da proporção escrita.
+                                    Icon(
+                                        if (coverPortraitShown) {
+                                            SfIcons.PortraitFrame
+                                        } else {
+                                            SfIcons.SquareFrame
+                                        },
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(22.dp),
                                     )
+                                }
+                                // Liga/desliga a capa animada deste álbum.
+                                // Sem animada existente o botão não existe:
+                                // controle que não se aplica não aparece
+                                // (o jeito da Apple), em vez de um círculo
+                                // morto pedindo explicação. Ligada é o
+                                // círculo marcado com play; desligada, o
+                                // livephoto cortado sem marca — legível
+                                // também no material sólido do Android 11,
+                                // onde não há desfoque para separar estados.
+                                if (hasAnimatedCover) {
+                                    EditorCircle(
+                                        stringResource(R.string.album_editor_animated),
+                                        selected = !draft.animatedCoverDisabled,
+                                        enabled = chromeEnabled,
+                                        dimmed = draft.saving,
+                                        haptic = if (draft.animatedCoverDisabled) {
+                                            Haptic.ToggleOn
+                                        } else {
+                                            Haptic.ToggleOff
+                                        },
+                                        onClick = onToggleAnimatedCover,
+                                    ) {
+                                        Icon(
+                                            if (draft.animatedCoverDisabled) {
+                                                SfIcons.MotionPhotosOff
+                                            } else {
+                                                SfIcons.PlayCircle
+                                            },
+                                            contentDescription = null,
+                                            tint = pageBar.title,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                                 // O único Restaurar do editor, com
                                 // confirmação: apaga a edição salva (ou
@@ -3094,11 +3077,13 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled &&
                                         (draft.hasSavedEdit ||
                                             draft.picked != null ||
-                                            draft.pickedVideo != null),
+                                            draft.pickedVideo != null ||
+                                            draft.animatedCoverDisabled),
                                     dimmed = draft.saving ||
                                         (!draft.hasSavedEdit &&
                                             draft.picked == null &&
-                                            draft.pickedVideo == null),
+                                            draft.pickedVideo == null &&
+                                            !draft.animatedCoverDisabled),
                                     onClick = { askRestore = true },
                                 ) {
                                     Icon(
@@ -3116,10 +3101,16 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TITLE) },
                                 ) {
-                                    Text("Aa", color = pageBar.title, fontSize = 18.sp)
+                                    Icon(
+                                        SfIcons.Font,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(21.dp),
+                                    )
                                 }
                                 EditorCircle(
                                     stringResource(R.string.metadata_artist),
@@ -3127,7 +3118,8 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.ARTIST) },
                                 ) {
                                     Icon(
@@ -3143,15 +3135,15 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.YEAR) },
                                 ) {
-                                    Text(
-                                        stringResource(R.string.album_info_year),
-                                        color = pageBar.title,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
+                                    Icon(
+                                        SfIcons.Calendar,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(21.dp),
                                     )
                                 }
                                 // Explícito alterna direto no círculo, com o
@@ -3166,7 +3158,8 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     haptic = if (draft.explicit) {
                                         Haptic.ToggleOff
                                     } else {
@@ -3174,11 +3167,11 @@ private fun AlbumStyleEditorOverlay(
                                     },
                                     onClick = { draft.explicit = !draft.explicit },
                                 ) {
-                                    Text(
-                                        "E",
-                                        color = pageBar.title,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
+                                    Icon(
+                                        SfIcons.Explicit,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(21.dp),
                                     )
                                 }
                                 EditorCircle(
@@ -3187,42 +3180,45 @@ private fun AlbumStyleEditorOverlay(
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.DESCRIPTION) },
                                 ) {
-                                    Text(
-                                        "¶",
-                                        color = pageBar.title,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                    Icon(
+                                        SfIcons.Paragraph,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(21.dp),
                                     )
                                 }
                                 // O tipo pelo glifo, sem o valor espremido no
                                 // círculo truncando: o valor mora na linha de
                                 // metadados do cartão e no painel.
                                 EditorCircle(
-                                    stringResource(R.string.album_info_type),
+                                    stringResource(R.string.album_editor_type),
                                     selected = false,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
-                                    labelWidth = 52.dp,
+                                    modifier = Modifier.weight(1f),
+                                    labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TYPE) },
                                 ) {
                                     Icon(
                                         SfIcons.Album,
                                         contentDescription = null,
                                         tint = pageBar.title,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(21.dp),
                                     )
                                 }
                             }
                             AlbumEditorTab.COLORS -> {
                                 // A ordem é a do gesto: primeiro os jeitos
                                 // de escolher (automática, conta-gotas,
-                                // hex), depois as cores prontas. Antes os
-                                // presets empurravam conta-gotas e hex para
-                                // o fim da rolagem.
+                                // hex), depois as cores da própria capa.
+                                // Antes os presets fixos empurravam
+                                // conta-gotas e hex para o fim da rolagem
+                                // e não tinham nada a ver com o álbum.
                                 EditorCircle(
                                     stringResource(R.string.album_editor_automatic),
                                     selected = draft.backgroundColor == null,
@@ -3245,7 +3241,7 @@ private fun AlbumStyleEditorOverlay(
                                     onClick = { onEyedropper(!eyedropperActive) },
                                 ) {
                                     Icon(
-                                        SfIcons.BlurOn,
+                                        SfIcons.Eyedropper,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
@@ -3258,54 +3254,78 @@ private fun AlbumStyleEditorOverlay(
                                     dimmed = draft.saving,
                                     onClick = { onPanel(EditorPanel.HEX) },
                                 ) {
-                                    Text(
-                                        "#",
-                                        color = pageBar.title,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                    Icon(
+                                        SfIcons.Number,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
-                                INFO_PRESET_COLORS.forEach { preset ->
-                                    val argb = preset.toArgb()
-                                    EditorCircle(
-                                        label = "#%06X".format(argb and 0xFFFFFF),
-                                        selected = draft.backgroundColor == argb,
-                                        enabled = chromeEnabled,
-                                        dimmed = draft.saving,
-                                        onClick = { draft.backgroundColor = argb },
-                                        circleColor = preset,
-                                    )
-                                }
-                            }
-                            AlbumEditorTab.FONTS -> {
-                                val fontOptions = listOf<Pair<String?, String>>(
-                                    null to stringResource(R.string.font_default),
-                                ) + INFO_TITLE_FONTS.map { it.key to stringResource(it.labelRes) }
-                                fontOptions.forEach { (key, label) ->
-                                    val titleFont = albumTitleFont(key)
-                                    EditorCircle(
-                                        label = label,
-                                        selected = draft.fontFamily == key,
-                                        dot = draft.fontFamily == key,
-                                        enabled = chromeEnabled,
-                                        dimmed = draft.saving,
-                                        onClick = { draft.fontFamily = key },
-                                    ) {
-                                        // O "Aa" no corte que ele escolhe,
-                                        // família e peso: é a amostra do
-                                        // que o título do cartão vai virar.
-                                        Text(
-                                            "Aa",
-                                            color = pageBar.title,
-                                            fontSize = 20.sp,
-                                            fontWeight = titleFont?.weight
-                                                ?: FontWeight.Normal,
-                                            fontFamily = titleFont?.family
-                                                ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                                // As sugestões chegam prontas de uma vez
+                                // (do cache no primeiro quadro ou quando a
+                                // leitura da capa assenta) e entram
+                                // expandindo com fade: nenhum círculo
+                                // troca de cor debaixo do dedo. O círculo
+                                // mostra o fundo que a página ganha e o
+                                // rótulo é o hex dele; o toque grava a
+                                // semente, que é a identidade que volta
+                                // selecionada ao reabrir o editor.
+                                AnimatedVisibility(
+                                    visible = colorSuggestions.isNotEmpty(),
+                                    enter = if (reduceMotion) {
+                                        fadeIn(tween(0))
+                                    } else {
+                                        expandHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = 0.92f,
+                                                stiffness = 300f,
+                                            ),
+                                            expandFrom = Alignment.Start,
+                                        ) + fadeIn(
+                                            tween(200, easing = INFO_SWAP_EASING),
                                         )
+                                    },
+                                    exit = if (reduceMotion) {
+                                        fadeOut(tween(0))
+                                    } else {
+                                        shrinkHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = 0.92f,
+                                                stiffness = 300f,
+                                            ),
+                                            shrinkTowards = Alignment.Start,
+                                        ) + fadeOut(
+                                            tween(140, easing = INFO_SWAP_EASING),
+                                        )
+                                    },
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        colorSuggestions.forEach { suggestion ->
+                                            EditorCircle(
+                                                label = "#%06X".format(
+                                                    suggestion.background.toArgb() and 0xFFFFFF,
+                                                ),
+                                                selected = draft.backgroundColor ==
+                                                    suggestion.seedColor,
+                                                enabled = chromeEnabled,
+                                                dimmed = draft.saving,
+                                                onClick = {
+                                                    draft.backgroundColor =
+                                                        suggestion.seedColor
+                                                },
+                                                circleColor = suggestion.background,
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            // A aba FONTES desenha acima, fora da
+                            // fileira: ela tem o arrastador de peso
+                            // sobre os círculos.
+                            AlbumEditorTab.FONTS -> Unit
                         }
                     }
                 }
@@ -3375,7 +3395,7 @@ private fun AlbumStyleEditorOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        SfIcons.BlurOn,
+                        SfIcons.Eyedropper,
                         contentDescription = null,
                         tint = pageBar.title,
                         modifier = Modifier.size(17.dp),
@@ -3460,6 +3480,58 @@ private fun AlbumStyleEditorOverlay(
                     },
                     onKeep = { askRestore = false },
                 )
+            }
+
+            // Arquivo escolhido que não é fonte utilizável: erro claro,
+            // nada muda no rascunho nem nas importadas.
+            AnimatedVisibility(
+                visible = fontImportFailed,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+            ) {
+                FontEditorAlert(
+                    palette = palette,
+                    hazeState = cardHazeState,
+                    message = stringResource(R.string.album_editor_font_invalid),
+                    actionLabel = stringResource(R.string.done),
+                    destructive = false,
+                    onAction = { fontImportFailed = false },
+                    onKeep = null,
+                )
+            }
+
+            // Remover fonte importada apaga o arquivo para todo álbum que
+            // a usa: confirma antes, no mesmo alerta.
+            AnimatedVisibility(
+                visible = fontToRemove != null,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+            ) {
+                val removing = fontToRemove
+                if (removing != null) {
+                    FontEditorAlert(
+                        palette = palette,
+                        hazeState = cardHazeState,
+                        message = stringResource(
+                            R.string.album_editor_font_remove_message,
+                            removing.familyName,
+                        ),
+                        actionLabel = stringResource(R.string.remove),
+                        destructive = true,
+                        onAction = {
+                            fontToRemove = null
+                            if (draft.fontFamily == removing.id) {
+                                draft.fontFamily = null
+                                draft.fontWeight = null
+                            }
+                            // O retrato da sessão esquece o id junto:
+                            // sem isto o Cancelar o ressuscitava.
+                            draft.forgetTitleFont(removing.id)
+                            TitleFontStore.removeFont(removing.id)
+                        },
+                        onKeep = { fontToRemove = null },
+                    )
+                }
             }
 
             // Menu da capa DENTRO do editor: o Dialog é uma janela própria,
@@ -3818,6 +3890,444 @@ private val LocalEditorChrome = staticCompositionLocalOf {
     )
 }
 
+/**
+ * A aba FONTES: o arrastador de peso em cima, os círculos das fontes
+ * embaixo. Cada fonte é um círculo só, com o "Aa" desenhado nela mesma;
+ * selecionar muda o título do cartão na hora e o arrastador deixa ele
+ * mais grosso ou mais fino sem trocar de fonte. No fim da fileira ficam
+ * as importadas do usuário e o círculo de importar outra (TTF/OTF/TTC).
+ */
+@Composable
+private fun FontsTabControls(
+    draft: AlbumInfoDraft,
+    enabled: Boolean,
+    dimmed: Boolean,
+    ink: Color,
+    /** Importação em voo, do overlay: ela trava o editor inteiro. */
+    importing: Boolean,
+    onImportingChange: (Boolean) -> Unit,
+    onImportFailed: () -> Unit,
+    onRemoveFont: (ImportedTitleFont) -> Unit,
+) {
+    val chrome = LocalEditorChrome.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imported by TitleFontStore.imported.collectAsStateWithLifecycle()
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        onImportingChange(true)
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    TitleFontStore.importFont(context, uri)
+                }
+                result.onSuccess { font ->
+                    draft.fontFamily = font.id
+                    draft.fontWeight = null
+                }.onFailure {
+                    onImportFailed()
+                }
+            } finally {
+                // Falha, sucesso ou cancelamento: o editor destrava
+                // sempre, nunca fica preso esperando uma importação que
+                // já acabou.
+                onImportingChange(false)
+            }
+        }
+    }
+    val choices = ALBUM_TITLE_FONTS + imported.map { importedTitleFontChoice(it) }
+    // Id que não existe mais (importada removida, legado) desenha como a
+    // padrão: é ela que fica marcada, igual ao título do cartão.
+    val effectiveId = choices.firstOrNull { it.id == draft.fontFamily }?.id
+    val selected = choices.first { it.id == effectiveId }
+    val shownWeight = albumTitleFontShownWeight(selected, draft.fontWeight)
+    val selectedImported = imported.firstOrNull { it.id == effectiveId }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.album_editor_font_weight),
+                color = chrome.backdropInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.width(12.dp))
+            val selectedLabel = if (selected.id == null) {
+                stringResource(R.string.font_default)
+            } else {
+                selected.label
+            }
+            val selectedStyle = stringResource(selected.styleRes)
+            // Nome da fonte (importada pode ser longo), estética e peso
+            // inteiros: encolhe até 10sp e quebra em duas linhas em vez
+            // de cortar com reticências.
+            BasicText(
+                text = "$selectedLabel · $selectedStyle · $shownWeight",
+                style = TextStyle(
+                    color = chrome.backdropInk.copy(alpha = 0.78f),
+                    fontSize = 13.sp,
+                    lineHeight = 15.sp,
+                    textAlign = TextAlign.End,
+                ),
+                maxLines = 2,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 10.sp,
+                    maxFontSize = 13.sp,
+                    stepSize = 0.5.sp,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            if (selectedImported != null) {
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .alpha(if (dimmed) INERT_ALPHA else 1f)
+                        .editorPress(
+                            enabled = enabled,
+                            haptic = Haptic.Tap,
+                            onClick = { onRemoveFont(selectedImported) },
+                        )
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(chrome.container)
+                        .border(1.dp, chrome.edge, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        SfIcons.Trash,
+                        contentDescription = stringResource(R.string.remove),
+                        tint = ink,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        FontWeightSlider(
+            choice = selected,
+            weight = shownWeight,
+            enabled = enabled,
+            dimmed = dimmed,
+            onWeight = { draft.fontWeight = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            choices.forEach { choice ->
+                val isSelected = choice.id == effectiveId
+                val sampleWeight = if (isSelected) {
+                    shownWeight
+                } else {
+                    choice.defaultWeight
+                }
+                val sample = albumTitleFont(choice.id, sampleWeight)
+                EditorCircle(
+                    label = if (choice.id == null) {
+                        stringResource(R.string.font_default)
+                    } else {
+                        choice.label
+                    },
+                    selected = isSelected,
+                    dot = isSelected,
+                    enabled = enabled,
+                    dimmed = dimmed,
+                    onClick = {
+                        if (!isSelected) {
+                            draft.fontFamily = choice.id
+                            draft.fontWeight = null
+                        }
+                    },
+                ) {
+                    Text(
+                        "Aa",
+                        color = ink,
+                        fontSize = 20.sp,
+                        fontWeight = sample?.weight ?: FontWeight.ExtraBold,
+                        fontFamily = sample?.family
+                            ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                        maxLines = 1,
+                    )
+                }
+            }
+            EditorCircle(
+                label = stringResource(R.string.album_editor_font_import),
+                selected = false,
+                enabled = enabled && !importing,
+                dimmed = dimmed || importing,
+                onClick = { fontPicker.launch(arrayOf("*/*")) },
+            ) {
+                Icon(
+                    SfIcons.PlusCircle,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * O arrastador de peso da fonte selecionada, no material dos controles do
+ * editor (contêiner, fio e tinta da página; sólido legível no Android 11).
+ *
+ * Fonte variável: o arrasto é contínuo entre os limites do eixo wght dela
+ * e o título do cartão acompanha quadro a quadro. Fonte de cortes
+ * discretos: pontinhos no trilho marcam os pesos que existem, o arrasto
+ * encaixa neles e cada parada vibra um Tick ao passar. Fonte importada
+ * estática tem uma parada só, o peso dela.
+ */
+@Composable
+private fun FontWeightSlider(
+    choice: AlbumTitleFontChoice,
+    weight: Int,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onWeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalEditorChrome.current
+    val haptics = rememberHaptics()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    var pressed by remember(choice.id) { mutableStateOf(false) }
+    val thumbScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduceMotion) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+        label = "fontWeightThumb",
+    )
+    val stops = choice.discreteWeights
+    val fraction = if (choice.weightMax > choice.weightMin) {
+        (weight - choice.weightMin).toFloat() /
+            (choice.weightMax - choice.weightMin).toFloat()
+    } else {
+        0.5f
+    }
+    val weightLabel = stringResource(R.string.album_editor_font_weight)
+    // O gesto lê o peso vivo, não o do quadro em que ele foi instalado.
+    val currentWeight by rememberUpdatedState(weight)
+    BoxWithConstraints(
+        modifier = modifier
+            .height(36.dp)
+            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            .semantics { contentDescription = "$weightLabel $weight" }
+            .pointerInput(choice.id, enabled) {
+                if (!enabled || choice.weightMax <= choice.weightMin) {
+                    return@pointerInput
+                }
+                val inset = 13.dp.toPx()
+                var lastTick = currentWeight
+                fun apply(x: Float) {
+                    val travel = (size.width - inset * 2).coerceAtLeast(1f)
+                    val at = ((x - inset) / travel).coerceIn(0f, 1f)
+                    val raw = choice.weightMin +
+                        at * (choice.weightMax - choice.weightMin)
+                    val next = if (stops != null) {
+                        stops.minByOrNull { kotlin.math.abs(it - raw) }
+                            ?: choice.defaultWeight
+                    } else {
+                        raw.roundToInt()
+                    }
+                    // Tick ao cruzar parada (discreta) ou centena
+                    // (contínua): o dedo sente a grade sem virar chocalho.
+                    val tickAt = if (stops != null) next else next / 100
+                    val lastAt = if (stops != null) lastTick else lastTick / 100
+                    if (tickAt != lastAt) haptics.play(Haptic.Tick)
+                    lastTick = next
+                    if (next != currentWeight) onWeight(next)
+                }
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        pressed = true
+                        lastTick = currentWeight
+                        apply(down.position.x)
+                        var finished = false
+                        while (!finished) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull {
+                                it.id == down.id
+                            }
+                            if (change == null) {
+                                finished = true
+                            } else if (change.changedToUp()) {
+                                change.consume()
+                                apply(change.position.x)
+                                finished = true
+                            } else if (!change.pressed) {
+                                finished = true
+                            } else {
+                                change.consume()
+                                apply(change.position.x)
+                            }
+                        }
+                        pressed = false
+                    }
+                }
+            },
+    ) {
+        val travel = (maxWidth - 26.dp).coerceAtLeast(0.dp)
+        // O trilho: fundo apagado, trecho percorrido na tinta cheia.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(chrome.backdropInk.copy(alpha = 0.28f)),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(13.dp + travel * fraction)
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(chrome.backdropInk),
+        )
+        // As paradas dos cortes discretos, sobre o trilho.
+        stops?.forEach { stop ->
+            val at = if (choice.weightMax > choice.weightMin) {
+                (stop - choice.weightMin).toFloat() /
+                    (choice.weightMax - choice.weightMin).toFloat()
+            } else {
+                0.5f
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = 10.dp + travel * at)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (stop <= weight) {
+                            chrome.container
+                        } else {
+                            chrome.backdropInk.copy(alpha = 0.55f)
+                        },
+                    ),
+            )
+        }
+        // A alça: o mesmo círculo dos seletores, menor.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = travel * fraction)
+                .size(26.dp)
+                .graphicsLayer {
+                    scaleX = thumbScale
+                    scaleY = thumbScale
+                }
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(chrome.container)
+                .border(1.dp, chrome.edge, CircleShape),
+        )
+    }
+}
+
+/**
+ * O alerta da aba FONTES (arquivo inválido, remover importada), no mesmo
+ * material e desenho do alerta de descartar. Sem [onKeep], só a ação.
+ */
+@Composable
+private fun FontEditorAlert(
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    message: String,
+    actionLabel: String,
+    destructive: Boolean,
+    onAction: () -> Unit,
+    onKeep: (() -> Unit)?,
+) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val cardScale = remember { Animatable(if (reduceMotion) 1f else 0.92f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            cardScale.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
+        }
+    }
+    val colors = rememberPageBarColors(palette = palette, active = true)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SCRIM_COLOR)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { (onKeep ?: onAction)() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+                onSurface = colors.title,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(ALERT_WIDTH)
+                    .graphicsLayer {
+                        scaleX = cardScale.value
+                        scaleY = cardScale.value
+                    }
+                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.W600,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                )
+                AlertRule()
+                AlertAction(
+                    label = actionLabel,
+                    emphasised = onKeep == null,
+                    destructive = destructive,
+                    onClick = onAction,
+                )
+                if (onKeep != null) {
+                    AlertRule()
+                    AlertAction(
+                        label = stringResource(R.string.cancel),
+                        emphasised = true,
+                        onClick = onKeep,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Um seletor circular do editor, com o rótulo embaixo e o ponto quando marcado. */
 @Composable
 private fun EditorCircle(
@@ -3829,7 +4339,15 @@ private fun EditorCircle(
     enabled: Boolean = true,
     dimmed: Boolean = false,
     circleSize: androidx.compose.ui.unit.Dp = 52.dp,
-    labelWidth: androidx.compose.ui.unit.Dp? = null,
+    /** A célula na fileira (peso igual na aba TÍTULO). */
+    modifier: Modifier = Modifier,
+    /**
+     * O rótulo ocupa a célula inteira e encolhe até caber: na aba
+     * TÍTULO as seis células dividem a largura da tela e nenhum idioma
+     * (nem fonte do sistema maior) corta o rótulo com reticências.
+     * Nas abas que rolam, a célula abraça o rótulo e ele nunca corta.
+     */
+    labelFillsCell: Boolean = false,
     haptic: Haptic = Haptic.Select,
     onPositioned: ((Rect) -> Unit)? = null,
     content: @Composable () -> Unit = {},
@@ -3859,7 +4377,7 @@ private fun EditorCircle(
         label = "editorCircleWidth",
     )
     Column(
-        modifier = Modifier
+        modifier = modifier
             .alpha(if (dimmed) INERT_ALPHA else 1f)
             .then(
                 if (onPositioned != null) {
@@ -3904,15 +4422,29 @@ private fun EditorCircle(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
+        // Uma linha sempre, na mesma altura em toda a fileira (círculos
+        // alinhados): quem cede é o tamanho da letra, até 7,5sp — é o
+        // piso que faz o pior rótulo (Description, em inglês) caber na
+        // célula de ~56dp de uma tela de 360dp com a fonte do sistema
+        // a 1,3x, onde ele ainda lê como ~9,8dp. Cortar com
+        // reticências, nunca.
+        BasicText(
             text = label,
-            fontSize = 11.sp,
-            color = labelColor,
+            style = TextStyle(
+                color = labelColor,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                textAlign = TextAlign.Center,
+            ),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = if (labelWidth != null) {
-                Modifier.width(labelWidth)
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 7.5.sp,
+                maxFontSize = 11.sp,
+                stepSize = 0.5.sp,
+            ),
+            modifier = if (labelFillsCell) {
+                Modifier.fillMaxWidth()
             } else {
                 Modifier
             },
@@ -3970,6 +4502,8 @@ private fun EditorTabPill(
             color = ink,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -4022,6 +4556,9 @@ private fun EditorFieldPanel(
                 color = chrome.panelInk,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
             )
             Box(
                 Modifier
@@ -4458,7 +4995,7 @@ private fun PanelTitleField(
     // O campo escreve no corte escolhido na aba FONTES, família e peso
     // juntos: só a família com o SemiBold fixo de antes fazia o campo
     // desenhar sempre o mesmo corte, fosse qual fosse a escolha.
-    val titleFont = albumTitleFont(draft.fontFamily)
+    val titleFont = albumTitleFont(draft.fontFamily, draft.fontWeight)
     InfoFieldTheme(palette) {
         BasicTextField(
             value = value,

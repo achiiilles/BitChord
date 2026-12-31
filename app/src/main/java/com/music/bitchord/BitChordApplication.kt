@@ -22,6 +22,7 @@ import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.metadata.LocalTrackStore
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.MetadataEditStore
+import com.music.bitchord.data.metadata.TitleFontStore
 import com.music.bitchord.data.metadata.SavedAlbumHints
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.YouTubeThumbnailFallback
@@ -209,6 +210,10 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // As sobrescritas de metadados: um JSON pequeno, lido antes de a UI
         // existir, publicado na camada de leitura (MetadataOverrides).
         MetadataEditStore.init(this)
+        // As fontes do título do álbum (embutidas materializadas e as
+        // importadas registradas): a página resolve o título salvo logo
+        // na primeira composição, sem Context à mão.
+        TitleFontStore.init(this)
         // As sementes de paleta em disco, também aqui: num processo frio
         // quem sobe primeiro pode ser o serviço de reprodução, sem
         // Activity, e a notificação tinge com o fundo da página do álbum

@@ -739,6 +739,12 @@ data class DetailPage(
      * quadrado com a estática e a animada só toca no retrato 3:4.
      */
     val coverSquare: Boolean = false,
+    /**
+     * O usuário desligou a capa animada deste álbum no editor: o cabeçalho
+     * mostra só a estática (também em 3:4), sem a automática nem a manual
+     * por cima. Religar no editor volta ao automático.
+     */
+    val animatedCoverDisabled: Boolean = false,
     /** O ponto focal da capa estática, 0..1 (0.5 = centro), para o recorte. */
     val coverFocusX: Float = 0.5f,
     val coverFocusY: Float = 0.5f,

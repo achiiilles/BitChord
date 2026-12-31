@@ -72,6 +72,15 @@ data class AlbumEdit(
      */
     val coverSquare: Boolean = false,
     /**
+     * O usuário desligou a capa animada deste álbum (a automática ou a
+     * manual): a página mostra só a estática, no quadro que ela tiver —
+     * inclusive 3:4, sem a animada por cima. É uma preferência independente
+     * do quadro ([coverSquare]/[coverPortrait] continuam guardando o dele):
+     * religar devolve o comportamento automático de sempre. Ausente no JSON
+     * antigo é false, ou seja, animada ligada como sempre foi.
+     */
+    val animatedCoverDisabled: Boolean = false,
+    /**
      * O ponto focal da capa estática, 0..1 em cada eixo (0.5 = centro): é o
      * que o arrasto na capa do editor escolhe e o recorte `Crop` usa, para
      * nenhuma parte importante ficar fora do quadro.
@@ -100,13 +109,24 @@ data class AlbumEdit(
      * (alguma faixa explícita acende o E). Ver DetailScreen, ReleaseHeader.
      */
     val explicit: Boolean? = null,
-    /** ID da fonte personalizada escolhida pelo usuário (null = a fonte do app).
-     * Os cortes embutidos são "regular", "medium", "semibold", "bold" e
-     * "heavy". Só tem efeito no título do
-     * álbum; o resto do app (player, mini player, notificação) continua com a
-     * fonte do sistema.
+    /**
+     * ID da fonte do título escolhida na aba FONTES (null = a fonte do app).
+     * Os ids embutidos são os do catálogo do editor; fonte importada pelo
+     * usuário entra como "imported:" + hash do arquivo. Só tem efeito no
+     * título do álbum; o resto do app (player, mini player, notificação)
+     * continua com a fonte do sistema. Id sem arquivo neste aparelho
+     * (importada removida, backup de outro aparelho) cai na fonte padrão.
      */
     val fontFamily: String? = null,
+    /**
+     * O peso do título na fonte escolhida (100..1000), do arrastador da aba
+     * FONTES: contínuo no eixo wght quando a fonte é variável, encaixado
+     * nos cortes quando ela é discreta. Null é o padrão da fonte (na fonte
+     * do app, o ExtraBold de sempre). A escolha antiga, que era só peso da
+     * fonte do app ("regular".."heavy" em [fontFamily]), migra para cá na
+     * leitura do JSON, com [fontFamily] voltando a null.
+     */
+    val fontWeight: Int? = null,
     /**
      * A descrição editada. Vence a do YouTube e a da Wikipédia na leitura da
      * página do álbum; null deixa as duas valendo.
@@ -114,7 +134,23 @@ data class AlbumEdit(
     val description: String? = null,
     /** O id do artista escolhido na busca, para o crédito abrir a página certa. */
     val artistId: String? = null,
-)
+) {
+    /**
+     * Nenhuma edição de verdade: só originais (e, no máximo, um [artistId]
+     * órfão, que só viaja junto do artista editado). É o teste do Pronto
+     * para apagar a sobrescrita em vez de gravar uma vazia, e o da limpeza
+     * de fonte removida para não deixar entrada fantasma só com originais.
+     * Cor, fonte e o liga/desliga da animada contam como edição.
+     */
+    val isEmpty: Boolean
+        get() = title == null && artist == null && cover == null &&
+            animatedCover == null && !coverPortrait && !coverSquare &&
+            !animatedCoverDisabled &&
+            coverFocusX == 0.5f && coverFocusY == 0.5f &&
+            backgroundColor == null && fontFamily == null && fontWeight == null &&
+            year == null && releaseType == null &&
+            explicit == null && description == null && extras == null
+}
 
 class MetadataSnapshot(
     val albums: Map<String, AlbumEdit> = emptyMap(),

@@ -23,6 +23,15 @@ object MetadataEditStore {
     private const val PREF_NAME = "bitchord_metadata_overrides"
     private const val KEY_JSON = "overrides_json"
 
+    /** Os cortes da aba FONTES antiga e o peso de cada um. Ver o decode. */
+    private val LEGACY_FONT_WEIGHTS = mapOf(
+        "regular" to 400,
+        "medium" to 500,
+        "semibold" to 600,
+        "bold" to 700,
+        "heavy" to 800,
+    )
+
     private lateinit var prefs: SharedPreferences
     private val state = MutableStateFlow(MetadataSnapshot())
 
@@ -50,6 +59,36 @@ object MetadataEditStore {
             val albums = snap.albums.toMutableMap()
             if (edit == null) albums.remove(browseId) else albums[browseId] = edit
             MetadataSnapshot(albums, snap.tracks)
+        }
+    }
+
+    /**
+     * Fonte importada removida: todo álbum que apontava para ela volta à
+     * fonte padrão (sem fonte e sem peso) no disco, na hora. Quem só tem o
+     * id órfão vindo de backup não passa por aqui; a resolução do título
+     * cai no padrão sozinha nesse caso.
+     */
+    fun scrubTitleFont(fontId: String) {
+        if (!this::prefs.isInitialized) return
+        if (state.value.albums.values.none { it.fontFamily == fontId }) return
+        mutate { snap ->
+            MetadataSnapshot(
+                albums = snap.albums.mapNotNull { (id, edit) ->
+                    if (edit.fontFamily != fontId) {
+                        id to edit
+                    } else {
+                        // Álbum cuja única edição era a fonte removida não
+                        // fica como entrada fantasma só com originais: se
+                        // o scrub esvazia a edição (o mesmo teste do
+                        // Pronto, AlbumEdit.isEmpty), a entrada sai
+                        // inteira.
+                        edit.copy(fontFamily = null, fontWeight = null)
+                            .takeUnless { it.isEmpty }
+                            ?.let { id to it }
+                    }
+                }.toMap(),
+                tracks = snap.tracks,
+            )
         }
     }
 
@@ -108,10 +147,12 @@ object MetadataEditStore {
                     e.animatedCover?.let { put("animatedCover", it) }
                     if (e.coverPortrait) put("coverPortrait", true)
                     if (e.coverSquare) put("coverSquare", true)
+                    if (e.animatedCoverDisabled) put("animatedCoverDisabled", true)
                     if (e.coverFocusX != 0.5f) put("coverFocusX", e.coverFocusX.toDouble())
                     if (e.coverFocusY != 0.5f) put("coverFocusY", e.coverFocusY.toDouble())
                     e.backgroundColor?.let { put("backgroundColor", it) }
                     e.fontFamily?.let { put("fontFamily", it) }
+                    e.fontWeight?.let { put("fontWeight", it) }
                     e.year?.let { put("year", it) }
                     e.releaseType?.let { put("type", it) }
                     e.explicit?.let { put("explicit", it) }
@@ -173,10 +214,22 @@ object MetadataEditStore {
                                 animatedCover = e.optStringOrNull("animatedCover"),
                                 coverPortrait = e.optBoolean("coverPortrait", false),
                                 coverSquare = e.optBoolean("coverSquare", false),
+                                animatedCoverDisabled = e.optBoolean(
+                                    "animatedCoverDisabled",
+                                    false,
+                                ),
                                 coverFocusX = e.optDouble("coverFocusX", 0.5).toFloat(),
                                 coverFocusY = e.optDouble("coverFocusY", 0.5).toFloat(),
                                 backgroundColor = e.optIntOrNull("backgroundColor"),
-                                fontFamily = e.optStringOrNull("fontFamily"),
+                                // Migração da aba FONTES antiga: o id era
+                                // só o peso da fonte do app. Ele vira
+                                // fonte padrão (null) com o peso
+                                // equivalente, sem perder a escolha.
+                                fontFamily = e.optStringOrNull("fontFamily")
+                                    ?.takeUnless { it in LEGACY_FONT_WEIGHTS },
+                                fontWeight = e.optIntOrNull("fontWeight")
+                                    ?: e.optStringOrNull("fontFamily")
+                                        ?.let { LEGACY_FONT_WEIGHTS[it] },
                                 // O "coverAll" de JSON antigo é ignorado: a
                                 // capa do álbum vale sempre para as faixas.
                                 year = e.optIntOrNull("year"),

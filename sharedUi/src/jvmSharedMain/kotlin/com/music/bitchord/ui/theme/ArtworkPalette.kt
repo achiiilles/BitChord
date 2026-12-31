@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import coil3.compose.LocalPlatformContext
 import com.music.bitchord.ui.graphics.ColorUtils
 import com.music.bitchord.ui.graphics.Oklch
+import com.music.bitchord.ui.graphics.Swatch
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.paletteSwatches
 import com.music.bitchord.ui.graphics.toImageBitmap
@@ -33,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -203,6 +205,255 @@ fun rememberArtworkTopBandLuminance(
     artPx: Int = CARD_ART_PX,
 ): Float? = rememberArtworkSeed(imageUrl, artPx)?.topBandLuminance
 
+/**
+ * Uma sugestão da aba CORES do editor do álbum: a semente que o toque grava
+ * em `backgroundColor` e o fundo que a página ganha com ela. O círculo
+ * mostra [background] e o rótulo é o hex dele; a semente é a identidade que
+ * volta ao abrir o editor e marca a sugestão como selecionada. Mostrar a
+ * semente no círculo prometeria um tom e a página entregaria outro, porque
+ * a derivação clareia ou escurece a semente até o fundo da página.
+ */
+@Immutable
+data class AlbumColorSuggestion(
+    val seedColor: Int,
+    val background: Color,
+)
+
+/**
+ * As sugestões de cor da aba CORES para a capa em [imageUrl]: as cores reais
+ * da capa lidas pela mesma quantização da semente (androidx Palette via
+ * [paletteSwatches]) e completadas com harmonias da semente quando a capa
+ * tem poucas cores. Ver [albumColorSuggestions] para a ordem e a dedupe.
+ *
+ * Nunca trava quem chama: capa já lida nesta sessão responde do cache de
+ * sementes no primeiro quadro; capa nova decodifica fora da composição e a
+ * lista chega pronta de uma vez (vazia enquanto carrega, para nenhum
+ * círculo trocar de cor debaixo do dedo depois de assentado). A leitura
+ * reaproveita o cache de sementes da página e guarda o resultado nele,
+ * então abrir o editor de novo ou trocar de aba não relê a capa. Com
+ * [enabled] falso nada é decodificado: o editor só pede a leitura depois
+ * que a entrada assenta ou quando a aba CORES abre, e a abertura em CAPA
+ * não disputa CPU com a mola.
+ *
+ * Sem capa, ou com uma capa que não pôde ser lida, as sugestões são as
+ * harmonias de [fallbackSeedColor] (a cor salva ou o fundo atual, congelado
+ * por quem chama para a lista não se refazer a cada toque). Capa
+ * monocromática cai no mesmo caminho de harmonias dentro de
+ * [albumColorSuggestions]. Nunca volta a grade fixa antiga nem fica vazia.
+ *
+ * [savedSeedColor] é a cor salva ao abrir o editor, congelada por quem
+ * chama: se a grade refeita não a trouxer, ela entra como primeira
+ * sugestão, para o círculo salvo voltar presente e marcado ao reabrir.
+ */
+@Composable
+fun rememberAlbumColorSuggestions(
+    imageUrl: String?,
+    fallbackSeedColor: Int,
+    savedSeedColor: Int? = null,
+    enabled: Boolean,
+    dark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+): List<AlbumColorSuggestion> {
+    val context = LocalPlatformContext.current
+    val cacheKey = remember(imageUrl) { seedCacheKey(imageUrl, albumPage = true) }
+    var swatches by remember(cacheKey) {
+        mutableStateOf(cacheKey?.let { cachedSeed(it) }?.swatches?.takeIf { it.isNotEmpty() })
+    }
+    var loadFailed by remember(cacheKey) { mutableStateOf(false) }
+    LaunchedEffect(cacheKey, enabled) {
+        if (!enabled || swatches != null || loadFailed) return@LaunchedEffect
+        val url = imageUrl ?: return@LaunchedEffect
+        val key = cacheKey ?: return@LaunchedEffect
+        val loaded = loadSeedSwatches(context, url, key)
+        if (loaded.isNullOrEmpty()) {
+            loadFailed = true
+        } else {
+            swatches = loaded
+        }
+    }
+    return remember(
+        swatches, loadFailed, imageUrl, fallbackSeedColor, savedSeedColor, dark, enabled,
+    ) {
+        if (!enabled) {
+            // Nem a montagem da grade roda antes da hora: ela espera a
+            // entrada do editor assentar ou a aba CORES abrir.
+            emptyList()
+        } else if (imageUrl != null && swatches == null && !loadFailed) {
+            // Ainda lendo a capa: lista vazia até a leitura assentar.
+            emptyList()
+        } else {
+            albumColorSuggestions(
+                swatches.orEmpty(),
+                Color(fallbackSeedColor),
+                dark,
+                savedSeedColor,
+            )
+        }
+    }
+}
+
+/** Teto da grade: a quantidade de sempre, sem virar rolagem infinita. */
+private const val SUGGESTION_MAX_COUNT = 20
+
+/** As harmonias só completam até aqui; capa rica passa disso só com cor real. */
+private const val SUGGESTION_FILL_COUNT = 16
+
+/** Abaixo desta fatia da capa a cor é ruído de quantização, não sugestão. */
+private const val SUGGESTION_MIN_SHARE = 0.002
+
+/** Croma OKLCH a partir do qual a cor da capa entra na fileira vibrante. */
+private const val SUGGESTION_VIBRANT_CHROMA = 0.085f
+
+/** Abaixo deste croma a cor é neutra: no máximo um círculo neutro na grade. */
+private const val SUGGESTION_NEUTRAL_CHROMA = 0.02f
+
+/**
+ * Distância mínima entre dois fundos já derivados, em OKLab. A dedupe é no
+ * fundo que a página ganha e não na semente: no tema escuro o fundo mora
+ * sempre na mesma luz e duas sementes de luzes diferentes e mesmo matiz
+ * viram o mesmo círculo, então é o círculo que precisa diferir do vizinho.
+ */
+private const val SUGGESTION_MIN_DISTANCE = 0.032f
+private const val SUGGESTION_HARMONY_MIN_DISTANCE = 0.026f
+
+/**
+ * Monta a grade de sugestões a partir das cores reais da capa.
+ *
+ * Ordem, como uma paleta da Apple apresentaria: primeiro as vibrantes da
+ * capa pela mesma conta da semente automática (croma vezes a raiz da
+ * população, então a primeira sugestão é a cor automática do álbum e
+ * tocá-la fixa essa cor), depois as mudas e profundas ou claras pela fatia
+ * que ocupam na capa, depois o neutro se houver, e só então as harmonias
+ * da semente vibrante completando até [SUGGESTION_FILL_COUNT]: escada de
+ * croma no próprio matiz, rotações análogas e complementares em croma
+ * contido e um anel mudo em outra luz. Capa monocromática ou sem cor real
+ * nenhuma vive só das harmonias, derivadas do matiz da semente ou de
+ * [fallbackSeed] quando nem semente há.
+ *
+ * Cada sugestão passa por [albumPaletteFromSeed], a mesma derivação do
+ * fundo automático com o mesmo contraste calculado para textos e botões:
+ * o fundo guardado na sugestão é exatamente o fundo que a página ganha ao
+ * tocar, e a legibilidade é a da página de sempre, nem mais nem menos.
+ */
+internal fun albumColorSuggestions(
+    swatches: List<Swatch>,
+    fallbackSeed: Color,
+    dark: Boolean,
+    savedSeedColor: Int? = null,
+): List<AlbumColorSuggestion> {
+    val totalPopulation = swatches.sumOf { it.population.toDouble() }.coerceAtLeast(1.0)
+    val candidates = swatches.mapNotNull { swatch ->
+        val share = swatch.population / totalPopulation
+        if (share < SUGGESTION_MIN_SHARE) {
+            null
+        } else {
+            val seed = 0xFF000000.toInt() or (swatch.rgb and 0xFFFFFF)
+            Triple(seed, Oklch.fromColor(Color(seed)), share)
+        }
+    }
+    val vibrant = candidates
+        .filter { it.second.chroma >= SUGGESTION_VIBRANT_CHROMA }
+        .sortedByDescending { it.second.chroma * sqrt(it.third.toFloat()) }
+    val muted = candidates
+        .filter {
+            it.second.chroma >= SUGGESTION_NEUTRAL_CHROMA &&
+                it.second.chroma < SUGGESTION_VIBRANT_CHROMA
+        }
+        .sortedByDescending { it.third }
+    val neutral = candidates
+        .filter { it.second.chroma < SUGGESTION_NEUTRAL_CHROMA }
+        .sortedByDescending { it.third }
+
+    val accepted = mutableListOf<AlbumColorSuggestion>()
+    val acceptedBackgrounds = mutableListOf<Oklch>()
+    fun tryAccept(seed: Int, minDistance: Float, limit: Int) {
+        if (accepted.size >= limit) return
+        if (accepted.any { it.seedColor == seed }) return
+        val background = albumPaletteFromSeed(Color(seed), dark).background
+        val backgroundOklch = Oklch.fromColor(background)
+        if (acceptedBackgrounds.any { it.distanceTo(backgroundOklch) < minDistance }) return
+        accepted += AlbumColorSuggestion(seedColor = seed, background = background)
+        acceptedBackgrounds += backgroundOklch
+    }
+
+    (vibrant + muted + neutral).forEach { candidate ->
+        tryAccept(candidate.first, SUGGESTION_MIN_DISTANCE, SUGGESTION_MAX_COUNT)
+    }
+    if (accepted.size >= SUGGESTION_FILL_COUNT) {
+        return withSavedSeedSuggestion(accepted, savedSeedColor, dark)
+    }
+
+    // A base das harmonias é a semente vibrante da capa; sem cor vibrante
+    // nem muda, a de reserva de quem chamou. O croma das rotações tem piso
+    // para a capa monocromática ainda render tons distinguíveis no fundo
+    // escuro, onde a luz do fundo é fixa e só matiz e croma separam um
+    // círculo do outro, e teto para não inventar neon onde a capa é muda.
+    val base = vibrant.firstOrNull()?.second
+        ?: muted.firstOrNull()?.second
+        ?: Oklch.fromColor(fallbackSeed)
+    val harmonyChroma = (base.chroma * 0.9f).coerceIn(0.085f, 0.14f)
+    val baseLightness = base.lightness.coerceIn(0.40f, 0.75f)
+    val harmonies = mutableListOf<Oklch>()
+    listOf(0.035f, 0.06f, 0.09f, 0.13f, 0.18f).forEach { chroma ->
+        harmonies += Oklch(baseLightness, chroma, base.hue)
+    }
+    listOf(30f, -30f, 60f, -60f, 90f, -90f, 120f, -120f, 150f, -150f, 180f)
+        .forEach { offset ->
+            harmonies += Oklch(baseLightness, harmonyChroma, base.hue + offset)
+        }
+    listOf(15f, -15f, 45f, -45f, 75f, -75f, 105f, -105f, 135f, -135f, 165f, -165f, 0f, 180f)
+        .forEach { offset ->
+            harmonies += Oklch(
+                (baseLightness + 0.22f).coerceAtMost(0.85f),
+                0.05f,
+                base.hue + offset,
+            )
+        }
+    listOf(45f, -45f, 105f, -105f, 165f, -165f).forEach { offset ->
+        harmonies += Oklch(
+            (baseLightness - 0.15f).coerceAtLeast(0.30f),
+            harmonyChroma,
+            base.hue + offset,
+        )
+    }
+    harmonies.forEach { harmony ->
+        val seed = harmony.clampedToGamut().toColor().toArgb()
+        tryAccept(seed, SUGGESTION_HARMONY_MIN_DISTANCE, SUGGESTION_FILL_COUNT)
+    }
+    return withSavedSeedSuggestion(accepted, savedSeedColor, dark)
+}
+
+/**
+ * A cor já salva no álbum tem de estar na grade e marcada ao reabrir o
+ * editor: harmonia salva vira a semente de reserva e as harmonias novas
+ * nascem em volta dela, sem ela mesma — o círculo selecionado sumia. Se a
+ * grade refeita não traz a semente salva, ela entra na frente (o fundo é a
+ * mesma derivação das outras sugestões) e a última sai para o teto da
+ * grade ficar. Semente já presente não muda nada, sem duplicar.
+ */
+private fun withSavedSeedSuggestion(
+    suggestions: List<AlbumColorSuggestion>,
+    savedSeedColor: Int?,
+    dark: Boolean,
+): List<AlbumColorSuggestion> {
+    if (savedSeedColor == null || suggestions.any { it.seedColor == savedSeedColor }) {
+        return suggestions
+    }
+    val saved = AlbumColorSuggestion(
+        seedColor = savedSeedColor,
+        background = albumPaletteFromSeed(Color(savedSeedColor), dark).background,
+    )
+    return listOf(saved) + suggestions.take(SUGGESTION_MAX_COUNT - 1)
+}
+
+/** Distância euclidiana em OKLab entre duas cores em OKLCH. */
+private fun Oklch.distanceTo(other: Oklch): Float {
+    val lightnessDelta = lightness - other.lightness
+    val hueDelta = Math.toRadians((hue - other.hue).toDouble())
+    val chromaTerm = chroma * chroma + other.chroma * other.chroma -
+        2f * chroma * other.chroma * cos(hueDelta).toFloat()
+    return sqrt(lightnessDelta * lightnessDelta + chromaTerm.coerceAtLeast(0f))
+}
+
 @Composable
 private fun rememberArtworkSeed(
     imageUrl: String?,
@@ -315,6 +566,32 @@ private suspend fun loadSeed(
     artPx: Int,
 ): Seed? {
     cachedSeed(key)?.let { return it }
+    return decodeSeed(context, imageUrl, key, artPx)
+}
+
+/**
+ * As cores reais da capa para as sugestões da aba CORES. A semente em
+ * memória já as carrega; a restaurada do disco não (o disco guarda só a
+ * semente), e aí a capa é relida uma vez no mesmo tamanho e pelo mesmo
+ * caminho da página, guardando o resultado no mesmo cache. Null quando a
+ * capa não pôde ser lida.
+ */
+private suspend fun loadSeedSwatches(
+    context: PlatformContext,
+    imageUrl: String,
+    key: SeedCacheKey,
+): List<Swatch>? {
+    cachedSeed(key)?.swatches?.takeIf { it.isNotEmpty() }?.let { return it }
+    return decodeSeed(context, imageUrl, key, CARD_ART_PX)?.swatches
+}
+
+/** Decodifica a capa e guarda a semente lida no cache e no disco. */
+private suspend fun decodeSeed(
+    context: PlatformContext,
+    imageUrl: String,
+    key: SeedCacheKey,
+    artPx: Int,
+): Seed? {
     // Erro de leitura vira null — a página fica na cor do tema e a
     // notificação na do sistema — em vez de derrubar quem chamou. O
     // cancelamento, esse sim, continua subindo.
@@ -434,6 +711,12 @@ private data class Seed(
     val vibrant: Color,
     val edge: Color,
     val topBandLuminance: Float,
+    /**
+     * Todas as cores que a quantização achou na capa, para as sugestões da
+     * aba CORES. Vazia na semente restaurada do disco e nas sementes
+     * montadas de uma cor só: o disco continua guardando só a semente.
+     */
+    val swatches: List<Swatch> = emptyList(),
 )
 
 private const val ALBUM_DOMINANT_MIN_SATURATION = 0.18f
@@ -489,6 +772,7 @@ private fun seedOf(bitmap: ImageBitmap, albumPage: Boolean = false): Seed? {
         vibrant = Color(vibrant.rgb),
         edge = bitmap.bottomEdgeColor(),
         topBandLuminance = bitmap.topBandRelativeLuminance(),
+        swatches = all,
     )
 }
 
