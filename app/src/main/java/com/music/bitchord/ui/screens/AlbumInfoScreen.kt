@@ -1675,7 +1675,7 @@ fun AlbumInfoScreen(
                             .fillMaxWidth()
                             .graphicsLayer {
                                 alpha = 1f - (1f - INERT_ALPHA) *
-                                    editorProgress.value.coerceIn(0f, 1f)
+                                    editorMorph(editorProgress.value).coerceIn(0f, 1f)
                             }
                             .clearAndSetSemantics { },
                     ) {
@@ -1735,7 +1735,7 @@ fun AlbumInfoScreen(
                     } else {
                         Box(
                             Modifier.graphicsLayer {
-                                alpha = editorProgress.value.coerceIn(0f, 1f)
+                                alpha = editorMorph(editorProgress.value).coerceIn(0f, 1f)
                             },
                         ) {
                             InfoDescriptionInvite(
@@ -1778,7 +1778,7 @@ fun AlbumInfoScreen(
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = 1f - (1f - INERT_ALPHA) *
-                                editorProgress.value.coerceIn(0f, 1f)
+                                editorMorph(editorProgress.value).coerceIn(0f, 1f)
                         }
                         .clearAndSetSemantics { },
                     inert = true,
@@ -2278,7 +2278,8 @@ private fun Modifier.editorChromeLayer(progress: Animatable<Float, *>): Modifier
     this.graphicsLayer {
         // Lido aqui dentro: a camada entra/sai sem recompor os controles
         // a cada quadro da mola do cartão.
-        val shown = ((progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        val shown = ((editorMorph(progress.value) - 0.35f) / 0.65f)
+            .coerceIn(0f, 1f)
         alpha = shown
         translationY = (1f - shown) * 12.dp.toPx()
     }
@@ -2286,6 +2287,23 @@ private fun Modifier.editorChromeLayer(progress: Animatable<Float, *>): Modifier
 /** O piso da saída pelo Pronto: cartão em tela cheia e opaco (crossfade
  *  da entrega em 1), esperando o salvar confirmar para completar. */
 private const val EDITOR_EXIT_FLOOR = 0.14f
+
+/**
+ * O trecho do progresso que é geometria: 0 é o cartão casado com a
+ * página (tela cheia, topo e escala dela), 1 é o cartão em repouso.
+ * O primeiro trecho do progresso (até [EDITOR_EXIT_FLOOR]) é só o alfa
+ * da entrega, com o cartão já alinhado sobre a página: antes a
+ * geometria andava junto com o alfa, e o crossfade final cruzava duas
+ * cópias desencontradas — capa ~14dp abaixo da página, título e
+ * metadados duplicados em alturas diferentes. Agora o fade cruza
+ * cópias no mesmo lugar (só o chrome da página aparece através dele)
+ * e o encolher/crescer acontece inteiro com o cartão opaco: um objeto
+ * só, sem fantasma. Sem teto em 1: o overshoot da mola continua
+ * encolhendo um fio além do repouso, como antes.
+ */
+private fun editorMorph(progress: Float): Float =
+    ((progress - EDITOR_EXIT_FLOOR) / (1f - EDITOR_EXIT_FLOOR))
+        .coerceAtLeast(0f)
 
 /**
  * O editor de estilo em tela cheia, como na referência: a página do álbum
@@ -2305,9 +2323,10 @@ private const val EDITOR_EXIT_FLOOR = 0.14f
  * (que continua composta atrás do Dialog), encolhe com raio concêntrico
  * e o fundo tingido junto; Cancelar/Pronto e controles são uma camada
  * só nesse mesmo progresso. Na saída o caminho inverte: o cartão cresce
- * até a tela cheia, os controles saem juntos e, no trecho final, um
- * crossfade curto entrega para a página de baixo, com miniplayer e
- * barra de abas voltando no mesmo movimento. Só quando a mola assenta
+ * até casar com a geometria da página, os controles saem juntos e só
+ * então, já alinhado, o alfa entrega para a página de baixo — miniplayer
+ * e barra de abas aparecem através do fade, sem segunda cópia de capa
+ * ou título em outro lugar (ver editorMorph). Só quando a mola assenta
  * em 0 a rota fecha, uma vez só. Reduzir animação é troca seca.
  */
 @Composable
@@ -2425,7 +2444,7 @@ private fun AlbumStyleEditorOverlay(
     // o limiar que liga os controles, derivado — ele vira uma vez na
     // entrada e uma na saída, sem recompor o editor a cada quadro.
     val pastChromeThreshold by remember(progress) {
-        derivedStateOf { progress.value > 0.35f }
+        derivedStateOf { editorMorph(progress.value) > 0.35f }
     }
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
         !askRestore && !fontImportFailed && fontToRemove == null &&
@@ -2434,11 +2453,14 @@ private fun AlbumStyleEditorOverlay(
     // No modo conta-gotas os controles recolhem com a mola do editor e o
     // cartao ganha destaque. Um progresso só move abas e pílulas do topo
     // e cresce o cartao de leve. Reduzir animação troca seco sem crescer.
-    // Na saída ele congela (tween 0): nenhuma mola secundária persegue o
-    // cartão crescendo. Lido como State, dentro dos graphicsLayer.
+    // Na saída a mesma mola continua: desligar o conta-gotas e sair
+    // antes de ela assentar fazia o tween(0) saltar o cartão até ~4,5%
+    // num quadro. Com a mola, o boost morre junto com o crescimento,
+    // sem salto e sem perseguição — é a mesma régua do progresso.
+    // Lido como State, dentro dos graphicsLayer.
     val eyedropperBoostState = animateFloatAsState(
         targetValue = if (eyedropperActive) 1f else 0f,
-        animationSpec = if (reduceMotion || exiting) {
+        animationSpec = if (reduceMotion) {
             tween(0)
         } else {
             spring(dampingRatio = 0.92f, stiffness = 300f)
@@ -2613,13 +2635,13 @@ private fun AlbumStyleEditorOverlay(
         }
     }
 
-    // O trecho final do progresso é o crossfade curto com a página de
-    // baixo: fundo e cartão entregam juntos, já na geometria dela, e
-    // nunca há duas cópias legíveis ao mesmo tempo. Ele continua em 0,14:
-    // as cópias ainda diferem (linhas inertes voltando à opacidade,
-    // convite sumindo, miniplayer/barra da página), e encurtar para
-    // ~0,05 cruzaria os dois desenhos com geometria ainda desencontrada.
-    // O alfa é lido dentro de draw/graphicsLayer, nunca aqui.
+    // O primeiro trecho do progresso é só o alfa da entrega, com o
+    // cartão já casado com a geometria da página (editorMorph = 0):
+    // fundo e cartão cruzam com a página de baixo no mesmo lugar, e o
+    // que aparece através do fade é só o chrome dela (voltar, ...,
+    // miniplayer, barra de abas). Linhas inertes e convite já voltaram
+    // ao desenho da página nesse trecho, porque leem o morph, não o
+    // progresso cru. O alfa é lido dentro de draw/graphicsLayer.
 
     // O ambiente do editor é a cor do álbum escurecida, não preto puro:
     // quem edita continua dentro do álbum, e trocar a cor na aba CORES
@@ -2733,6 +2755,13 @@ private fun AlbumStyleEditorOverlay(
                 // Sem o véu de escurecimento da plataforma atrás do Dialog:
                 // ele tingia as faixas das barras de preto.
                 window.setDimAmount(0f)
+                // Sem animação de janela da plataforma: quem anima a
+                // entrada/saída é o progresso do cartão. O fade padrão
+                // do Dialog cruzava a janela inteira com a página por
+                // cima do morph, duplicando capa e título desalinhados.
+                window.attributes = window.attributes.apply {
+                    windowAnimations = 0
+                }
             }
         }
         // Os glifos de cada barra leem a cor que está ATRÁS dela: em
@@ -2879,13 +2908,17 @@ private fun AlbumStyleEditorOverlay(
                         .offset {
                             IntOffset(
                                 x = 0,
-                                y = (cardTopState.value.toPx() * progress.value)
+                                y = (cardTopState.value.toPx() * editorMorph(progress.value))
                                     .roundToInt(),
                             )
                         }
                         .size(screenWidth * scale, screenHeight * scale)
                         .graphicsLayer {
-                            val p = progress.value
+                            // Geometria lê o morph (alinhado com a página
+                            // no trecho da entrega); só o alfa lê o
+                            // progresso cru. Escrever tudo sempre: valor
+                            // não escrito guarda o quadro anterior.
+                            val p = editorMorph(progress.value)
                             val visualScale = 1f + (scale - 1f) * p
                             val cardBoost = if (reduceMotion) {
                                 1f
@@ -2895,7 +2928,8 @@ private fun AlbumStyleEditorOverlay(
                             val multiplier = visualScale / scale * cardBoost
                             scaleX = multiplier
                             scaleY = multiplier
-                            alpha = (p / EDITOR_EXIT_FLOOR).coerceIn(0f, 1f)
+                            alpha = (progress.value / EDITOR_EXIT_FLOOR)
+                                .coerceIn(0f, 1f)
                             // Origem no topo: a página nasce alinhada com
                             // a tela cheia e encolhe para o cartão, sem
                             // salto vertical na entrada nem na saída.
@@ -2941,7 +2975,7 @@ private fun AlbumStyleEditorOverlay(
                         // cheia não há borda nenhuma).
                         .drawWithContent {
                             drawContent()
-                            val p = progress.value.coerceIn(0f, 1f)
+                            val p = editorMorph(progress.value).coerceIn(0f, 1f)
                             if (p > 0f) {
                                 // Inset de meio fio: o clip da camada
                                 // cortaria a metade externa do traço.
@@ -2997,7 +3031,7 @@ private fun AlbumStyleEditorOverlay(
                     fromTop = true,
                     fadeFraction = 44.dp / (topBarHeight + 44.dp),
                     alpha = {
-                        val chrome = ((progress.value - 0.35f) / 0.65f)
+                        val chrome = ((editorMorph(progress.value) - 0.35f) / 0.65f)
                             .coerceIn(0f, 1f)
                         chrome * (1f - 0.55f * eyedropperBoostState.value)
                     },
@@ -3071,7 +3105,7 @@ private fun AlbumStyleEditorOverlay(
                     maxAlphaSolid = 1f,
                     maxAlphaBlur = 0.80f,
                     alpha = {
-                        val chrome = ((progress.value - 0.35f) / 0.65f)
+                        val chrome = ((editorMorph(progress.value) - 0.35f) / 0.65f)
                             .coerceIn(0f, 1f)
                         chrome * bottomVeilAlphaState.value *
                             (1f - eyedropperBoostState.value)
