@@ -1722,6 +1722,7 @@
     <string name="album_editor_font_heavy">Pesada</string>
     <string name="album_editor_font_weight">Peso</string>
     <string name="album_editor_font_weight_single">Peso único</string>
+    <string name="album_editor_font_size">Tamaño</string>
     <string name="album_editor_font_import">Importar</string>
     <string name="album_editor_font_invalid">Ese archivo no es una fuente utilizable. Elige un archivo de fuente TTF, OTF o TTC.</string>
     <string name="album_editor_font_remove_message">¿Eliminar “%1$s”? Los álbumes que la usan vuelven a la fuente predeterminada.</string>

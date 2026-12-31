@@ -2109,6 +2109,13 @@ internal fun AlbumHeaderBlock(
     titleFontKey: String? = null,
     /** O peso do título guardado ao lado da fonte; null é o padrão dela. */
     titleFontWeight: Int? = null,
+    /**
+     * O tamanho do título em porcentagem (70..160), do arrastador
+     * "Tamanho" da aba FONTES: multiplica teto e mínimo da medida, por
+     * cima da escala óptica da família. 100 é o tamanho de sempre. A
+     * página passa o salvo e o cartão do editor passa o do rascunho.
+     */
+    titleFontScale: Int = 100,
     textColor: Color = Color.White,
     secondaryTextColor: Color = Color.White,
     metaSeparatorColor: Color? = null,
@@ -2779,13 +2786,21 @@ internal fun AlbumHeaderBlock(
                     titleFontKey,
                     albumScale,
                     titleOpticalScale,
+                    titleFontScale,
                 ) {
                     // #163 (item 17): o teto acompanha a escala de fonte do
                     // sistema e o mínimo é uma fração do teto; quando nada
                     // fecha em duas linhas, o texto corta com reticências.
                     val fontScale = density.fontScale
+                    // O tamanho do usuário multiplica o teto (e o
+                    // mínimo, que é fração dele): título curto cresce
+                    // até 160% de verdade, título longo continua
+                    // descendo até quebrar bem — o auto-ajuste manda
+                    // no teto e a página nunca quebra por causa do
+                    // arrastador.
                     val maximumSp = if (albumScale) {
-                        28f * fontScale * titleOpticalScale
+                        28f * fontScale * titleOpticalScale *
+                            (titleFontScale.coerceIn(70, 160) / 100f)
                     } else {
                         36f
                     }
@@ -2852,6 +2867,16 @@ internal fun AlbumHeaderBlock(
                     chosenSp to reservedHeightPx
                 }
                 val titleTargetSp = titleMeasure.first
+                // Arrastando o tamanho na aba FONTES, título e reserva
+                // acompanham o dedo 1:1, sem mola perseguindo: a mola
+                // atrás do arrasto era o fantasma do peso. Ela fica
+                // para título novo e giro de tela, com a escala parada.
+                val lastTitleFontScale = remember {
+                    mutableStateOf(titleFontScale)
+                }
+                val titleScaleChanged =
+                    lastTitleFontScale.value != titleFontScale
+                SideEffect { lastTitleFontScale.value = titleFontScale }
                 // A reserva não muda com o peso, então animá-la não
                 // traz o fantasma de volta: ela só anda quando o texto
                 // ou a família mudam, e aí artista/metadados deslizam
@@ -2860,7 +2885,7 @@ internal fun AlbumHeaderBlock(
                     targetValue = with(density) {
                         titleMeasure.second.toDp()
                     },
-                    animationSpec = if (reduceMotion) {
+                    animationSpec = if (reduceMotion || titleScaleChanged) {
                         tween(0)
                     } else {
                         spring(dampingRatio = 0.85f, stiffness = 380f)
@@ -2891,7 +2916,10 @@ internal fun AlbumHeaderBlock(
                 val titleSizeSp = if (albumScale) {
                     animateFloatAsState(
                         targetValue = frozenTitleSp ?: titleTargetSp,
-                        animationSpec = if (reduceMotion || titleFontSwitched) {
+                        animationSpec = if (
+                            reduceMotion || titleFontSwitched ||
+                            titleScaleChanged
+                        ) {
                             tween(0)
                         } else {
                             spring(dampingRatio = 0.85f, stiffness = 380f)
@@ -3658,6 +3686,8 @@ private fun ReleaseHeader(
                 // padrão, mesmo depois do Pronto e ao reabrir o álbum.
                 titleFontKey = MetadataOverrides.albumEdit(page.browseId)?.fontFamily,
                 titleFontWeight = MetadataOverrides.albumEdit(page.browseId)?.fontWeight,
+                titleFontScale = MetadataOverrides.albumEdit(page.browseId)
+                    ?.fontScale ?: 100,
                 textColor = palette.onBackground,
                 secondaryTextColor = palette.onBackgroundDetail,
                 artistColor = palette.onBackground,

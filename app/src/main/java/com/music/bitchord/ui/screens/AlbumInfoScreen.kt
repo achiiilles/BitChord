@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -310,6 +311,7 @@ class AlbumInfoDraft(
     startBackgroundColor: Int? = null,
     startFontFamily: String? = null,
     startFontWeight: Int? = null,
+    startFontScale: Int = 100,
     val originalDescription: String,
     val originalExplicit: Boolean,
     // Sem teto de resolução aqui de propósito: a foto personalizada do
@@ -380,6 +382,7 @@ class AlbumInfoDraft(
     private var sessionBackgroundColor = startBackgroundColor
     private var sessionFontFamily = startFontFamily
     private var sessionFontWeight = startFontWeight
+    private var sessionFontScale = startFontScale
     private var sessionSavedCover = initial?.cover
     private var sessionSavedVideo = initial?.animatedCover
     private var sessionExtras = initial?.extras
@@ -432,7 +435,8 @@ class AlbumInfoDraft(
     val fontsDirty: Boolean
         get() =
             fontFamily != sessionFontFamily ||
-                fontWeight != sessionFontWeight
+                fontWeight != sessionFontWeight ||
+                fontScale != sessionFontScale
 
     /** Qualquer alteração nesta sessão, em qualquer aba. */
     val sessionDirty: Boolean
@@ -529,6 +533,14 @@ class AlbumInfoDraft(
     var fontWeight by mutableStateOf(startFontWeight)
 
     /**
+     * O tamanho do título em porcentagem (70..160), do arrastador
+     * "Tamanho" abaixo do peso. 100 é o tamanho de sempre e é o que
+     * grava como ausência no disco. Trocar de fonte não mexe nele: o
+     * tamanho é do álbum, não da fonte.
+     */
+    var fontScale by mutableStateOf(startFontScale)
+
+    /**
      * Há uma edição salva: o quadro dela (3:4 ou 1:1, inclusive o forçado pelo
      * duplo toque) vence a detecção na abertura. O que está salvo é o que a
      * página mostra, então os dois nunca divergem ao abrir.
@@ -580,6 +592,7 @@ class AlbumInfoDraft(
                 backgroundColor != sessionBackgroundColor ||
                 fontFamily != sessionFontFamily ||
                 fontWeight != sessionFontWeight ||
+                fontScale != sessionFontScale ||
                 coverPortrait != sessionCoverPortrait ||
                 coverSquare != sessionCoverSquare ||
                 animatedCoverDisabled != sessionAnimatedCoverDisabled ||
@@ -624,6 +637,9 @@ class AlbumInfoDraft(
             backgroundColor = backgroundColor,
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            // 100% é o tamanho de sempre: grava como ausência, para
+            // álbum que só voltou ao normal não carregar edição fantasma.
+            fontScale = fontScale.takeIf { it != 100 },
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
@@ -727,6 +743,7 @@ class AlbumInfoDraft(
         backgroundColor = null
         fontFamily = null
         fontWeight = null
+        fontScale = 100
         extras = null
         hasSavedEdit = false
         // O Restaurar já apagou a edição: o retrato de abertura volta ao cru
@@ -747,6 +764,7 @@ class AlbumInfoDraft(
         sessionBackgroundColor = null
         sessionFontFamily = null
         sessionFontWeight = null
+        sessionFontScale = 100
         sessionSavedCover = null
         sessionSavedVideo = null
         sessionExtras = null
@@ -776,6 +794,7 @@ class AlbumInfoDraft(
         backgroundColor = sessionBackgroundColor
         fontFamily = sessionFontFamily
         fontWeight = sessionFontWeight
+        fontScale = sessionFontScale
         extras = sessionExtras
         coverFormatEdited = false
     }
@@ -885,6 +904,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
             startBackgroundColor = initial?.backgroundColor,
             startFontFamily = initial?.fontFamily,
             startFontWeight = initial?.fontWeight,
+            startFontScale = initial?.fontScale ?: 100,
             originalDescription = described,
             originalExplicit = songs.any { it.isExplicit == true },
         )
@@ -1560,6 +1580,7 @@ fun AlbumInfoScreen(
                         glowEnabled = entrySettled,
                         titleFontKey = draft.fontFamily,
                         titleFontWeight = draft.fontWeight,
+                        titleFontScale = draft.fontScale,
                         coverFocusX = draft.coverFocusX,
                         coverFocusY = draft.coverFocusY,
                         type = draft.type,
@@ -2062,6 +2083,8 @@ private fun InfoHeaderBlock(
     titleFontKey: String? = null,
     /** O peso do título no rascunho; null é o padrão da fonte. */
     titleFontWeight: Int? = null,
+    /** O tamanho do título no rascunho, em porcentagem (70..160). */
+    titleFontScale: Int = 100,
     /** O brilho da capa só depois da entrada assentar (decode + desfoque). */
     glowEnabled: Boolean = true,
     type: String,
@@ -2117,6 +2140,7 @@ private fun InfoHeaderBlock(
         // painel, e tocar num peso não mudava nada na prévia.
         titleFontKey = titleFontKey,
         titleFontWeight = titleFontWeight,
+        titleFontScale = titleFontScale,
         textColor = palette.onBackground,
         secondaryTextColor = palette.onBackgroundVariant,
         artistColor = palette.onBackground,
@@ -3005,8 +3029,8 @@ private fun AlbumStyleEditorOverlay(
                 // mais escura que a página. Com painel aberto o véu
                 // apaga no fade e a faixa volta ao ambiente, na mesma
                 // transição — sem corte nos dois estados.
-                // A aba FONTES é mais alta que a referência (162dp de
-                // círculos contra 88; 118 no peso único): sem o
+                // A aba FONTES é mais alta que a referência (206dp de
+                // círculos contra 88; 162 no peso único): sem o
                 // excedente, a leitura e o slider dela moravam dentro
                 // da dissolução, brigando com o cartão. O excedente
                 // anda na mesma mola da altura da aba.
@@ -3022,8 +3046,8 @@ private fun AlbumStyleEditorOverlay(
                         tab != AlbumEditorTab.FONTS -> 0.dp
                         // Referência já medida na FONTES: sem excedente.
                         tabControlsHeight > 200.dp -> 0.dp
-                        veilFontSingleWeight -> 30.dp
-                        else -> 74.dp
+                        veilFontSingleWeight -> 74.dp
+                        else -> 118.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3285,10 +3309,11 @@ private fun AlbumStyleEditorOverlay(
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
             ) {
-                // A aba FONTES é mais alta: o arrastador de peso mora
-                // acima dos círculos. Fonte de peso único não tem
-                // arrastador: a aba encolhe o espaço dele (44dp) em vez
-                // de mostrar uma barra apagada que não responde. A
+                // A aba FONTES é mais alta: os arrastadores de peso e
+                // tamanho moram acima dos círculos. Fonte de peso único
+                // não tem arrastador de peso: a aba encolhe o espaço
+                // dele (44dp) em vez de mostrar uma barra apagada que
+                // não responde; o de tamanho fica sempre. A
                 // altura anima com a mesma mola do editor e o cartão
                 // acompanha pela medida dos controles; reduzir
                 // animação é troca seca.
@@ -3302,8 +3327,8 @@ private fun AlbumStyleEditorOverlay(
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 88.dp
-                        selectedFontSingleWeight -> 118.dp
-                        else -> 162.dp
+                        selectedFontSingleWeight -> 162.dp
+                        else -> 206.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -4612,6 +4637,79 @@ private fun FontsTabControls(
                     .padding(horizontal = 20.dp),
             )
         }
+        // O tamanho do título, logo abaixo do peso: controles de
+        // tipografia moram juntos. Fonte de glifo pequeno no corpo
+        // (a manuscrita importada) lia sumida mesmo com a escala
+        // óptica da família; aqui o usuário cresce o título do álbum
+        // até 160% ou encolhe até 70%, na mesma barra azul do peso.
+        // Ele fica também no peso único — é justamente nessas fontes
+        // que o título some — então a aba só encolhe o espaço do peso.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Rótulo e leitura encolhem com a fonte do sistema grande
+            // em vez de comer o trilho: quem cede é a letra, nunca o
+            // arrasto. O TalkBack lê o slider, que já anuncia os dois.
+            BasicText(
+                text = stringResource(R.string.album_editor_font_size),
+                style = TextStyle(
+                    color = chrome.backdropInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.sp,
+                    maxFontSize = 13.sp,
+                    stepSize = 0.5.sp,
+                ),
+                modifier = Modifier
+                    .widthIn(max = 76.dp)
+                    .clearAndSetSemantics { },
+            )
+            Spacer(Modifier.width(12.dp))
+            EditorBlueSlider(
+                value = draft.fontScale,
+                min = 70,
+                max = 160,
+                stops = null,
+                defaultValue = 100,
+                label = stringResource(R.string.album_editor_font_size),
+                stateText = "${draft.fontScale}%",
+                tickDivisor = 10,
+                resetKey = "titleSize",
+                enabled = enabled,
+                dimmed = dimmed,
+                onValue = { draft.fontScale = it },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            // Largura fixa: "99%" virando "100%" no meio do arrasto
+            // encolheria o trilho e deslocaria o valor sob o dedo.
+            BasicText(
+                text = "${draft.fontScale}%",
+                style = TextStyle(
+                    color = chrome.backdropInk.copy(alpha = 0.92f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.sp,
+                    maxFontSize = 13.sp,
+                    stepSize = 0.5.sp,
+                ),
+                modifier = Modifier
+                    .width(42.dp)
+                    .clearAndSetSemantics { },
+            )
+        }
         // A fileira abre com a selecionada à vista (ela pode estar no
         // fim, importada ou nova) e o Importar continua no fim dela.
         val selectedIndex = choices.indexOfFirst { it.id == effectiveId }
@@ -4853,27 +4951,69 @@ private fun FontWeightSlider(
     onWeight: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    EditorBlueSlider(
+        value = weight,
+        min = choice.weightMin,
+        max = choice.weightMax,
+        stops = choice.discreteWeights,
+        defaultValue = choice.defaultWeight,
+        label = stringResource(R.string.album_editor_font_weight),
+        stateText = "$weight",
+        tickDivisor = 100,
+        resetKey = choice.id,
+        enabled = enabled,
+        dimmed = dimmed,
+        onValue = onWeight,
+        modifier = modifier,
+    )
+}
+
+/**
+ * O arrastador azul da aba FONTES, um só para peso e tamanho: mesmo
+ * trilho, mesma alça, mesma gelatina nas bordas e mesmo gesto — os
+ * dois controles de tipografia moram juntos e falam a mesma língua.
+ * [stops] são as paradas discretas (pesos que existem); sem elas o
+ * arrasto é contínuo e o Tick sai a cada [tickDivisor] do valor.
+ * [resetKey] troca a identidade do gesto quando o dono troca (fonte
+ * nova), sem vazar alça crescida nem gelatina de um para o outro.
+ */
+@Composable
+private fun EditorBlueSlider(
+    value: Int,
+    min: Int,
+    max: Int,
+    stops: List<Int>?,
+    defaultValue: Int,
+    label: String,
+    stateText: String,
+    tickDivisor: Int,
+    resetKey: Any?,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onValue: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val chrome = LocalEditorChrome.current
     val haptics = rememberHaptics()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    var pressed by remember(choice.id) { mutableStateOf(false) }
+    var pressed by remember(resetKey) { mutableStateOf(false) }
     // Dedo andando de verdade (passou do limiar): aí a alça é do dedo.
     // Toque parado é salto animado até o ponto, como no iOS.
-    var dragging by remember(choice.id) { mutableStateOf(false) }
+    var dragging by remember(resetKey) { mutableStateOf(false) }
     val thumbScale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduceMotion) 1.14f else 1f,
         animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
-        label = "fontWeightThumb",
+        label = "editorSliderThumb",
     )
     val thumbLift by animateDpAsState(
         targetValue = if (pressed && enabled && !reduceMotion) 2.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
-        label = "fontWeightThumbLift",
+        label = "editorSliderThumbLift",
     )
     val thumbShadow by animateDpAsState(
         targetValue = if (pressed && enabled && !reduceMotion) 10.dp else 4.dp,
         animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
-        label = "fontWeightThumbShadow",
+        label = "editorSliderThumbShadow",
     )
     // A gelatina das bordas, em dp com sinal lógico: positivo estica
     // para o máximo, negativo para o mínimo (em RTL o desenho espelha
@@ -4883,14 +5023,14 @@ private fun FontWeightSlider(
     // assenta rápido, sem salto.
     val currentReduceMotion by rememberUpdatedState(reduceMotion)
     val jellyScope = rememberCoroutineScope()
-    var jelly by remember(choice.id) { mutableFloatStateOf(0f) }
-    var jellyJob by remember(choice.id) { mutableStateOf<Job?>(null) }
+    var jelly by remember(resetKey) { mutableFloatStateOf(0f) }
+    var jellyJob by remember(resetKey) { mutableStateOf<Job?>(null) }
     // Resíduo de um balanço retomado no meio: quando o dedo puxa além
     // da borda antes de assentar, a deformação vigente vira base que
     // decai sozinha, em vez de sumir num quadro. O desenho soma os
     // dois.
-    var jellyBase by remember(choice.id) { mutableFloatStateOf(0f) }
-    var jellyBaseJob by remember(choice.id) { mutableStateOf<Job?>(null) }
+    var jellyBase by remember(resetKey) { mutableFloatStateOf(0f) }
+    var jellyBaseJob by remember(resetKey) { mutableStateOf<Job?>(null) }
     fun decayJellyBase() {
         if (jellyBase == 0f || jellyBaseJob?.isActive == true) return
         if (currentReduceMotion) {
@@ -4932,17 +5072,16 @@ private fun FontWeightSlider(
             }
         }
     }
-    val stops = choice.discreteWeights
-    val fraction = if (choice.weightMax > choice.weightMin) {
-        (weight - choice.weightMin).toFloat() /
-            (choice.weightMax - choice.weightMin).toFloat()
+    val fraction = if (max > min) {
+        (value - min).toFloat() /
+            (max - min).toFloat()
     } else {
         0.5f
     }
     // Onde a alça está desenhada. No arrasto contínuo ela cola no valor
     // (dedo 1:1); no toque e entre paradas discretas ela desliza com a
     // mola do editor em vez de teleportar.
-    val shown = remember(choice.id) { Animatable(fraction) }
+    val shown = remember(resetKey) { Animatable(fraction) }
     LaunchedEffect(fraction, dragging, reduceMotion) {
         when {
             reduceMotion -> shown.snapTo(fraction)
@@ -4957,17 +5096,16 @@ private fun FontWeightSlider(
             )
         }
     }
-    val weightLabel = stringResource(R.string.album_editor_font_weight)
-    // O gesto e a acessibilidade leem o peso vivo, não o do quadro em
+        // O gesto e a acessibilidade leem o valor vivo, não o do quadro em
     // que foram instalados.
-    val currentWeight by rememberUpdatedState(weight)
-    val currentOnWeight by rememberUpdatedState(onWeight)
-    fun weightAt(at: Float): Int {
-        val raw = choice.weightMin +
-            at.coerceIn(0f, 1f) * (choice.weightMax - choice.weightMin)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValue by rememberUpdatedState(onValue)
+    fun valueAt(at: Float): Int {
+        val raw = min +
+            at.coerceIn(0f, 1f) * (max - min)
         return if (stops != null) {
             stops.minByOrNull { kotlin.math.abs(it - raw) }
-                ?: choice.defaultWeight
+                ?: defaultValue
         } else {
             raw.roundToInt()
         }
@@ -4980,10 +5118,10 @@ private fun FontWeightSlider(
             .height(44.dp)
             .alpha(if (dimmed) INERT_ALPHA else 1f)
             .semantics {
-                contentDescription = weightLabel
-                stateDescription = "$weight"
-                if (!enabled || choice.weightMax <= choice.weightMin) disabled()
-                if (choice.weightMax > choice.weightMin) {
+                contentDescription = label
+                stateDescription = stateText
+                if (!enabled || max <= min) disabled()
+                if (max > min) {
                     progressBarRangeInfo = ProgressBarRangeInfo(
                         current = fraction,
                         range = 0f..1f,
@@ -4994,19 +5132,19 @@ private fun FontWeightSlider(
                         },
                     )
                 }
-                if (enabled && choice.weightMax > choice.weightMin) {
+                if (enabled && max > min) {
                     setProgress { target ->
-                        val next = weightAt(target)
-                        if (next != currentWeight) {
+                        val next = valueAt(target)
+                        if (next != currentValue) {
                             haptics.play(Haptic.Tick)
-                            currentOnWeight(next)
+                            currentOnValue(next)
                         }
                         true
                     }
                 }
             }
-            .pointerInput(choice.id, enabled, rtl) {
-                if (!enabled || choice.weightMax <= choice.weightMin) {
+            .pointerInput(resetKey, enabled, rtl) {
+                if (!enabled || max <= min) {
                     return@pointerInput
                 }
                 // O centro da alça anda entre meia alça e largura menos
@@ -5014,7 +5152,7 @@ private fun FontWeightSlider(
                 // nunca vaza para fora das margens do editor.
                 val inset = 23.dp.toPx()
                 val slop = 4.dp.toPx()
-                var lastTick = currentWeight
+                var lastTick = currentValue
                 // Pegar a alça fora do centro não salta o valor: o
                 // deslocamento da pegada acompanha o arrasto inteiro.
                 // Toque fora da alça é salto para o ponto, como no iOS.
@@ -5027,14 +5165,14 @@ private fun FontWeightSlider(
                     val x = if (rtl) size.width - rawX else rawX
                     val travel = (size.width - inset * 2).coerceAtLeast(1f)
                     val rawFraction = (x - grabOffset - inset) / travel
-                    val next = weightAt(rawFraction)
-                    // Tick ao cruzar parada (discreta) ou centena
+                    val next = valueAt(rawFraction)
+                    // Tick ao cruzar parada (discreta) ou a grade do valor
                     // (contínua): o dedo sente a grade sem virar chocalho.
-                    val tickAt = if (stops != null) next else next / 100
-                    val lastAt = if (stops != null) lastTick else lastTick / 100
+                    val tickAt = if (stops != null) next else next / tickDivisor
+                    val lastAt = if (stops != null) lastTick else lastTick / tickDivisor
                     if (tickAt != lastAt) haptics.play(Haptic.Tick)
                     lastTick = next
-                    if (next != currentWeight) currentOnWeight(next)
+                    if (next != currentValue) currentOnValue(next)
                     // Gelatina: o excedente além da borda vira esticão
                     // com resistência e teto de 16dp; voltar o dedo
                     // desfaz na mesma curva, 1:1, sem salto. Na ponta do
@@ -5079,7 +5217,7 @@ private fun FontWeightSlider(
                         // Pegou no meio do balanço: assenta rápido sob
                         // o dedo em vez de congelar deformada.
                         settleJelly(bouncy = false)
-                        lastTick = currentWeight
+                        lastTick = currentValue
                         val downX = if (rtl) {
                             size.width - down.position.x
                         } else {
@@ -5088,10 +5226,10 @@ private fun FontWeightSlider(
                         val travel = (size.width - inset * 2)
                             .coerceAtLeast(1f)
                         val liveFraction = if (
-                            choice.weightMax > choice.weightMin
+                            max > min
                         ) {
-                            (currentWeight - choice.weightMin).toFloat() /
-                                (choice.weightMax - choice.weightMin)
+                            (currentValue - min).toFloat() /
+                                (max - min)
                                     .toFloat()
                         } else {
                             0.5f
@@ -5111,18 +5249,18 @@ private fun FontWeightSlider(
                         // os limiares de snap/Tick do stepped ficarem
                         // sob o dedo, não deslocados pelo resíduo do
                         // toque.
-                        val tapped = weightAt(
+                        val tapped = valueAt(
                             (downX - grabOffset - inset) / travel,
                         )
                         if (
-                            (tapped == choice.weightMin && downX < inset) ||
+                            (tapped == min && downX < inset) ||
                             (
-                                tapped == choice.weightMax &&
+                                tapped == max &&
                                     downX > inset + travel
                                 )
                         ) {
                             val tappedFraction = if (
-                                tapped == choice.weightMin
+                                tapped == min
                             ) {
                                 0f
                             } else {
@@ -5221,16 +5359,16 @@ private fun FontWeightSlider(
         // As paradas dos cortes discretos, abaixo do trilho como no
         // Stepped da referência: azuis até o valor, apagadas depois.
         stops?.forEach { stop ->
-            val at = if (choice.weightMax > choice.weightMin) {
-                (stop - choice.weightMin).toFloat() /
-                    (choice.weightMax - choice.weightMin).toFloat()
+            val at = if (max > min) {
+                (stop - min).toFloat() /
+                    (max - min).toFloat()
             } else {
                 0.5f
             }
             // Canvas, não clip+fundo: a 5-6dp o disco clipado
             // serrilhava no Android 11; desenhado, o antialiasing
             // deixa a bolinha lisa.
-            val stopColor = if (stop <= weight) {
+            val stopColor = if (stop <= value) {
                 SELECTED_TAB_BLUE
             } else {
                 chrome.backdropInk.copy(alpha = 0.45f)

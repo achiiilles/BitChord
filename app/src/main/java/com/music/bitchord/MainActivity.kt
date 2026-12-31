@@ -5054,21 +5054,11 @@ private fun BitChordApp(
                                         // mesmo teste de vazio do Pronto —
                                         // senão o duplo toque de ida e volta
                                         // deixava uma edição fantasma salva.
-                                        val empty = edit.title == null &&
-                                            edit.artist == null && edit.cover == null &&
-                                            edit.animatedCover == null &&
-                                            !edit.coverPortrait && !edit.coverSquare &&
-                                            !edit.animatedCoverDisabled &&
-                                            edit.coverFocusX == 0.5f &&
-                                            edit.coverFocusY == 0.5f &&
-                                            edit.backgroundColor == null &&
-                                            edit.fontFamily == null &&
-                                            edit.fontWeight == null &&
-                                            edit.year == null &&
-                                            edit.releaseType == null &&
-                                            edit.explicit == null &&
-                                            edit.description == null &&
-                                            edit.extras == null
+                                        // O teste é o do próprio modelo: cópia
+                                        // manual aqui já divergiu uma vez e
+                                        // apagou álbum cuja única edição era
+                                        // o tamanho do título.
+                                        val empty = edit.isEmpty
                                         if (empty) {
                                             MetadataEditStore.saveAlbum(page.browseId, null)
                                             CoverStore.delete(context, page.browseId)

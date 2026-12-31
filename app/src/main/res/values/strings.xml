@@ -1572,6 +1572,7 @@
     <string name="album_editor_font_heavy">Heavy</string>
     <string name="album_editor_font_weight">Weight</string>
     <string name="album_editor_font_weight_single">Single weight</string>
+    <string name="album_editor_font_size">Size</string>
     <string name="album_editor_font_import">Import</string>
     <string name="album_editor_font_invalid">That file is not a usable font. Choose a TTF, OTF or TTC font file.</string>
     <string name="album_editor_font_remove_message">Remove “%1$s”? Albums using it go back to the default font.</string>

@@ -1789,6 +1789,7 @@
     <string name="album_editor_font_heavy">Очень жирный</string>
     <string name="album_editor_font_weight">Толщина</string>
     <string name="album_editor_font_weight_single">Одна толщина</string>
+    <string name="album_editor_font_size">Размер</string>
     <string name="album_editor_font_import">Импорт</string>
     <string name="album_editor_font_invalid">Этот файл не является пригодным шрифтом. Выберите файл шрифта TTF, OTF или TTC.</string>
     <string name="album_editor_font_remove_message">Удалить «%1$s»? Альбомы, использующие его, вернутся к шрифту по умолчанию.</string>

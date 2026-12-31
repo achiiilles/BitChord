@@ -153,6 +153,7 @@ object MetadataEditStore {
                     e.backgroundColor?.let { put("backgroundColor", it) }
                     e.fontFamily?.let { put("fontFamily", it) }
                     e.fontWeight?.let { put("fontWeight", it) }
+                    e.fontScale?.let { put("fontScale", it) }
                     e.year?.let { put("year", it) }
                     e.releaseType?.let { put("type", it) }
                     e.explicit?.let { put("explicit", it) }
@@ -230,6 +231,12 @@ object MetadataEditStore {
                                 fontWeight = e.optIntOrNull("fontWeight")
                                     ?: e.optStringOrNull("fontFamily")
                                         ?.let { LEGACY_FONT_WEIGHTS[it] },
+                                // Ausente é 100% (null); valor fora da
+                                // faixa do arrastador (backup editado à
+                                // mão) entra preso nela.
+                                fontScale = e.optIntOrNull("fontScale")
+                                    ?.coerceIn(70, 160)
+                                    ?.takeIf { it != 100 },
                                 // O "coverAll" de JSON antigo é ignorado: a
                                 // capa do álbum vale sempre para as faixas.
                                 year = e.optIntOrNull("year"),

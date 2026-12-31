@@ -128,6 +128,15 @@ data class AlbumEdit(
      */
     val fontWeight: Int? = null,
     /**
+     * O tamanho do título em porcentagem do tamanho de sempre (70..160),
+     * do arrastador "Tamanho" da aba FONTES, logo abaixo do peso: fonte
+     * de glifo pequeno no corpo (manuscrita importada) lia sumida mesmo
+     * com a escala óptica por família, e quem decide o quanto ela cresce
+     * é o usuário, álbum a álbum. Null é 100%, o tamanho de sempre; a
+     * escala óptica continua por baixo e esta multiplica por cima.
+     */
+    val fontScale: Int? = null,
+    /**
      * A descrição editada. Vence a do YouTube e a da Wikipédia na leitura da
      * página do álbum; null deixa as duas valendo.
      */
@@ -148,6 +157,7 @@ data class AlbumEdit(
             !animatedCoverDisabled &&
             coverFocusX == 0.5f && coverFocusY == 0.5f &&
             backgroundColor == null && fontFamily == null && fontWeight == null &&
+            fontScale == null &&
             year == null && releaseType == null &&
             explicit == null && description == null && extras == null
 }
