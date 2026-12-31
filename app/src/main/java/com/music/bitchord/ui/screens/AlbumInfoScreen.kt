@@ -3249,8 +3249,8 @@ private fun AlbumStyleEditorOverlay(
             // e respiros) cobrir o Cancelar/Pronto. O que cabe é a tela
             // menos a barra do topo, menos o que o teclado e a barra de
             // navegação ocupam embaixo, menos o resto do painel (respiros
-            // de fora 14dp, padding de dentro 32dp, cabeçalho 36dp e o
-            // vão de 12dp) e um respiro de 8dp sob as pílulas. O piso de
+            // de fora 12dp, padding de dentro 16dp, cabeçalho 44dp e o
+            // vão de 2dp) e um respiro de 8dp sob as pílulas. O piso de
             // 120dp mantém o campo e um resultado usáveis em tela curta,
             // mesmo que aí o painel encoste no topo.
             val controlsBottomInset = with(density) {
@@ -3260,7 +3260,7 @@ private fun AlbumStyleEditorOverlay(
             }
             val artistPanelMaxHeight = minOf(
                 360.dp,
-                maxHeight - topBarHeight - controlsBottomInset - 102.dp,
+                maxHeight - topBarHeight - controlsBottomInset - 84.dp,
             ).coerceAtLeast(120.dp)
             val panelColor = lerp(editorBackground, pageBar.container, 0.55f)
             val panelInk = if (panelColor.luminance() < 0.35f) {
@@ -5898,7 +5898,7 @@ private fun EditorTabPill(
  * um degrau acima do fundo do editor. Sem um segundo "Pronto" escrito
  * competindo com o do topo: fecha pelo círculo discreto do iOS, pelo Done
  * do teclado, tocando fora ou voltando. Cabeçalho enxuto de 44dp, campos
- * de uma linha em cápsula de verdade e raios concêntricos com o painel,
+ * de uma linha em cápsula de verdade, sem caixa dentro da caixa,
  * como as folhas da Apple.
  */
 @Composable
@@ -5929,8 +5929,8 @@ private fun EditorFieldPanel(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-            .padding(bottom = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(bottom = 6.dp)
             .editorMaterial(
                 shape = shape,
                 solidColor = chrome.panel,
@@ -5941,24 +5941,24 @@ private fun EditorFieldPanel(
                 // cima, para o campo ler sobre o cartão desfocado.
                 overlay = chrome.panel.copy(alpha = 0.35f),
             )
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
     ) {
-        // Cabeçalho enxuto: faixa útil de 44dp, título de 17sp alinhado
-        // com o campo embaixo e o fechar do iOS — círculo de 32dp no
+        // Cabeçalho enxuto: faixa útil de 44dp, título de 16sp alinhado
+        // com o campo embaixo e o fechar do iOS — círculo de 28dp no
         // véu do painel com o xmark SF, alvo de toque de 44dp. O
-        // deslocamento de 6dp alinha a borda do círculo com a do campo,
+        // deslocamento de 8dp alinha a borda do círculo com a do campo,
         // sem o alvo empurrar o título.
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .heightIn(min = 44.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
                 color = chrome.panelInk,
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -5967,9 +5967,12 @@ private fun EditorFieldPanel(
                     .padding(end = 12.dp),
             )
             val closeLabel = stringResource(R.string.close)
+            // Em RTL o fechar mora à esquerda: o deslocamento troca de
+            // sinal para o círculo continuar alinhado com o campo.
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Box(
                 Modifier
-                    .offset(x = 6.dp)
+                    .offset(x = if (rtl) (-8).dp else 8.dp)
                     .size(44.dp)
                     .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClose)
                     .semantics { contentDescription = closeLabel },
@@ -5977,7 +5980,7 @@ private fun EditorFieldPanel(
             ) {
                 Box(
                     Modifier
-                        .size(32.dp)
+                        .size(28.dp)
                         // Véu da tinta sobre o painel já assentado, o
                         // mesmo desenho do campo: material próprio aqui
                         // amostaria o cartão de novo dentro do painel e
@@ -5991,12 +5994,12 @@ private fun EditorFieldPanel(
                         SfIcons.Close,
                         contentDescription = null,
                         tint = chrome.panelInk.copy(alpha = 0.72f),
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(12.dp),
                     )
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         // O painel abraça o conteúdo: nada de altura reservada com vão
         // vazio embaixo do campo. Quem anima a troca de altura é o
         // SizeTransform dos controles (a mola do editor), e o cartão
@@ -6033,31 +6036,25 @@ private fun EditorFieldPanel(
                     maxResults = 2,
                     enabled = enabled,
                     // A busca na mesma cápsula dos outros campos do
-                    // painel e os resultados agrupados no raio
-                    // concêntrico.
+                    // painel, com lupa, e os resultados em linhas
+                    // direto no painel.
                     searchFieldPadH = EDITOR_CAPSULE_PAD_H,
-                    searchFieldPadV = 13.dp,
+                    searchFieldPadV = 10.dp,
                     groupedResults = true,
                 )
               }
             }
             EditorPanel.YEAR -> PanelYearField(draft, palette, enabled, onClose)
             EditorPanel.DESCRIPTION -> PanelDescriptionField(draft, palette, enabled)
-            EditorPanel.TYPE -> Column(
-                Modifier
-                    // Lista agrupada do iOS: um contêiner só, raio
-                    // concêntrico com o painel, divisórias recuadas e a
-                    // selecionada marcada pelo fundo e pelo check — sem
-                    // retângulo solto só nela.
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(chrome.panelInk.copy(alpha = 0.07f))
-                    .border(1.dp, chrome.edge, RoundedCornerShape(24.dp)),
-            ) {
+            // Sem caixa dentro da caixa: o painel é a superfície e as
+            // opções são linhas direto nele, divisórias recuadas e a
+            // selecionada com lavado sutil e check.
+            EditorPanel.TYPE -> Column {
                 ReleaseTypes.all.forEachIndexed { index, option ->
                     val selected = option == draft.type
                     if (index > 0) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 20.dp),
+                            modifier = Modifier.padding(start = 12.dp),
                             thickness = 0.5.dp,
                             color = chrome.panelInk.copy(alpha = 0.14f),
                         )
@@ -6073,22 +6070,23 @@ private fun EditorFieldPanel(
                                     onClose()
                                 },
                             )
+                            .clip(RoundedCornerShape(12.dp))
                             .background(
                                 if (selected) {
-                                    chrome.panelInk.copy(alpha = 0.10f)
+                                    chrome.panelInk.copy(alpha = 0.08f)
                                 } else {
                                     Color.Transparent
                                 },
                             )
                             .heightIn(min = EDITOR_CAPSULE_HEIGHT)
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                             .semantics { this.selected = selected },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = releaseTypeLabel(option) ?: option,
                             color = chrome.panelInk,
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = if (selected) {
                                 FontWeight.SemiBold
                             } else {
@@ -6101,7 +6099,7 @@ private fun EditorFieldPanel(
                                 SfIcons.Check,
                                 contentDescription = null,
                                 tint = chrome.panelInk,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -6116,14 +6114,14 @@ private fun EditorFieldPanel(
  * A superfície do campo dentro do painel. Uma linha é cápsula de verdade
  * (raio = metade da altura, a altura mínima dos campos dos editores e
  * respiro lateral para o texto não colar na curva); a descrição,
- * multilinha, fica no raio grande concêntrico com o painel. Nos três
+ * multilinha, fica num raio discreto. Nos três
  * modos é o véu da tinta sobre o painel já assentado no material do
  * editor, com o fio comum.
  */
 @Composable
 private fun Modifier.panelFieldSurface(multiline: Boolean = false): Modifier {
     val chrome = LocalEditorChrome.current
-    val shape = if (multiline) RoundedCornerShape(28.dp) else CircleShape
+    val shape = if (multiline) RoundedCornerShape(20.dp) else CircleShape
     return this
         .then(
             if (multiline) {
@@ -6136,8 +6134,8 @@ private fun Modifier.panelFieldSurface(multiline: Boolean = false): Modifier {
         .background(chrome.panelInk.copy(alpha = 0.07f))
         .border(1.dp, chrome.edge, shape)
         .padding(
-            horizontal = if (multiline) 20.dp else EDITOR_CAPSULE_PAD_H,
-            vertical = if (multiline) 16.dp else 10.dp,
+            horizontal = if (multiline) 16.dp else EDITOR_CAPSULE_PAD_H,
+            vertical = if (multiline) 12.dp else 8.dp,
         )
 }
 
@@ -6311,13 +6309,13 @@ private fun PanelHexField(
         draft.backgroundColor = argb
         hexDraft = "%06X".format(argb and 0xFFFFFF)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Saturação e brilho. Branco à esquerda e matiz puro à direita
         // com preto dissolvendo de cima para baixo por cima dos dois.
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(164.dp)
+                .height(144.dp)
                 .colorPickerDrag(
                     enabled = enabled,
                     onPosition = { offset, boxSize ->
@@ -6363,7 +6361,7 @@ private fun PanelHexField(
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(28.dp)
                 .colorPickerDrag(
                     enabled = enabled,
                     onPosition = { offset, boxSize ->
@@ -6402,7 +6400,7 @@ private fun PanelHexField(
                 active = hueActive,
                 modifier = Modifier.offset(
                     x = maxWidth * (hue / 360f) - 14.dp,
-                    y = 1.dp,
+                    y = 0.dp,
                 ),
             )
         }
@@ -6440,8 +6438,8 @@ private fun PanelHexField(
                 singleLine = true,
                 textStyle = TextStyle(
                     color = chrome.panelInk,
-                    fontSize = 20.sp,
-                    lineHeight = 27.sp,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 cursorBrush = SolidColor(chrome.panelInk),
@@ -6460,8 +6458,8 @@ private fun PanelHexField(
                         Text(
                             text = "#",
                             color = chrome.panelSecondaryInk,
-                            fontSize = 20.sp,
-                            lineHeight = 27.sp,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Box(Modifier.weight(1f)) {
@@ -6469,8 +6467,8 @@ private fun PanelHexField(
                                 Text(
                                     text = "RRGGBB",
                                     color = chrome.panelSecondaryInk,
-                                    fontSize = 20.sp,
-                                    lineHeight = 27.sp,
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -6479,7 +6477,7 @@ private fun PanelHexField(
                         // A amostra da cor atual no fim do campo.
                         Box(
                             Modifier
-                                .size(22.dp)
+                                .size(20.dp)
                                 .clip(CircleShape)
                                 .background(currentColor)
                                 .border(1.dp, chrome.edge, CircleShape),
@@ -6537,8 +6535,8 @@ private fun PanelTitleField(
             singleLine = true,
             textStyle = TextStyle(
                 color = chrome.panelInk,
-                fontSize = 22.sp,
-                lineHeight = 27.sp,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
                 fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
                 fontFamily = titleFont?.family,
             ),
@@ -6571,8 +6569,8 @@ private fun PanelTitleField(
                         Text(
                             text = draft.originalTitle,
                             color = chrome.panelSecondaryInk,
-                            fontSize = 22.sp,
-                            lineHeight = 27.sp,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
                             fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
                             fontFamily = titleFont?.family,
                             maxLines = 1,
@@ -6604,8 +6602,8 @@ private fun PanelYearField(
             singleLine = true,
             textStyle = TextStyle(
                 color = chrome.panelInk,
-                fontSize = 20.sp,
-                lineHeight = 27.sp,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             cursorBrush = SolidColor(chrome.panelInk),
@@ -6623,8 +6621,8 @@ private fun PanelYearField(
                     Text(
                         text = "0000",
                         color = chrome.panelSecondaryInk,
-                        fontSize = 20.sp,
-                        lineHeight = 27.sp,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -6675,7 +6673,7 @@ private fun PanelDescriptionField(
                 .fillMaxWidth()
                 // Altura fixa e rolagem só a interna do campo, que segue o
                 // cursor: sem rolagem aninhada brigando com a do painel.
-                .height(112.dp)
+                .height(96.dp)
                 .focusRequester(focus)
                 .panelFieldSurface(multiline = true),
             decorationBox = { inner ->
