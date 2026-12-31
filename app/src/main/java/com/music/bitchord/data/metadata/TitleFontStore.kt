@@ -61,6 +61,14 @@ object TitleFontStore {
         "archivo-condensed" to 107876,
         "caveat" to 98104,
         "jetbrains-mono" to 51016,
+        "bodoni-moda" to 58608,
+        "anton" to 23452,
+        "orbitron" to 24888,
+        "unbounded" to 129452,
+        "pacifico" to 47136,
+        "pirata-one" to 44996,
+        "silkscreen" to 12476,
+        "rokkitt" to 72748,
     )
 
     private lateinit var appContext: Context

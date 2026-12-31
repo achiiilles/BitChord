@@ -39,6 +39,12 @@ internal class AlbumTitleFontChoice(
     val weightMax: Int,
     val defaultWeight: Int,
     val discreteWeights: List<Int>? = null,
+    /** Peso do "Aa" do círculo: característico e legível, não tudo chapado. */
+    val sampleWeight: Int = defaultWeight,
+    /** Tamanho óptico do "Aa": script/gótica/pixel leem menor ou maior. */
+    val sampleSizeSp: Float = 20f,
+    /** Variável anda pelo eixo wght; estática de peso único, não. */
+    val variable: Boolean = true,
 )
 
 /**
@@ -56,6 +62,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 800,
         defaultWeight = 800,
         discreteWeights = listOf(400, 500, 600, 700, 800),
+        sampleWeight = 700,
     ),
     AlbumTitleFontChoice(
         id = "space-grotesk",
@@ -64,6 +71,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 300,
         weightMax = 700,
         defaultWeight = 600,
+        sampleWeight = 600,
     ),
     AlbumTitleFontChoice(
         id = "syne",
@@ -72,6 +80,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 400,
         weightMax = 800,
         defaultWeight = 700,
+        sampleWeight = 700,
     ),
     AlbumTitleFontChoice(
         id = "nunito",
@@ -80,6 +89,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 200,
         weightMax = 1000,
         defaultWeight = 800,
+        sampleWeight = 700,
     ),
     AlbumTitleFontChoice(
         id = "fraunces",
@@ -88,6 +98,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 600,
+        sampleWeight = 600,
     ),
     AlbumTitleFontChoice(
         id = "archivo-condensed",
@@ -96,6 +107,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 700,
+        sampleWeight = 600,
     ),
     AlbumTitleFontChoice(
         id = "caveat",
@@ -104,6 +116,8 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 400,
         weightMax = 700,
         defaultWeight = 700,
+        sampleWeight = 700,
+        sampleSizeSp = 24f,
     ),
     AlbumTitleFontChoice(
         id = "jetbrains-mono",
@@ -112,6 +126,94 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMin = 100,
         weightMax = 800,
         defaultWeight = 700,
+        sampleWeight = 600,
+        sampleSizeSp = 19f,
+    ),
+    AlbumTitleFontChoice(
+        id = "bodoni-moda",
+        label = "Bodoni",
+        styleRes = R.string.album_editor_font_style_fashion,
+        weightMin = 400,
+        weightMax = 900,
+        defaultWeight = 700,
+        sampleWeight = 700,
+        sampleSizeSp = 21f,
+    ),
+    AlbumTitleFontChoice(
+        id = "anton",
+        label = "Anton",
+        styleRes = R.string.album_editor_font_style_poster,
+        weightMin = 400,
+        weightMax = 400,
+        defaultWeight = 400,
+        discreteWeights = listOf(400),
+        sampleWeight = 400,
+        variable = false,
+    ),
+    AlbumTitleFontChoice(
+        id = "orbitron",
+        label = "Orbitron",
+        styleRes = R.string.album_editor_font_style_scifi,
+        weightMin = 400,
+        weightMax = 900,
+        defaultWeight = 700,
+        sampleWeight = 700,
+        sampleSizeSp = 18f,
+    ),
+    AlbumTitleFontChoice(
+        id = "unbounded",
+        label = "Unbounded",
+        styleRes = R.string.album_editor_font_style_wide,
+        weightMin = 200,
+        weightMax = 900,
+        defaultWeight = 600,
+        sampleWeight = 600,
+        sampleSizeSp = 15f,
+    ),
+    AlbumTitleFontChoice(
+        id = "pacifico",
+        label = "Pacifico",
+        styleRes = R.string.album_editor_font_style_retro_script,
+        weightMin = 400,
+        weightMax = 400,
+        defaultWeight = 400,
+        discreteWeights = listOf(400),
+        sampleWeight = 400,
+        sampleSizeSp = 19f,
+        variable = false,
+    ),
+    AlbumTitleFontChoice(
+        id = "pirata-one",
+        label = "Pirata",
+        styleRes = R.string.album_editor_font_style_gothic,
+        weightMin = 400,
+        weightMax = 400,
+        defaultWeight = 400,
+        discreteWeights = listOf(400),
+        sampleWeight = 400,
+        sampleSizeSp = 22f,
+        variable = false,
+    ),
+    AlbumTitleFontChoice(
+        id = "silkscreen",
+        label = "Silkscreen",
+        styleRes = R.string.album_editor_font_style_pixel,
+        weightMin = 700,
+        weightMax = 700,
+        defaultWeight = 700,
+        discreteWeights = listOf(700),
+        sampleWeight = 700,
+        sampleSizeSp = 16f,
+        variable = false,
+    ),
+    AlbumTitleFontChoice(
+        id = "rokkitt",
+        label = "Rokkitt",
+        styleRes = R.string.album_editor_font_style_slab,
+        weightMin = 100,
+        weightMax = 900,
+        defaultWeight = 600,
+        sampleWeight = 600,
     ),
 )
 
@@ -132,6 +234,7 @@ internal fun importedTitleFontChoice(font: ImportedTitleFont): AlbumTitleFontCho
         weightMax = font.weightMax,
         defaultWeight = font.defaultWeight,
         discreteWeights = if (font.variable) null else listOf(font.defaultWeight),
+        variable = font.variable,
     )
 
 /**
@@ -215,7 +318,7 @@ internal fun albumTitleFont(key: String?, weight: Int? = null): InfoTitleFont? {
             ?: return appTitleFont(weight ?: choice.defaultWeight)
         val resolved = (weight ?: choice.defaultWeight)
             .coerceIn(choice.weightMin, choice.weightMax)
-        return fileTitleFont(key, file, resolved, variable = true)
+        return fileTitleFont(key, file, resolved, variable = choice.variable)
     }
     val imported = TitleFontStore.importedFont(key)
     val file = TitleFontStore.importedFile(key)

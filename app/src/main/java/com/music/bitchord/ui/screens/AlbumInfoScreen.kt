@@ -56,6 +56,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -4038,21 +4040,42 @@ private fun FontsTabControls(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
         )
-        Row(
+        // A fileira abre com a selecionada à vista (ela pode estar no
+        // fim, importada ou nova) e o Importar continua no fim dela.
+        val selectedIndex = choices.indexOfFirst { it.id == effectiveId }
+        val rowState = rememberLazyListState(
+            initialFirstVisibleItemIndex = (selectedIndex - 1).coerceAtLeast(0),
+        )
+        // Remover a importada selecionada ou Restaurar joga a seleção
+        // para a Padrão com a fileira rolada no fim: traz a marcada de
+        // volta à vista. Seleção por toque já está visível e não rola.
+        LaunchedEffect(effectiveId) {
+            val visible = rowState.layoutInfo.visibleItemsInfo
+            if (visible.isNotEmpty() && visible.none { it.index == selectedIndex }) {
+                rowState.animateScrollToItem(
+                    (selectedIndex - 1).coerceAtLeast(0),
+                )
+            }
+        }
+        LazyRow(
+            state = rowState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .weight(1f),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            choices.forEach { choice ->
+            itemsIndexed(choices, key = { _, choice -> "font:" + (choice.id ?: "default") }) { _, choice ->
                 val isSelected = choice.id == effectiveId
+                // O "Aa" é a amostra da fonte: família dela, num peso
+                // característico (não tudo em 800 chapado, que igualava
+                // Nunito, Archivo e Mono) e no tamanho óptico dela. A
+                // selecionada acompanha o arrastador ao vivo.
                 val sampleWeight = if (isSelected) {
                     shownWeight
                 } else {
-                    choice.defaultWeight
+                    choice.sampleWeight
                 }
                 val sample = albumTitleFont(choice.id, sampleWeight)
                 EditorCircle(
@@ -4075,27 +4098,33 @@ private fun FontsTabControls(
                     Text(
                         "Aa",
                         color = ink,
-                        fontSize = 20.sp,
-                        fontWeight = sample?.weight ?: FontWeight.ExtraBold,
-                        fontFamily = sample?.family
-                            ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                        style = TextStyle(
+                            fontSize = choice.sampleSizeSp.sp,
+                            lineHeight = (choice.sampleSizeSp * 1.15f).sp,
+                            fontWeight = sample?.weight ?: FontWeight.ExtraBold,
+                            fontFamily = sample?.family
+                                ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                        ),
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
-            EditorCircle(
-                label = stringResource(R.string.album_editor_font_import),
-                selected = false,
-                enabled = enabled && !importing,
-                dimmed = dimmed || importing,
-                onClick = { fontPicker.launch(arrayOf("*/*")) },
-            ) {
-                Icon(
-                    SfIcons.PlusCircle,
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(22.dp),
-                )
+            item(key = "import") {
+                EditorCircle(
+                    label = stringResource(R.string.album_editor_font_import),
+                    selected = false,
+                    enabled = enabled && !importing,
+                    dimmed = dimmed || importing,
+                    onClick = { fontPicker.launch(arrayOf("*/*")) },
+                ) {
+                    Icon(
+                        SfIcons.PlusCircle,
+                        contentDescription = null,
+                        tint = ink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }
@@ -4200,11 +4229,19 @@ private fun FontWeightSlider(
     BoxWithConstraints(
         modifier = modifier
             .height(44.dp)
-            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            // Peso único (Anton, Pacifico...): a barra apaga e não
+            // responde — a leitura ao lado mostra o peso que existe.
+            .alpha(
+                when {
+                    dimmed -> INERT_ALPHA
+                    choice.weightMax <= choice.weightMin -> 0.45f
+                    else -> 1f
+                },
+            )
             .semantics {
                 contentDescription = weightLabel
                 stateDescription = "$weight"
-                if (!enabled) disabled()
+                if (!enabled || choice.weightMax <= choice.weightMin) disabled()
                 if (choice.weightMax > choice.weightMin) {
                     progressBarRangeInfo = ProgressBarRangeInfo(
                         current = fraction,
