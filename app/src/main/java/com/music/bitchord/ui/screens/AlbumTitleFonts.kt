@@ -1,14 +1,20 @@
 package com.music.bitchord.ui.screens
 
+import android.content.Context
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.res.ResourcesCompat
 import com.music.bitchord.R
 import com.music.bitchord.data.metadata.ImportedTitleFont
 import com.music.bitchord.data.metadata.TitleFontStore
 import java.io.File
+import kotlin.math.sqrt
 
 /**
  * A fonte do título do álbum, resolvida: a família que desenha e o peso em
@@ -41,8 +47,6 @@ internal class AlbumTitleFontChoice(
     val discreteWeights: List<Int>? = null,
     /** Peso do "Aa" do círculo: característico e legível, não tudo chapado. */
     val sampleWeight: Int = defaultWeight,
-    /** Tamanho óptico do "Aa": script/gótica/pixel leem menor ou maior. */
-    val sampleSizeSp: Float = 20f,
     /** Variável anda pelo eixo wght; estática de peso único, não. */
     val variable: Boolean = true,
 )
@@ -117,7 +121,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 700,
         defaultWeight = 700,
         sampleWeight = 700,
-        sampleSizeSp = 24f,
     ),
     AlbumTitleFontChoice(
         id = "jetbrains-mono",
@@ -127,7 +130,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 800,
         defaultWeight = 700,
         sampleWeight = 600,
-        sampleSizeSp = 19f,
     ),
     AlbumTitleFontChoice(
         id = "bodoni-moda",
@@ -137,7 +139,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 900,
         defaultWeight = 700,
         sampleWeight = 700,
-        sampleSizeSp = 21f,
     ),
     AlbumTitleFontChoice(
         id = "anton",
@@ -158,7 +159,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 900,
         defaultWeight = 700,
         sampleWeight = 700,
-        sampleSizeSp = 18f,
     ),
     AlbumTitleFontChoice(
         id = "unbounded",
@@ -168,7 +168,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         weightMax = 900,
         defaultWeight = 600,
         sampleWeight = 600,
-        sampleSizeSp = 15f,
     ),
     AlbumTitleFontChoice(
         id = "pacifico",
@@ -179,7 +178,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         defaultWeight = 400,
         discreteWeights = listOf(400),
         sampleWeight = 400,
-        sampleSizeSp = 19f,
         variable = false,
     ),
     AlbumTitleFontChoice(
@@ -191,7 +189,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         defaultWeight = 400,
         discreteWeights = listOf(400),
         sampleWeight = 400,
-        sampleSizeSp = 22f,
         variable = false,
     ),
     AlbumTitleFontChoice(
@@ -203,7 +200,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
         defaultWeight = 700,
         discreteWeights = listOf(700),
         sampleWeight = 700,
-        sampleSizeSp = 16f,
         variable = false,
     ),
     AlbumTitleFontChoice(
@@ -342,4 +338,200 @@ internal fun albumTitleFontShownWeight(choice: AlbumTitleFontChoice, weight: Int
     val raw = (weight ?: choice.defaultWeight).coerceIn(choice.weightMin, choice.weightMax)
     val stops = choice.discreteWeights ?: return raw
     return stops.minByOrNull { kotlin.math.abs(it - raw) } ?: raw
+}
+
+/**
+ * Os limites visuais de um texto numa fonte do título, em frações do
+ * corpo (em): a caixa que os glifos realmente pintam, com a origem no
+ * começo da linha de base — [top] é negativo, acima dela. É a medida
+ * que a caixa de linha não dá: fonte manuscrita importada declara
+ * ascendente/descendente enormes e glifo pequeno no corpo, então pelo
+ * tamanho nominal o "Aa" do círculo nascia pequeno e fora do centro, e
+ * o título lia menor que o das outras fontes no mesmo tamanho.
+ */
+internal class TitleFontGlyphBounds(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
+/** Typefaces de medição por fonte e peso, como o cache das famílias. */
+private val typefaceCache = HashMap<String, Typeface?>()
+private val glyphBoundsCache = HashMap<String, TitleFontGlyphBounds?>()
+private val opticalScaleCache = HashMap<String, Float>()
+
+/** O corte da fonte do app mais perto de [weight], como Typeface. */
+private fun appTitleTypeface(context: Context, weight: Int): Typeface? {
+    val cut = APP_TITLE_FONT_CUTS.keys.minByOrNull { kotlin.math.abs(it - weight) } ?: 800
+    val resId = when (cut) {
+        400 -> R.font.sf_pro_display_regular
+        500 -> R.font.sf_pro_display_medium
+        600 -> R.font.sf_pro_display_semibold
+        700 -> R.font.sf_pro_display_bold
+        else -> R.font.sf_pro_display_heavy
+    }
+    return runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull()
+}
+
+/**
+ * O Typeface de medição da mesma fonte que [albumTitleFont] desenha,
+ * no mesmo peso e com o mesmo eixo variável: medir numa fonte e
+ * desenhar noutra devolveria limites de outro desenho. Fonte que não
+ * materializou ou importada removida caem na fonte do app, igual ao
+ * desenho.
+ */
+private fun titleTypeface(
+    context: Context,
+    key: String?,
+    weight: Int,
+): Pair<Typeface?, Boolean> {
+    val cacheKey = "$key:$weight"
+    typefaceCache[cacheKey]?.let { return it to true }
+    if (typefaceCache.size > 128) typefaceCache.clear()
+    val legacy = legacyTitleFontWeight(key)
+    val choice = if (key != null && legacy == null) albumTitleFontChoice(key) else null
+    val imported = if (key != null && legacy == null && choice == null) {
+        TitleFontStore.importedFont(key)
+    } else {
+        null
+    }
+    val file: File?
+    val variable: Boolean
+    val resolved: Int
+    when {
+        legacy != null -> {
+            file = null
+            variable = false
+            resolved = weight
+        }
+        key == null -> {
+            file = null
+            variable = false
+            resolved = weight
+        }
+        choice != null -> {
+            file = TitleFontStore.bundledFile(key)
+            variable = choice.variable
+            resolved = weight.coerceIn(choice.weightMin, choice.weightMax)
+        }
+        imported != null -> {
+            file = TitleFontStore.importedFile(key)
+            variable = imported.variable
+            resolved = if (imported.variable) {
+                weight.coerceIn(imported.weightMin, imported.weightMax)
+            } else {
+                imported.defaultWeight
+            }
+        }
+        else -> {
+            file = null
+            variable = false
+            resolved = weight
+        }
+    }
+    // A fonte do app é a medida de verdade quando ela é a escolha
+    // (null/legado); quando ela é só o reserva de um arquivo que
+    // faltou, a medida não entra no cache — remover e reimportar a
+    // mesma fonte na mesma sessão tem de medir a fonte nova, não
+    // herdar os limites da reserva.
+    val appFontIsTheChoice = key == null || legacy != null
+    val fromFile = if (file == null) {
+        null
+    } else if (variable) {
+        runCatching {
+            Typeface.Builder(file)
+                .setFontVariationSettings("'wght' $resolved")
+                .build()
+        }.getOrNull() ?: runCatching { Typeface.createFromFile(file) }.getOrNull()
+    } else {
+        runCatching { Typeface.createFromFile(file) }.getOrNull()
+    }
+    val real = fromFile != null || appFontIsTheChoice
+    val typeface = fromFile ?: appTitleTypeface(context, resolved)
+    if (real && typeface != null) typefaceCache[cacheKey] = typeface
+    return typeface to real
+}
+
+/**
+ * Os limites visuais de [text] na fonte [key] no peso [weight], ou
+ * null quando a fonte não mede (arquivo ilegível, glifo vazio) — quem
+ * chama cai no tamanho nominal de sempre. Medido num corpo grande e
+ * devolvido em frações do em, então vale para qualquer tamanho.
+ */
+internal fun albumTitleFontGlyphBounds(
+    context: Context,
+    key: String?,
+    weight: Int,
+    text: String,
+): TitleFontGlyphBounds? {
+    val cacheKey = "$key:$weight:$text"
+    if (glyphBoundsCache.containsKey(cacheKey)) return glyphBoundsCache[cacheKey]
+    if (glyphBoundsCache.size > 128) glyphBoundsCache.clear()
+    val (typeface, real) = titleTypeface(context, key, weight)
+    val bounds = if (typeface == null) {
+        null
+    } else {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            textSize = GLYPH_MEASURE_EM
+        }
+        val rect = Rect()
+        paint.getTextBounds(text, 0, text.length, rect)
+        if (rect.isEmpty) {
+            null
+        } else {
+            TitleFontGlyphBounds(
+                left = rect.left / GLYPH_MEASURE_EM,
+                top = rect.top / GLYPH_MEASURE_EM,
+                right = rect.right / GLYPH_MEASURE_EM,
+                bottom = rect.bottom / GLYPH_MEASURE_EM,
+            )
+        }
+    }
+    if (real && bounds != null) glyphBoundsCache[cacheKey] = bounds
+    return bounds
+}
+
+/** O corpo em que os glifos são medidos: grande, para a fração ser fina. */
+private const val GLYPH_MEASURE_EM = 1000f
+
+/**
+ * A escala óptica da fonte [key] para o título: quanto o tamanho
+ * nominal precisa andar para a fonte ler do mesmo tamanho que a fonte
+ * do app lê. O tamanho percebido mora entre a altura da caixa alta e
+ * a do x — manuscrita de x baixo lê pequena mesmo com caixa alta
+ * normal — então a razão é a média geométrica das duas alturas
+ * visuais, medida no peso padrão da família (o arrastador não muda a
+ * escala, como não muda o tamanho medido). Os limites seguram os
+ * extremos: fonte de glifo minúsculo no corpo cresce até 1,45×, e
+ * nenhuma encolhe mais que 0,92× do tamanho que já tinha.
+ */
+internal fun albumTitleFontOpticalScale(context: Context, key: String?): Float {
+    if (key == null || legacyTitleFontWeight(key) != null) return 1f
+    val choice = albumTitleFontChoice(key)
+    val imported = if (choice == null) TitleFontStore.importedFont(key) else null
+    val weight = choice?.defaultWeight ?: imported?.defaultWeight ?: return 1f
+    opticalScaleCache[key]?.let { return it }
+    val cap = albumTitleFontGlyphBounds(context, key, weight, "H")?.height
+    val xHeight = albumTitleFontGlyphBounds(context, key, weight, "x")?.height
+    val refCap = albumTitleFontGlyphBounds(context, null, 800, "H")?.height
+    val refX = albumTitleFontGlyphBounds(context, null, 800, "x")?.height
+    if (
+        cap == null || xHeight == null || refCap == null || refX == null ||
+        cap <= 0f || xHeight <= 0f || refCap <= 0f || refX <= 0f
+    ) {
+        // Sem medida de verdade não cacheia: a fonte pode aparecer
+        // depois (reimportada) e a escala tem de nascer dela.
+        return 1f
+    }
+    val scale = sqrt((refCap * refX) / (cap * xHeight)).coerceIn(0.92f, 1.45f)
+    if (opticalScaleCache.size > 128) opticalScaleCache.clear()
+    opticalScaleCache[key] = scale
+    return scale
 }

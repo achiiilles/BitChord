@@ -154,6 +154,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -4486,8 +4487,9 @@ private fun FontsTabControls(
                 val isSelected = choice.id == effectiveId
                 // O "Aa" é a amostra da fonte: família dela, num peso
                 // característico (não tudo em 800 chapado, que igualava
-                // Nunito, Archivo e Mono) e no tamanho óptico dela. A
-                // selecionada acompanha o arrastador ao vivo.
+                // Nunito, Archivo e Mono), dimensionado e centrado pelos
+                // limites visuais dos glifos dela. A selecionada
+                // acompanha o arrastador ao vivo.
                 val sampleWeight = if (isSelected) {
                     shownWeight
                 } else {
@@ -4511,22 +4513,7 @@ private fun FontsTabControls(
                         }
                     },
                 ) {
-                    Text(
-                        "Aa",
-                        color = ink,
-                        style = TextStyle(
-                            fontSize = choice.sampleSizeSp.sp,
-                            lineHeight = (choice.sampleSizeSp * 1.15f).sp,
-                            fontWeight = sample?.weight ?: FontWeight.ExtraBold,
-                            fontFamily = sample?.family
-                                ?: MaterialTheme.typography.bodyLarge.fontFamily,
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                        // Amostra visual: quem anuncia é o rótulo do
-                        // círculo (nome da fonte), não um "Aa" solto.
-                        modifier = Modifier.clearAndSetSemantics { },
-                    )
+                    FontSampleAa(choice = choice, sample = sample, ink = ink)
                 }
             }
             item(key = "import") {
@@ -4548,6 +4535,129 @@ private fun FontsTabControls(
         }
     }
 }
+
+/**
+ * O "Aa" do círculo da fonte, adaptado a ela: tamanho e centro saem
+ * dos limites visuais dos glifos, não do corpo nominal nem da caixa
+ * de linha. Cada fonte declara um corpo diferente para o mesmo
+ * desenho — a manuscrita importada guarda o glifo pequeno num corpo
+ * de ascendente enorme, a pixel desenha largo e baixo, a larga
+ * estoura de lado — então no mesmo tamanho nominal uma nascia
+ * pequena e fora do centro e outra encostava na borda. Aqui o "Aa"
+ * de toda fonte ocupa a mesma fração generosa do círculo (altura
+ * alvo, largura com teto) e o centro dele é o centro do desenho.
+ *
+ * A medida é feita no peso característico da fonte, uma vez: a
+ * selecionada acompanha o arrastador no peso, mas tamanho e posição
+ * não pulam enquanto engrossa. Fonte que não mede cai no tamanho
+ * nominal de sempre, centrado pela caixa como antes.
+ */
+@Composable
+private fun FontSampleAa(
+    choice: AlbumTitleFontChoice,
+    sample: InfoTitleFont?,
+    ink: Color,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val bounds = remember(choice.id, choice.sampleWeight) {
+        albumTitleFontGlyphBounds(context, choice.id, choice.sampleWeight, "Aa")
+    }
+    val reference = remember(choice.id, choice.sampleWeight) {
+        albumTitleFont(choice.id, choice.sampleWeight)
+    }
+    val fallbackFamily = MaterialTheme.typography.bodyLarge.fontFamily
+    // O tamanho que põe o desenho na fração alvo do círculo de 52dp:
+    // altura manda, largura larga demais segura pelo teto. O limite
+    // de cima é rede para fonte patológica de glifo minúsculo no
+    // corpo não virar um "Aa" maior que o círculo.
+    val fontSize = remember(bounds, density) {
+        if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
+            FONT_SAMPLE_FALLBACK_SP.sp
+        } else {
+            with(density) {
+                val byHeight = FONT_SAMPLE_TARGET_HEIGHT.toPx() / bounds.height
+                val byWidth = FONT_SAMPLE_MAX_WIDTH.toPx() / bounds.width
+                minOf(byHeight, byWidth)
+                    .coerceIn(
+                        FONT_SAMPLE_MIN_SIZE.toPx(),
+                        FONT_SAMPLE_MAX_SIZE.toPx(),
+                    )
+                    .toSp()
+            }
+        }
+    }
+    val lineHeight = (fontSize.value * 1.15f).sp
+    // O deslocamento que leva o centro visual dos glifos ao centro da
+    // caixa que o círculo centra: a caixa nasce da linha (avanço ×
+    // altura de linha) e o desenho mora deslocado dentro dela pelo
+    // bearing e pela distância da linha de base. Medido no peso de
+    // referência, como o tamanho.
+    val shift = remember(bounds, fontSize, reference, density) {
+        if (bounds == null) {
+            IntOffset.Zero
+        } else {
+            val layout = measurer.measure(
+                text = "Aa",
+                style = TextStyle(
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    fontWeight = reference?.weight ?: FontWeight.ExtraBold,
+                    fontFamily = reference?.family ?: fallbackFamily,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+            val sizePx = with(density) { fontSize.toPx() }
+            val glyphCenterX = bounds.centerX * sizePx
+            val glyphCenterY = layout.firstBaseline + bounds.centerY * sizePx
+            // A caixa de verdade mora no círculo de 52dp: avanço
+            // maior que ele (bearing enorme de manuscrita) é capado
+            // na medição do layout, e o centro é o da caixa capada.
+            val circlePx = with(density) { FONT_SAMPLE_CIRCLE.toPx() }
+            val boxWidth = minOf(layout.size.width.toFloat(), circlePx)
+            val boxHeight = minOf(layout.size.height.toFloat(), circlePx)
+            IntOffset(
+                x = (boxWidth / 2f - glyphCenterX).roundToInt(),
+                y = (boxHeight / 2f - glyphCenterY).roundToInt(),
+            )
+        }
+    }
+    Text(
+        "Aa",
+        color = ink,
+        style = TextStyle(
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = sample?.weight ?: FontWeight.ExtraBold,
+            fontFamily = sample?.family ?: fallbackFamily,
+        ),
+        maxLines = 1,
+        softWrap = false,
+        // Amostra visual: quem anuncia é o rótulo do círculo (nome
+        // da fonte), não um "Aa" solto.
+        modifier = Modifier
+            .offset { shift }
+            .clearAndSetSemantics { },
+    )
+}
+
+/** O diâmetro do círculo que guarda o "Aa" (o do EditorCircle). */
+private val FONT_SAMPLE_CIRCLE = 52.dp
+
+/** A altura visual que o "Aa" ocupa no círculo. */
+private val FONT_SAMPLE_TARGET_HEIGHT = 16.dp
+
+/** O teto de largura visual: fonte larga não encosta na borda. */
+private val FONT_SAMPLE_MAX_WIDTH = 34.dp
+
+/** Piso e teto do corpo calculado, rede para métrica patológica. */
+private val FONT_SAMPLE_MIN_SIZE = 6.dp
+private val FONT_SAMPLE_MAX_SIZE = 44.dp
+
+/** O tamanho nominal quando a fonte não mede. */
+private const val FONT_SAMPLE_FALLBACK_SP = 20f
 
 /**
  * O arrastador de peso da fonte selecionada, no desenho dos sliders do

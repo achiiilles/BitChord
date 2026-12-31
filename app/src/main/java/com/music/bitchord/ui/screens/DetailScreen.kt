@@ -2695,6 +2695,7 @@ internal fun AlbumHeaderBlock(
                 ) {
                 val textMeasurer = rememberTextMeasurer()
                 val density = LocalDensity.current
+                val titleContext = LocalContext.current
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
                 // O corte escolhido no editor manda no título, família e
                 // peso juntos; sem escolha, o ExtraBold de sempre na fonte
@@ -2724,6 +2725,19 @@ internal fun AlbumHeaderBlock(
                     lineBreak = LineBreak.Heading,
                 )
 
+                // A escala óptica da família: fonte de glifo pequeno
+                // no corpo (manuscrita importada, slab de x baixo)
+                // lia menor que as outras no mesmo tamanho nominal,
+                // no cartão e na página. O teto e o mínimo andam
+                // juntos por ela; a cópia de Informações fica como
+                // sempre foi.
+                val titleOpticalScale = remember(titleFontKey, albumScale) {
+                    if (albumScale) {
+                        albumTitleFontOpticalScale(titleContext, titleFontKey)
+                    } else {
+                        1f
+                    }
+                }
                 val titleMeasure = remember(
                     title,
                     availableWidthPx,
@@ -2731,12 +2745,17 @@ internal fun AlbumHeaderBlock(
                     measureStyle,
                     titleFontKey,
                     albumScale,
+                    titleOpticalScale,
                 ) {
                     // #163 (item 17): o teto acompanha a escala de fonte do
                     // sistema e o mínimo é uma fração do teto; quando nada
                     // fecha em duas linhas, o texto corta com reticências.
                     val fontScale = density.fontScale
-                    val maximumSp = if (albumScale) 28f * fontScale else 36f
+                    val maximumSp = if (albumScale) {
+                        28f * fontScale * titleOpticalScale
+                    } else {
+                        36f
+                    }
                     val minimumSp = if (albumScale) maximumSp * (16f / 28f) else 16f
 
                     // "Quebra bem": no máximo duas linhas, e a última ocupando
