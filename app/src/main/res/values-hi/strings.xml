@@ -1755,6 +1755,14 @@
     <string name="album_editor_font_style_condensed">संघनित</string>
     <string name="album_editor_font_style_script">हस्तलिखित</string>
     <string name="album_editor_font_style_mono">रेट्रो मोनो</string>
+    <string name="album_editor_font_style_fashion">फ़ैशन लग्ज़री</string>
+    <string name="album_editor_font_style_poster">भारी पोस्टर</string>
+    <string name="album_editor_font_style_scifi">साइ-फ़ाई</string>
+    <string name="album_editor_font_style_wide">चौड़ी स्पेशल</string>
+    <string name="album_editor_font_style_retro_script">रेट्रो स्क्रिप्ट</string>
+    <string name="album_editor_font_style_gothic">गॉथिक</string>
+    <string name="album_editor_font_style_pixel">पिक्सेल आर्केड</string>
+    <string name="album_editor_font_style_slab">देहाती स्लैब</string>
     <string name="album_editor_font_style_imported">आयातित</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>

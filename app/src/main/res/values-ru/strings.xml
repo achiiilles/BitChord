@@ -1799,6 +1799,14 @@
     <string name="album_editor_font_style_condensed">Узкий</string>
     <string name="album_editor_font_style_script">Рукописный</string>
     <string name="album_editor_font_style_mono">Ретро-моно</string>
+    <string name="album_editor_font_style_fashion">Мода люкс</string>
+    <string name="album_editor_font_style_poster">Тяжёлый плакат</string>
+    <string name="album_editor_font_style_scifi">Фантастика</string>
+    <string name="album_editor_font_style_wide">Широкая пространственная</string>
+    <string name="album_editor_font_style_retro_script">Ретро-скрипт</string>
+    <string name="album_editor_font_style_gothic">Готика</string>
+    <string name="album_editor_font_style_pixel">Пиксель-аркада</string>
+    <string name="album_editor_font_style_slab">Деревенская слэб</string>
     <string name="album_editor_font_style_imported">Импортированный</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>

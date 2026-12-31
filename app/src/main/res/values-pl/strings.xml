@@ -1807,6 +1807,14 @@
     <string name="album_editor_font_style_condensed">Zwężona</string>
     <string name="album_editor_font_style_script">Odręczna</string>
     <string name="album_editor_font_style_mono">Retro mono</string>
+    <string name="album_editor_font_style_fashion">Moda luksus</string>
+    <string name="album_editor_font_style_poster">Ciężki plakat</string>
+    <string name="album_editor_font_style_scifi">Sci-fi</string>
+    <string name="album_editor_font_style_wide">Szeroka przestrzenna</string>
+    <string name="album_editor_font_style_retro_script">Retro script</string>
+    <string name="album_editor_font_style_gothic">Gotycka</string>
+    <string name="album_editor_font_style_pixel">Pixel arcade</string>
+    <string name="album_editor_font_style_slab">Rustykalna slab</string>
     <string name="album_editor_font_style_imported">Zaimportowana</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>

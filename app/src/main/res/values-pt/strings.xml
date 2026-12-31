@@ -1713,6 +1713,14 @@
     <string name="album_editor_font_style_condensed">Condensada</string>
     <string name="album_editor_font_style_script">Manuscrita</string>
     <string name="album_editor_font_style_mono">Mono retrô</string>
+    <string name="album_editor_font_style_fashion">Moda luxo</string>
+    <string name="album_editor_font_style_poster">Cartaz pesado</string>
+    <string name="album_editor_font_style_scifi">Ficção científica</string>
+    <string name="album_editor_font_style_wide">Larga espacial</string>
+    <string name="album_editor_font_style_retro_script">Script retrô</string>
+    <string name="album_editor_font_style_gothic">Gótica</string>
+    <string name="album_editor_font_style_pixel">Pixel arcade</string>
+    <string name="album_editor_font_style_slab">Slab rústica</string>
     <string name="album_editor_font_style_imported">Importada</string>
     <string name="metadata_artist_search">Buscar artista</string>
     <string name="metadata_artist_searching">Buscando…</string>

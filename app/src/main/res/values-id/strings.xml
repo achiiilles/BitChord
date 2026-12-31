@@ -1726,6 +1726,14 @@
     <string name="album_editor_font_style_condensed">Kondensasi</string>
     <string name="album_editor_font_style_script">Tulisan tangan</string>
     <string name="album_editor_font_style_mono">Mono retro</string>
+    <string name="album_editor_font_style_fashion">Mode mewah</string>
+    <string name="album_editor_font_style_poster">Poster berat</string>
+    <string name="album_editor_font_style_scifi">Fiksi ilmiah</string>
+    <string name="album_editor_font_style_wide">Lebar spasial</string>
+    <string name="album_editor_font_style_retro_script">Skrip retro</string>
+    <string name="album_editor_font_style_gothic">Gotik</string>
+    <string name="album_editor_font_style_pixel">Pixel arcade</string>
+    <string name="album_editor_font_style_slab">Slab pedesaan</string>
     <string name="album_editor_font_style_imported">Diimpor</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>

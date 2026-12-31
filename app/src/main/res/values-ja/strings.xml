@@ -1727,6 +1727,14 @@
     <string name="album_editor_font_style_condensed">コンデンス</string>
     <string name="album_editor_font_style_script">手書き</string>
     <string name="album_editor_font_style_mono">レトロモノ</string>
+    <string name="album_editor_font_style_fashion">ファッションラグジュアリー</string>
+    <string name="album_editor_font_style_poster">重いポスター</string>
+    <string name="album_editor_font_style_scifi">SF</string>
+    <string name="album_editor_font_style_wide">ワイドスペーシャル</string>
+    <string name="album_editor_font_style_retro_script">レトロスクリプト</string>
+    <string name="album_editor_font_style_gothic">ゴシック</string>
+    <string name="album_editor_font_style_pixel">ピクセルアーケード</string>
+    <string name="album_editor_font_style_slab">素朴なスラブ</string>
     <string name="album_editor_font_style_imported">インポート済み</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
