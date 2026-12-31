@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -102,6 +103,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -119,12 +121,18 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -137,6 +145,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -2930,7 +2939,7 @@ private fun AlbumStyleEditorOverlay(
                 // controles; reduzir animação é troca seca.
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = if (tab == AlbumEditorTab.FONTS) {
-                        152.dp
+                        162.dp
                     } else {
                         88.dp
                     },
@@ -4093,14 +4102,26 @@ private fun FontsTabControls(
 }
 
 /**
- * O arrastador de peso da fonte selecionada, no material dos controles do
- * editor (contêiner, fio e tinta da página; sólido legível no Android 11).
+ * O arrastador de peso da fonte selecionada, na linguagem das barras do
+ * iOS 26: trilho grosso em cápsula (30dp, a mesma altura da faixa de
+ * matiz do Hex), trecho percorrido na tinta legível do editor, restante
+ * no contêiner tingido da página e alça de vidro claro — cápsula com
+ * especular, fio de luz direcional e sombra macia, como a lupa do
+ * conta-gotas. Sólido primeiro: no Android 11, sem desfoque nem vidro,
+ * é contêiner/tinta/fio da página e a alça branca continua legível em
+ * álbum claro e escuro.
  *
- * Fonte variável: o arrasto é contínuo entre os limites do eixo wght dela
- * e o título do cartão acompanha quadro a quadro. Fonte de cortes
- * discretos: pontinhos no trilho marcam os pesos que existem, o arrasto
- * encaixa neles e cada parada vibra um Tick ao passar. Fonte importada
- * estática tem uma parada só, o peso dela.
+ * Pegar a alça faz ela crescer e levantar com a mola do editor
+ * (0,92/300); arrastar segue o dedo 1:1, sem mola perseguindo; soltar
+ * assenta. Toque em qualquer ponto do trilho leva o valor para lá e a
+ * alça desliza até ele; arrasto de verdade assume o dedo na hora.
+ *
+ * Fonte variável: o arrasto é contínuo entre os limites do eixo wght
+ * dela e o título do cartão acompanha quadro a quadro. Fonte de cortes
+ * discretos: pontinhos dentro do trilho marcam os pesos que existem, o
+ * arrasto encaixa neles (a alça desliza de parada em parada) e cada
+ * parada vibra um Tick ao passar. Fonte importada estática tem uma
+ * parada só, o peso dela.
  */
 @Composable
 private fun FontWeightSlider(
@@ -4115,10 +4136,23 @@ private fun FontWeightSlider(
     val haptics = rememberHaptics()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     var pressed by remember(choice.id) { mutableStateOf(false) }
+    // Dedo andando de verdade (passou do limiar): aí a alça é do dedo.
+    // Toque parado é salto animado até o ponto, como no iOS.
+    var dragging by remember(choice.id) { mutableStateOf(false) }
     val thumbScale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+        targetValue = if (pressed && enabled && !reduceMotion) 1.14f else 1f,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
         label = "fontWeightThumb",
+    )
+    val thumbLift by animateDpAsState(
+        targetValue = if (pressed && enabled && !reduceMotion) 2.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+        label = "fontWeightThumbLift",
+    )
+    val thumbShadow by animateDpAsState(
+        targetValue = if (pressed && enabled && !reduceMotion) 10.dp else 4.dp,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+        label = "fontWeightThumbShadow",
     )
     val stops = choice.discreteWeights
     val fraction = if (choice.weightMax > choice.weightMin) {
@@ -4127,45 +4161,128 @@ private fun FontWeightSlider(
     } else {
         0.5f
     }
+    // Onde a alça está desenhada. No arrasto contínuo ela cola no valor
+    // (dedo 1:1); no toque e entre paradas discretas ela desliza com a
+    // mola do editor em vez de teleportar.
+    val shown = remember(choice.id) { Animatable(fraction) }
+    LaunchedEffect(fraction, dragging, reduceMotion) {
+        when {
+            reduceMotion -> shown.snapTo(fraction)
+            dragging && stops == null -> shown.snapTo(fraction)
+            dragging -> shown.animateTo(
+                fraction,
+                spring(dampingRatio = 0.92f, stiffness = 700f),
+            )
+            else -> shown.animateTo(
+                fraction,
+                spring(dampingRatio = 0.92f, stiffness = 300f),
+            )
+        }
+    }
     val weightLabel = stringResource(R.string.album_editor_font_weight)
-    // O gesto lê o peso vivo, não o do quadro em que ele foi instalado.
+    // O gesto e a acessibilidade leem o peso vivo, não o do quadro em
+    // que foram instalados.
     val currentWeight by rememberUpdatedState(weight)
+    val currentOnWeight by rememberUpdatedState(onWeight)
+    fun weightAt(at: Float): Int {
+        val raw = choice.weightMin +
+            at.coerceIn(0f, 1f) * (choice.weightMax - choice.weightMin)
+        return if (stops != null) {
+            stops.minByOrNull { kotlin.math.abs(it - raw) }
+                ?: choice.defaultWeight
+        } else {
+            raw.roundToInt()
+        }
+    }
+    val capsule = RoundedCornerShape(999.dp)
+    // Em RTL o mínimo mora na direita, como nos sliders do sistema.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(
         modifier = modifier
-            .height(36.dp)
+            .height(44.dp)
             .alpha(if (dimmed) INERT_ALPHA else 1f)
-            .semantics { contentDescription = "$weightLabel $weight" }
-            .pointerInput(choice.id, enabled) {
+            .semantics {
+                contentDescription = weightLabel
+                stateDescription = "$weight"
+                if (!enabled) disabled()
+                if (choice.weightMax > choice.weightMin) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = fraction,
+                        range = 0f..1f,
+                        steps = if (stops != null) {
+                            (stops.size - 2).coerceAtLeast(0)
+                        } else {
+                            0
+                        },
+                    )
+                }
+                if (enabled && choice.weightMax > choice.weightMin) {
+                    setProgress { target ->
+                        val next = weightAt(target)
+                        if (next != currentWeight) {
+                            haptics.play(Haptic.Tick)
+                            currentOnWeight(next)
+                        }
+                        true
+                    }
+                }
+            }
+            .pointerInput(choice.id, enabled, rtl) {
                 if (!enabled || choice.weightMax <= choice.weightMin) {
                     return@pointerInput
                 }
-                val inset = 13.dp.toPx()
+                // O centro da alça anda entre meia alça e largura menos
+                // meia alça: nas pontas ela encosta na borda do trilho,
+                // nunca vaza para fora das margens do editor.
+                val inset = 23.dp.toPx()
+                val slop = 4.dp.toPx()
                 var lastTick = currentWeight
-                fun apply(x: Float) {
+                // Pegar a alça fora do centro não salta o valor: o
+                // deslocamento da pegada acompanha o arrasto inteiro.
+                // Toque fora da alça é salto para o ponto, como no iOS.
+                var grabOffset = 0f
+                fun apply(rawX: Float) {
+                    val x = if (rtl) size.width - rawX else rawX
                     val travel = (size.width - inset * 2).coerceAtLeast(1f)
-                    val at = ((x - inset) / travel).coerceIn(0f, 1f)
-                    val raw = choice.weightMin +
-                        at * (choice.weightMax - choice.weightMin)
-                    val next = if (stops != null) {
-                        stops.minByOrNull { kotlin.math.abs(it - raw) }
-                            ?: choice.defaultWeight
-                    } else {
-                        raw.roundToInt()
-                    }
+                    val next = weightAt((x - grabOffset - inset) / travel)
                     // Tick ao cruzar parada (discreta) ou centena
                     // (contínua): o dedo sente a grade sem virar chocalho.
                     val tickAt = if (stops != null) next else next / 100
                     val lastAt = if (stops != null) lastTick else lastTick / 100
                     if (tickAt != lastAt) haptics.play(Haptic.Tick)
                     lastTick = next
-                    if (next != currentWeight) onWeight(next)
+                    if (next != currentWeight) currentOnWeight(next)
                 }
+                try {
                 awaitPointerEventScope {
                     while (true) {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         pressed = true
+                        dragging = false
                         lastTick = currentWeight
+                        val downX = if (rtl) {
+                            size.width - down.position.x
+                        } else {
+                            down.position.x
+                        }
+                        val travel = (size.width - inset * 2)
+                            .coerceAtLeast(1f)
+                        val liveFraction = if (
+                            choice.weightMax > choice.weightMin
+                        ) {
+                            (currentWeight - choice.weightMin).toFloat() /
+                                (choice.weightMax - choice.weightMin)
+                                    .toFloat()
+                        } else {
+                            0.5f
+                        }
+                        val center = inset + travel * liveFraction
+                        grabOffset = if (kotlin.math.abs(downX - center) <= inset) {
+                            downX - center
+                        } else {
+                            0f
+                        }
                         apply(down.position.x)
                         var finished = false
                         while (!finished) {
@@ -4183,33 +4300,89 @@ private fun FontWeightSlider(
                                 finished = true
                             } else {
                                 change.consume()
+                                if (!dragging &&
+                                    kotlin.math.abs(
+                                        change.position.x - down.position.x,
+                                    ) > slop
+                                ) {
+                                    dragging = true
+                                }
                                 apply(change.position.x)
                             }
                         }
                         pressed = false
+                        dragging = false
                     }
+                }
+                } finally {
+                    // Gesto cancelado no meio (troca de enabled/direção,
+                    // saída da composição) não deixa a alça crescida.
+                    pressed = false
+                    dragging = false
                 }
             },
     ) {
-        val travel = (maxWidth - 26.dp).coerceAtLeast(0.dp)
-        // O trilho: fundo apagado, trecho percorrido na tinta cheia.
+        val travel = (maxWidth - 46.dp).coerceAtLeast(0.dp)
+        // No arrasto contínuo a alça desenha o valor direto (dedo 1:1,
+        // sem o quadro de atraso do Animatable); toque e paradas
+        // discretas deslizam pelo shown. CenterStart e offset já
+        // espelham em RTL sozinhos — só o gesto, que lê coordenada
+        // física do ponteiro, inverte na mão.
+        val valueFraction = if (dragging && stops == null) {
+            fraction
+        } else {
+            shown.value
+        }.coerceIn(0f, 1f)
+        val shownFraction = valueFraction
+        // O trilho: contêiner tingido da página com o fio do editor e
+        // um degradê de vidro sólido por cima (luz em cima, sombra
+        // embaixo), legível sem desfoque.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(chrome.backdropInk.copy(alpha = 0.28f)),
+                .height(30.dp)
+                .clip(capsule)
+                .background(chrome.container)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.10f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.08f),
+                        ),
+                    ),
+                )
+                .border(1.dp, chrome.edge, capsule),
         )
+        // O trecho percorrido, na tinta legível, até o centro da alça.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .width(13.dp + travel * fraction)
-                .height(5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(chrome.backdropInk),
+                .width(23.dp + travel * valueFraction)
+                .height(30.dp)
+                .clip(capsule)
+                .background(chrome.backdropInk)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.10f),
+                        ),
+                    ),
+                ),
         )
-        // As paradas dos cortes discretos, sobre o trilho.
+        // O fio do trilho de novo por cima: o preenchimento não come a
+        // borda por onde passa.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth()
+                .height(30.dp)
+                .border(1.dp, chrome.edge, capsule),
+        )
+        // As paradas dos cortes discretos, dentro do trilho grosso.
         stops?.forEach { stop ->
             val at = if (choice.weightMax > choice.weightMin) {
                 (stop - choice.weightMin).toFloat() /
@@ -4220,33 +4393,82 @@ private fun FontWeightSlider(
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = 10.dp + travel * at)
+                    .offset(x = 20.dp + travel * at)
                     .size(6.dp)
                     .clip(CircleShape)
                     .background(
-                        if (stop <= weight) {
+                        if (at <= valueFraction) {
                             chrome.container
                         } else {
-                            chrome.backdropInk.copy(alpha = 0.55f)
+                            chrome.backdropInk.copy(alpha = 0.45f)
                         },
                     ),
             )
         }
-        // A alça: o mesmo círculo dos seletores, menor.
+        // A alça de vidro claro: cápsula branca com especular e fio de
+        // luz direcional, crescendo e levantando ao pegar.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = travel * fraction)
-                .size(26.dp)
+                .offset(x = travel * shownFraction)
+                .size(width = 46.dp, height = 26.dp)
                 .graphicsLayer {
                     scaleX = thumbScale
                     scaleY = thumbScale
+                    translationY = -thumbLift.toPx()
                 }
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(chrome.container)
-                .border(1.dp, chrome.edge, CircleShape),
-        )
+                .shadow(thumbShadow, capsule)
+                .clip(capsule)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White, Color(0xFFE8E8ED)),
+                    ),
+                )
+                .border(1.dp, Color.Black.copy(alpha = 0.10f), capsule),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                // Especular no canto superior esquerdo, o brilho do
+                // vidro sólido da lupa em miniatura.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.30f, size.height * 0.22f),
+                        radius = size.width * 0.55f,
+                    ),
+                    radius = size.width * 0.55f,
+                    center = Offset(size.width * 0.30f, size.height * 0.22f),
+                )
+                // Fio de luz direcional: arco superior branco, inferior
+                // preto, como no aro da lupa.
+                val insetPx = 0.5.dp.toPx()
+                val thumbSize = androidx.compose.ui.geometry.Size(
+                    size.width - insetPx * 2f,
+                    size.height - insetPx * 2f,
+                )
+                val thumbCorner = CornerRadius(size.height / 2f)
+                clipRect(bottom = size.height / 2f) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.85f),
+                        topLeft = Offset(insetPx, insetPx),
+                        size = thumbSize,
+                        cornerRadius = thumbCorner,
+                        style = Stroke(1.dp.toPx()),
+                    )
+                }
+                clipRect(top = size.height / 2f) {
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.14f),
+                        topLeft = Offset(insetPx, insetPx),
+                        size = thumbSize,
+                        cornerRadius = thumbCorner,
+                        style = Stroke(1.dp.toPx()),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -4727,7 +4949,13 @@ private fun Modifier.colorPickerDrag(
     }
 }
 
-/** A alça circular dos seletores de cor com borda branca e sombra. */
+/**
+ * A alça circular dos seletores de cor: a mesma linguagem de vidro da
+ * alça do arrastador de peso — borda branca, especular no canto
+ * superior esquerdo, fio de luz direcional e crescimento com a mola do
+ * editor (0,92/300) ao pegar. A faixa de matiz já é a cápsula grossa
+ * de 30dp do iOS 26; com a alça igual, nenhuma barra do editor destoa.
+ */
 @Composable
 private fun ColorPickerHandle(
     color: Color,
@@ -4737,8 +4965,13 @@ private fun ColorPickerHandle(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val scale by animateFloatAsState(
         targetValue = if (active && !reduceMotion) 1.18f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
         label = "colorPickerHandle",
+    )
+    val shadow by animateDpAsState(
+        targetValue = if (active && !reduceMotion) 9.dp else 5.dp,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+        label = "colorPickerHandleShadow",
     )
     Box(
         modifier
@@ -4747,11 +4980,51 @@ private fun ColorPickerHandle(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(5.dp, CircleShape)
+            .shadow(shadow, CircleShape)
             .clip(CircleShape)
             .background(color)
             .border(3.dp, Color.White, CircleShape),
-    )
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.35f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.32f, size.height * 0.26f),
+                    radius = size.width * 0.55f,
+                ),
+                radius = size.width * 0.55f,
+                center = Offset(size.width * 0.32f, size.height * 0.26f),
+            )
+            val insetPx = 1.5.dp.toPx()
+            drawArc(
+                color = Color.White.copy(alpha = 0.55f),
+                startAngle = 195f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(insetPx, insetPx),
+                size = androidx.compose.ui.geometry.Size(
+                    size.width - insetPx * 2f,
+                    size.height - insetPx * 2f,
+                ),
+                style = Stroke(1.dp.toPx()),
+            )
+            drawArc(
+                color = Color.Black.copy(alpha = 0.16f),
+                startAngle = 15f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(insetPx, insetPx),
+                size = androidx.compose.ui.geometry.Size(
+                    size.width - insetPx * 2f,
+                    size.height - insetPx * 2f,
+                ),
+                style = Stroke(1.dp.toPx()),
+            )
+        }
+    }
 }
 
 /**
