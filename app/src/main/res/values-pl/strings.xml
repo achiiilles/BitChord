@@ -1872,6 +1872,7 @@
     <string name="local_track_note">Ten utwór mieszka w tym albumie, z pliku w twoim telefonie.</string>
     <string name="local_track_use_album_cover">Użyj okładki albumu</string>
     <string name="local_file_missing">Brak pliku</string>
+    <string name="local_file_indicator">Plik na tym telefonie</string>
     <string name="local_file_replace">Wybierz plik ponownie</string>
     <string name="local_file_remove">Usuń z albumu</string>
     <string name="local_file_missing_skip">Nie znaleziono pliku, odtwarzanie następnego</string>

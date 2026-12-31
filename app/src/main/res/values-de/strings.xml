@@ -1820,6 +1820,7 @@
     <string name="local_track_note">Dieser Titel lebt in diesem Album, aus der Datei auf deinem Handy.</string>
     <string name="local_track_use_album_cover">Albumcover verwenden</string>
     <string name="local_file_missing">Datei fehlt</string>
+    <string name="local_file_indicator">Datei auf diesem Handy</string>
     <string name="local_file_replace">Datei erneut wählen</string>
     <string name="local_file_remove">Aus dem Album entfernen</string>
     <string name="local_file_missing_skip">Datei nicht gefunden, das nächste wird abgespielt</string>

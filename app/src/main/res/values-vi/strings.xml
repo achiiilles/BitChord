@@ -1733,6 +1733,7 @@
     <string name="local_track_note">Bài hát này nằm trong album này, từ tệp trên điện thoại của bạn.</string>
     <string name="local_track_use_album_cover">Dùng bìa album</string>
     <string name="local_file_missing">Thiếu tệp</string>
+    <string name="local_file_indicator">Tệp trên điện thoại này</string>
     <string name="local_file_replace">Chọn lại tệp</string>
     <string name="local_file_remove">Xóa khỏi album</string>
     <string name="local_file_missing_skip">Không tìm thấy tệp, đang phát bài tiếp theo</string>

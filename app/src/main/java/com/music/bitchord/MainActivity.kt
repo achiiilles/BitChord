@@ -1811,6 +1811,68 @@ private fun BitChordApp(
         }
     }
 
+    // Reeditar uma faixa local já salva abre o editor local completo — o
+    // mesmo de adicionar/reapontar — nunca o genérico das tags, que não
+    // conhece álbum nem posição da linha e abria os dois vazios. As tags
+    // do arquivo são relidas para o "Preencher com o original"; os valores
+    // de abertura são os salvos da linha (replacing), e o Pronto atualiza
+    // a mesma linha, sem duplicar.
+    val openLocalTrackEditor: (LocalTrack, String?, String?) -> Unit =
+        { row, albumTitle, albumCover ->
+            val generation = ++localEditGeneration
+            scope.launch {
+                val fileSong = try {
+                    LocalMediaRepository.songFromUri(context, Uri.parse(row.uri))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Arquivo sumiu: o editor ainda abre com o que a linha
+                    // guarda, para dar para corrigir ou remover.
+                    Song(
+                        videoId = row.id,
+                        title = row.title,
+                        artist = row.artistLine,
+                        thumbnailUrl = row.cover,
+                        durationText = row.durationText,
+                        artists = row.artists,
+                        albumId = row.albumId,
+                        localUri = row.uri,
+                        localPath = row.path,
+                    )
+                }
+                if (generation == localEditGeneration) {
+                    // Vindo do menu do player/fila, ele fecha: o editor
+                    // mora na janela principal e abriria escondido atrás.
+                    if (showNowPlaying) {
+                        if (reducePlayerMotion) {
+                            showNowPlaying = false
+                        } else {
+                            playerSheetMotion.close()
+                        }
+                    }
+                    localTrackFromAlbumEditor = false
+                    localTrackPickPending = false
+                    localEditRequest = LocalTrackEditRequest(
+                        uri = Uri.parse(row.uri),
+                        fileSong = fileSong,
+                        albumId = row.albumId,
+                        albumTitle = albumTitle ?: row.albumTitle,
+                        albumCover = listOf(
+                            albumCover,
+                            MetadataOverrides.albumEdit(row.albumId)?.cover,
+                        ).firstNotNullOfOrNull { candidate ->
+                            candidate?.takeIf { it.isNotBlank() }?.takeIf { url ->
+                                !url.startsWith("file://") ||
+                                    java.io.File(Uri.parse(url).path.orEmpty()).exists()
+                            }
+                        },
+                        position = row.number,
+                        replacing = row,
+                    )
+                }
+            }
+        }
+
     // ---- gravar as tags dentro do arquivo (#39) -------------------------
 
     /** A gravacao que esta esperando a pasta que o usuario vai escolher. */
@@ -3208,6 +3270,14 @@ private fun BitChordApp(
             song = trackSong,
             albumId = trackAlbumPage?.browseId ?: trackEditorAlbumId,
             albumCover = trackAlbumPage?.thumbnailUrl ?: trackEditorAlbumCover,
+            albumTitle = trackAlbumPage?.title,
+            // A posição na tracklist como ela é exibida (locais inseridas
+            // contam, igual à numeração da página): é o número que a
+            // pessoa vê ao lado da faixa.
+            trackPosition = (trackAlbumPage?.songs as? UiState.Success)?.data
+                ?.indexOfFirst { it.videoId == trackSong.videoId }
+                ?.plus(1)
+                ?.takeIf { it > 0 },
         )
     } else {
         null
@@ -3218,8 +3288,8 @@ private fun BitChordApp(
     }
 
     // O editor da faixa local: mesmo modo focado das tags (miniplayer e
-    // navegação fora), fundo tingido pela capa do arquivo — ou pela do
-    // álbum, com a cor personalizada dele, quando o arquivo não tem capa.
+    // navegação fora), fundo na cor da página do álbum de onde ele veio —
+    // a capa do arquivo é conteúdo do cabeçalho, não a cor da tela.
     val localEditOpen = localEditRequest != null
     // O retorno das tags para o editor do álbum: a marca de origem fica
     // de pé um instante depois do fechar, cobrindo a animação de saída
@@ -3244,22 +3314,22 @@ private fun BitChordApp(
     }
     if (currentLocalEdit != null) lastLocalEdit = currentLocalEdit
     val localPaletteDraft = localEditDraft ?: lastLocalEdit?.second
+    // A paleta é a do álbum: a capa dele (a do rascunho do editor, quando
+    // o fluxo veio dele) e a cor personalizada dele — nunca a capa do
+    // arquivo, que tingia a tela de preto num álbum colorido. Escolher
+    // imagem própria para a faixa também não muda a cor da tela.
     val localPalette = rememberArtworkPalette(
-        imageUrl = localPaletteDraft?.paletteCover,
-        seedColor = if (
-            localPaletteDraft != null &&
-            localPaletteDraft.picked == null &&
-            (localPaletteDraft.cover == null || localPaletteDraft.useAlbumCover)
-        ) {
+        imageUrl = localPaletteDraft?.albumCover,
+        seedColor = localPaletteDraft?.let { draft ->
             // No fluxo do editor vale a cor do rascunho; fora dele, a
             // salva na página.
-            albumInfoDraft?.takeIf { it.browseId == localPaletteDraft.albumId }
+            albumInfoDraft?.takeIf { it.browseId == draft.albumId }
                 ?.backgroundColor
                 ?: topDetail
-                    ?.takeIf { it.browseId == localPaletteDraft.albumId }
+                    ?.takeIf { it.browseId == draft.albumId }
                     ?.backgroundColor
-        } else {
-            null
+                // Fora da página do álbum (player/fila), a cor salva dele.
+                ?: MetadataOverrides.albumEdit(draft.albumId)?.backgroundColor
         },
         albumPage = true,
     )
@@ -6650,7 +6720,9 @@ private fun BitChordApp(
             val sheetAlbum = detailStack.lastOrNull()?.takeIf { page ->
                 (page.songs as? UiState.Success)?.data?.any { it.videoId == sheetSong.videoId } == true
             } ?: detail
-            val sheetCanEdit = likeStatusOf(sheetSong) == LikeStatus.LIKE ||
+            val sheetLocalRow = LocalTrackRows.row(sheetSong.videoId)
+            val sheetCanEdit = sheetLocalRow != null ||
+                likeStatusOf(sheetSong) == LikeStatus.LIKE ||
                 sheetAlbum?.let { page ->
                     page.library?.saved == true || LocalGroups.typeOf(page.browseId) == BrowseType.ALBUM
                 } == true
@@ -6661,9 +6733,39 @@ private fun BitChordApp(
                 canEdit = sheetCanEdit,
                 onDismiss = { trackInfoSheetSong = null },
                 onEdit = {
-                    trackEditorAlbumId = sheetAlbum?.browseId
-                    trackEditorAlbumCover = sheetAlbum?.thumbnailUrl
-                    navigator.push(AppRoute.TrackEditor(sheetSong.videoId))
+                    if (sheetLocalRow != null) {
+                        // Faixa local reedita no editor local completo,
+                        // com álbum e posição preenchidos.
+                        openLocalTrackEditor(
+                            sheetLocalRow,
+                            sheetAlbum?.title,
+                            sheetAlbum?.thumbnailUrl,
+                        )
+                    } else {
+                        trackEditorAlbumId = sheetAlbum?.browseId
+                        trackEditorAlbumCover = sheetAlbum?.thumbnailUrl
+                        navigator.push(AppRoute.TrackEditor(sheetSong.videoId))
+                    }
+                },
+                // "Gravar tags no arquivo" saiu do menu da faixa: mora
+                // discreto aqui, no fim do Sobre a música, só para a
+                // linha local.
+                onWriteFileTags = sheetLocalRow?.let { row ->
+                    {
+                        trackInfoSheetSong = null
+                        pauseIfPlaying(sheetSong.videoId)
+                        writeFileTags(
+                            FileTags.Request(
+                                uri = row.uri,
+                                values = FileTags.valuesFor(
+                                    row,
+                                    sheetAlbum?.title,
+                                    sheetSong.thumbnailUrl,
+                                ),
+                                local = row,
+                            ),
+                        )
+                    }
                 },
                 // #205: o atalho "Abrir artista" da folha: fecha a folha e abre
                 // a página; sem canal próprio, procura pelo nome exato (a mesma
@@ -6978,7 +7080,9 @@ private fun BitChordApp(
                 },
                 onAddToPlaylist = {
                     songActions = null
-                    if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
+                    if (song.localUri != null && (LocalTrackRows.isLocal(song.videoId) || song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
+                        // Linha local não tem identidade no YouTube: a
+                        // playlist dela é a do aparelho, como o curtir.
                         offlinePlaylistTarget = song
                     } else {
                         viewModel.loadPlaylists()
@@ -7025,7 +7129,10 @@ private fun BitChordApp(
                 onOpenAlbum = { id ->
                     openPage(
                         id,
-                        song.albumName ?: song.title,
+                        song.albumName
+                            ?: detail?.takeIf { it.browseId == id }?.title
+                            ?: LocalTrackRows.row(song.videoId)?.albumTitle
+                            ?: song.title,
                         // Só o principal: o crédito inteiro semeia a página
                         // com o feat da faixa como artista do álbum.
                         creditedArtistsOf(song).firstOrNull()?.name ?: song.artist,
@@ -7113,7 +7220,29 @@ private fun BitChordApp(
                 // this row to build a link from — SongActionsMenu already
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
-                onShare = share.takeIf { song.videoId.isNotBlank() },
+                onShare = share.takeIf {
+                    song.videoId.isNotBlank() && !LocalTrackRows.isLocal(song.videoId)
+                },
+                albumPageTitle = detail?.takeIf { it.browseId == song.albumId }?.title
+                    ?: LocalTrackRows.row(song.videoId)?.albumTitle,
+                // Editar tags: linha local abre o editor local completo;
+                // faixa normal, o editor de tags de sempre.
+                onEditMetadata = LocalTrackRows.row(song.videoId)?.let { row ->
+                    {
+                        songActions = null
+                        val page = detail?.takeIf { it.browseId == row.albumId }
+                        openLocalTrackEditor(row, page?.title, page?.thumbnailUrl)
+                    }
+                } ?: if (albumTrackMenu) {
+                    {
+                        songActions = null
+                        trackEditorAlbumId = detail?.browseId
+                        trackEditorAlbumCover = detail?.thumbnailUrl
+                        navigator.push(AppRoute.TrackEditor(song.videoId))
+                    }
+                } else {
+                    null
+                },
                 // A mesma linha, agora abrindo a página em vez do cartão.
                 // A mesma linha, agora abrindo a folha "Sobre a música".
                 onOpenSongInfo = if (albumTrackMenu) {
@@ -7124,34 +7253,8 @@ private fun BitChordApp(
                 } else {
                     null
                 },
-                onWriteFileTags = if (
-                    !fromPlayer && !fromQueue && detail?.type == BrowseType.ALBUM &&
-                    song.localUri != null
-                ) {
-                    {
-                        songActions = null
-                        val row = LocalTrackRows.row(song.videoId)
-                        val position = (detail?.songs as? UiState.Success)?.data
-                            ?.indexOfFirst { it.videoId == song.videoId }
-                            ?.plus(1)
-                            ?.takeIf { it > 0 }
-                        pauseIfPlaying(song.videoId)
-                        writeFileTags(
-                            FileTags.Request(
-                                uri = song.localUri.orEmpty(),
-                                values = if (row != null) {
-                                    FileTags.valuesFor(row, detail?.title, song.thumbnailUrl)
-                                } else {
-                                    FileTags.valuesFor(song, detail?.title, position)
-                                },
-                                local = row,
-                                appOwned = row == null && Downloads.verifiedSavedUri(song.videoId) != null,
-                            ),
-                        )
-                    }
-                } else {
-                    null
-                },
+                // Sem "Gravar tags no arquivo" no menu: ele mora no
+                // Sobre a música da faixa local.
                 localFile = LocalTrackRows.isLocal(song.videoId),
                 onReplaceLocalFile = LocalTrackRows.row(song.videoId)?.let { row ->
                     {

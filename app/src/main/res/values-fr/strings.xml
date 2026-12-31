@@ -1826,6 +1826,7 @@
     <string name="local_track_note">Ce titre vit dans cet album, depuis le fichier de votre téléphone.</string>
     <string name="local_track_use_album_cover">Utiliser la pochette de l\'album</string>
     <string name="local_file_missing">Fichier manquant</string>
+    <string name="local_file_indicator">Fichier sur ce téléphone</string>
     <string name="local_file_replace">Choisir à nouveau le fichier</string>
     <string name="local_file_remove">Retirer de l’album</string>
     <string name="local_file_missing_skip">Fichier introuvable, lecture du suivant</string>

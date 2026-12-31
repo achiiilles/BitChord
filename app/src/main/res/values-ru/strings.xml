@@ -1864,6 +1864,7 @@
     <string name="local_track_note">Этот трек живёт в этом альбоме, из файла на вашем телефоне.</string>
     <string name="local_track_use_album_cover">Использовать обложку альбома</string>
     <string name="local_file_missing">Файл отсутствует</string>
+    <string name="local_file_indicator">Файл на этом телефоне</string>
     <string name="local_file_replace">Выбрать файл снова</string>
     <string name="local_file_remove">Удалить из альбома</string>
     <string name="local_file_missing_skip">Файл не найден, играет следующий</string>

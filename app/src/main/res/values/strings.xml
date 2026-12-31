@@ -1645,6 +1645,7 @@
     <string name="local_track_note">This track lives in this album, from the file on your phone.</string>
     <string name="local_track_use_album_cover">Use album cover</string>
     <string name="local_file_missing">File missing</string>
+    <string name="local_file_indicator">File on this phone</string>
     <string name="local_file_replace">Choose file again</string>
     <string name="local_file_remove">Remove from album</string>
     <string name="local_file_missing_skip">File not found, playing the next one</string>

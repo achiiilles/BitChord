@@ -521,6 +521,8 @@ fun TrackInfoSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onOpenArtist: (id: String?, name: String) -> Unit,
+    /** Gravar as tags dentro do arquivo, discreto no fim. Só faixa local. */
+    onWriteFileTags: (() -> Unit)? = null,
 ) {
     // Só dois estados (Hidden e Expanded): a folha nunca para na metade.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -845,6 +847,30 @@ fun TrackInfoSheet(
                                         color = palette.onBackgroundVariant,
                                         modifier = Modifier.padding(top = 12.dp),
                                     )
+                                }
+                                onWriteFileTags?.let { writeTags ->
+                                    Spacer(Modifier.height(28.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { closeThen(writeTags) }
+                                            .padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = SfIcons.Storage,
+                                            contentDescription = null,
+                                            tint = palette.onBackgroundVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = stringResource(R.string.tags_write),
+                                            fontSize = 15.sp,
+                                            color = palette.onBackgroundVariant,
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.height(BOTTOM_SPACE))
                             }

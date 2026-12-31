@@ -418,8 +418,14 @@ fun SongRow(
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     /** Null deixa cada selo no tamanho que já tinha: 16dp na ponta, 14dp depois do título. */
     downloadedMarkSize: Dp? = null,
-    /** O selo depois do título, quando o de baixada não se aplica (linha do celular). */
-    titleMarkIcon: ImageVector? = null,
+    /**
+     * O selo de arquivo do aparelho: mora na coluna do baixado, à direita
+     * antes do ⋮ — nunca depois do título. O app passa a pasta do pacote
+     * SF, que lê "arquivo" de imediato e difere da setinha de download.
+     */
+    trailingMarkIcon: ImageVector? = null,
+    /** O que o TalkBack chama o selo acima. */
+    trailingMarkDescription: String? = null,
     /**
      * O download desta faixa falhou: o selo depois do título vira o glifo de
      * erro no mesmo tamanho e lugar. Só a tracklist do álbum passa isto; falso
@@ -586,7 +592,8 @@ fun SongRow(
             showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
             downloadedMarkIcon = downloadedMarkIcon,
             downloadedMarkSize = downloadedMarkSize,
-            titleMarkIcon = titleMarkIcon,
+            trailingMarkIcon = trailingMarkIcon,
+            trailingMarkDescription = trailingMarkDescription,
             downloadFailed = downloadFailed,
             downloadFailedIcon = downloadFailedIcon,
             onRetryDownload = onRetryDownload,
@@ -645,7 +652,8 @@ fun SongRowPreview(
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     downloadedMarkSize: Dp? = null,
-    titleMarkIcon: ImageVector? = null,
+    trailingMarkIcon: ImageVector? = null,
+    trailingMarkDescription: String? = null,
     trailingNote: String? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -679,7 +687,8 @@ fun SongRowPreview(
         showDownloadedMarkAfterTitle = showDownloadedMarkAfterTitle,
         downloadedMarkIcon = downloadedMarkIcon,
         downloadedMarkSize = downloadedMarkSize,
-        titleMarkIcon = titleMarkIcon,
+        trailingMarkIcon = trailingMarkIcon,
+        trailingMarkDescription = trailingMarkDescription,
         trailingNote = trailingNote,
         isCurrent = isCurrent,
         isPlaying = isPlaying,
@@ -940,7 +949,8 @@ private fun SongRowContent(
     showDownloadedMarkAfterTitle: Boolean = false,
     downloadedMarkIcon: ImageVector = ArrowDownCircleFillVector,
     downloadedMarkSize: Dp? = null,
-    titleMarkIcon: ImageVector? = null,
+    trailingMarkIcon: ImageVector? = null,
+    trailingMarkDescription: String? = null,
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
     onRetryDownload: (() -> Unit)? = null,
@@ -1498,9 +1508,10 @@ private fun SongRowContent(
             val titleMark = when {
                 // Na tracklist do álbum o selo de erro também mora na coluna da
                 // direita, junto do ⋮: o título não carrega mais status ali.
+                // O de arquivo do aparelho também: coluna do baixado.
                 failedMark && !markInTrailing -> downloadFailedIcon
                 downloadedMark -> downloadedMarkIcon
-                else -> titleMarkIcon
+                else -> null
             }
 
             if (downloadedMark || (failedMark && !markInTrailing) || titleMark != null) {
@@ -1721,6 +1732,12 @@ private fun SongRowContent(
                                 // O deslocamento devolve o centro ao mesmo lugar
                                 // (o respiro até o ⋮ encolhe os mesmos 5dp).
                                 modifier = Modifier.offset(x = 5.dp),
+                            )
+                            trailingMarkIcon != null -> DownloadedTrackMark(
+                                color = subtitleColor,
+                                icon = trailingMarkIcon,
+                                size = downloadedMarkSize ?: 14.dp,
+                                description = trailingMarkDescription,
                             )
                             isDownloaded -> DownloadedTrackMark(
                                 color = subtitleColor,
@@ -2022,6 +2039,8 @@ private fun DownloadedTrackMark(
     failedIcon: ImageVector? = null,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Nome do selo para o TalkBack, quando não é o de baixada. */
+    description: String? = null,
 ) {
     // O selo de baixada continua com a caixa do tamanho do desenho (14dp na
     // linha do álbum). Só o de erro cresce para 24dp de alvo de toque, com o
@@ -2051,9 +2070,11 @@ private fun DownloadedTrackMark(
         ) { isFailed ->
             Icon(
                 imageVector = if (isFailed) (failedIcon ?: icon) else icon,
-                contentDescription = stringResource(
-                    if (isFailed) Res.string.retry else Res.string.downloaded,
-                ),
+                contentDescription = if (isFailed) {
+                    stringResource(Res.string.retry)
+                } else {
+                    description ?: stringResource(Res.string.downloaded)
+                },
                 tint = color,
                 modifier = Modifier.size(size),
             )

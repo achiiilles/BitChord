@@ -238,8 +238,6 @@ fun SongActionsMenu(
      * cartão de sempre.
      */
     onOpenSongInfo: (() -> Unit)? = null,
-    /** Grava as tags dentro do arquivo desta linha. So a pagina de album passa. */
-    onWriteFileTags: (() -> Unit)? = null,
     /**
      * Copies what the app logged while starting this track. Null everywhere
      * except the player, where "this track" means something.
@@ -286,6 +284,8 @@ fun SongActionsMenu(
     onToggleHiddenInAlbum: (() -> Unit)? = null,
     /** True quando a faixa já está oculta neste álbum. */
     hiddenInAlbum: Boolean = false,
+    /** O título do álbum da página, para a linha "Abrir álbum" da local. */
+    albumPageTitle: String? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -326,13 +326,13 @@ fun SongActionsMenu(
                 onShowSongInfo = onOpenSongInfo ?: { showingSongInfo = true },
                 onShare = onShare,
                 onEditMetadata = onEditMetadata,
-                onWriteFileTags = onWriteFileTags,
                 resolvingLinks = resolvingLinks,
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
                 onRemoveLocalRow = onRemoveLocalRow,
                 onToggleHiddenInAlbum = onToggleHiddenInAlbum,
                 hiddenInAlbum = hiddenInAlbum,
+                albumPageTitle = albumPageTitle,
             )
             return@rows
         }
@@ -434,7 +434,11 @@ fun SongActionsMenu(
         // Where the track goes next — the primary intent of a track menu,
         // so it leads the list proper: play it next, queue it, or let the
         // radio take it from here.
-        if (startsGroup()) IosMenuSeparator()
+        // Na fila, a local não tem play-next/fila nem rádio: o grupo nem
+        // nasce, para não sobrar separador duplicado.
+        if (!fromQueue || !localFile) {
+            if (startsGroup()) IosMenuSeparator()
+        }
         if (!fromQueue) {
             ActionRow(
                 icon = SfIcons.PlayNext,
@@ -448,12 +452,14 @@ fun SongActionsMenu(
                 onClick = onAddToQueue,
             )
         }
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
+        if (!localFile) {
+            ActionRow(
+                icon = SfIcons.Radio,
+                label = stringResource(R.string.start_radio),
+                accent = palette.accent,
+                onClick = onStartRadio,
+            )
+        }
 
         // Organising the track: the account's playlist rows, or for a local
         // file or download the offline player's own pair — a heart that
@@ -520,7 +526,7 @@ fun SongActionsMenu(
                 SfIcons.Album,
                 stringResource(R.string.open_album),
                 accent = palette.accent,
-                description = song.albumName,
+                description = song.albumName ?: albumPageTitle,
             ) { onOpenAlbum(id) }
         }
         when (val id = song.artistId) {
@@ -574,6 +580,25 @@ fun SongActionsMenu(
             // Last: the one row here nobody reaches for by accident.
             onCopyLog?.let {
                 ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
+            }
+        }
+        // O que é só da linha local fecha o menu, como na página do álbum.
+        if (localFile && (onEditMetadata != null || onReplaceLocalFile != null || onRemoveLocalRow != null)) {
+            if (startsGroup()) IosMenuSeparator()
+            onEditMetadata?.let {
+                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
+            }
+            onReplaceLocalFile?.let {
+                ActionRow(SfIcons.Folder, stringResource(R.string.local_file_replace), accent = palette.accent, onClick = it)
+            }
+            onRemoveLocalRow?.let {
+                ActionRow(
+                    SfIcons.Trash,
+                    stringResource(R.string.local_file_remove),
+                    tint = MaterialTheme.colorScheme.error,
+                    accent = MaterialTheme.colorScheme.error,
+                    onClick = it,
+                )
             }
         }
     }
@@ -787,7 +812,6 @@ private fun AlbumTrackMenuRows(
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
-    onWriteFileTags: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -796,6 +820,7 @@ private fun AlbumTrackMenuRows(
     onToggleHiddenInAlbum: (() -> Unit)? = null,
     /** True quando a faixa já está oculta neste álbum. */
     hiddenInAlbum: Boolean = false,
+    albumPageTitle: String? = null,
 ) {
     // #176: a lista é a linha inteira do crédito, não só os artistas que o
     // YouTube ligou a um canal — "Ariana Grande, Ty Dolla $ign" tem dois, e o
@@ -827,13 +852,13 @@ private fun AlbumTrackMenuRows(
         onShowSongInfo = onShowSongInfo,
         onShare = onShare,
         onEditMetadata = onEditMetadata,
-        onWriteFileTags = onWriteFileTags,
         resolvingLinks = resolvingLinks,
         localFile = localFile,
         onReplaceLocalFile = onReplaceLocalFile,
         onRemoveLocalRow = onRemoveLocalRow,
         onToggleHiddenInAlbum = onToggleHiddenInAlbum,
         hiddenInAlbum = hiddenInAlbum,
+        albumPageTitle = albumPageTitle,
     )
 }
 
@@ -868,7 +893,6 @@ private fun AlbumTrackMenuList(
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
-    onWriteFileTags: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -877,27 +901,16 @@ private fun AlbumTrackMenuList(
     onToggleHiddenInAlbum: (() -> Unit)? = null,
     /** True quando a faixa já está oculta neste álbum. */
     hiddenInAlbum: Boolean = false,
+    albumPageTitle: String? = null,
 ) {
     var drawnAny = false
     fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
 
-    if (localFile) {
-        LocalFileMenuRows(
-            song = song,
-            palette = palette,
-            onEditMetadata = onEditMetadata,
-            onWriteFileTags = onWriteFileTags,
-            onReplaceFile = onReplaceLocalFile,
-            onRemoveRow = onRemoveLocalRow,
-            onPlayNext = onPlayNext,
-            onAddToQueue = onAddToQueue,
-            onOpenAlbum = onOpenAlbum,
-            onOpenArtist = onOpenArtist,
-            onShowSongInfo = onShowSongInfo,
-        )
-        return
-    }
-
+    // A faixa local desenha o MESMO menu da faixa normal, na mesma ordem
+    // e agrupamento: curtir e playlist são os do aparelho (o host já
+    // resolve pelo localUri), rádio e compartilhar não existem para um
+    // arquivo e somem, e o que é só dela (escolher arquivo de novo,
+    // remover do álbum) fecha o menu no grupo final.
     AlbumMenuPeekColumn(Modifier.fillMaxWidth()) {
         if (canRate || !isOffline) {
             // Marca o primeiro grupo já desenhado: sem isto, o startsGroup()
@@ -926,15 +939,18 @@ private fun AlbumTrackMenuList(
             }
         }
 
-        // Alone in its group, where the clip picker used to be: handing the
-        // track over to the radio is a bigger ask than the two rows under it.
-        if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
+        if (!localFile) {
+            // Alone in its group, where the clip picker used to be: handing
+            // the track over to the radio is a bigger ask than the two rows
+            // under it. Rádio vem do YouTube: arquivo do aparelho não tem.
+            if (startsGroup()) IosMenuSeparator()
+            ActionRow(
+                icon = SfIcons.Radio,
+                label = stringResource(R.string.start_radio),
+                accent = palette.accent,
+                onClick = onStartRadio,
+            )
+        }
 
         if (startsGroup()) IosMenuSeparator()
         ActionRow(
@@ -958,7 +974,7 @@ private fun AlbumTrackMenuList(
                 SfIcons.Album,
                 stringResource(R.string.open_album),
                 accent = palette.accent,
-                description = song.albumName,
+                description = song.albumName ?: albumPageTitle,
             ) { onOpenAlbum(id) }
         }
         when {
@@ -988,11 +1004,12 @@ private fun AlbumTrackMenuList(
         onEditMetadata?.let {
             ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
         }
-        onWriteFileTags?.let {
-            ActionRow(SfIcons.Storage, stringResource(R.string.tags_write), accent = palette.accent, onClick = it)
-        }
-        onShare?.let {
-            ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+        // "Gravar tags no arquivo" não mora mais no menu: fica discreto
+        // no Sobre a música da faixa local.
+        if (!localFile) {
+            onShare?.let {
+                ActionRow(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+            }
         }
 
         // Último grupo, isolado pelo divisor: "Ocultar neste álbum" (ou
@@ -1001,8 +1018,30 @@ private fun AlbumTrackMenuList(
         // curtindo ou não a faixa — ele é a avaliação negativa da conta (o
         // polegar para baixo do par curtir/não curtir), uma ação separada da
         // curtida; quem alterna "Curtir"/"Descurtir" é o tile de cima.
-        if (onToggleHiddenInAlbum != null || showDislike) {
+        if (
+            onToggleHiddenInAlbum != null || showDislike ||
+            (localFile && (onReplaceLocalFile != null || onRemoveLocalRow != null))
+        ) {
             IosMenuSeparator()
+            if (localFile) {
+                onReplaceLocalFile?.let {
+                    ActionRow(
+                        SfIcons.Folder,
+                        stringResource(R.string.local_file_replace),
+                        accent = palette.accent,
+                        onClick = it,
+                    )
+                }
+                onRemoveLocalRow?.let {
+                    ActionRow(
+                        SfIcons.Trash,
+                        stringResource(R.string.local_file_remove),
+                        tint = MaterialTheme.colorScheme.error,
+                        accent = MaterialTheme.colorScheme.error,
+                        onClick = it,
+                    )
+                }
+            }
             onToggleHiddenInAlbum?.let { toggle ->
                 ActionRow(
                     icon = if (hiddenInAlbum) SfIcons.AlbumPlusCircle else SfIcons.AlbumMinusCircle,
@@ -2143,75 +2182,4 @@ internal fun SheetHeading(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 4.dp),
     )
-}
-
-/**
- * O menu de uma faixa que está no celular: o que existe para um arquivo,
- * na ordem do menu do álbum. Rádio, curtir, baixar, compartilhar e a
- * escolha de versão não existem para um arquivo, e por isso não estão
- * aqui, nem desligados.
- */
-@Composable
-private fun LocalFileMenuRows(
-    song: Song,
-    palette: ArtworkPalette,
-    onEditMetadata: (() -> Unit)?,
-    onWriteFileTags: (() -> Unit)?,
-    onReplaceFile: (() -> Unit)?,
-    onRemoveRow: (() -> Unit)?,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onOpenAlbum: (String) -> Unit,
-    onOpenArtist: (String) -> Unit,
-    onShowSongInfo: () -> Unit,
-) {
-    var drawnAny = false
-    fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
-
-    AlbumMenuPeekColumn(Modifier.fillMaxWidth()) {
-        if (startsGroup()) IosMenuSeparator()
-        onEditMetadata?.let {
-            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
-        }
-        onWriteFileTags?.let {
-            ActionRow(SfIcons.Storage, stringResource(R.string.tags_write), accent = palette.accent, onClick = it)
-        }
-        onReplaceFile?.let {
-            ActionRow(SfIcons.Phone, stringResource(R.string.local_file_replace), accent = palette.accent, onClick = it)
-        }
-
-        if (startsGroup()) IosMenuSeparator()
-        ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
-        ActionRow(SfIcons.PlayLast, stringResource(R.string.add_to_queue), onClick = onAddToQueue)
-
-        if (startsGroup()) IosMenuSeparator()
-        song.albumId?.let { id ->
-            ActionRow(
-                SfIcons.Album,
-                stringResource(R.string.open_album),
-                accent = palette.accent,
-                description = song.albumName,
-            ) { onOpenAlbum(id) }
-        }
-        song.artistId?.let { id ->
-            ActionRow(
-                SfIcons.Artist,
-                stringResource(R.string.open_artist),
-                accent = palette.accent,
-                description = song.artist.takeIf { it.isNotBlank() },
-            ) { onOpenArtist(id) }
-        }
-        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
-
-        onRemoveRow?.let {
-            IosMenuSeparator()
-            ActionRow(
-                SfIcons.Trash,
-                stringResource(R.string.local_file_remove),
-                tint = MaterialTheme.colorScheme.error,
-                accent = MaterialTheme.colorScheme.error,
-                onClick = it,
-            )
-        }
-    }
 }

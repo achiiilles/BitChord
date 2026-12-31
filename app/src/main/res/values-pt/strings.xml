@@ -1776,6 +1776,7 @@
     <string name="local_track_note">Esta faixa fica neste álbum, a partir do arquivo do seu celular.</string>
     <string name="local_track_use_album_cover">Usar capa do álbum</string>
     <string name="local_file_missing">Sem arquivo</string>
+    <string name="local_file_indicator">Arquivo neste celular</string>
     <string name="local_file_replace">Escolher arquivo de novo</string>
     <string name="local_file_remove">Remover do álbum</string>
     <string name="local_file_missing_skip">Arquivo não encontrado, tocando a próxima</string>

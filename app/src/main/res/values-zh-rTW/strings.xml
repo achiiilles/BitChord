@@ -1791,6 +1791,7 @@
     <string name="local_track_note">這首歌來自你手機裡的檔案，收在這個專輯裡。</string>
     <string name="local_track_use_album_cover">使用專輯封面</string>
     <string name="local_file_missing">檔案遺失</string>
+    <string name="local_file_indicator">此手機上的檔案</string>
     <string name="local_file_replace">重新選擇檔案</string>
     <string name="local_file_remove">從專輯移除</string>
     <string name="local_file_missing_skip">找不到檔案，正在播放下一首</string>

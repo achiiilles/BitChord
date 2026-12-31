@@ -1792,6 +1792,7 @@
     <string name="local_track_note">この曲は、あなたのスマートフォンのファイルから、このアルバムに収まっています。</string>
     <string name="local_track_use_album_cover">アルバムのカバーを使う</string>
     <string name="local_file_missing">ファイルが見つかりません</string>
+    <string name="local_file_indicator">この端末のファイル</string>
     <string name="local_file_replace">ファイルを選び直す</string>
     <string name="local_file_remove">アルバムから削除</string>
     <string name="local_file_missing_skip">ファイルが見つからないため、次の曲を再生します</string>

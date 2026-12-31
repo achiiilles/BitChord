@@ -1779,6 +1779,7 @@
     <string name="local_track_note">Bu parça, telefonundaki dosyadan bu albümde yaşıyor.</string>
     <string name="local_track_use_album_cover">Albüm kapağını kullan</string>
     <string name="local_file_missing">Dosya eksik</string>
+    <string name="local_file_indicator">Bu telefondaki dosya</string>
     <string name="local_file_replace">Dosyayı yeniden seç</string>
     <string name="local_file_remove">Albümden kaldır</string>
     <string name="local_file_missing_skip">Dosya bulunamadı, sıradaki çalınıyor</string>

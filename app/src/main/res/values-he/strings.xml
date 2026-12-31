@@ -1832,6 +1832,7 @@
     <string name="local_track_note">השיר הזה גר באלבום הזה, מהקובץ בטלפון שלך.</string>
     <string name="local_track_use_album_cover">השתמש בעטיפת האלבום</string>
     <string name="local_file_missing">הקובץ חסר</string>
+    <string name="local_file_indicator">קובץ בטלפון זה</string>
     <string name="local_file_replace">בחירת קובץ מחדש</string>
     <string name="local_file_remove">הסרה מהאלבום</string>
     <string name="local_file_missing_skip">הקובץ לא נמצא, מנגן את הבא</string>

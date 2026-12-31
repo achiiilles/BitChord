@@ -9050,7 +9050,15 @@ internal fun AlbumTrackRow(
         downloadedTint = downloadedTint,
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,
-        titleMarkIcon = if (localRow) SfIcons.Phone else null,
+        // Arquivo do aparelho: pasta na coluna do baixado, à direita
+        // antes do ⋮ — lê "arquivo", difere da setinha de download e
+        // não é telefone, que não dizia nada.
+        trailingMarkIcon = if (localRow) SfIcons.Folder else null,
+        trailingMarkDescription = if (localRow) {
+            stringResource(R.string.local_file_indicator)
+        } else {
+            null
+        },
         downloadFailed = downloadFailed,
         downloadFailedIcon = downloadFailedIcon,
         onRetryDownload = onRetryDownload,

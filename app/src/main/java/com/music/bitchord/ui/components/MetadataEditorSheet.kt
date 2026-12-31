@@ -482,6 +482,14 @@ fun trackEditDraftOf(
     song: Song,
     albumId: String? = null,
     albumCover: String? = null,
+    /** O título do álbum da página de onde a faixa veio, se houver. */
+    albumTitle: String? = null,
+    /**
+     * A posição real da faixa na tracklist do álbum. Na página do álbum a
+     * linha não carrega trackNumber (o número É a posição), então sem isto
+     * o campo Número abria vazio numa faixa que está numerada na tela.
+     */
+    trackPosition: Int? = null,
 ): TrackEditDraft = remember(song.videoId) {
     val initial = MetadataOverrides.trackEdit(song.videoId)
     // A capa efetiva da faixa, a mesma que a página mostra: a edição do
@@ -501,11 +509,16 @@ fun trackEditDraftOf(
         originalArtist = initial?.originalArtist ?: song.artist,
         originalArtists = initial?.originalArtists
             ?: creditedArtistsOf(song).map { EditArtist(it.name, it.browseId) },
-        originalNumber = initial?.originalNumber ?: song.trackNumber,
+        // Pré-preenchido com o valor exibido: número salvo/editado vence,
+        // depois o dos metadados, depois a posição na tracklist. Igual ao
+        // original não suja nem cria sobrescrita ao salvar (toEdit), e o
+        // Preencher volta a ele. Apagar continua possível: vazio é
+        // "a posição vale", como sempre.
+        originalNumber = initial?.originalNumber ?: song.trackNumber ?: trackPosition,
         originalCover = initial?.originalCover?.takeIf { it.isNotBlank() } ?: inheritedCover,
         originalExplicit = song.isExplicit,
-        currentAlbum = song.albumName,
-        currentAlbumId = song.albumId,
+        currentAlbum = song.albumName ?: albumTitle ?: album?.title,
+        currentAlbumId = song.albumId ?: albumId,
         durationMs = song.durationMillis(),
         // #229: a herança do álbum em ordem, sem vazio e sem repetir:
         // capa editada do álbum -> miniatura da faixa -> capa do cabeçalho.
@@ -2110,7 +2123,11 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         request.replacing?.artists?.map { EditArtist(it.name, it.browseId) }
             ?: originalArtists
     private val initialNumber: Int = request.replacing?.number ?: request.position
-    private val initialCover: String? = request.replacing?.cover ?: originalCover
+    // Linha existente sem capa própria continua sem: herdar a capa crua
+    // do arquivo aqui gravava a URI dela sem importar no Pronto. O
+    // cabeçalho cai para a capa do álbum e o Preencher traz a do arquivo.
+    private val initialCover: String? =
+        if (request.replacing != null) request.replacing.cover else originalCover
     private val initialExplicit: Boolean = request.replacing?.explicit ?: false
     private val initialUseAlbumCover: Boolean =
         request.replacing?.useAlbumCover ?: false
@@ -2167,10 +2184,6 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
             ).distinct()
         }
 
-    /** A capa que tinge a página: a exibida no cabeçalho. */
-    val paletteCover: String?
-        get() = picked?.toString()
-            ?: if (useAlbumCover) albumCover ?: cover else cover ?: albumCover
 
     val titleMissing: Boolean get() = title.isBlank()
 
@@ -2333,7 +2346,7 @@ fun LocalTrackEditorPage(
                     picked != null -> importCover(picked.toString())
                     // Referência viva à capa do álbum: nada importa, nada
                     // duplica — o Pronto grava só a referência.
-                    draft.useAlbumCover && !resolutionChanged -> null
+                    draft.useAlbumCover && !draft.resolutionChanged -> null
                     draft.coverChanged || draft.isNew ->
                         draft.cover?.let { importCover(it) }
                     draft.resolutionChanged ->

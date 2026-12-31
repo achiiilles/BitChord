@@ -1797,6 +1797,7 @@
     <string name="local_track_note">Esta canción vive en este álbum, desde el archivo de tu teléfono.</string>
     <string name="local_track_use_album_cover">Usar portada del álbum</string>
     <string name="local_file_missing">Falta el archivo</string>
+    <string name="local_file_indicator">Archivo en este teléfono</string>
     <string name="local_file_replace">Elegir archivo de nuevo</string>
     <string name="local_file_remove">Quitar del álbum</string>
     <string name="local_file_missing_skip">Archivo no encontrado, reproduciendo el siguiente</string>

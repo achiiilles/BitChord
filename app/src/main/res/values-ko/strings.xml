@@ -1669,6 +1669,7 @@
     <string name="local_track_note">이 곡은 휴대폰의 파일에서 가져와 이 앨범에 들어 있습니다.</string>
     <string name="local_track_use_album_cover">앨범 커버 사용</string>
     <string name="local_file_missing">파일 없음</string>
+    <string name="local_file_indicator">이 휴대폰의 파일</string>
     <string name="local_file_replace">파일 다시 선택</string>
     <string name="local_file_remove">앨범에서 제거</string>
     <string name="local_file_missing_skip">파일을 찾을 수 없어 다음 곡을 재생합니다</string>

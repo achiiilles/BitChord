@@ -1799,6 +1799,7 @@
     <string name="local_track_note">เพลงนี้อยู่ในอัลบั้มนี้ จากไฟล์ในโทรศัพท์ของคุณ</string>
     <string name="local_track_use_album_cover">ใช้ปกอัลบั้ม</string>
     <string name="local_file_missing">ไม่พบไฟล์</string>
+    <string name="local_file_indicator">ไฟล์ในโทรศัพท์นี้</string>
     <string name="local_file_replace">เลือกไฟล์อีกครั้ง</string>
     <string name="local_file_remove">ลบออกจากอัลบั้ม</string>
     <string name="local_file_missing_skip">ไม่พบไฟล์ กำลังเล่นเพลงถัดไป</string>
