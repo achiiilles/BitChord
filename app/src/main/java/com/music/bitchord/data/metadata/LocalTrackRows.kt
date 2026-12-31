@@ -67,6 +67,9 @@ object LocalTrackRows {
         // posição (ver D).
         albumName = null,
         trackNumber = null,
+        // O selo E da linha, do interruptor do editor: desligado é
+        // ausência de selo, não um "não explícito" afirmado.
+        isExplicit = explicit.takeIf { it },
         localUri = uri,
         localPath = path,
         playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.BROWSE,

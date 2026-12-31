@@ -23,15 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +53,9 @@ import com.music.bitchord.R
 import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.TrackEdit
 import com.music.bitchord.ui.icons.SfIcons
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.sp
@@ -71,7 +68,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.style.TextOverflow
-import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.LocalTrack
 import com.music.bitchord.data.model.ArtistRef
@@ -101,6 +97,7 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -114,6 +111,7 @@ import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.lerp
@@ -596,6 +594,9 @@ private fun TrackFieldLabel(text: String) {
  * a página a pinta de ponta a ponta. Cancelar/Pronto e o véu do topo são do
  * host, no mesmo chrome do editor do álbum; a folha da capa também mora no
  * host, para ficar por cima das barras de baixo como os menus do app.
+ *
+ * O corpo é o [TrackEditorForm], o mesmo que a faixa local desenha: um
+ * editor só, com as diferenças de dados parametrizadas.
  */
 @Composable
 fun TrackEditorPage(
@@ -607,12 +608,105 @@ fun TrackEditorPage(
 ) {
     var confirmFill by remember(draft.videoId) { mutableStateOf(false) }
     val reduceMotion = rememberReduceMotion()
-    val titleFocus = remember { FocusRequester() }
-    LaunchedEffect(draft.saveAttempted, draft.titleMissing) {
-        if (draft.saveAttempted && draft.titleMissing) titleFocus.requestFocus()
-    }
     // Voltar com a confirmação aberta fecha só ela, não a página.
     BackHandler(enabled = confirmFill) { confirmFill = false }
+
+    TrackEditorForm(
+        palette = palette,
+        contentPadding = contentPadding,
+        scrollState = scrollState,
+        coverSources = draft.coverSources,
+        headerTitle = draft.title.ifBlank { draft.originalTitle },
+        headerTitleIsPlaceholder = draft.title.isBlank(),
+        headerArtist = draft.artists.joinToString(", ") { it.name }
+            .ifBlank { draft.originalArtist },
+        headerArtistIsPlaceholder = draft.artists.isEmpty(),
+        saving = draft.saving,
+        saveAttempted = draft.saveAttempted,
+        canSave = draft.canSave,
+        titleMissing = draft.titleMissing,
+        title = draft.title,
+        onTitleChange = { draft.title = it },
+        artists = draft.artists,
+        onArtistsChange = { draft.artists = it },
+        albumName = draft.currentAlbum.orEmpty(),
+        numberLabel = stringResource(R.string.metadata_number),
+        number = draft.number,
+        onNumberChange = { draft.number = it },
+        numberInvalid = draft.numberInvalid,
+        explicit = draft.explicit,
+        onExplicitChange = { draft.explicit = it },
+        footerNote = stringResource(R.string.metadata_priority_note),
+        onCoverClick = onCoverClick,
+        onFillOriginal = {
+            // A confirmação é para não perder edição não salva;
+            // sem nada sujo, preencher é direto (e fica sujo se
+            // havia edição salva para apagar).
+            if (draft.dirty) confirmFill = true else draft.fillOriginal()
+        },
+    )
+
+    // ---- "Trocar pelo original?" antes de preencher com o original ----
+    AnimatedVisibility(
+        visible = confirmFill,
+        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
+        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+    ) {
+        TrackFillOriginalAlert(
+            palette = palette,
+            enabled = !draft.saving,
+            onFill = {
+                if (!draft.saving) {
+                    draft.fillOriginal()
+                    confirmFill = false
+                }
+            },
+            onKeep = { confirmFill = false },
+        )
+    }
+}
+
+/**
+ * O corpo do editor da faixa, um só para a faixa do catálogo e para a
+ * local: cabeçalho de identidade, campos cápsula, Explícito azul,
+ * "Preencher com o original" discreto e a nota de rodapé, sobre o fundo
+ * tingido pela capa. Quem chama traz os dados e o que cada campo grava;
+ * o desenho, os materiais e o movimento moram aqui.
+ */
+@Composable
+private fun TrackEditorForm(
+    palette: ArtworkPalette,
+    contentPadding: PaddingValues,
+    scrollState: ScrollState,
+    coverSources: List<String>,
+    headerTitle: String,
+    headerTitleIsPlaceholder: Boolean,
+    headerArtist: String,
+    headerArtistIsPlaceholder: Boolean,
+    saving: Boolean,
+    saveAttempted: Boolean,
+    canSave: Boolean,
+    titleMissing: Boolean,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    artists: List<EditArtist>,
+    onArtistsChange: (List<EditArtist>) -> Unit,
+    albumName: String,
+    numberLabel: String,
+    number: String,
+    onNumberChange: (String) -> Unit,
+    numberInvalid: Boolean,
+    explicit: Boolean,
+    onExplicitChange: (Boolean) -> Unit,
+    footerNote: String,
+    onCoverClick: () -> Unit,
+    onFillOriginal: () -> Unit,
+) {
+    val reduceMotion = rememberReduceMotion()
+    val titleFocus = remember { FocusRequester() }
+    LaunchedEffect(saveAttempted, titleMissing) {
+        if (saveAttempted && titleMissing) titleFocus.requestFocus()
+    }
 
     val barColors = rememberPageBarColors(palette = palette, active = true)
     val esquema = MaterialTheme.colorScheme
@@ -644,7 +738,7 @@ fun TrackEditorPage(
             // O erro no topo, só depois de um Pronto: antes disso a tela não
             // acusa nada de quem ainda não terminou de escrever.
             AnimatedVisibility(
-                visible = draft.saveAttempted && !draft.canSave,
+                visible = saveAttempted && !canSave,
                 enter = expandVertically(
                     animationSpec = tween(editorMs(reduceMotion, 180), easing = EDITOR_EASE),
                     expandFrom = Alignment.Top,
@@ -655,29 +749,28 @@ fun TrackEditorPage(
                 ) + fadeOut(tween(editorMs(reduceMotion, 160))),
             ) {
                 Column {
-                    TrackSaveError(draft)
+                    TrackSaveError(titleMissing)
                     Spacer(Modifier.height(12.dp))
                 }
             }
             TrackCoverGroup(
                 colors = barColors,
-                sources = draft.coverSources,
-                title = draft.title.ifBlank { draft.originalTitle },
-                titleIsPlaceholder = draft.title.isBlank(),
-                artist = draft.artists.joinToString(", ") { it.name }
-                    .ifBlank { draft.originalArtist },
-                artistIsPlaceholder = draft.artists.isEmpty(),
-                enabled = !draft.saving,
+                sources = coverSources,
+                title = headerTitle,
+                titleIsPlaceholder = headerTitleIsPlaceholder,
+                artist = headerArtist,
+                artistIsPlaceholder = headerArtistIsPlaceholder,
+                enabled = !saving,
                 onOpen = onCoverClick,
             )
             Spacer(Modifier.height(SECTION_GAP))
             TrackSectionHeader(stringResource(R.string.metadata_info_section))
             TrackField(
                 label = stringResource(R.string.metadata_title),
-                value = draft.title,
-                onValueChange = { draft.title = it },
-                enabled = !draft.saving,
-                error = if (draft.saveAttempted && draft.titleMissing) {
+                value = title,
+                onValueChange = onTitleChange,
+                enabled = !saving,
+                error = if (saveAttempted && titleMissing) {
                     stringResource(R.string.metadata_error_title)
                 } else {
                     null
@@ -689,24 +782,24 @@ fun TrackEditorPage(
             TrackArtistsRow(
                 palette = palette,
                 colors = barColors,
-                artists = draft.artists,
-                onChange = { draft.artists = it },
-                enabled = !draft.saving,
+                artists = artists,
+                onChange = onArtistsChange,
+                enabled = !saving,
             )
             Spacer(Modifier.height(FIELD_GAP))
             TrackStoredRow(
                 label = stringResource(R.string.metadata_album_name),
-                value = draft.currentAlbum.orEmpty(),
+                value = albumName,
                 edge = barColors.edge,
             )
             Spacer(Modifier.height(FIELD_GAP))
             TrackField(
-                label = stringResource(R.string.metadata_number),
-                value = draft.number,
-                onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
-                enabled = !draft.saving,
+                label = numberLabel,
+                value = number,
+                onValueChange = { onNumberChange(it.filter(Char::isDigit).take(3)) },
+                enabled = !saving,
                 hint = stringResource(R.string.metadata_number_hint),
-                error = if (draft.saveAttempted && draft.numberInvalid) {
+                error = if (saveAttempted && numberInvalid) {
                     stringResource(R.string.metadata_error_number)
                 } else {
                     null
@@ -717,45 +810,21 @@ fun TrackEditorPage(
             Spacer(Modifier.height(FIELD_GAP))
             TrackToggleRow(
                 label = stringResource(R.string.metadata_explicit),
-                checked = draft.explicit,
-                onCheckedChange = { draft.explicit = it },
-                enabled = !draft.saving,
+                checked = explicit,
+                onCheckedChange = onExplicitChange,
+                enabled = !saving,
                 edge = barColors.edge,
             )
             Spacer(Modifier.height(SECTION_GAP))
             TrackFillOriginalRow(
                 colors = barColors,
-                enabled = !draft.saving,
-                onClick = {
-                    // A confirmação é para não perder edição não salva;
-                    // sem nada sujo, preencher é direto (e fica sujo se
-                    // havia edição salva para apagar).
-                    if (draft.dirty) confirmFill = true else draft.fillOriginal()
-                },
+                enabled = !saving,
+                onClick = onFillOriginal,
             )
             Spacer(Modifier.height(10.dp))
-            TrackFooterNote(stringResource(R.string.metadata_priority_note))
+            TrackFooterNote(footerNote)
             Spacer(Modifier.height(24.dp))
         }
-    }
-
-    // ---- "Trocar pelo original?" antes de preencher com o original ----
-    AnimatedVisibility(
-        visible = confirmFill,
-        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
-        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
-    ) {
-        TrackFillOriginalAlert(
-            palette = palette,
-            enabled = !draft.saving,
-            onFill = {
-                if (!draft.saving) {
-                    draft.fillOriginal()
-                    confirmFill = false
-                }
-            },
-            onKeep = { confirmFill = false },
-        )
     }
 }
 
@@ -1216,7 +1285,7 @@ private fun TrackFillOriginalRow(
 
 /** O erro do topo: a primeira coisa que impede o check de gravar. */
 @Composable
-private fun TrackSaveError(draft: TrackEditDraft) {
+private fun TrackSaveError(titleMissing: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             SfIcons.ErrorOutline,
@@ -1226,7 +1295,7 @@ private fun TrackSaveError(draft: TrackEditDraft) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = if (draft.titleMissing) {
+            text = if (titleMissing) {
                 stringResource(R.string.metadata_error_title)
             } else {
                 stringResource(R.string.metadata_error_number)
@@ -1271,15 +1340,16 @@ private fun TrackFooterNote(text: String) {
  * gravada (2000/1000/600/300, com check na que vale). A resolução é a
  * preferência global (AppSettings.coverMaxSide): o toque grava na hora e
  * vale para a próxima capa de qualquer faixa; no rascunho ele só marca
- * [TrackEditDraft.resolutionChanged], para o Pronto encolher também a
- * capa que esta faixa já tem salva.
+ * [onResolutionChanged], para o Pronto encolher também a capa que esta
+ * faixa já tem salva. A mesma folha serve à faixa do catálogo e à local.
  */
 @Composable
 fun TrackCoverSheet(
     palette: ArtworkPalette,
     /** A fonte de borrão do host, para o painel no BlurTint. */
     hazeState: HazeState?,
-    draft: TrackEditDraft,
+    saving: Boolean,
+    onResolutionChanged: () -> Unit,
     onChooseImage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1403,7 +1473,7 @@ fun TrackCoverSheet(
                     AlertAction(
                         label = stringResource(R.string.metadata_choose_cover),
                         emphasised = false,
-                        enabled = !draft.saving,
+                        enabled = !saving,
                         onClick = onChooseImage,
                     )
                     AlertRule()
@@ -1424,12 +1494,12 @@ fun TrackCoverSheet(
                                 side,
                             ),
                             selected = coverMaxSide == side,
-                            enabled = !draft.saving,
+                            enabled = !saving,
                             onClick = {
                                 // A preferência grava já; a flag é o que
                                 // faz o Pronto rodar o shrink na capa
                                 // existente em vez de só sair limpo.
-                                draft.resolutionChanged = true
+                                onResolutionChanged()
                                 AppSettings.setCoverMaxSide(side)
                             },
                         )
@@ -1796,279 +1866,472 @@ private fun TrackFillOriginalAlert(
 }
 
 
-/**
- * O corpo comum das duas telas: cabeçalho com voltar e título, a divisória, os
- * campos e o rodapé com Restaurar e Salvar.
- */
-@Composable
-private fun MetadataEditorFrame(
-    title: String,
-    onDismiss: () -> Unit,
-    onRestore: () -> Unit,
-    onSave: () -> Unit,
-    saveEnabled: Boolean = true,
-    /** "Restaurar" só existe quando há uma versão sua para apagar. */
-    showRestore: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val focusManager = LocalFocusManager.current
-    val haptics = rememberHaptics()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .imePadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    onDismiss()
-                },
-            ) {
-                Icon(
-                    SfIcons.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 8.dp),
-        ) {
-            content()
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showRestore) {
-                TextButton(
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        focusManager.clearFocus()
-                        onRestore()
-                    },
-                ) {
-                    Text(stringResource(R.string.metadata_restore))
-                }
-            }
-            Button(
-                onClick = {
-                    haptics.play(Haptic.Select)
-                    focusManager.clearFocus()
-                    onSave()
-                },
-                enabled = saveEnabled,
-            ) {
-                Text(stringResource(R.string.metadata_save))
-            }
-        }
-    }
-}
+// A FAIXA LOCAL, NO MESMO EDITOR ----------------------------------------------
+//
+// Adicionar um arquivo do celular (ou reapontar a linha para outro arquivo)
+// abre o mesmo editor das tags das faixas normais: página focada sobre o
+// fundo tingido pela capa, Cancelar/Pronto do chrome compartilhado, campos
+// cápsula, artistas em cápsulas com busca, Explícito azul e a folha da capa
+// com a resolução. O que muda é só o dado: o "original" são as tags do
+// arquivo, o álbum é o de destino (fixo, como nas tags) e o Pronto nasce
+// aceso, porque há uma faixa para gravar mesmo sem tocar em nada.
 
-/** Um campo de texto com rótulo em cima, no molde do rename de playlist. */
-@Composable
-private fun MetadataField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    hint: String? = null,
-    keyboardType: KeyboardType = KeyboardType.Text,
-) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
+/**
+ * O pedido de abrir o editor local, já com as tags do arquivo lidas: o host
+ * lê o arquivo antes de compor a página, para o rascunho nascer com os
+ * valores de verdade em vez de piscar vazio e preencher depois.
+ */
+class LocalTrackEditRequest(
+    val uri: Uri,
+    /** O arquivo como o leitor de tags o viu: título, artista, capa, duração. */
+    val fileSong: Song,
+    val albumId: String,
+    val albumTitle: String?,
+    /** A capa do álbum de destino: tinge a página se o arquivo não tiver capa. */
+    val albumCover: String?,
+    /** Onde a linha nasce: o fim da lista, ou o número que ela já tem. */
+    val position: Int,
+    /** A linha reapontada, quando não é uma faixa nova. */
+    val replacing: LocalTrack?,
+)
+
+/**
+ * O rascunho do editor local, no molde do [TrackEditDraft]: o estado inicial
+ * é o que a página mostra ao abrir (as tags do arquivo, ou os valores já
+ * salvos da linha reapontada) e o "sujo" se mede contra ele — é ele que
+ * decide a confirmação do Cancelar. O "original" do Preencher são sempre
+ * as tags do arquivo escolhido.
+ */
+@Stable
+class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
+    /** O id da linha: o da reapontada, ou um novo que não muda mais. */
+    val id: String = request.replacing?.id ?: "lt_" + UUID.randomUUID()
+
+    /** O álbum de destino, para o host conferir de quem é a cor da página. */
+    val albumId: String get() = request.albumId
+
+    // As tags do arquivo: o original do Preencher. "Unknown Artist" é o
+    // leitor dizendo que não sabe, não um nome para virar cápsula.
+    val originalTitle: String = request.fileSong.title
+    private val originalArtists: List<EditArtist> =
+        creditedArtistsOf(request.fileSong)
+            .filterNot {
+                it.name.equals("Unknown Artist", ignoreCase = true) ||
+                    it.name == "<unknown>"
+            }
+            .map { EditArtist(it.name, it.browseId) }
+    /** A linha de artista do arquivo, para o cabeçalho quando a cápsula esvazia. */
+    val originalArtistLine: String
+        get() = originalArtists.joinToString(", ") { it.name }
+
+    private val originalCover: String? =
+        request.fileSong.thumbnailUrl?.takeIf { it.isNotBlank() }
+
+    private val initialTitle: String = request.replacing?.title ?: originalTitle
+    private val initialArtists: List<EditArtist> =
+        request.replacing?.artists?.map { EditArtist(it.name, it.browseId) }
+            ?: originalArtists
+    private val initialNumber: Int = request.replacing?.number ?: request.position
+    private val initialCover: String? = request.replacing?.cover ?: originalCover
+    private val initialExplicit: Boolean = request.replacing?.explicit ?: false
+
+    var title by mutableStateOf(initialTitle)
+    var artists by mutableStateOf(initialArtists)
+    var number by mutableStateOf(initialNumber.toString())
+    var explicit by mutableStateOf(initialExplicit)
+
+    /** A capa que a página mostra, antes da foto escolhida nesta sessão. */
+    var cover by mutableStateOf(initialCover)
+
+    /** A foto escolhida nesta sessão, ainda não importada. */
+    var picked by mutableStateOf<Uri?>(null)
+
+    /**
+     * Uma linha de resolução da folha da capa foi tocada: a preferência já
+     * gravou, e o Pronto encolhe a capa desta linha no novo teto, como nas
+     * tags — por isso conta como sujeira do Cancelar.
+     */
+    var resolutionChanged by mutableStateOf(false)
+
+    var saving by mutableStateOf(false)
+    var saveAttempted by mutableStateOf(false)
+
+    /** As fontes da capa em ordem: foto escolhida, capa da linha/arquivo, álbum. */
+    val coverSources: List<String>
+        get() = listOfNotNull(
+            picked?.toString()?.takeIf { it.isNotBlank() },
+            cover?.takeIf { it.isNotBlank() },
+            request.albumCover?.takeIf { it.isNotBlank() },
+        ).distinct()
+
+    /** A capa que tinge a página: a do arquivo/linha, senão a do álbum. */
+    val paletteCover: String?
+        get() = picked?.toString() ?: cover ?: request.albumCover
+
+    val titleMissing: Boolean get() = title.isBlank()
+
+    /** Vazio quer dizer "a posição vale", como nas tags. */
+    val numberInvalid: Boolean
+        get() = number.trim().isNotEmpty() &&
+            (number.trim().toIntOrNull() ?: 0) !in 1..999
+
+    val canSave: Boolean get() = !titleMissing && !numberInvalid
+
+    /** Mexeu desde que abriu: é o que pede confirmação para cancelar. */
+    val dirty: Boolean
+        get() =
+            picked != null ||
+                resolutionChanged ||
+                cover != initialCover ||
+                title.trim() != initialTitle.trim() ||
+                artists.map { it.name to it.browseId } !=
+                    initialArtists.map { it.name to it.browseId } ||
+                // Número vazio grava a posição de abertura: não é sujeira.
+                (number.trim().toIntOrNull() ?: initialNumber) != initialNumber ||
+                explicit != initialExplicit
+
+    /**
+     * O "Preencher com o original": volta às tags do arquivo — título,
+     * artistas e capa. A posição não mexe (ela é o lugar da linha neste
+     * álbum, não uma tag) e o Explícito também não (o arquivo não o
+     * declara; apagar seria inventar um original). Não grava nada
+     * sozinho; o Pronto grava.
+     */
+    fun fillOriginal() {
+        title = originalTitle
+        artists = originalArtists
+        cover = originalCover
+        picked = null
+        saveAttempted = false
+    }
+
+    /** O número que o Pronto grava: o digitado, ou a posição de abertura. */
+    fun savedNumber(): Int =
+        number.trim().toIntOrNull()?.takeIf { it in 1..999 } ?: initialNumber
+
+    /** A linha pronta para o registro, com a capa já importada. */
+    fun toLocalTrack(savedCover: String?): LocalTrack = LocalTrack(
+        id = id,
+        albumId = request.albumId,
+        albumTitle = request.albumTitle ?: request.replacing?.albumTitle,
+        uri = request.uri.toString(),
+        path = request.fileSong.localPath,
+        title = title.trim(),
+        artists = artists.map { ArtistRef(it.name, it.browseId) },
+        number = savedNumber(),
+        durationText = request.fileSong.durationText,
+        cover = savedCover,
+        addedAt = request.replacing?.addedAt ?: System.currentTimeMillis(),
+        explicit = explicit,
     )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-    ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                color = MaterialTheme.colorScheme.onBackground,
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = keyboardType),
-            keyboardActions = KeyboardActions(onDone = { }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .editorBringIntoViewOnFocus(),
-        )
-    }
-    if (hint != null) {
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+
+    /** A capa mudou de verdade nesta sessão (foto nova ou outra fonte). */
+    val coverChanged: Boolean get() = picked != null || cover != initialCover
+
+    /** Faixa nova (não reapontada): a capa embutida vira arquivo do app. */
+    val isNew: Boolean get() = request.replacing == null
 }
 
-/** Posição em que a linha entra; é o número que ele digita. */
-private fun Int.clampPosition(): Int = coerceIn(1, 999)
-
 /**
- * Encaixar um arquivo do celular num álbum do YouTube.
- *
- * As tags vêm do próprio arquivo na abertura, o mesmo leitor que a Música
- * local usa -, então o que ele vê no formulário é o que o arquivo diz de
- * si, e não um palpite. O álbum de destino não está aqui: é o álbum de
- * onde a folha foi aberta.
+ * A página do editor local: o mesmo corpo das tags ([TrackEditorForm]), com
+ * Cancelar/Pronto flutuando no chrome compartilhado sobre o véu do topo, a
+ * folha da capa e os alertas de descartar/preencher — tudo no material da
+ * página tingida. O Pronto nasce aceso (há faixa para gravar); o Cancelar
+ * descarta sem adicionar, pedindo confirmação só se mexeu.
  */
 @Composable
-fun LocalTrackEditor(
-    albumId: String,
-    albumTitle: String? = null,
-    position: Int,
-    uri: Uri,
-    onDismiss: () -> Unit,
+fun LocalTrackEditorPage(
+    draft: LocalTrackEditDraft,
+    albumTitle: String?,
+    contentPadding: PaddingValues,
+    palette: ArtworkPalette,
+    onCancel: () -> Unit,
     onSave: (LocalTrack) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptics = rememberHaptics()
-    // A chave nasce aqui e não muda mais, nem quando ele troca o arquivo:
-    // é o id do registro e o videoId da linha.
-    val id = remember(uri) { "lt_" + UUID.randomUUID() }
-    var title by remember(uri) { mutableStateOf("") }
-    var artists by remember(uri) { mutableStateOf("") }
-    var number by remember(uri) { mutableStateOf(position.toString()) }
-    var duration by remember(uri) { mutableStateOf<String?>(null) }
-    var cover by remember(uri) { mutableStateOf<String?>(null) }
-    var pickedCover by remember(uri) { mutableStateOf<Uri?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    val reduceMotion = rememberReduceMotion()
+    var confirmDiscard by remember(draft.id) { mutableStateOf(false) }
+    var confirmFill by remember(draft.id) { mutableStateOf(false) }
+    var coverSheetOpen by remember(draft.id) { mutableStateOf(false) }
+    // Saindo: a página continua composta durante a animação, mas inerte —
+    // voltar ou tocar de novo não reabre alerta nem regrava.
+    var closing by remember(draft.id) { mutableStateOf(false) }
+    // O desfoque/vidro desta página amostra o formulário, não a página do
+    // álbum atrás dela: fonte própria, como o cartão do editor do álbum.
+    val pageHaze = remember(draft.id) { HazeState() }
 
-    LaunchedEffect(uri) {
-        val song = LocalMediaRepository.songFromUri(context, uri)
-        title = song.title
-        artists = song.artist
-            .takeUnless { it.isBlank() || it.equals("Unknown Artist", true) }
-            .orEmpty()
-        duration = song.durationText
-        cover = song.thumbnailUrl
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null && !draft.saving) draft.picked = uri
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        if (it != null) pickedCover = it
+    fun requestCancel() {
+        if (draft.saving || closing) return
+        if (draft.dirty) {
+            confirmDiscard = true
+        } else {
+            closing = true
+            onCancel()
+        }
     }
 
-    MetadataEditorFrame(
-        title = stringResource(R.string.add_local_file),
-        onDismiss = onDismiss,
-        // Não há versão sua para restaurar: é a primeira vez desta linha.
-        onRestore = {},
-        showRestore = false,
-        saveEnabled = !saving,
-        onSave = {
-            val names = artists.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            if (title.isBlank()) return@MetadataEditorFrame
-            saving = true
-            scope.launch {
-                // A capa escolhida (ou a embutida) vira arquivo do app,
-                // no mesmo canto e no mesmo tamanho da capa de faixa: o
-                // teto é a preferência global de resolução, como nas
-                // outras faixas — sem passá-lo ela caía no padrão fixo.
-                val source = pickedCover ?: cover?.let(Uri::parse)
-                val saved = source?.let {
+    fun save() {
+        if (draft.saving || closing) return
+        if (!draft.canSave) {
+            draft.saveAttempted = true
+            return
+        }
+        draft.saving = true
+        scope.launch {
+            try {
+                // A capa escolhida (ou a embutida no arquivo) vira arquivo
+                // do app, no mesmo canto e no mesmo teto de resolução das
+                // outras faixas. Linha reapontada sem capa mexida mantém a
+                // capa salva como está, sem reimportar.
+                val maxSide = AppSettings.coverMaxSide.value
+                val picked = draft.picked
+                suspend fun importCover(source: String): String? =
                     CoverStore.import(
                         context,
-                        "local:$id",
-                        it,
-                        maxSide = AppSettings.coverMaxSide.value,
+                        "local:" + draft.id,
+                        Uri.parse(source),
+                        maxSide = maxSide,
                     )
+                // Resolução nova só encolhe capa que passa do teto, como o
+                // shrink das tags: reimportar sempre recomprimia sem ganho
+                // (e subir o teto não recupera detalhe da capa salva).
+                suspend fun coverExceeds(source: String): Boolean =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bounds = android.graphics.BitmapFactory.Options()
+                                .apply { inJustDecodeBounds = true }
+                            context.contentResolver
+                                .openInputStream(Uri.parse(source))
+                                ?.use { stream ->
+                                    android.graphics.BitmapFactory
+                                        .decodeStream(stream, null, bounds)
+                                }
+                            maxOf(bounds.outWidth, bounds.outHeight) > maxSide
+                        }.getOrDefault(false)
+                    }
+                val imported = when {
+                    picked != null -> importCover(picked.toString())
+                    draft.coverChanged || draft.isNew ->
+                        draft.cover?.let { importCover(it) }
+                    draft.resolutionChanged ->
+                        draft.cover
+                            ?.takeIf { coverExceeds(it) }
+                            ?.let { importCover(it) }
+                    else -> null
                 }
-                saving = false
-                onSave(
-                    LocalTrack(
-                        id = id,
-                        albumId = albumId,
-                        albumTitle = albumTitle,
-                        uri = uri.toString(),
-                        path = null,
-                        title = title.trim(),
-                        artists = names.map { ArtistRef(it) },
-                        number = number.toIntOrNull()?.clampPosition() ?: position,
-                        durationText = duration,
-                        cover = saved ?: cover,
-                        addedAt = System.currentTimeMillis(),
-                    ),
-                )
-            }
-        },
-    ) {
-        MetadataField(stringResource(R.string.metadata_title), title, { title = it })
-        MetadataField(
-            label = stringResource(R.string.metadata_artists),
-            value = artists,
-            onValueChange = { artists = it },
-        )
-        MetadataField(
-            label = stringResource(R.string.local_track_position),
-            value = number,
-            onValueChange = { number = it.filter(Char::isDigit).take(3) },
-            hint = stringResource(R.string.metadata_number_hint),
-            keyboardType = KeyboardType.Number,
-        )
-        Text(
-            text = stringResource(R.string.metadata_cover),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                val shown = pickedCover?.toString() ?: cover
-                if (shown != null) {
-                    AsyncImage(
-                        model = shown,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(56.dp),
-                    )
+                if (picked != null && imported == null) {
+                    // A foto escolhida não importou: erro, não um salvar
+                    // sem capa. O editor continua aberto com o rascunho.
+                    android.widget.Toast.makeText(
+                        context,
+                        R.string.something_went_wrong,
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    draft.saving = false
+                    return@launch
                 }
-            }
-            TextButton(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-            ) {
-                Text(stringResource(R.string.metadata_choose_cover))
+                // Capa nova/embutida que não importou não vira URI morta
+                // gravada na linha: sem capa, o cabeçalho herda a do álbum.
+                val savedCover = imported ?: draft.cover.takeUnless {
+                    draft.coverChanged || draft.isNew
+                }
+                if (savedCover == null && !draft.isNew) {
+                    // A capa saiu pelo Preencher: o arquivo importado da
+                    // linha não fica órfão no aparelho.
+                    CoverStore.delete(context, "local:" + draft.id)
+                }
+                closing = true
+                onSave(draft.toLocalTrack(savedCover))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.something_went_wrong,
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                draft.saving = false
             }
         }
+    }
+
+    // Voltar fecha a folha/alerta aberto; sem nenhum, é o Cancelar.
+    BackHandler(enabled = !closing) {
+        when {
+            coverSheetOpen -> coverSheetOpen = false
+            confirmFill -> confirmFill = false
+            confirmDiscard -> if (!draft.saving) confirmDiscard = false
+            else -> requestCancel()
+        }
+    }
+
+    val barColors = rememberPageBarColors(palette = palette, active = true)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            // Página focada sobre a do álbum, que continua composta atrás:
+            // toque em espaço vazio morre aqui, não aciona a tracklist.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+    ) {
+        Box(Modifier.fillMaxSize().hazeSource(pageHaze)) {
+            TrackEditorForm(
+                palette = palette,
+                contentPadding = contentPadding,
+                scrollState = rememberScrollState(),
+                coverSources = draft.coverSources,
+                headerTitle = draft.title.ifBlank { draft.originalTitle },
+                headerTitleIsPlaceholder = draft.title.isBlank(),
+                headerArtist = draft.artists.joinToString(", ") { it.name }
+                    .ifBlank { draft.originalArtistLine },
+                headerArtistIsPlaceholder = draft.artists.isEmpty(),
+                saving = draft.saving,
+                saveAttempted = draft.saveAttempted,
+                canSave = draft.canSave,
+                titleMissing = draft.titleMissing,
+                title = draft.title,
+                onTitleChange = { draft.title = it },
+                artists = draft.artists,
+                onArtistsChange = { draft.artists = it },
+                albumName = albumTitle.orEmpty(),
+                numberLabel = stringResource(R.string.local_track_position),
+                number = draft.number,
+                onNumberChange = { draft.number = it },
+                numberInvalid = draft.numberInvalid,
+                explicit = draft.explicit,
+                onExplicitChange = { draft.explicit = it },
+                footerNote = stringResource(R.string.local_track_note),
+                onCoverClick = { if (!draft.saving) coverSheetOpen = true },
+                onFillOriginal = {
+                    if (draft.dirty) confirmFill = true else draft.fillOriginal()
+                },
+            )
+        }
+        // O véu do topo e Cancelar/Pronto: o mesmo chrome das tags.
+        EditorEdgeVeil(
+            color = palette.background,
+            hazeState = pageHaze,
+            blur = barColors.paint != PageBarPaint.Solid,
+            fromTop = true,
+            fadeFraction = 44.dp / (topBarHeight() + 44.dp),
+            alpha = { 1f },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(topBarHeight() + 44.dp),
+        )
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            EditorTopButton(
+                text = stringResource(R.string.cancel),
+                palette = palette,
+                hazeState = pageHaze,
+                emphasised = true,
+                primary = false,
+                enabled = !draft.saving && !closing,
+                dimmed = draft.saving,
+                onClick = { requestCancel() },
+            )
+            EditorTopButton(
+                text = if (draft.saving) {
+                    stringResource(R.string.album_editor_saving)
+                } else {
+                    stringResource(R.string.album_info_done)
+                },
+                palette = palette,
+                hazeState = pageHaze,
+                emphasised = true,
+                primary = true,
+                enabled = !draft.saving && !closing,
+                // Pronto aceso desde o início: há uma faixa para gravar,
+                // mesmo sem tocar em nada.
+                dimmed = false,
+                onClick = { save() },
+            )
+        }
+    }
+
+    // ---- A folha da capa, a mesma das tags ----
+    AnimatedVisibility(
+        visible = coverSheetOpen,
+        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
+        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+    ) {
+        TrackCoverSheet(
+            palette = palette,
+            hazeState = pageHaze,
+            saving = draft.saving,
+            onResolutionChanged = { draft.resolutionChanged = true },
+            onChooseImage = {
+                coverSheetOpen = false
+                picker.launch(
+                    PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            },
+            onDismiss = { coverSheetOpen = false },
+        )
+    }
+
+    // ---- Descartar: sair sem adicionar (ou sem reapontar) ----
+    AnimatedVisibility(
+        visible = confirmDiscard,
+        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
+        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+    ) {
+        TrackDiscardAlert(
+            palette = palette,
+            hazeState = pageHaze,
+            enabled = !draft.saving,
+            onDiscard = {
+                if (!draft.saving) {
+                    confirmDiscard = false
+                    closing = true
+                    onCancel()
+                }
+            },
+            onSave = {
+                confirmDiscard = false
+                save()
+            },
+            onKeep = { confirmDiscard = false },
+        )
+    }
+
+    // ---- "Trocar pelo original?" antes de preencher com as tags do arquivo ----
+    AnimatedVisibility(
+        visible = confirmFill,
+        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
+        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+    ) {
+        TrackFillOriginalAlert(
+            palette = palette,
+            enabled = !draft.saving,
+            onFill = {
+                if (!draft.saving) {
+                    draft.fillOriginal()
+                    confirmFill = false
+                }
+            },
+            onKeep = { confirmFill = false },
+        )
     }
 }

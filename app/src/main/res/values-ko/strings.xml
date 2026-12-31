@@ -1665,6 +1665,7 @@
     <string name="release_type_compilation">Compilation</string>
     <string name="add_local_file">휴대폰에서 파일 추가</string>
     <string name="local_track_position">위치</string>
+    <string name="local_track_note">이 곡은 휴대폰의 파일에서 가져와 이 앨범에 들어 있습니다.</string>
     <string name="local_file_missing">파일 없음</string>
     <string name="local_file_replace">파일 다시 선택</string>
     <string name="local_file_remove">앨범에서 제거</string>

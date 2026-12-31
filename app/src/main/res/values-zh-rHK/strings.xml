@@ -1948,4 +1948,5 @@
     <string name="cover_choose_video">選擇影片</string>
     <string name="cover_back_to_original">返回原始封面</string>
     <string name="cover_remove_video">移除影片</string>
+    <string name="local_track_note">這首歌來自你手機入面嘅檔案，收喺呢個專輯入面。</string>
 </resources>

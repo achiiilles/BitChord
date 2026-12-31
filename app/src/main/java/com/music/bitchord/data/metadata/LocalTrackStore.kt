@@ -35,6 +35,11 @@ data class LocalTrack(
      * o que ja foi contado, e a tela mostra o nome de agora pela camada.
      */
     val albumTitle: String? = null,
+    /**
+     * O selo de explícito, como o interruptor do editor de tags o grava.
+     * Ausente no JSON antigo = desligado, como nas edições de faixa.
+     */
+    val explicit: Boolean = false,
 ) {
     /** A linha de crédito que a lista e o player desenham. */
     val artistLine: String get() = artists.joinToString(", ") { it.name }
@@ -126,6 +131,7 @@ object LocalTrackStore {
                     row.durationText?.let { put("duration", it) }
                     row.cover?.let { put("cover", it) }
                     put("addedAt", row.addedAt)
+                    if (row.explicit) put("explicit", true)
                     val artists = JSONArray()
                     row.artists.forEach { artist ->
                         artists.put(
@@ -169,6 +175,7 @@ object LocalTrackStore {
                     durationText = o.optString("duration").takeIf { it.isNotBlank() },
                     cover = o.optString("cover").takeIf { it.isNotBlank() },
                     addedAt = o.optLong("addedAt"),
+                    explicit = o.optBoolean("explicit"),
                 )
             }
         } catch (e: Exception) {

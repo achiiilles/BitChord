@@ -1772,6 +1772,7 @@
     <string name="release_type_compilation">Compilação</string>
     <string name="add_local_file">Adicionar arquivo do celular</string>
     <string name="local_track_position">Posição</string>
+    <string name="local_track_note">Esta faixa fica neste álbum, a partir do arquivo do seu celular.</string>
     <string name="local_file_missing">Sem arquivo</string>
     <string name="local_file_replace">Escolher arquivo de novo</string>
     <string name="local_file_remove">Remover do álbum</string>

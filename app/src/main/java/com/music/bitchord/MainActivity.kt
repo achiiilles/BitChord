@@ -200,7 +200,9 @@ import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
-import com.music.bitchord.ui.components.LocalTrackEditor
+import com.music.bitchord.ui.components.LocalTrackEditDraft
+import com.music.bitchord.ui.components.LocalTrackEditRequest
+import com.music.bitchord.ui.components.LocalTrackEditorPage
 import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
@@ -934,9 +936,15 @@ private fun BitChordApp(
      * alerta de descartar, para a troca nunca descartar em silêncio.
      */
     var trackEditPendingTab by remember { mutableStateOf<Int?>(null) }
-    /** O álbum que vai receber o arquivo, e o arquivo escolhido. */
+    /** O álbum que vai receber o arquivo, guardado antes do seletor abrir. */
     var localTrackAlbum by remember { mutableStateOf<BrowseTarget?>(null) }
-    var localTrackFile by remember { mutableStateOf<Uri?>(null) }
+    /**
+     * O editor da faixa local aberto: o arquivo já lido e o álbum de
+     * destino. É o mesmo editor das tags, em página focada — não uma folha.
+     */
+    var localEditRequest by remember { mutableStateOf<LocalTrackEditRequest?>(null) }
+    /** Geração da leitura do arquivo: escolha nova invalida a leitura velha. */
+    var localEditGeneration by remember { mutableStateOf(0) }
     /** A linha que está sendo reapontada, quando não é uma faixa nova. */
     var localTrackReplace by remember { mutableStateOf<LocalTrack?>(null) }
     /** True quando o arquivo vai para a linha já registrada. */
@@ -1673,6 +1681,7 @@ private fun BitChordApp(
         if (uri == null) {
             replacingLocal = false
             localTrackReplace = null
+            localTrackAlbum = null
             return@rememberLauncherForActivityResult
         }
         runCatching {
@@ -1681,25 +1690,72 @@ private fun BitChordApp(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         }
-        if (replacingLocal) {
-            localTrackReplace?.let { row ->
-                // A mesma linha, no mesmo número: só o arquivo muda.
-                scope.launch {
-                    val song = LocalMediaRepository.songFromUri(context, uri)
-                    LocalTrackStore.save(
-                        row.copy(
-                            uri = uri.toString(),
-                            path = song.localPath,
-                            durationText = song.durationText,
-                        ),
-                    )
-                    viewModel.remapDetail(row.albumId)
+        // Adicionar e reapontar abrem o mesmo editor das tags: as tags do
+        // arquivo são lidas antes, para a página nascer preenchida. Nada
+        // grava aqui — quem grava é o Pronto; cancelar descarta sem
+        // adicionar e sem reapontar.
+        val replacingRow = if (replacingLocal) localTrackReplace else null
+        val targetAlbum = localTrackAlbum
+        replacingLocal = false
+        localTrackReplace = null
+        localTrackAlbum = null
+        val generation = ++localEditGeneration
+        scope.launch {
+            val read = LocalMediaRepository.songFromUri(context, uri)
+            // O MediaStore aponta albumart mesmo sem arte nenhuma: URI
+            // morta tratada como sem capa, para a página tingir pelo álbum
+            // e o Pronto não gravar a URI morta na linha.
+            val song = if (read.thumbnailUrl?.contains("/albumart") == true) {
+                val alive = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO,
+                ) {
+                    runCatching {
+                        val bounds = android.graphics.BitmapFactory.Options()
+                            .apply { inJustDecodeBounds = true }
+                        context.contentResolver
+                            .openInputStream(android.net.Uri.parse(read.thumbnailUrl))
+                            ?.use { stream ->
+                                android.graphics.BitmapFactory
+                                    .decodeStream(stream, null, bounds)
+                            }
+                        bounds.outWidth > 0
+                    }.getOrDefault(false)
                 }
+                if (alive) read else read.copy(thumbnailUrl = null)
+            } else {
+                read
             }
-            replacingLocal = false
-            localTrackReplace = null
-        } else {
-            localTrackFile = uri
+            val albumId = replacingRow?.albumId ?: targetAlbum?.browseId
+            if (albumId != null && generation == localEditGeneration) {
+                // Reapontar pode vir do menu do player/fila, que é janela
+                // própria: o editor mora na principal, então o player fecha
+                // para ele não abrir escondido atrás.
+                if (showNowPlaying) {
+                    if (reducePlayerMotion) {
+                        showNowPlaying = false
+                    } else {
+                        playerSheetMotion.close()
+                    }
+                }
+                localEditRequest = LocalTrackEditRequest(
+                    uri = uri,
+                    fileSong = song,
+                    albumId = albumId,
+                    albumTitle = targetAlbum?.title
+                        ?: topDetail?.takeIf { it.browseId == albumId }?.title
+                        ?: replacingRow?.albumTitle,
+                    albumCover = MetadataOverrides.albumEdit(albumId)?.cover
+                        ?.takeIf { it.isNotBlank() }
+                        ?: targetAlbum?.thumbnailUrl
+                        ?: topDetail?.takeIf { it.browseId == albumId }?.thumbnailUrl,
+                    position = replacingRow?.number
+                        ?: (targetAlbum?.songs
+                            ?.count { !LocalTrackRows.isLocal(it.videoId) }
+                            ?.plus(1)
+                            ?: 1),
+                    replacing = replacingRow,
+                )
+            }
         }
     }
 
@@ -3108,6 +3164,39 @@ private fun BitChordApp(
     LaunchedEffect(trackEditOpen) {
         if (!trackEditOpen) trackCoverSheetOpen = false
     }
+
+    // O editor da faixa local: mesmo modo focado das tags (miniplayer e
+    // navegação fora), fundo tingido pela capa do arquivo — ou pela do
+    // álbum, com a cor personalizada dele, quando o arquivo não tem capa.
+    val localEditOpen = localEditRequest != null
+    val localEditDraft = remember(localEditRequest) {
+        localEditRequest?.let { LocalTrackEditDraft(it) }
+    }
+    // O último pedido fica guardado para a saída animar com a página ainda
+    // composta — e com a paleta dela, sem piscar para as cores do tema.
+    var lastLocalEdit by remember {
+        mutableStateOf<Pair<LocalTrackEditRequest, LocalTrackEditDraft>?>(null)
+    }
+    val currentLocalEdit = localEditRequest?.let { request ->
+        localEditDraft?.let { draft -> request to draft }
+    }
+    if (currentLocalEdit != null) lastLocalEdit = currentLocalEdit
+    val localPaletteDraft = localEditDraft ?: lastLocalEdit?.second
+    val localPalette = rememberArtworkPalette(
+        imageUrl = localPaletteDraft?.paletteCover,
+        seedColor = if (
+            localPaletteDraft != null &&
+            localPaletteDraft.picked == null &&
+            localPaletteDraft.cover == null
+        ) {
+            topDetail
+                ?.takeIf { it.browseId == localPaletteDraft.albumId }
+                ?.backgroundColor
+        } else {
+            null
+        },
+        albumPage = true,
+    )
 
     // One set of numbers for the cards, the page, the stories and the shared
     // picture, so they cannot disagree. Read while any of them is on screen —
@@ -5293,7 +5382,9 @@ private fun BitChordApp(
                 val albumInfoChrome = route is AppRoute.AlbumInfo &&
                     detailActiveShelf == null &&
                     topDetail?.type == BrowseType.ALBUM
-                val chromePageColor = if (isDetailVisible || trackEditOpen || albumInfoChrome) {
+                val chromePageColor = if (localEditOpen) {
+                    localPalette.background
+                } else if (isDetailVisible || trackEditOpen || albumInfoChrome) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -5322,8 +5413,8 @@ private fun BitChordApp(
                 // selecionada pega o accent; fora da página, as duas voltam ao
                 // normal na mesma transição — ver [rememberPageBarColors].
                 val pageBarColors = rememberPageBarColors(
-                    palette = detailPalette,
-                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen,
+                    palette = if (localEditOpen) localPalette else detailPalette,
+                    active = (isDetailVisible && detail?.type == BrowseType.ALBUM) || albumInfoChrome || trackEditOpen || localEditOpen,
                 )
                 // O círculo atrás dos ícones do topo da página de álbum: no topo
                 // da página do álbum já entra inteiro, sem esperar a rolagem;
@@ -6129,7 +6220,7 @@ private fun BitChordApp(
                 // Drawn before the bars so their own glass reads on top of it.
                 if (!(route == null && detailActiveShelf == null &&
                         isDetailVisible && detail?.type == BrowseType.ALBUM) &&
-                    !albumInfoChrome && !trackEditOpen
+                    !albumInfoChrome && !trackEditOpen && !localEditOpen
                 ) {
                     BottomFadeScrim(
                         withMiniPlayer = player.song != null,
@@ -6146,7 +6237,7 @@ private fun BitChordApp(
                     // faixa morta some junto, senão o rodapé da página
                     // parava de responder sem nada desenhado ali.
                     barsHeight = {
-                        if (trackEditOpen) 0 else floatingBarsHeight.intValue
+                        if (trackEditOpen || localEditOpen) 0 else floatingBarsHeight.intValue
                     },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -6193,7 +6284,7 @@ private fun BitChordApp(
                 // focado, como no editor do álbum): o degradê dissolve
                 // junto com as barras, na mesma batida.
                 val bottomChromePresence by animateFloatAsState(
-                    targetValue = if (trackEditOpen) 0f else 1f,
+                    targetValue = if (trackEditOpen || localEditOpen) 0f else 1f,
                     animationSpec = tween(if (reducePlayerMotion) 0 else 220),
                     label = "bottomChromePresence",
                 )
@@ -6223,7 +6314,7 @@ private fun BitChordApp(
                 // o mesmo gesto de saída do chrome no editor do álbum.
                 // A reprodução não é tocada: é só o desenho que sai.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !trackEditOpen,
+                    visible = !trackEditOpen && !localEditOpen,
                     enter = slideInVertically(
                         tween(if (reducePlayerMotion) 0 else 260),
                     ) { height -> height } +
@@ -6290,7 +6381,7 @@ private fun BitChordApp(
                     // #163 (item 19): as trocas do mini player e a entrada/saída
                     // animadas só na família do álbum; nas outras abas o
                     // MiniPlayer continua com o albumMotion falso, idêntico.
-                    val albumMiniMotion = albumChrome || albumInfoChrome || trackEditOpen
+                    val albumMiniMotion = albumChrome || albumInfoChrome || trackEditOpen || localEditOpen
                     var lastMiniSong by remember { mutableStateOf<Song?>(null) }
                     if (player.song != null) lastMiniSong = player.song
                     val miniPlayerFor: @Composable (Song, Boolean) -> Unit = { song, motion ->
@@ -8112,33 +8203,37 @@ private fun BitChordApp(
                     browseMenuBody(target)
                 }
             }
-            val albumForLocal = localTrackAlbum
-            val fileForLocal = localTrackFile
-            if (albumForLocal != null && fileForLocal != null) {
-                ModalBottomSheet(
-                    onDismissRequest = {
-                        localTrackFile = null
-                        localTrackAlbum = null
-                    },
-                    containerColor = MaterialTheme.colorScheme.background,
-                ) {
-                    LocalTrackEditor(
-                        albumId = albumForLocal.browseId.orEmpty(),
-                        albumTitle = albumForLocal.title,
-                        // O fim da lista: 8 faixas do YouTube = 9. Ele pode
-                        // digitar qualquer número.
-                        position = albumForLocal.songs
-                            .count { !LocalTrackRows.isLocal(it.videoId) } + 1,
-                        uri = fileForLocal,
-                        onDismiss = {
-                            localTrackFile = null
-                            localTrackAlbum = null
-                        },
+            // O editor da faixa local, em página focada sobre o álbum —
+            // o mesmo editor das tags, não uma folha.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = currentLocalEdit != null,
+                enter = fadeIn(tween(if (reducePlayerMotion) 0 else 200)) +
+                    slideInVertically(
+                        tween(if (reducePlayerMotion) 0 else 260),
+                    ) { height -> height / 16 },
+                exit = fadeOut(tween(if (reducePlayerMotion) 0 else 180)) +
+                    slideOutVertically(
+                        tween(if (reducePlayerMotion) 0 else 220),
+                    ) { height -> height / 16 },
+            ) {
+                lastLocalEdit?.let { (request, draft) ->
+                    LocalTrackEditorPage(
+                        draft = draft,
+                        albumTitle = request.albumTitle,
+                        contentPadding = PaddingValues(
+                            top = artworkListPadding.calculateTopPadding(),
+                            bottom = 24.dp + with(LocalDensity.current) {
+                                WindowInsets.navigationBars
+                                    .getBottom(this)
+                                    .toDp()
+                            },
+                        ),
+                        palette = localPalette,
+                        onCancel = { localEditRequest = null },
                         onSave = { row ->
                             LocalTrackStore.save(row)
                             viewModel.remapDetail(row.albumId)
-                            localTrackFile = null
-                            localTrackAlbum = null
+                            localEditRequest = null
                         },
                     )
                 }
@@ -8365,7 +8460,8 @@ private fun BitChordApp(
                 TrackCoverSheet(
                     palette = detailPalette,
                     hazeState = hazeState,
-                    draft = draft,
+                    saving = draft.saving,
+                    onResolutionChanged = { draft.resolutionChanged = true },
                     onChooseImage = {
                         trackCoverSheetOpen = false
                         pickTrackCover.launch(
