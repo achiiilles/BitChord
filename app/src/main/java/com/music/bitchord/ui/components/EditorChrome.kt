@@ -107,6 +107,12 @@ internal fun Modifier.editorPress(
  * mais da metade da cor onde os controles começam e fecha o resto até o
  * fim da faixa: o começo some sem borda e o rótulo, que mora no meio da
  * faixa, já está sobre cor assentada — sem laje dura.
+ *
+ * A curva assenta quase inteira já onde os controles começam (a leitura
+ * "Fraunces · Serifada · 205" mora bem aí): antes ela chegava a pouco
+ * mais da metade nesse ponto e o texto do cartão atrás brigava com os
+ * escritos, praticamente ilegível no sólido. Quem suaviza a entrada é
+ * a altura da faixa de dissolução, não a fraqueza da cor assentada.
  */
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -121,6 +127,17 @@ internal fun EditorEdgeVeil(
     fromTop: Boolean,
     /** Fração da faixa que é só dissolução antes de os controles começarem. */
     fadeFraction: Float = 0.3f,
+    /**
+     * Quanto a cor já assentou onde os controles começam. Embaixo é
+     * quase inteira (0,92): é onde moram leitura da fonte, hex e
+     * rótulos. Em cima fica o valor antigo, mais leve: o véu do topo
+     * das tags lava o começo do formulário em repouso, e assentado
+     * ele viraria uma faixa de cor sobre a capa.
+     */
+    settledFraction: Float = 0.55f,
+    /** Teto do degradê no sólido e no desfoque, na mesma régua. */
+    maxAlphaSolid: Float = 0.96f,
+    maxAlphaBlur: Float = 0.62f,
     /** Lido dentro do graphicsLayer: o véu acompanha animações sem recompor. */
     alpha: () -> Float,
     modifier: Modifier = Modifier,
@@ -129,8 +146,8 @@ internal fun EditorEdgeVeil(
     // derruba o borrão mesmo se quem chama passar blur = true.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val effectiveBlur = blur && !reduceDynamicBlur
-    val maxAlpha = if (effectiveBlur) 0.62f else 0.96f
-    val brush = remember(color, fromTop, maxAlpha, fadeFraction) {
+    val maxAlpha = if (effectiveBlur) maxAlphaBlur else maxAlphaSolid
+    val brush = remember(color, fromTop, maxAlpha, fadeFraction, settledFraction) {
         val fade = fadeFraction.coerceIn(0.05f, 0.9f)
         Brush.verticalGradient(
             colorStops = Array(25) { i ->
@@ -139,9 +156,10 @@ internal fun EditorEdgeVeil(
                 // começa dissolvendo e 1 no fim dela.
                 val run = if (fromTop) 1f - t else t
                 val settled = if (run < fade) {
-                    0.55f * EaseInOut.transform(run / fade)
+                    settledFraction * EaseInOut.transform(run / fade)
                 } else {
-                    0.55f + 0.45f * EaseInOut.transform((run - fade) / (1f - fade))
+                    settledFraction + (1f - settledFraction) *
+                        EaseInOut.transform((run - fade) / (1f - fade))
                 }
                 t to color.copy(alpha = settled * maxAlpha)
             },

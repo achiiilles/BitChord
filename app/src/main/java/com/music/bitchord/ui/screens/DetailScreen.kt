@@ -28,6 +28,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -131,6 +132,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -2688,16 +2690,7 @@ internal fun AlbumHeaderBlock(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = ABOUT_GUTTER)
-                        .then(
-                            if (albumScale && titleField == null) {
-                                Modifier.animateContentSize(
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                                )
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .padding(horizontal = ABOUT_GUTTER),
                     contentAlignment = Alignment.BottomStart,
                 ) {
                 val textMeasurer = rememberTextMeasurer()
@@ -2705,9 +2698,7 @@ internal fun AlbumHeaderBlock(
                 val availableWidthPx = with(density) { maxWidth.roundToPx() }
                 // O corte escolhido no editor manda no título, família e
                 // peso juntos; sem escolha, o ExtraBold de sempre na fonte
-                // do app. A medição de tamanho abaixo lê este mesmo estilo,
-                // então um corte mais largo encolhe a fonte como um título
-                // mais longo encolheria, em vez de cortar.
+                // do app.
                 val titleFont = albumTitleFont(titleFontKey, titleFontWeight)
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = titleFont?.weight ?: FontWeight.ExtraBold,
@@ -2715,12 +2706,30 @@ internal fun AlbumHeaderBlock(
                         ?: MaterialTheme.typography.headlineMedium.fontFamily,
                     lineBreak = LineBreak.Heading,
                 )
+                // O TAMANHO, porém, é medido sempre no peso padrão da
+                // família, nunca no peso do arrastador: medindo no peso
+                // vivo, afinar encolhia a fonte e juntava o título numa
+                // linha só, engrossar crescia a fonte e quebrava em duas
+                // — o título mudava de tamanho e de quebra no meio do
+                // arrasto e tudo abaixo (artista, metadados, descrição)
+                // subia e descia junto. No peso de referência o tamanho
+                // é um só para a família inteira: arrastar só engrossa e
+                // afina o desenho, e a página salva desenha no mesmo
+                // tamanho que o cartão mostrou.
+                val measureFont = albumTitleFont(titleFontKey, null)
+                val measureStyle = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = measureFont?.weight ?: FontWeight.ExtraBold,
+                    fontFamily = measureFont?.family
+                        ?: MaterialTheme.typography.headlineMedium.fontFamily,
+                    lineBreak = LineBreak.Heading,
+                )
 
-                val titleTargetSp = remember(
+                val titleMeasure = remember(
                     title,
                     availableWidthPx,
                     density,
-                    titleStyle,
+                    measureStyle,
+                    titleFontKey,
                     albumScale,
                 ) {
                     // #163 (item 17): o teto acompanha a escala de fonte do
@@ -2737,7 +2746,7 @@ internal fun AlbumHeaderBlock(
                     fun breaksWell(sizeSp: Float): Boolean {
                         val result = textMeasurer.measure(
                             text = title,
-                            style = titleStyle.copy(fontSize = sizeSp.sp),
+                            style = measureStyle.copy(fontSize = sizeSp.sp),
                             overflow = TextOverflow.Clip,
                             softWrap = true,
                             constraints = Constraints(maxWidth = availableWidthPx),
@@ -2753,8 +2762,59 @@ internal fun AlbumHeaderBlock(
                         if (breaksWell(size)) break
                         size -= 1f
                     }
-                    size.coerceAtLeast(minimumSp)
+                    val chosenSp = size.coerceAtLeast(minimumSp)
+                    // A altura reservada é a maior que o título ocupa
+                    // nos extremos do eixo de peso (e no padrão), neste
+                    // tamanho: título que quebra em duas linhas no peso
+                    // grosso reserva as duas mesmo desenhado fino numa
+                    // só, então artista/metadados/descrição não se
+                    // movem enquanto o peso muda. Título curto, uma
+                    // linha em qualquer peso, reserva uma só — sem
+                    // buraco. Fora da escala do álbum, nada reserva.
+                    val reservedHeightPx = if (!albumScale) {
+                        0
+                    } else {
+                        listOf(null, 100, 1000)
+                            .maxOf { extreme ->
+                                val extremeFont =
+                                    albumTitleFont(titleFontKey, extreme)
+                                val extremeStyle = measureStyle.copy(
+                                    fontWeight = extremeFont?.weight
+                                        ?: FontWeight.ExtraBold,
+                                    fontFamily = extremeFont?.family
+                                        ?: measureStyle.fontFamily,
+                                    fontSize = chosenSp.sp,
+                                )
+                                textMeasurer.measure(
+                                    text = title,
+                                    style = extremeStyle,
+                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    constraints = Constraints(
+                                        maxWidth = availableWidthPx,
+                                    ),
+                                ).size.height
+                            }
+                    }
+                    chosenSp to reservedHeightPx
                 }
+                val titleTargetSp = titleMeasure.first
+                // A reserva não muda com o peso, então animá-la não
+                // traz o fantasma de volta: ela só anda quando o texto
+                // ou a família mudam, e aí artista/metadados deslizam
+                // uma vez em vez de saltar atrás da digitação.
+                val titleReservedHeight by animateDpAsState(
+                    targetValue = with(density) {
+                        titleMeasure.second.toDp()
+                    },
+                    animationSpec = if (reduceMotion) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                    },
+                    label = "album title reserved height",
+                )
                 // A troca de tamanho do título (título novo, giro da tela)
                 // anda na mola do app, a mesma do #105 (damping 0,85,
                 // stiffness 380). A cópia (albumScale false) continua no pulo
@@ -2767,10 +2827,19 @@ internal fun AlbumHeaderBlock(
                 val frozenTitleSp = remember(titleField != null) {
                     if (titleField != null) titleTargetSp else null
                 }
+                // Trocar de família troca o tamanho de uma vez, sem
+                // mola: animando o tamanho, o texto remede a cada
+                // quadro, a quebra oscila entre uma e duas linhas e o
+                // bloco abaixo persegue — o desenho duplicado/fantasma
+                // do arrasto de peso era essa perseguição. A mola fica
+                // para título novo e giro de tela, na mesma família.
+                val lastTitleFontKey = remember { mutableStateOf(titleFontKey) }
+                val titleFontSwitched = lastTitleFontKey.value != titleFontKey
+                SideEffect { lastTitleFontKey.value = titleFontKey }
                 val titleSizeSp = if (albumScale) {
                     animateFloatAsState(
                         targetValue = frozenTitleSp ?: titleTargetSp,
-                        animationSpec = if (reduceMotion) {
+                        animationSpec = if (reduceMotion || titleFontSwitched) {
                             tween(0)
                         } else {
                             spring(dampingRatio = 0.85f, stiffness = 380f)
@@ -2782,26 +2851,37 @@ internal fun AlbumHeaderBlock(
                 }
 
                 val tituloDesenhado = titleStyle.copy(fontSize = titleSizeSp.sp)
-                if (titleField != null) {
-                    // #155: o mesmo lugar e o mesmo estilo; só o desenho vira campo.
-                    titleField(tituloDesenhado, textColor, Modifier.fillMaxWidth())
-                } else {
-                    Text(
-                        text = title,
-                        style = tituloDesenhado,
-                        color = textColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (editing != null) {
-                                    Modifier.infoField(editing.onTitle)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    )
+                // Um desenho só, ancorado embaixo da altura reservada:
+                // fino numa linha, o respiro sobe para o degradê da
+                // capa; grosso em duas, ocupa a reserva inteira. O
+                // artista abaixo nunca se move com o peso.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = titleReservedHeight),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    if (titleField != null) {
+                        // #155: o mesmo lugar e o mesmo estilo; só o desenho vira campo.
+                        titleField(tituloDesenhado, textColor, Modifier.fillMaxWidth())
+                    } else {
+                        Text(
+                            text = title,
+                            style = tituloDesenhado,
+                            color = textColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (editing != null) {
+                                        Modifier.infoField(editing.onTitle)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
                 }
             }
 }

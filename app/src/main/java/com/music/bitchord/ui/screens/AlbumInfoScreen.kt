@@ -2645,16 +2645,26 @@ private fun AlbumStyleEditorOverlay(
                 window.setDimAmount(0f)
             }
         }
-        val lightBars by remember(editorBackgroundState) {
+        // Os glifos de cada barra leem a cor que está ATRÁS dela: em
+        // cima, o ambiente escurecido; embaixo, o fim do véu dos
+        // controles (a cor da página, que em álbum claro é clara mesmo
+        // com o ambiente escuro — glifo branco ali sumia) ou, com
+        // painel aberto e o véu apagado, o ambiente de novo.
+        val lightStatusBars by remember(editorBackgroundState) {
             derivedStateOf { editorBackgroundState.value.luminance() > 0.35f }
         }
-        LaunchedEffect(dialogWindow, lightBars) {
+        val lightNavigationBars = if (panel == null && !eyedropperActive) {
+            palette.background.luminance() > 0.35f
+        } else {
+            lightStatusBars
+        }
+        LaunchedEffect(dialogWindow, lightStatusBars, lightNavigationBars) {
             dialogWindow?.let { window ->
                 androidx.core.view.WindowCompat
                     .getInsetsController(window, dialogView)
                     .apply {
-                        isAppearanceLightStatusBars = lightBars
-                        isAppearanceLightNavigationBars = lightBars
+                        isAppearanceLightStatusBars = lightStatusBars
+                        isAppearanceLightNavigationBars = lightNavigationBars
                     }
             }
         }
@@ -2910,31 +2920,66 @@ private fun AlbumStyleEditorOverlay(
                 // a tracklist do cartão; atrás deles ela dissolve na cor da
                 // página (a que os rótulos já leem bem, claro ou escuro, e
                 // que acompanha a troca em CORES). A faixa cobre os
-                // controles e sobe 64dp dissolvendo, sem borda dura.
+                // controles e sobe 88dp dissolvendo, sem borda dura — a
+                // dissolução mais alta é o que permite a cor assentar
+                // quase inteira onde os controles começam (leitura da
+                // fonte, hex) sem virar laje.
                 // A altura é a das abas (a referência), congelada: quem o
                 // véu cobre são as abas, e ler a altura viva dos controles
                 // fazia a faixa crescer junto com o painel enquanto ela
                 // sumia no fade de saída. Com painel aberto o véu está em
                 // alfa 0 e a altura dele não importa; ao fechar, ele volta
                 // já na altura das abas, sem perseguir o painel descendo.
+                // A referência já inclui a faixa de navegação (a medida
+                // mora fora do windowInsetsPadding), então o véu chega
+                // à borda inferior da tela, atrás do traço de gestos,
+                // sem somar o inset de novo: parando onde a faixa
+                // começa, sobrava embaixo o ambiente escurecido e o
+                // degradê parecia cortado, com o gesto sobre uma cor
+                // mais escura que a página. Com painel aberto o véu
+                // apaga no fade e a faixa volta ao ambiente, na mesma
+                // transição — sem corte nos dois estados.
+                // A aba FONTES é mais alta que a referência (162dp de
+                // círculos contra 88; 118 no peso único): sem o
+                // excedente, a leitura e o slider dela moravam dentro
+                // da dissolução, brigando com o cartão. O excedente
+                // anda na mesma mola da altura da aba.
+                val veilImportedFonts by TitleFontStore.imported
+                    .collectAsStateWithLifecycle()
+                val veilFontSingleWeight = (
+                    ALBUM_TITLE_FONTS +
+                        veilImportedFonts.map { importedTitleFontChoice(it) }
+                    ).firstOrNull { it.id == draft.fontFamily }
+                    ?.let { it.weightMax <= it.weightMin } ?: false
+                val veilFontsExtra by animateDpAsState(
+                    targetValue = when {
+                        tab != AlbumEditorTab.FONTS -> 0.dp
+                        // Referência já medida na FONTES: sem excedente.
+                        tabControlsHeight > 200.dp -> 0.dp
+                        veilFontSingleWeight -> 30.dp
+                        else -> 74.dp
+                    },
+                    animationSpec = if (reduceMotion || exiting) {
+                        tween(0)
+                    } else {
+                        spring(dampingRatio = 0.92f, stiffness = 300f)
+                    },
+                    label = "editorBottomVeilFontsExtra",
+                )
                 val bottomVeilControls = if (tabControlsHeight > 0.dp) {
-                    tabControlsHeight
+                    tabControlsHeight + veilFontsExtra
                 } else {
                     150.dp
-                }
-                // O véu termina onde a faixa de navegação começa: ela é
-                // sempre o ambiente, com ou sem painel aberto (antes o
-                // véu pintava a faixa na cor da página e abrir o painel
-                // trocava a cor dos gestos).
-                val navBottomInset = with(density) {
-                    WindowInsets.navigationBars.getBottom(density).toDp()
                 }
                 EditorEdgeVeil(
                     color = palette.background,
                     hazeState = cardHazeState,
                     blur = veilBlur,
                     fromTop = false,
-                    fadeFraction = 64.dp / (bottomVeilControls + 64.dp),
+                    fadeFraction = 88.dp / (bottomVeilControls + 88.dp),
+                    settledFraction = 0.92f,
+                    maxAlphaSolid = 1f,
+                    maxAlphaBlur = 0.80f,
                     alpha = {
                         val chrome = ((progress.value - 0.35f) / 0.65f)
                             .coerceIn(0f, 1f)
@@ -2943,9 +2988,8 @@ private fun AlbumStyleEditorOverlay(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = navBottomInset)
                         .fillMaxWidth()
-                        .height(bottomVeilControls + 64.dp),
+                        .height(bottomVeilControls + 88.dp),
                 )
                 // A dica do ponto focal, uma vez só: arrastar a capa
                 // para enquadrar existia sem nada contar. Chip discreto
@@ -4311,7 +4355,7 @@ private fun FontsTabControls(
                     "$selectedLabel · $selectedStyle · $shownWeight"
                 },
                 style = TextStyle(
-                    color = chrome.backdropInk.copy(alpha = 0.78f),
+                    color = chrome.backdropInk.copy(alpha = 0.92f),
                     fontSize = 13.sp,
                     lineHeight = 15.sp,
                     textAlign = TextAlign.End,
@@ -4895,7 +4939,7 @@ private fun FontWeightSlider(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(capsule)
-                .background(chrome.backdropInk.copy(alpha = 0.30f)),
+                .background(chrome.backdropInk.copy(alpha = 0.38f)),
         )
         Box(
             Modifier
@@ -4915,20 +4959,25 @@ private fun FontWeightSlider(
             } else {
                 0.5f
             }
-            Box(
+            // Canvas, não clip+fundo: a 5-6dp o disco clipado
+            // serrilhava no Android 11; desenhado, o antialiasing
+            // deixa a bolinha lisa.
+            val stopColor = if (stop <= weight) {
+                SELECTED_TAB_BLUE
+            } else {
+                chrome.backdropInk.copy(alpha = 0.45f)
+            }
+            Canvas(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = 20.5.dp + travel * at, y = 16.5.dp)
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (stop <= weight) {
-                            SELECTED_TAB_BLUE
-                        } else {
-                            chrome.backdropInk.copy(alpha = 0.35f)
-                        },
-                    ),
-            )
+                    .offset(x = 20.dp + travel * at, y = 16.dp)
+                    .size(6.dp),
+            ) {
+                drawCircle(
+                    color = stopColor,
+                    radius = size.minDimension / 2f,
+                )
+            }
         }
         // A alça oval branca, maior que o trilho, com sombra macia;
         // no vidro líquido ela é o vidro claro da casa. Cresce e
@@ -5115,6 +5164,30 @@ private fun EditorAlert(
     }
 }
 
+/**
+ * O pontinho do editor (aba alterada, fonte marcada): desenhado em
+ * Canvas, um círculo só com antialiasing de verdade e a separação
+ * como anel grosso da cor do contêiner em volta da tinta. Antes era
+ * clip + fundo + fio de 1dp num disco de 9-11dp: no Android 11 o fio
+ * hairline sobre o fundo escuro serrilhava e a bolinha lia sem
+ * qualidade. Um tiquinho maior e sem fio, ela renderiza lisa.
+ */
+@Composable
+private fun EditorDot(
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalEditorChrome.current
+    Canvas(modifier.size(size)) {
+        val outer = this.size.minDimension / 2f
+        drawCircle(color = chrome.container, radius = outer)
+        drawCircle(
+            color = chrome.ink,
+            radius = (outer - 2.dp.toPx()).coerceAtLeast(0f),
+        )
+    }
+}
+
 /** Um seletor circular do editor, com o rótulo embaixo e o ponto quando marcado. */
 @Composable
 private fun EditorCircle(
@@ -5158,10 +5231,9 @@ private fun EditorCircle(
         targetValue = if (selected == true) {
             chrome.backdropInk
         } else {
-            // 0,78 e não 0,62: o rótulo flutua sobre o véu e a tracklist
-            // dissolvida atrás dele, e a 0,62 ele era o primeiro a sumir
-            // numa capa/tracklist clara.
-            chrome.backdropInk.copy(alpha = 0.78f)
+            // 0,88: o rótulo flutua sobre o véu assentado, e mesmo
+            // assim era o primeiro a sumir numa capa/tracklist clara.
+            chrome.backdropInk.copy(alpha = 0.88f)
         },
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleLabel",
@@ -5232,16 +5304,13 @@ private fun EditorCircle(
                 content()
             }
             if (dot) {
-                Box(
-                    Modifier
+                // Metade do pontinho mora sobre o véu: o anel do
+                // contêiner separa ele dos dois fundos.
+                EditorDot(
+                    size = 13.dp,
+                    modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 3.dp, y = (-3).dp)
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(chrome.ink)
-                        // Anel do contêiner: metade do pontinho mora
-                        // sobre o véu e sumia em fundo da mesma tinta.
-                        .border(1.dp, chrome.container, CircleShape),
+                        .offset(x = 4.dp, y = (-4).dp),
                 )
             }
         }
@@ -5372,14 +5441,11 @@ private fun EditorTabPill(
         // aqui": sobreposto no canto, sem reservar espaço nem descentrar
         // o texto (era o problema da bolinha antiga de seleção).
         if (changed) {
-            Box(
-                Modifier
+            EditorDot(
+                size = 12.dp,
+                modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-3).dp)
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(chrome.ink)
-                    .border(1.dp, chrome.container, CircleShape)
+                    .offset(x = 4.dp, y = (-4).dp)
                     .clearAndSetSemantics { },
             )
         }
