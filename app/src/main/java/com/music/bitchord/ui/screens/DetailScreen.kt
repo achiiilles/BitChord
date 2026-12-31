@@ -389,10 +389,6 @@ private const val FULL_BLEED_FADE_FRACTION = 0.42f
  *  continua com FULL_BLEED_FADE_FRACTION (0.42). */
 private const val ALBUM_BLEED_FOOT_FADE = 0.30f
 
-/** #253: fracao do video (curva smootherStep propria do player) que poe o 50%
- *  na mesma altura que albumBleedFootAlpha. */
-private const val ALBUM_BLEED_VIDEO_FADE = 0.18f
-
 /**
  * A mola da capa 1:1 <-> 3:4 (largura, altura, topo, canto e pe da capa sangrada).
  * Mais lenta que a mola do app (380) de proposito: e um elemento so crescendo
@@ -421,6 +417,57 @@ private const val ALBUM_HERO_DECODE_PX = 1600
 private fun albumBleedFootAlpha(t: Float): Float {
     val c = t.coerceIn(0f, 1f)
     return smootherStep(c * c)
+}
+
+/**
+ * A emenda do pé da capa sangrada: o degradê antigo terminava exatamente na
+ * borda inferior da caixa da capa, com alfa 1 só no último pixel. Na escala
+ * do cartão do editor (e sobre a superfície do vídeo) a fileira da borda
+ * escapava do retângulo do degradê e aparecia uma linha da capa crua entre
+ * o esfumado e o fundo da página. Agora o alfa chega a 100% da cor do fundo
+ * [ALBUM_BLEED_FOOT_SOLID_BEFORE] antes da borda e a camada continua sólida
+ * [ALBUM_BLEED_FOOT_OVERLAP] abaixo dela, por cima de estática, canvas e
+ * animada manual: não sobra fileira para vazar, nem degrau de cor — a curva
+ * já chega com derivada zero no trecho sólido.
+ */
+private val ALBUM_BLEED_FOOT_SOLID_BEFORE = 16.dp
+private val ALBUM_BLEED_FOOT_OVERLAP = 28.dp
+
+/**
+ * O esfumado do pé da capa sangrada como camada própria, desenhada depois da
+ * caixa da capa (página e cartão do editor usam esta mesma). [fadeHeight] é
+ * a altura do esfumado dentro da capa (a fração de sempre da altura dela);
+ * a camada mede isso mais a sobreposição sólida abaixo da borda. Quem chama
+ * posiciona o topo dela em `pé da capa - fadeHeight`. [alphaScale] é o
+ * progresso da sangria: na capa emoldurada o esfumado some junto com ela.
+ */
+@Composable
+private fun AlbumBleedFootFade(
+    color: Color,
+    alphaScale: Float,
+    fadeHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val solidBefore = ALBUM_BLEED_FOOT_SOLID_BEFORE.coerceAtMost(fadeHeight / 2)
+    val totalHeight = fadeHeight + ALBUM_BLEED_FOOT_OVERLAP
+    Box(
+        modifier
+            .height(totalHeight)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                        val t = i / FADE_CURVE_STOPS.toFloat()
+                        // A curva fecha (alfa 1) solidBefore acima da borda
+                        // da capa e fica sólida até o fim da sobreposição.
+                        val u = t * totalHeight.value /
+                            (fadeHeight - solidBefore).value
+                        t to color.copy(
+                            alpha = albumBleedFootAlpha(u) * alphaScale,
+                        )
+                    },
+                ),
+            ),
+    )
 }
 
 /** How far the title rides up into that dissolve, where the sleeve has all but gone. */
@@ -2431,33 +2478,11 @@ internal fun AlbumHeaderBlock(
                                 // Como na página: na sangria o fundo do card some
                                 // e só a foto fica.
                                 .background(coverBackground.copy(alpha = 1f - bleedT))
-                                // O pé se dissolve na cor da página com a MESMA
-                                // curva e os MESMOS stops do degradê de
-                                // AlbumArtworkBackground, para o título entrar
-                                // no esfumado e não sobre a foto crua.
-                                .then(
-                                    if (albumScale && bleedGeometry) {
-                                        coverFootFadeColor?.let { footFade ->
-                                            Modifier.drawWithContent {
-                                                drawContent()
-                                                drawRect(
-                                                    brush = Brush.verticalGradient(
-                                                        colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                            val t = i / FADE_CURVE_STOPS.toFloat()
-                                                            t to footFade.copy(
-                                                                alpha = albumBleedFootAlpha(t) * bleedT,
-                                                            )
-                                                        },
-                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
-                                                        endY = size.height,
-                                                    ),
-                                                )
-                                            }
-                                        } ?: Modifier
-                                    } else {
-                                        Modifier
-                                    },
-                                )
+                                // O pé se dissolve na cor da página na camada
+                                // AlbumBleedFootFade logo abaixo, depois desta
+                                // caixa: dentro dela o degradê terminava na
+                                // borda e a fileira do pé vazava na escala do
+                                // cartão.
                                 // Com o conta-gotas ligado, toque e arrasto
                                 // escolhem a cor na foto; sem ele, um toque abre
                                 // o menu da capa, dois toques alternam o quadro
@@ -2600,6 +2625,45 @@ internal fun AlbumHeaderBlock(
                                         .graphicsLayer {
                                             alpha = ((coverPortraitScale - 1f) * 3f)
                                                 .coerceIn(0f, 1f) * animatedCoverFade
+                                        },
+                                )
+                            }
+                        }
+                        // O esfumado do pé, por cima da estática e da
+                        // animada e continuando sólido abaixo da borda da
+                        // capa: é o que apaga a emenda no cartão encolhido.
+                        // Sem gesto próprio, o toque e o conta-gotas da
+                        // capa seguem valendo através dele.
+                        if (albumScale && bleedGeometry) {
+                            coverFootFadeColor?.let { footFade ->
+                                AlbumBleedFootFade(
+                                    color = footFade,
+                                    alphaScale = bleedT,
+                                    fadeHeight = capaAltura * ALBUM_BLEED_FOOT_FADE,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth(sleeveFraction)
+                                        .offset(
+                                            y = topoDaCapa + capaAltura *
+                                                (1f - ALBUM_BLEED_FOOT_FADE),
+                                        )
+                                        // Encolhe junto com a capa no toque,
+                                        // com o pivô no centro dela (que fica
+                                        // acima desta camada).
+                                        .graphicsLayer {
+                                            scaleX = coverPressScale
+                                            scaleY = coverPressScale
+                                            transformOrigin =
+                                                androidx.compose.ui.graphics
+                                                    .TransformOrigin(
+                                                        0.5f,
+                                                        (capaAltura *
+                                                            ALBUM_BLEED_FOOT_FADE -
+                                                            capaAltura / 2) /
+                                                            (capaAltura *
+                                                                ALBUM_BLEED_FOOT_FADE +
+                                                                ALBUM_BLEED_FOOT_OVERLAP),
+                                                    )
                                         },
                                 )
                             }
@@ -4703,31 +4767,11 @@ internal fun AlbumArtworkBackground(
                                         // com o vídeo ainda montado atrás.
                                         alpha = 1f - canvasCover * portraitT
                                     }
-                                    .then(
-                                        if (bleedGeometry) {
-                                            // #253: o degrade e palette.background
-                                            // do comeco ao fim (alfa 0 -> 1),
-                                            // pintado por cima da capa: nenhum
-                                            // outro tom e nada de DstIn.
-                                            Modifier.drawWithContent {
-                                                drawContent()
-                                                drawRect(
-                                                    brush = Brush.verticalGradient(
-                                                        colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                            val t = i / FADE_CURVE_STOPS.toFloat()
-                                                            t to palette.background.copy(
-                                                                alpha = albumBleedFootAlpha(t) * albumBleedT,
-                                                            )
-                                                        },
-                                                        startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
-                                                        endY = size.height,
-                                                    ),
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
+                                // O esfumado do pé mora na camada
+                                // AlbumBleedFootFade depois desta caixa,
+                                // por cima de estática, canvas e animada:
+                                // dentro da caixa ele terminava na borda e
+                                // a fileira do pé vazava como emenda.
                             } else {
                                 Modifier
                             },
@@ -4847,7 +4891,12 @@ internal fun AlbumArtworkBackground(
                                 // ao retomar, sem falso erro.
                                 isPlaying = !squareCover && !motionPaused,
                                 pausedForTransition = squareCover || motionPaused,
-                                bottomFade = ALBUM_BLEED_VIDEO_FADE * albumBleedT,
+                                // Sem máscara própria: quem dissolve o pé é
+                                // a camada AlbumBleedFootFade por cima, a
+                                // mesma da estática e da animada manual.
+                                // Com as duas curvas o pé da canvas lavava
+                                // bem mais alto que o das outras capas.
+                                bottomFade = 0f,
                                 onCoverChanged = { canvasCover = it },
                                 onRenderedChanged = { rendered ->
                                     if (rendered) onPortraitFrameReady()
@@ -4874,8 +4923,9 @@ internal fun AlbumArtworkBackground(
                         }
                     }
                     // A capa animada escolhida pelo usuário por cima de tudo
-                    // (inclusive da canvas do YouTube): o mesmo pé dissolvido
-                    // da estática, para o título nunca ficar sobre o vídeo cru.
+                    // (inclusive da canvas do YouTube): o pé dissolvido é a
+                    // camada AlbumBleedFootFade depois desta caixa, para o
+                    // título nunca ficar sobre o vídeo cru.
                     if (animatedCover != null) {
                         AnimatedCover(
                             uri = animatedCover,
@@ -4884,30 +4934,29 @@ internal fun AlbumArtworkBackground(
                             playing = !squareCover && !motionPaused,
                             modifier = Modifier
                                 .matchParentSize()
-                                .graphicsLayer { alpha = portraitT }
-                                .then(
-                                    if (bleedGeometry) {
-                                        Modifier.drawWithContent {
-                                            drawContent()
-                                            drawRect(
-                                                brush = Brush.verticalGradient(
-                                                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                        val t = i / FADE_CURVE_STOPS.toFloat()
-                                                        t to palette.background.copy(
-                                                            alpha = albumBleedFootAlpha(t) * albumBleedT,
-                                                        )
-                                                    },
-                                                    startY = size.height * (1f - ALBUM_BLEED_FOOT_FADE),
-                                                    endY = size.height,
-                                                ),
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
+                                .graphicsLayer { alpha = portraitT },
                         )
                     }
+                }
+                // O esfumado do pé da capa sangrada, por cima de estática,
+                // canvas e animada manual e continuando sólido abaixo da
+                // borda da capa: sem fileira vazando como emenda entre o
+                // degradê e o fundo da página. A geometria é a mesma da
+                // caixa da capa (largura, topo e altura pela mesma mola).
+                if (page.type == BrowseType.ALBUM && bleedGeometry) {
+                    val coverHeight = pageWidth * sleeveFraction * albumCoverScale
+                    AlbumBleedFootFade(
+                        color = palette.background,
+                        alphaScale = albumBleedT,
+                        fadeHeight = coverHeight * ALBUM_BLEED_FOOT_FADE,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(sleeveFraction)
+                            .offset(
+                                y = coverTopPadding * (1f - albumBleedT) +
+                                    coverHeight * (1f - ALBUM_BLEED_FOOT_FADE),
+                            ),
+                    )
                 }
             } else {
                 AsyncImage(
