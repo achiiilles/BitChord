@@ -1679,21 +1679,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">KAPAK</string>
     <string name="album_editor_tab_details">AYRINTILAR</string>
     <string name="album_editor_tab_colors">RENKLER</string>
     <string name="album_editor_tab_fonts">YAZI TİPLERİ</string>
     <string name="album_editor_saving">Kaydediliyor…</string>
-    <string name="album_editor_photo">Fotoğraf</string>
-    <string name="album_editor_portrait">Portre</string>
+    <string name="album_editor_change">Değiştir</string>
+    <string name="album_editor_format">Biçim</string>
     <string name="album_editor_animated">Hareketli</string>
+    <string name="album_editor_restore_message">Orijinal albüm geri yüklensin mi? Tüm düzenlemeler silinecek.</string>
+    <string name="album_editor_drag_to_frame">Çerçevelemek için sürükle</string>
     <string name="album_editor_type">Tür</string>
     <string name="album_editor_automatic">Otomatik</string>
     <string name="album_editor_eyedropper">Damlalık</string>
     <string name="album_editor_eyedropper_on">Damlalık: açık</string>
     <string name="album_editor_background_color">Arka plan rengi</string>
-    <string name="album_editor_background_hex">Arka plan hex (#RRGGBB)</string>
     <string name="album_editor_title_font">Başlık yazı tipi</string>
     <string name="album_editor_app_default">Uygulama varsayılanı</string>
     <string name="album_editor_font_regular">Normal</string>
@@ -2015,8 +2015,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Kapak Seç</string>
-    <string name="cover_choose_video">Hareketli Kapak Seç</string>
-    <string name="cover_use_default">Varsayılan Kapağı Kullan</string>
-    <string name="cover_remove_video">Hareketli Kapağı Kaldır</string>
+    <string name="cover_choose_photo">Fotoğraf Seç</string>
+    <string name="cover_choose_video">Video Seç</string>
+    <string name="cover_back_to_original">Orijinal Kapağa Dön</string>
+    <string name="cover_remove_video">Videoyu Kaldır</string>
 </resources>

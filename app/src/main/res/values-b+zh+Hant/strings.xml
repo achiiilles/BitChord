@@ -1622,21 +1622,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">封面</string>
     <string name="album_editor_tab_details">詳情</string>
     <string name="album_editor_tab_colors">顏色</string>
     <string name="album_editor_tab_fonts">字體</string>
     <string name="album_editor_saving">正在儲存…</string>
-    <string name="album_editor_photo">照片</string>
-    <string name="album_editor_portrait">肖像</string>
+    <string name="album_editor_change">更換</string>
+    <string name="album_editor_format">格式</string>
     <string name="album_editor_animated">動態</string>
+    <string name="album_editor_restore_message">還原原始專輯？所有編輯將被刪除。</string>
+    <string name="album_editor_drag_to_frame">拖曳以取景</string>
     <string name="album_editor_type">類型</string>
     <string name="album_editor_automatic">自動</string>
     <string name="album_editor_eyedropper">取色器</string>
     <string name="album_editor_eyedropper_on">取色器：已開啟</string>
     <string name="album_editor_background_color">背景顏色</string>
-    <string name="album_editor_background_hex">背景十六進制 (#RRGGBB)</string>
     <string name="album_editor_title_font">標題字體</string>
     <string name="album_editor_app_default">應用程式預設</string>
     <string name="album_editor_font_regular">標準</string>
@@ -1943,8 +1943,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">選擇封面</string>
-    <string name="cover_choose_video">選擇動態封面</string>
-    <string name="cover_use_default">使用預設封面</string>
-    <string name="cover_remove_video">移除動態封面</string>
+    <string name="cover_choose_photo">選擇照片</string>
+    <string name="cover_choose_video">選擇影片</string>
+    <string name="cover_back_to_original">返回原始封面</string>
+    <string name="cover_remove_video">移除影片</string>
 </resources>

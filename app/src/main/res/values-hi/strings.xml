@@ -1720,21 +1720,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">कवर</string>
     <string name="album_editor_tab_details">विवरण</string>
     <string name="album_editor_tab_colors">रंग</string>
     <string name="album_editor_tab_fonts">फ़ॉन्ट</string>
     <string name="album_editor_saving">सेव हो रहा है…</string>
-    <string name="album_editor_photo">फ़ोटो</string>
-    <string name="album_editor_portrait">पोर्ट्रेट</string>
+    <string name="album_editor_change">बदलें</string>
+    <string name="album_editor_format">फ़ॉर्मेट</string>
     <string name="album_editor_animated">एनिमेटेड</string>
+    <string name="album_editor_restore_message">मूल एल्बम पुनर्स्थापित करें? सभी एडिट्स मिटा दिए जाएँगे।</string>
+    <string name="album_editor_drag_to_frame">फ़्रेम करने के लिए खींचें</string>
     <string name="album_editor_type">प्रकार</string>
     <string name="album_editor_automatic">स्वचालित</string>
     <string name="album_editor_eyedropper">आईड्रॉपर</string>
     <string name="album_editor_eyedropper_on">आईड्रॉपर: चालू</string>
     <string name="album_editor_background_color">पृष्ठभूमि का रंग</string>
-    <string name="album_editor_background_hex">पृष्ठभूमि हेक्स (#RRGGBB)</string>
     <string name="album_editor_title_font">शीर्षक फ़ॉन्ट</string>
     <string name="album_editor_app_default">ऐप डिफ़ॉल्ट</string>
     <string name="album_editor_font_regular">नियमित</string>
@@ -2058,8 +2058,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">कवर चुनें</string>
-    <string name="cover_choose_video">एनिमेटेड कवर चुनें</string>
-    <string name="cover_use_default">डिफ़ॉल्ट कवर उपयोग करें</string>
-    <string name="cover_remove_video">एनिमेटेड कवर हटाएँ</string>
+    <string name="cover_choose_photo">फ़ोटो चुनें</string>
+    <string name="cover_choose_video">वीडियो चुनें</string>
+    <string name="cover_back_to_original">मूल कवर पर वापस जाएँ</string>
+    <string name="cover_remove_video">वीडियो हटाएँ</string>
 </resources>

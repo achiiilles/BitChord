@@ -1697,21 +1697,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">PORTADA</string>
     <string name="album_editor_tab_details">DETALLES</string>
     <string name="album_editor_tab_colors">COLORES</string>
     <string name="album_editor_tab_fonts">FUENTES</string>
     <string name="album_editor_saving">Guardando…</string>
-    <string name="album_editor_photo">Foto</string>
-    <string name="album_editor_portrait">Retrato</string>
+    <string name="album_editor_change">Cambiar</string>
+    <string name="album_editor_format">Formato</string>
     <string name="album_editor_animated">Animada</string>
+    <string name="album_editor_restore_message">¿Restaurar el álbum original? Todas las ediciones se borrarán.</string>
+    <string name="album_editor_drag_to_frame">Arrastra para encuadrar</string>
     <string name="album_editor_type">Tipo</string>
     <string name="album_editor_automatic">Automático</string>
     <string name="album_editor_eyedropper">Cuentagotas</string>
     <string name="album_editor_eyedropper_on">Cuentagotas: activado</string>
     <string name="album_editor_background_color">Color de fondo</string>
-    <string name="album_editor_background_hex">Hexadecimal del fondo (#RRGGBB)</string>
     <string name="album_editor_title_font">Fuente del título</string>
     <string name="album_editor_app_default">Predeterminado de la app</string>
     <string name="album_editor_font_regular">Regular</string>
@@ -2035,8 +2035,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Elegir portada</string>
-    <string name="cover_choose_video">Elegir portada animada</string>
-    <string name="cover_use_default">Usar portada predeterminada</string>
-    <string name="cover_remove_video">Quitar portada animada</string>
+    <string name="cover_choose_photo">Elegir foto</string>
+    <string name="cover_choose_video">Elegir vídeo</string>
+    <string name="cover_back_to_original">Volver a la portada original</string>
+    <string name="cover_remove_video">Quitar vídeo</string>
 </resources>

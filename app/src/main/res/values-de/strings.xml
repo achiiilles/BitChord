@@ -1720,21 +1720,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">COVER</string>
     <string name="album_editor_tab_details">DETAILS</string>
     <string name="album_editor_tab_colors">FARBEN</string>
     <string name="album_editor_tab_fonts">SCHRIFTEN</string>
     <string name="album_editor_saving">Speichern…</string>
-    <string name="album_editor_photo">Foto</string>
-    <string name="album_editor_portrait">Porträt</string>
+    <string name="album_editor_change">Ändern</string>
+    <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animiert</string>
+    <string name="album_editor_restore_message">Originalalbum wiederherstellen? Alle Bearbeitungen werden gelöscht.</string>
+    <string name="album_editor_drag_to_frame">Zum Einrahmen ziehen</string>
     <string name="album_editor_type">Typ</string>
     <string name="album_editor_automatic">Automatisch</string>
     <string name="album_editor_eyedropper">Pipette</string>
     <string name="album_editor_eyedropper_on">Pipette: ein</string>
     <string name="album_editor_background_color">Hintergrundfarbe</string>
-    <string name="album_editor_background_hex">Hintergrund-Hex (#RRGGBB)</string>
     <string name="album_editor_title_font">Titelschrift</string>
     <string name="album_editor_app_default">App-Standard</string>
     <string name="album_editor_font_regular">Normal</string>
@@ -2058,8 +2058,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Cover auswählen</string>
-    <string name="cover_choose_video">Animiertes Cover auswählen</string>
-    <string name="cover_use_default">Standard-Cover verwenden</string>
-    <string name="cover_remove_video">Animiertes Cover entfernen</string>
+    <string name="cover_choose_photo">Foto auswählen</string>
+    <string name="cover_choose_video">Video auswählen</string>
+    <string name="cover_back_to_original">Zurück zum Original-Cover</string>
+    <string name="cover_remove_video">Video entfernen</string>
 </resources>

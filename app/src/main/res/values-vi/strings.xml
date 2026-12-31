@@ -1633,21 +1633,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">ẢNH BÌA</string>
     <string name="album_editor_tab_details">CHI TIẾT</string>
     <string name="album_editor_tab_colors">MÀU SẮC</string>
     <string name="album_editor_tab_fonts">PHÔNG CHỮ</string>
     <string name="album_editor_saving">Đang lưu…</string>
-    <string name="album_editor_photo">Ảnh</string>
-    <string name="album_editor_portrait">Chân dung</string>
+    <string name="album_editor_change">Thay đổi</string>
+    <string name="album_editor_format">Định dạng</string>
     <string name="album_editor_animated">Động</string>
+    <string name="album_editor_restore_message">Khôi phục album gốc? Tất cả các chỉnh sửa sẽ bị xóa.</string>
+    <string name="album_editor_drag_to_frame">Kéo để căn khung</string>
     <string name="album_editor_type">Loại</string>
     <string name="album_editor_automatic">Tự động</string>
     <string name="album_editor_eyedropper">Ống nhỏ giọt</string>
     <string name="album_editor_eyedropper_on">Ống nhỏ giọt: đang bật</string>
     <string name="album_editor_background_color">Màu nền</string>
-    <string name="album_editor_background_hex">Hex nền (#RRGGBB)</string>
     <string name="album_editor_title_font">Phông tiêu đề</string>
     <string name="album_editor_app_default">Mặc định của ứng dụng</string>
     <string name="album_editor_font_regular">Thường</string>
@@ -1969,8 +1969,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Chọn bìa</string>
-    <string name="cover_choose_video">Chọn bìa động</string>
-    <string name="cover_use_default">Dùng bìa mặc định</string>
-    <string name="cover_remove_video">Xóa bìa động</string>
+    <string name="cover_choose_photo">Chọn ảnh</string>
+    <string name="cover_choose_video">Chọn video</string>
+    <string name="cover_back_to_original">Quay lại bìa gốc</string>
+    <string name="cover_remove_video">Xóa video</string>
 </resources>

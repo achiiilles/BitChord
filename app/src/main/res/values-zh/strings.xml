@@ -1691,21 +1691,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">封面</string>
     <string name="album_editor_tab_details">详情</string>
     <string name="album_editor_tab_colors">颜色</string>
     <string name="album_editor_tab_fonts">字体</string>
     <string name="album_editor_saving">正在保存…</string>
-    <string name="album_editor_photo">照片</string>
-    <string name="album_editor_portrait">肖像</string>
+    <string name="album_editor_change">更换</string>
+    <string name="album_editor_format">格式</string>
     <string name="album_editor_animated">动态</string>
+    <string name="album_editor_restore_message">恢复原始专辑？所有编辑将被删除。</string>
+    <string name="album_editor_drag_to_frame">拖动以取景</string>
     <string name="album_editor_type">类型</string>
     <string name="album_editor_automatic">自动</string>
     <string name="album_editor_eyedropper">取色器</string>
     <string name="album_editor_eyedropper_on">取色器：已开启</string>
     <string name="album_editor_background_color">背景颜色</string>
-    <string name="album_editor_background_hex">背景十六进制 (#RRGGBB)</string>
     <string name="album_editor_title_font">标题字体</string>
     <string name="album_editor_app_default">应用默认</string>
     <string name="album_editor_font_regular">常规</string>
@@ -2029,8 +2029,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">选择封面</string>
-    <string name="cover_choose_video">选择动态封面</string>
-    <string name="cover_use_default">使用默认封面</string>
-    <string name="cover_remove_video">移除动态封面</string>
+    <string name="cover_choose_photo">选择照片</string>
+    <string name="cover_choose_video">选择视频</string>
+    <string name="cover_back_to_original">返回原始封面</string>
+    <string name="cover_remove_video">移除视频</string>
 </resources>

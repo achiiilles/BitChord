@@ -1691,21 +1691,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">SAMPUL</string>
     <string name="album_editor_tab_details">DETAIL</string>
     <string name="album_editor_tab_colors">WARNA</string>
     <string name="album_editor_tab_fonts">FONT</string>
     <string name="album_editor_saving">Menyimpan…</string>
-    <string name="album_editor_photo">Foto</string>
-    <string name="album_editor_portrait">Potret</string>
+    <string name="album_editor_change">Ganti</string>
+    <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animasi</string>
+    <string name="album_editor_restore_message">Pulihkan album asli? Semua editan akan dihapus.</string>
+    <string name="album_editor_drag_to_frame">Seret untuk membingkai</string>
     <string name="album_editor_type">Tipe</string>
     <string name="album_editor_automatic">Otomatis</string>
     <string name="album_editor_eyedropper">Pipet</string>
     <string name="album_editor_eyedropper_on">Pipet: aktif</string>
     <string name="album_editor_background_color">Warna latar</string>
-    <string name="album_editor_background_hex">Hex latar (#RRGGBB)</string>
     <string name="album_editor_title_font">Font judul</string>
     <string name="album_editor_app_default">Bawaan aplikasi</string>
     <string name="album_editor_font_regular">Reguler</string>
@@ -2029,8 +2029,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Pilih Sampul</string>
-    <string name="cover_choose_video">Pilih Sampul Animasi</string>
-    <string name="cover_use_default">Gunakan Sampul Default</string>
-    <string name="cover_remove_video">Hapus Sampul Animasi</string>
+    <string name="cover_choose_photo">Pilih Foto</string>
+    <string name="cover_choose_video">Pilih Video</string>
+    <string name="cover_back_to_original">Kembali ke Sampul Asli</string>
+    <string name="cover_remove_video">Hapus Video</string>
 </resources>

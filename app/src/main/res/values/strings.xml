@@ -15,10 +15,10 @@
         <item quantity="other">Uploading %1$d songs</item>
     </plurals>
     <string name="cancel">Cancel</string>
-    <string name="cover_choose_photo">Choose Cover</string>
-    <string name="cover_choose_video">Choose Animated Cover</string>
-    <string name="cover_remove_video">Remove Animated Cover</string>
-    <string name="cover_use_default">Use Default Cover</string>
+    <string name="cover_choose_photo">Choose Photo</string>
+    <string name="cover_choose_video">Choose Video</string>
+    <string name="cover_remove_video">Remove Video</string>
+    <string name="cover_back_to_original">Back to Original Cover</string>
     <string name="save">Save</string>
     <string name="close">Close</string>
     <string name="back">Back</string>
@@ -1546,22 +1546,22 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <!-- O editor de estilo do álbum: abas e seletores -->
     <string name="album_editor_tab_artwork">ARTWORK</string>
     <string name="album_editor_tab_details">DETAILS</string>
     <string name="album_editor_tab_colors">COLORS</string>
     <string name="album_editor_tab_fonts">FONTS</string>
     <string name="album_editor_saving">Saving…</string>
-    <string name="album_editor_photo">Photo</string>
-    <string name="album_editor_portrait">Portrait</string>
+    <string name="album_editor_change">Change</string>
+    <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animated</string>
+    <string name="album_editor_restore_message">Restore the original album? All edits will be erased.</string>
+    <string name="album_editor_drag_to_frame">Drag to frame</string>
     <string name="album_editor_type">Type</string>
     <string name="album_editor_automatic">Automatic</string>
     <string name="album_editor_eyedropper">Eyedropper</string>
     <string name="album_editor_eyedropper_on">Eyedropper: on</string>
     <string name="album_editor_background_color">Background color</string>
-    <string name="album_editor_background_hex">Background hex (#RRGGBB)</string>
     <string name="album_editor_title_font">Title font</string>
     <string name="album_editor_app_default">App default</string>
     <string name="album_editor_font_regular">Regular</string>

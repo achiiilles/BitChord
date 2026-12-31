@@ -1699,21 +1699,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">ปก</string>
     <string name="album_editor_tab_details">รายละเอียด</string>
     <string name="album_editor_tab_colors">สี</string>
     <string name="album_editor_tab_fonts">แบบอักษร</string>
     <string name="album_editor_saving">กำลังบันทึก…</string>
-    <string name="album_editor_photo">รูปภาพ</string>
-    <string name="album_editor_portrait">ภาพบุคคล</string>
+    <string name="album_editor_change">เปลี่ยน</string>
+    <string name="album_editor_format">รูปแบบ</string>
     <string name="album_editor_animated">เคลื่อนไหว</string>
+    <string name="album_editor_restore_message">คืนค่าอัลบั้มต้นฉบับหรือไม่? การแก้ไขทั้งหมดจะถูกลบ</string>
+    <string name="album_editor_drag_to_frame">ลากเพื่อจัดกรอบภาพ</string>
     <string name="album_editor_type">ประเภท</string>
     <string name="album_editor_automatic">อัตโนมัติ</string>
     <string name="album_editor_eyedropper">หลอดดูดสี</string>
     <string name="album_editor_eyedropper_on">หลอดดูดสี: เปิด</string>
     <string name="album_editor_background_color">สีพื้นหลัง</string>
-    <string name="album_editor_background_hex">Hex พื้นหลัง (#RRGGBB)</string>
     <string name="album_editor_title_font">แบบอักษรชื่อ</string>
     <string name="album_editor_app_default">ค่าเริ่มต้นของแอป</string>
     <string name="album_editor_font_regular">ปกติ</string>
@@ -2035,8 +2035,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">เลือกปก</string>
-    <string name="cover_choose_video">เลือกปกเคลื่อนไหว</string>
-    <string name="cover_use_default">ใช้ปกค่าเริ่มต้น</string>
-    <string name="cover_remove_video">ลบปกเคลื่อนไหว</string>
+    <string name="cover_choose_photo">เลือกรูปภาพ</string>
+    <string name="cover_choose_video">เลือกวิดีโอ</string>
+    <string name="cover_back_to_original">กลับไปใช้ปกต้นฉบับ</string>
+    <string name="cover_remove_video">ลบวิดีโอ</string>
 </resources>

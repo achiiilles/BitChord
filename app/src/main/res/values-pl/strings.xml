@@ -1772,21 +1772,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">OKŁADKA</string>
     <string name="album_editor_tab_details">SZCZEGÓŁY</string>
     <string name="album_editor_tab_colors">KOLORY</string>
     <string name="album_editor_tab_fonts">CZCIONKI</string>
     <string name="album_editor_saving">Zapisywanie…</string>
-    <string name="album_editor_photo">Zdjęcie</string>
-    <string name="album_editor_portrait">Portret</string>
+    <string name="album_editor_change">Zmień</string>
+    <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animowana</string>
+    <string name="album_editor_restore_message">Przywrócić oryginalny album? Wszystkie edycje zostaną usunięte.</string>
+    <string name="album_editor_drag_to_frame">Przeciągnij, aby wykadrować</string>
     <string name="album_editor_type">Typ</string>
     <string name="album_editor_automatic">Automatyczny</string>
     <string name="album_editor_eyedropper">Kroplomierz</string>
     <string name="album_editor_eyedropper_on">Kroplomierz: włączony</string>
     <string name="album_editor_background_color">Kolor tła</string>
-    <string name="album_editor_background_hex">Hex tła (#RRGGBB)</string>
     <string name="album_editor_title_font">Czcionka tytułu</string>
     <string name="album_editor_app_default">Domyślna aplikacji</string>
     <string name="album_editor_font_regular">Zwykła</string>
@@ -2110,8 +2110,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Wybierz okładkę</string>
-    <string name="cover_choose_video">Wybierz animowaną okładkę</string>
-    <string name="cover_use_default">Użyj domyślnej okładki</string>
-    <string name="cover_remove_video">Usuń animowaną okładkę</string>
+    <string name="cover_choose_photo">Wybierz zdjęcie</string>
+    <string name="cover_choose_video">Wybierz wideo</string>
+    <string name="cover_back_to_original">Wróć do oryginalnej okładki</string>
+    <string name="cover_remove_video">Usuń wideo</string>
 </resources>

@@ -1569,21 +1569,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">아트워크</string>
     <string name="album_editor_tab_details">상세</string>
     <string name="album_editor_tab_colors">색상</string>
     <string name="album_editor_tab_fonts">글꼴</string>
     <string name="album_editor_saving">저장 중…</string>
-    <string name="album_editor_photo">사진</string>
-    <string name="album_editor_portrait">인물 사진</string>
+    <string name="album_editor_change">변경</string>
+    <string name="album_editor_format">형식</string>
     <string name="album_editor_animated">움직이는</string>
+    <string name="album_editor_restore_message">원래 앨범으로 복원하시겠습니까? 모든 편집 내용이 삭제됩니다.</string>
+    <string name="album_editor_drag_to_frame">드래그하여 구도 맞추기</string>
     <string name="album_editor_type">종류</string>
     <string name="album_editor_automatic">자동</string>
     <string name="album_editor_eyedropper">스포이트</string>
     <string name="album_editor_eyedropper_on">스포이트: 켜짐</string>
     <string name="album_editor_background_color">배경 색상</string>
-    <string name="album_editor_background_hex">배경 Hex (#RRGGBB)</string>
     <string name="album_editor_title_font">제목 글꼴</string>
     <string name="album_editor_app_default">앱 기본값</string>
     <string name="album_editor_font_regular">레귤러</string>
@@ -1905,8 +1905,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">커버 선택</string>
-    <string name="cover_choose_video">애니메이션 커버 선택</string>
-    <string name="cover_use_default">기본 커버 사용</string>
-    <string name="cover_remove_video">애니메이션 커버 삭제</string>
+    <string name="cover_choose_photo">사진 선택</string>
+    <string name="cover_choose_video">동영상 선택</string>
+    <string name="cover_back_to_original">원래 커버로 돌아가기</string>
+    <string name="cover_remove_video">동영상 삭제</string>
 </resources>

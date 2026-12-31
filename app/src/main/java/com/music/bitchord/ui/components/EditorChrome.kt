@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ internal const val EDITOR_INERT_ALPHA = 0.38f
 internal fun Modifier.editorPress(
     enabled: Boolean,
     haptic: Haptic,
+    role: Role = Role.Button,
     onClick: () -> Unit,
 ): Modifier {
     val haptics = rememberHaptics()
@@ -75,6 +77,7 @@ internal fun Modifier.editorPress(
             interactionSource = interaction,
             indication = null,
             enabled = enabled,
+            role = role,
         ) {
             haptics.play(haptic)
             onClick()

@@ -478,6 +478,13 @@ object AppSettings {
      */
     val onboardingComplete = MutableStateFlow(false)
 
+    /**
+     * O usuário já arrastou a capa no editor do álbum para enquadrar
+     * (ponto focal): a dica "Arraste para enquadrar" aparece uma vez só
+     * e some para sempre no primeiro arrasto.
+     */
+    val coverFrameHintSeen = MutableStateFlow(false)
+
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
     val highPerformanceMode = MutableStateFlow(false)
 
@@ -1124,6 +1131,7 @@ object AppSettings {
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+        coverFrameHintSeen.value = prefs.getBoolean(KEY_COVER_FRAME_HINT_SEEN, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
@@ -1619,6 +1627,13 @@ object AppSettings {
     fun setOnboardingComplete() {
         onboardingComplete.value = true
         prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).apply()
+    }
+
+    fun setCoverFrameHintSeen() {
+        if (coverFrameHintSeen.value) return
+        coverFrameHintSeen.value = true
+        if (!this::prefs.isInitialized) return
+        prefs.edit().putBoolean(KEY_COVER_FRAME_HINT_SEEN, true).apply()
     }
 
     fun setStopOnTaskRemoved(value: Boolean) {
@@ -2512,6 +2527,7 @@ object AppSettings {
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
+    private const val KEY_COVER_FRAME_HINT_SEEN = "cover_frame_hint_seen"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"

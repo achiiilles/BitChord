@@ -1764,21 +1764,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">ОБЛОЖКА</string>
     <string name="album_editor_tab_details">ДЕТАЛИ</string>
     <string name="album_editor_tab_colors">ЦВЕТА</string>
     <string name="album_editor_tab_fonts">ШРИФТЫ</string>
     <string name="album_editor_saving">Сохранение…</string>
-    <string name="album_editor_photo">Фото</string>
-    <string name="album_editor_portrait">Портрет</string>
+    <string name="album_editor_change">Изменить</string>
+    <string name="album_editor_format">Формат</string>
     <string name="album_editor_animated">Анимированная</string>
+    <string name="album_editor_restore_message">Восстановить оригинальный альбом? Все правки будут удалены.</string>
+    <string name="album_editor_drag_to_frame">Перетащите, чтобы кадрировать</string>
     <string name="album_editor_type">Тип</string>
     <string name="album_editor_automatic">Автоматически</string>
     <string name="album_editor_eyedropper">Пипетка</string>
     <string name="album_editor_eyedropper_on">Пипетка: включена</string>
     <string name="album_editor_background_color">Цвет фона</string>
-    <string name="album_editor_background_hex">Hex фона (#RRGGBB)</string>
     <string name="album_editor_title_font">Шрифт названия</string>
     <string name="album_editor_app_default">По умолчанию в приложении</string>
     <string name="album_editor_font_regular">Обычный</string>
@@ -2102,8 +2102,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Выбрать обложку</string>
-    <string name="cover_choose_video">Выбрать анимированную обложку</string>
-    <string name="cover_use_default">Использовать обложку по умолчанию</string>
-    <string name="cover_remove_video">Удалить анимированную обложку</string>
+    <string name="cover_choose_photo">Выбрать фото</string>
+    <string name="cover_choose_video">Выбрать видео</string>
+    <string name="cover_back_to_original">Вернуться к оригинальной обложке</string>
+    <string name="cover_remove_video">Удалить видео</string>
 </resources>

@@ -1692,21 +1692,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">アートワーク</string>
     <string name="album_editor_tab_details">詳細</string>
     <string name="album_editor_tab_colors">カラー</string>
     <string name="album_editor_tab_fonts">フォント</string>
     <string name="album_editor_saving">保存中…</string>
-    <string name="album_editor_photo">写真</string>
-    <string name="album_editor_portrait">ポートレート</string>
+    <string name="album_editor_change">変更</string>
+    <string name="album_editor_format">フォーマット</string>
     <string name="album_editor_animated">アニメーション</string>
+    <string name="album_editor_restore_message">元のアルバムに戻しますか？すべての編集が削除されます。</string>
+    <string name="album_editor_drag_to_frame">ドラッグして位置を調整</string>
     <string name="album_editor_type">種類</string>
     <string name="album_editor_automatic">自動</string>
     <string name="album_editor_eyedropper">スポイト</string>
     <string name="album_editor_eyedropper_on">スポイト: オン</string>
     <string name="album_editor_background_color">背景色</string>
-    <string name="album_editor_background_hex">背景の16進数 (#RRGGBB)</string>
     <string name="album_editor_title_font">タイトルのフォント</string>
     <string name="album_editor_app_default">アプリのデフォルト</string>
     <string name="album_editor_font_regular">レギュラー</string>
@@ -2030,8 +2030,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">カバーを選択</string>
-    <string name="cover_choose_video">アニメーションカバーを選択</string>
-    <string name="cover_use_default">デフォルトカバーを使用</string>
-    <string name="cover_remove_video">アニメーションカバーを削除</string>
+    <string name="cover_choose_photo">写真を選択</string>
+    <string name="cover_choose_video">動画を選択</string>
+    <string name="cover_back_to_original">元のカバーに戻す</string>
+    <string name="cover_remove_video">動画を削除</string>
 </resources>

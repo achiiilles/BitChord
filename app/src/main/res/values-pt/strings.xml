@@ -17,10 +17,10 @@
         <item quantity="other">Enviando %1$d músicas</item>
     </plurals>
     <string name="cancel">Cancelar</string>
-    <string name="cover_choose_photo">Escolher capa</string>
-    <string name="cover_choose_video">Escolher capa animada</string>
-    <string name="cover_remove_video">Remover a capa animada</string>
-    <string name="cover_use_default">Usar a capa padrão</string>
+    <string name="cover_choose_photo">Escolher foto</string>
+    <string name="cover_choose_video">Escolher vídeo</string>
+    <string name="cover_remove_video">Remover vídeo</string>
+    <string name="cover_back_to_original">Voltar à capa original</string>
     <string name="save">Salvar</string>
     <string name="close">Fechar</string>
     <string name="back">Voltar</string>
@@ -1677,22 +1677,22 @@
     <string name="album_info_discard_action">Descartar</string>
     <string name="album_info_done">Pronto</string>
     <string name="album_info_year">Ano</string>
-    <string name="album_info_type">Tipo de mídia</string>
     <!-- O editor de estilo do álbum: abas e seletores -->
     <string name="album_editor_tab_artwork">CAPA</string>
     <string name="album_editor_tab_details">DETALHES</string>
     <string name="album_editor_tab_colors">CORES</string>
     <string name="album_editor_tab_fonts">FONTES</string>
     <string name="album_editor_saving">Salvando…</string>
-    <string name="album_editor_photo">Foto</string>
-    <string name="album_editor_portrait">Retrato</string>
+    <string name="album_editor_change">Trocar</string>
+    <string name="album_editor_format">Formato</string>
     <string name="album_editor_animated">Animada</string>
+    <string name="album_editor_restore_message">Restaurar o álbum original? Todas as edições serão apagadas.</string>
+    <string name="album_editor_drag_to_frame">Arraste para enquadrar</string>
     <string name="album_editor_type">Tipo</string>
     <string name="album_editor_automatic">Automática</string>
     <string name="album_editor_eyedropper">Conta-gotas</string>
     <string name="album_editor_eyedropper_on">Conta-gotas: ligado</string>
     <string name="album_editor_background_color">Cor de fundo</string>
-    <string name="album_editor_background_hex">Hexadecimal do fundo (#RRGGBB)</string>
     <string name="album_editor_title_font">Fonte do título</string>
     <string name="album_editor_app_default">Padrão do app</string>
     <string name="album_editor_font_regular">Regular</string>

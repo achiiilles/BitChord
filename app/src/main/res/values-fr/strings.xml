@@ -1726,21 +1726,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">POCHETTE</string>
     <string name="album_editor_tab_details">DÉTAILS</string>
     <string name="album_editor_tab_colors">COULEURS</string>
     <string name="album_editor_tab_fonts">POLICES</string>
     <string name="album_editor_saving">Enregistrement…</string>
-    <string name="album_editor_photo">Photo</string>
-    <string name="album_editor_portrait">Portrait</string>
+    <string name="album_editor_change">Changer</string>
+    <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animée</string>
+    <string name="album_editor_restore_message">Restaurer l\'album d\'origine ? Toutes les éditions seront effacées.</string>
+    <string name="album_editor_drag_to_frame">Faites glisser pour cadrer</string>
     <string name="album_editor_type">Type</string>
     <string name="album_editor_automatic">Automatique</string>
     <string name="album_editor_eyedropper">Pipette</string>
     <string name="album_editor_eyedropper_on">Pipette : activée</string>
     <string name="album_editor_background_color">Couleur de fond</string>
-    <string name="album_editor_background_hex">Hexadécimal du fond (#RRGGBB)</string>
     <string name="album_editor_title_font">Police du titre</string>
     <string name="album_editor_app_default">Par défaut de l’app</string>
     <string name="album_editor_font_regular">Normal</string>
@@ -2064,8 +2064,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">Choisir la pochette</string>
-    <string name="cover_choose_video">Choisir la pochette animée</string>
-    <string name="cover_use_default">Utiliser la pochette par défaut</string>
-    <string name="cover_remove_video">Supprimer la pochette animée</string>
+    <string name="cover_choose_photo">Choisir une photo</string>
+    <string name="cover_choose_video">Choisir une vidéo</string>
+    <string name="cover_back_to_original">Revenir à la pochette d\'origine</string>
+    <string name="cover_remove_video">Supprimer la vidéo</string>
 </resources>

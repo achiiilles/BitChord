@@ -1732,21 +1732,21 @@
     <string name="album_info_discard_action">Discard</string>
     <string name="album_info_done">Done</string>
     <string name="album_info_year">Year</string>
-    <string name="album_info_type">Media type</string>
     <string name="album_editor_tab_artwork">עטיפה</string>
     <string name="album_editor_tab_details">פרטים</string>
     <string name="album_editor_tab_colors">צבעים</string>
     <string name="album_editor_tab_fonts">גופנים</string>
     <string name="album_editor_saving">שומר…</string>
-    <string name="album_editor_photo">תמונה</string>
-    <string name="album_editor_portrait">דיוקן</string>
+    <string name="album_editor_change">שינוי</string>
+    <string name="album_editor_format">פורמט</string>
     <string name="album_editor_animated">מונפשת</string>
+    <string name="album_editor_restore_message">לשחזר את האלבום המקורי? כל העריכות יימחקו.</string>
+    <string name="album_editor_drag_to_frame">גררו כדי למסגר</string>
     <string name="album_editor_type">סוג</string>
     <string name="album_editor_automatic">אוטומטי</string>
     <string name="album_editor_eyedropper">טפטפת</string>
     <string name="album_editor_eyedropper_on">טפטפת: מופעלת</string>
     <string name="album_editor_background_color">צבע רקע</string>
-    <string name="album_editor_background_hex">Hex של הרקע (#RRGGBB)</string>
     <string name="album_editor_title_font">גופן הכותרת</string>
     <string name="album_editor_app_default">ברירת מחדל של האפליקציה</string>
     <string name="album_editor_font_regular">רגיל</string>
@@ -2068,8 +2068,8 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="album_footer_duration_last">%1$s %2$s</string>
-    <string name="cover_choose_photo">בחירת עטיפה</string>
-    <string name="cover_choose_video">בחירת עטיפה מונפשת</string>
-    <string name="cover_use_default">שימוש בעטיפה המוגדרת</string>
-    <string name="cover_remove_video">הסרת עטיפה מונפשת</string>
+    <string name="cover_choose_photo">בחירת תמונה</string>
+    <string name="cover_choose_video">בחירת סרטון</string>
+    <string name="cover_back_to_original">חזרה לעטיפה המקורית</string>
+    <string name="cover_remove_video">הסרת סרטון</string>
 </resources>

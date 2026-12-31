@@ -128,10 +128,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -333,7 +336,6 @@ class AlbumInfoDraft(
      * (cor/fonte) ou os abandona (capa) sem precisar de confirmação.
      */
     private var sessionTitle = title
-    private var sessionArtists = artists.map { it.name }
     private var sessionYear = year
     private var sessionType = type
     private var sessionExplicit = explicit
@@ -364,11 +366,55 @@ class AlbumInfoDraft(
     val nonStyleDirty: Boolean
         get() =
             title.trim() != sessionTitle.trim() ||
-                artists.map { it.name } != sessionArtists ||
+                // Nome E vínculo: remover e readicionar o mesmo nome
+                // pela busca troca o browseId, e isso é edição — só o
+                // nome deixava a sessão "limpa" e o Pronto saía sem
+                // gravar o id novo.
+                artists.map { it.name to it.browseId } !=
+                    sessionArtistsList.map { it.name to it.browseId } ||
                 year.trim() != sessionYear.trim() ||
                 type != sessionType ||
                 explicit != sessionExplicit ||
                 description.trim() != sessionDescription.trim()
+
+    /**
+     * O usuário alternou o quadro (1:1 ↔ 3:4) nesta sessão. Separado do
+     * valor porque a detecção de retrato também escreve [coverPortrait]
+     * ao abrir, e detecção não é edição: sem esta marca, abrir um álbum
+     * de capa local retrato já nascia com a aba CAPA "suja".
+     */
+    private var coverFormatEdited by mutableStateOf(false)
+
+    /**
+     * Alteração da sessão por aba, contra o retrato de abertura — é o que
+     * acende o Pronto e põe o pontinho na aba. O [dirty] compara com o
+     * cru e já nasce true num álbum com edição salva, então não serve:
+     * abrir sem mexer em nada é sessão limpa, tenha o álbum edição ou não.
+     */
+    val artworkDirty: Boolean
+        get() =
+            picked != null ||
+                pickedVideo != null ||
+                savedCover != sessionSavedCover ||
+                savedVideo != sessionSavedVideo ||
+                coverSquare != sessionCoverSquare ||
+                (coverFormatEdited &&
+                    coverPortrait != sessionCoverPortrait) ||
+                animatedCoverDisabled != sessionAnimatedCoverDisabled ||
+                coverFocusX != sessionFocusX ||
+                coverFocusY != sessionFocusY
+
+    val colorsDirty: Boolean
+        get() = backgroundColor != sessionBackgroundColor
+
+    val fontsDirty: Boolean
+        get() =
+            fontFamily != sessionFontFamily ||
+                fontWeight != sessionFontWeight
+
+    /** Qualquer alteração nesta sessão, em qualquer aba. */
+    val sessionDirty: Boolean
+        get() = artworkDirty || nonStyleDirty || colorsDirty || fontsDirty
 
     /** A capa escolhida é retrato (3:4): o quadro do editor acompanha. */
     var coverPortrait by mutableStateOf(startCoverPortrait)
@@ -410,14 +456,35 @@ class AlbumInfoDraft(
      * sem animada, o recorte retrato da estática. Devolve o quadro novo.
      */
     fun toggleCoverFormat(hasAnimated: Boolean): Boolean {
+        coverFormatEdited = true
         return if (coverPortraitShown(hasAnimated)) {
-            coverSquare = true
+            if (!sessionCoverSquare && !sessionCoverPortrait) {
+                // Voltando ao quadrado com que a sessão abriu (capa
+                // remota/quadrada, sem escolha 1:1 salva): restaura a
+                // representação de abertura em vez de gravar uma
+                // escolha quadrada nova — senão alternar e voltar
+                // deixava a aba suja com a tela idêntica à abertura.
+                coverSquare = false
+                coverPortrait = false
+            } else {
+                coverSquare = true
+            }
             false
         } else {
             coverSquare = false
             if (!hasAnimated) coverPortrait = true
             true
         }
+    }
+
+    /**
+     * A detecção de retrato da capa: enquanto o usuário não alternou o
+     * quadro, o retrato da sessão acompanha a detecção — ela é o estado
+     * de abertura, não edição. Depois de alternar, quem manda é ele.
+     */
+    fun noteDetectedCoverPortrait(portrait: Boolean) {
+        coverPortrait = portrait
+        if (!coverFormatEdited) sessionCoverPortrait = portrait
     }
 
     /** O ponto focal da capa, 0..1; o centro é 0.5. */
@@ -589,6 +656,9 @@ class AlbumInfoDraft(
         coverSquare = false
         coverFocusX = 0.5f
         coverFocusY = 0.5f
+        // Quadro volta ao automático: a marca de alternância cai e a
+        // detecção volta a mandar no retrato da sessão.
+        coverFormatEdited = false
         // A padrão pode ser a mesma capa que já estava na tela: a detecção
         // de retrato roda de novo mesmo assim.
         coverDetectionPass++
@@ -642,7 +712,6 @@ class AlbumInfoDraft(
         // existe mais — e para edição feita DEPOIS do Restaurar ser desfeita
         // no Cancelar como qualquer edição da sessão.
         sessionTitle = title
-        sessionArtists = artists.map { it.name }
         sessionArtistsList = artists
         sessionYear = year
         sessionType = type
@@ -659,6 +728,7 @@ class AlbumInfoDraft(
         sessionSavedCover = null
         sessionSavedVideo = null
         sessionExtras = null
+        coverFormatEdited = false
         // A capa crua pode ser a mesma que já estava na tela: a detecção de
         // retrato roda de novo mesmo assim.
         coverDetectionPass++
@@ -685,6 +755,7 @@ class AlbumInfoDraft(
         fontFamily = sessionFontFamily
         fontWeight = sessionFontWeight
         extras = sessionExtras
+        coverFormatEdited = false
     }
 
     /**
@@ -1346,7 +1417,8 @@ fun AlbumInfoScreen(
         val local = cover?.takeIf {
             it.startsWith("file:") || it.startsWith("content:") || it.startsWith("/")
         }
-        draft.coverPortrait = local != null && withContext(Dispatchers.IO) {
+        draft.noteDetectedCoverPortrait(
+            local != null && withContext(Dispatchers.IO) {
             runCatching {
                 val uri = if (local.startsWith("/")) Uri.fromFile(File(local)) else Uri.parse(local)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1354,7 +1426,8 @@ fun AlbumInfoScreen(
                     ?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 bounds.outHeight > bounds.outWidth
             }.getOrDefault(false)
-        }
+            },
+        )
     }
     val localRowsHere = remember(page.browseId) { LocalTrackRows.inAlbum(page.browseId) }
     var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
@@ -1470,6 +1543,15 @@ fun AlbumInfoScreen(
                             // Arrastar a foto para a direita mostra o lado esquerdo.
                             draft.coverFocusX = (draft.coverFocusX - dx).coerceIn(0f, 1f)
                             draft.coverFocusY = (draft.coverFocusY - dy).coerceIn(0f, 1f)
+                            // Descobriu o gesto onde a dica aparece
+                            // (CAPA, retrato): ela some e nunca mais
+                            // volta. Arrastar em outra aba/quadro não
+                            // queima a dica antes de ela ser vista.
+                            if (editorTab == AlbumEditorTab.ARTWORK &&
+                                coverPortraitShown
+                            ) {
+                                AppSettings.setCoverFrameHintSeen()
+                            }
                         },
                         onExplicit = {
                             if (eyedropperActive) {
@@ -1706,7 +1788,7 @@ fun AlbumInfoScreen(
 /**
  * O menu da capa, aberto pelo toque nela: uma folha no rodapé com o mesmo
  * material, a mesma mola e as mesmas linhas dos alertas do app. Só aparece o
- * que faz sentido no estado - "Usar a capa padrão" só quando há uma escolhida.
+ * que faz sentido no estado - "Voltar à capa original" só quando há uma escolhida.
  */
 @Composable
 internal fun CoverActionsSheet(
@@ -1795,7 +1877,7 @@ internal fun CoverActionsSheet(
             // Véu tingido, nunca preto puro: o chão do editor já é a cor
             // do álbum escurecida, e véu preto por cima lia como fundo
             // preto num quadro do menu, em qualquer caminho de abertura
-            // (toque na capa, Foto ou capa animada: é a mesma folha).
+            // (toque na capa, Trocar ou capa animada: é a mesma folha).
             AlbumMenuBackdropSurface(
                 state = backdrop,
                 fade = { enter.value },
@@ -1864,7 +1946,7 @@ internal fun CoverActionsSheet(
                     if (hasCover) {
                         AlertRule()
                         AlertAction(
-                            label = stringResource(R.string.cover_use_default),
+                            label = stringResource(R.string.cover_back_to_original),
                             emphasised = false,
                             destructive = true,
                             onClick = onUseDefault,
@@ -2169,7 +2251,7 @@ private fun AlbumStyleEditorOverlay(
     panel: EditorPanel?,
     onPanel: (EditorPanel) -> Unit,
     onClosePanel: () -> Unit,
-    /** O quadro que a página mostrará agora: o botão Retrato lê isto. */
+    /** O quadro que a página mostrará agora: o botão Formato lê isto. */
     coverPortraitShown: Boolean,
     onToggleCoverFormat: () -> Unit,
     /** Há capa animada (automática ou manual): só então o botão Animada existe. */
@@ -2191,6 +2273,8 @@ private fun AlbumStyleEditorOverlay(
     onDone: () -> Boolean,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val coverFrameHintSeen by AppSettings.coverFrameHintSeen
+        .collectAsStateWithLifecycle()
     // Medidas da composição: o topo medido ancora o cartão, e o retângulo
     // dos controles separa "tocar fora" de "tocar no painel".
     var topBarHeight by remember(draft.browseId) { mutableStateOf(96.dp) }
@@ -2368,7 +2452,17 @@ private fun AlbumStyleEditorOverlay(
         }
     }
     val requestDone: () -> Unit = {
+        // Título apagado volta ao original, como ao fechar o painel:
+        // normalizar antes de testar a sessão evita salvar à toa.
+        if (draft.title.isBlank()) draft.title = draft.originalTitle
         if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
+            !fontImportFailed && fontToRemove == null && !fontImporting &&
+            !draft.sessionDirty
+        ) {
+            // Pronto limpo só sai, como nas tags: presente e tocável,
+            // apagado, sem gravar nada à toa.
+            startExit(EditorExit.DONE)
+        } else if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
             !fontImportFailed && fontToRemove == null && !fontImporting
         ) {
             exitAction = EditorExit.DONE
@@ -2783,6 +2877,73 @@ private fun AlbumStyleEditorOverlay(
                         .fillMaxWidth()
                         .height(bottomVeilControls + 64.dp),
                 )
+                // A dica do ponto focal, uma vez só: arrastar a capa
+                // para enquadrar existia sem nada contar. Chip discreto
+                // sobre o pé da capa retrato na aba CAPA; some no
+                // primeiro arrasto (persistido) e nunca mais volta.
+                // Sem gesto próprio: o arrasto atravessa para a capa.
+                AnimatedVisibility(
+                    visible = !coverFrameHintSeen &&
+                        pastChromeThreshold &&
+                        tab == AlbumEditorTab.ARTWORK &&
+                        coverPortraitShown &&
+                        panel == null &&
+                        !eyedropperActive &&
+                        !coverMenuOpen &&
+                        exitAction == null &&
+                        (draft.picked != null || draft.savedCover != null ||
+                            draft.originalCover != null),
+                    enter = fadeIn(tween(if (reduceMotion) 0 else 220)) +
+                        slideInVertically(
+                            tween(
+                                if (reduceMotion) 0 else 220,
+                                easing = INFO_SWAP_EASING,
+                            ),
+                        ) { it / 2 },
+                    exit = fadeOut(tween(if (reduceMotion) 0 else 180)) +
+                        slideOutVertically(
+                            tween(
+                                if (reduceMotion) 0 else 180,
+                                easing = INFO_SWAP_EASING,
+                            ),
+                        ) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        // Offset em lambda: ler cardTopState em
+                        // composição recompunha o overlay a cada quadro
+                        // da animação do cartão. 92dp acima do pé: o
+                        // título sobrepõe os últimos 44dp da capa, e o
+                        // chip não pode tampar o cabeçalho.
+                        .offset {
+                            IntOffset(
+                                0,
+                                (cardTopState.value +
+                                    screenWidth * scale * (4f / 3f) -
+                                    92.dp).roundToPx(),
+                            )
+                        }
+                        .editorChromeLayer(progress)
+                        .zIndex(1f),
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pageBar.container)
+                            .border(1.dp, pageBar.edge, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.album_editor_drag_to_frame,
+                            ),
+                            color = pageBar.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2823,12 +2984,14 @@ private fun AlbumStyleEditorOverlay(
                         },
                         palette = palette,
                         hazeState = cardHazeState,
-                        // Pronto acende com qualquer edição (não só estilo):
-                        // ele salva o rascunho inteiro.
+                        // Pronto acende com qualquer edição da sessão
+                        // (não só estilo): ele salva o rascunho inteiro.
+                        // Limpo, apaga mas fica presente e tocável, na
+                        // mesma língua das tags — tocar só sai.
                         emphasised = true,
                         primary = true,
                         enabled = chromeEnabled,
-                        dimmed = fontImporting,
+                        dimmed = fontImporting || draft.saving || !draft.sessionDirty,
                         onClick = requestDone,
                     )
                 }
@@ -3015,8 +3178,8 @@ private fun AlbumStyleEditorOverlay(
                         when (currentTab) {
                             AlbumEditorTab.ARTWORK -> {
                                 EditorCircle(
-                                    stringResource(R.string.album_editor_photo),
-                                    selected = false,
+                                    stringResource(R.string.album_editor_change),
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = onCoverMenu,
@@ -3029,11 +3192,18 @@ private fun AlbumStyleEditorOverlay(
                                     )
                                 }
                                 EditorCircle(
-                                    stringResource(R.string.album_editor_portrait),
+                                    stringResource(R.string.album_editor_format),
                                     selected = coverPortraitShown,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = onToggleCoverFormat,
+                                    accessibilityLabel = stringResource(
+                                        R.string.album_editor_format,
+                                    ) + if (coverPortraitShown) {
+                                        ", 3:4"
+                                    } else {
+                                        ", 1:1"
+                                    },
                                 ) {
                                     // A moldura no formato que a página
                                     // mostra: retrato ou quadrada, no
@@ -3091,17 +3261,13 @@ private fun AlbumStyleEditorOverlay(
                                 // outro embaixo da tracklist do cartão.
                                 EditorCircle(
                                     stringResource(R.string.metadata_restore),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled &&
                                         (draft.hasSavedEdit ||
-                                            draft.picked != null ||
-                                            draft.pickedVideo != null ||
-                                            draft.animatedCoverDisabled),
+                                            draft.sessionDirty),
                                     dimmed = draft.saving ||
                                         (!draft.hasSavedEdit &&
-                                            draft.picked == null &&
-                                            draft.pickedVideo == null &&
-                                            !draft.animatedCoverDisabled),
+                                            !draft.sessionDirty),
                                     onClick = { askRestore = true },
                                 ) {
                                     Icon(
@@ -3115,7 +3281,7 @@ private fun AlbumStyleEditorOverlay(
                             AlbumEditorTab.DETAILS -> {
                                 EditorCircle(
                                     stringResource(R.string.metadata_title),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
@@ -3132,7 +3298,7 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     stringResource(R.string.metadata_artist),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
@@ -3149,7 +3315,7 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     stringResource(R.string.album_info_year),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
@@ -3194,7 +3360,7 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     stringResource(R.string.album_info_description),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
@@ -3214,7 +3380,7 @@ private fun AlbumStyleEditorOverlay(
                                 // metadados do cartão e no painel.
                                 EditorCircle(
                                     stringResource(R.string.album_editor_type),
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     circleSize = 44.dp,
@@ -3267,10 +3433,13 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     "Hex",
-                                    selected = false,
+                                    selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { onPanel(EditorPanel.HEX) },
+                                    accessibilityLabel = stringResource(
+                                        R.string.album_editor_background_color,
+                                    ),
                                 ) {
                                     Icon(
                                         SfIcons.Number,
@@ -3322,10 +3491,17 @@ private fun AlbumStyleEditorOverlay(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         colorSuggestions.forEach { suggestion ->
+                                            val hex = "#%06X".format(
+                                                suggestion.background.toArgb() and 0xFFFFFF,
+                                            )
                                             EditorCircle(
-                                                label = "#%06X".format(
-                                                    suggestion.background.toArgb() and 0xFFFFFF,
-                                                ),
+                                                label = hex,
+                                                // Hex sozinho não diz o que o
+                                                // círculo faz no TalkBack.
+                                                accessibilityLabel =
+                                                    stringResource(
+                                                        R.string.album_editor_background_color,
+                                                    ) + ", " + hex,
                                                 selected = draft.backgroundColor ==
                                                     suggestion.seedColor,
                                                 enabled = chromeEnabled,
@@ -3360,6 +3536,12 @@ private fun AlbumStyleEditorOverlay(
                             selected = t == tab,
                             enabled = chromeEnabled,
                             dimmed = draft.saving,
+                            changed = when (t) {
+                                AlbumEditorTab.ARTWORK -> draft.artworkDirty
+                                AlbumEditorTab.DETAILS -> draft.nonStyleDirty
+                                AlbumEditorTab.COLORS -> draft.colorsDirty
+                                AlbumEditorTab.FONTS -> draft.fontsDirty
+                            },
                             onClick = { onTab(t) },
                         )
                     }
@@ -3474,17 +3656,24 @@ private fun AlbumStyleEditorOverlay(
                 )
             }
 
-            // Restaurar apaga a edição salva: confirma antes, com o
-            // mesmo alerta do descartar.
+            // Restaurar apaga a edição salva inteira, sem desfazer:
+            // alerta próprio dizendo isso, com o botão destrutivo —
+            // não o alerta de descartar a sessão, que promete menos
+            // do que a ação faz.
             AnimatedVisibility(
                 visible = askRestore,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
                 exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
             ) {
-                DiscardEditsAlert(
+                EditorAlert(
                     palette = palette,
                     hazeState = cardHazeState,
-                    onDiscard = {
+                    message = stringResource(
+                        R.string.album_editor_restore_message,
+                    ),
+                    actionLabel = stringResource(R.string.metadata_restore),
+                    destructive = true,
+                    onAction = {
                         askRestore = false
                         if (draft.hasSavedEdit) {
                             onRestore()
@@ -3507,7 +3696,7 @@ private fun AlbumStyleEditorOverlay(
                 enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
                 exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
             ) {
-                FontEditorAlert(
+                EditorAlert(
                     palette = palette,
                     hazeState = cardHazeState,
                     message = stringResource(R.string.album_editor_font_invalid),
@@ -3527,7 +3716,7 @@ private fun AlbumStyleEditorOverlay(
             ) {
                 val removing = fontToRemove
                 if (removing != null) {
-                    FontEditorAlert(
+                    EditorAlert(
                         palette = palette,
                         hazeState = cardHazeState,
                         message = stringResource(
@@ -3962,6 +4151,8 @@ private fun FontsTabControls(
     val selected = choices.first { it.id == effectiveId }
     val shownWeight = albumTitleFontShownWeight(selected, draft.fontWeight)
     val selectedImported = imported.firstOrNull { it.id == effectiveId }
+    val removeLabel = stringResource(R.string.remove) +
+        (selectedImported?.let { ", ${it.familyName}" } ?: "")
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -4006,27 +4197,40 @@ private fun FontsTabControls(
                 modifier = Modifier.weight(1f),
             )
             if (selectedImported != null) {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(2.dp))
+                // Alvo de 44dp com o círculo visual de 28dp no meio: a
+                // lixeira era o único toque abaixo do piso do editor.
                 Box(
                     modifier = Modifier
                         .alpha(if (dimmed) INERT_ALPHA else 1f)
+                        .size(44.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = removeLabel
+                            role = Role.Button
+                            if (!enabled) disabled()
+                        }
                         .editorPress(
                             enabled = enabled,
                             haptic = Haptic.Tap,
                             onClick = { onRemoveFont(selectedImported) },
-                        )
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(chrome.container)
-                        .border(1.dp, chrome.edge, CircleShape),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        SfIcons.Trash,
-                        contentDescription = stringResource(R.string.remove),
-                        tint = ink,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(chrome.container)
+                            .border(1.dp, chrome.edge, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            SfIcons.Trash,
+                            contentDescription = null,
+                            tint = ink,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -4107,13 +4311,16 @@ private fun FontsTabControls(
                         ),
                         maxLines = 1,
                         softWrap = false,
+                        // Amostra visual: quem anuncia é o rótulo do
+                        // círculo (nome da fonte), não um "Aa" solto.
+                        modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
             }
             item(key = "import") {
                 EditorCircle(
                     label = stringResource(R.string.album_editor_font_import),
-                    selected = false,
+                    selected = null,
                     enabled = enabled && !importing,
                     dimmed = dimmed || importing,
                     onClick = { fontPicker.launch(arrayOf("*/*")) },
@@ -4510,11 +4717,12 @@ private fun FontWeightSlider(
 }
 
 /**
- * O alerta da aba FONTES (arquivo inválido, remover importada), no mesmo
- * material e desenho do alerta de descartar. Sem [onKeep], só a ação.
+ * O alerta do editor (Restaurar, arquivo inválido, remover importada),
+ * no mesmo material e desenho do alerta de descartar, com mensagem e
+ * ação próprias. Sem [onKeep], só a ação.
  */
 @Composable
-private fun FontEditorAlert(
+private fun EditorAlert(
     palette: ArtworkPalette,
     hazeState: HazeState?,
     message: String,
@@ -4598,8 +4806,16 @@ private fun FontEditorAlert(
 @Composable
 private fun EditorCircle(
     label: String,
-    selected: Boolean,
+    // null é botão de navegação (Trocar, Restaurar, DETALHES, Hex,
+    // Importar): sem estado de seleção para anunciar. true/false são
+    // os toggles e seletores de verdade.
+    selected: Boolean?,
     onClick: () -> Unit,
+    /**
+     * O que o TalkBack anuncia quando o rótulo visível não basta (o hex
+     * da cor de fundo). Null anuncia o próprio [label].
+     */
+    accessibilityLabel: String? = null,
     circleColor: Color? = null,
     dot: Boolean = false,
     enabled: Boolean = true,
@@ -4621,12 +4837,12 @@ private fun EditorCircle(
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val chrome = LocalEditorChrome.current
     val borderColor by animateColorAsState(
-        targetValue = if (selected) chrome.ink else chrome.edge,
+        targetValue = if (selected == true) chrome.ink else chrome.edge,
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleBorder",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) {
+        targetValue = if (selected == true) {
             chrome.backdropInk
         } else {
             // 0,78 e não 0,62: o rótulo flutua sobre o véu e a tracklist
@@ -4638,13 +4854,26 @@ private fun EditorCircle(
         label = "editorCircleLabel",
     )
     val borderWidth by animateDpAsState(
-        targetValue = if (selected) 2.dp else 1.dp,
+        targetValue = if (selected == true) 2.dp else 1.dp,
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleWidth",
     )
+    // Capturado fora do bloco de semântica, onde `selected` é a
+    // propriedade do receptor e sombrearia o parâmetro.
+    val isSelected = selected
     Column(
         modifier = modifier
             .alpha(if (dimmed) INERT_ALPHA else 1f)
+            // Um nó só para o TalkBack: rótulo, papel de botão e estado
+            // selecionado (Animada, Explícito, cor/fonte escolhidas).
+            // Sem isto a fileira era uma sequência de botões mudos, com
+            // o rótulo solto embaixo como texto sem ação.
+            .semantics(mergeDescendants = true) {
+                contentDescription = accessibilityLabel ?: label
+                if (isSelected != null) selected = isSelected
+                role = Role.Button
+                if (!enabled) disabled()
+            }
             .then(
                 if (onPositioned != null) {
                     Modifier.onGloballyPositioned {
@@ -4709,11 +4938,14 @@ private fun EditorCircle(
                 maxFontSize = 11.sp,
                 stepSize = 0.5.sp,
             ),
-            modifier = if (labelFillsCell) {
+            modifier = (if (labelFillsCell) {
                 Modifier.fillMaxWidth()
             } else {
                 Modifier
-            },
+            })
+                // O rótulo já entra no nó fundido do círculo; solto aqui
+                // ele duplicaria o anúncio.
+                .clearAndSetSemantics { },
         )
     }
 }
@@ -4729,6 +4961,8 @@ private fun EditorTabPill(
     selected: Boolean,
     enabled: Boolean,
     dimmed: Boolean,
+    /** Há alteração da sessão nesta aba: pontinho no canto, sem mover nada. */
+    changed: Boolean = false,
     onClick: () -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -4753,24 +4987,56 @@ private fun EditorTabPill(
         ),
         label = "editorTabInk",
     )
+    val isSelected = selected
     Box(
         Modifier
             .alpha(if (dimmed) INERT_ALPHA else 1f)
-            .editorPress(enabled = enabled, haptic = Haptic.Select, onClick = onClick)
-            .clip(RoundedCornerShape(999.dp))
-            .background(container)
-            .border(1.dp, chrome.edge, RoundedCornerShape(999.dp))
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+            // Aba de verdade para o TalkBack: nome, papel e selecionada.
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                selected = isSelected
+                role = Role.Tab
+                if (!enabled) disabled()
+            },
     ) {
-        Text(
-            label,
-            color = ink,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
+        Box(
+            Modifier
+                .editorPress(
+                    enabled = enabled,
+                    haptic = Haptic.Select,
+                    role = Role.Tab,
+                    onClick = onClick,
+                )
+                .clip(RoundedCornerShape(999.dp))
+                .background(container)
+                .border(1.dp, chrome.edge, RoundedCornerShape(999.dp))
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                color = ink,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+        }
+        // O mesmo pontinho da fonte selecionada, agora dizendo "mexeu
+        // aqui": sobreposto no canto, sem reservar espaço nem descentrar
+        // o texto (era o problema da bolinha antiga de seleção).
+        if (changed) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-3).dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(chrome.ink)
+                    .clearAndSetSemantics { },
+            )
+        }
     }
 }
 
@@ -4799,8 +5065,12 @@ private fun EditorFieldPanel(
         EditorPanel.ARTIST -> stringResource(R.string.metadata_artists)
         EditorPanel.YEAR -> stringResource(R.string.album_info_year)
         EditorPanel.DESCRIPTION -> stringResource(R.string.album_info_description)
-        EditorPanel.TYPE -> stringResource(R.string.album_info_type)
-        EditorPanel.HEX -> stringResource(R.string.album_editor_background_hex)
+        // Um nome só para o tipo: o das tags. O círculo diz "Tipo"
+        // porque é curto; o painel diz o nome inteiro.
+        EditorPanel.TYPE -> stringResource(R.string.metadata_release_type)
+        // "Cor de fundo", não "Hexadecimal do fundo": o campo embaixo já
+        // mostra o #RRGGBB, o título não precisa assustar com o termo.
+        EditorPanel.HEX -> stringResource(R.string.album_editor_background_color)
     }
     Column(
         Modifier
