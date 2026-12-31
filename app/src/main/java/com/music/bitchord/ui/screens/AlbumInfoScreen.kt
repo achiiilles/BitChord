@@ -94,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -103,6 +104,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -205,20 +207,19 @@ import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.EditorEdgeVeil
+import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.ui.components.editorMaterial
 import com.music.bitchord.ui.components.EditorTopButton
 import com.music.bitchord.ui.components.editorPress
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
 import com.music.bitchord.ui.components.IosMenuShape
-import com.music.bitchord.ui.components.SCRIM_COLOR
 import com.music.bitchord.ui.components.albumAlertPanel
 import com.music.bitchord.ui.components.alertDestructiveRed
-import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.PageBarPaint
-import com.music.bitchord.ui.components.isGlassSupported
-import com.music.bitchord.ui.components.liquidGlass
-import com.music.bitchord.ui.components.pageBarSurface
 import com.music.bitchord.ui.components.rememberAlbumMenuBackdrop
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.haptics.Haptic
@@ -1793,6 +1794,8 @@ fun AlbumInfoScreen(
 @Composable
 internal fun CoverActionsSheet(
     palette: ArtworkPalette,
+    /** A fonte de borrão do cartão, para o painel no BlurTint. */
+    hazeState: HazeState?,
     hasCover: Boolean,
     hasVideo: Boolean,
     onPickPhoto: () -> Unit,
@@ -1802,14 +1805,11 @@ internal fun CoverActionsSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = rememberPageBarColors(palette = palette, active = true)
-    // A MESMA base da barra de navegação: pageBarSurface com o fundo que ela
-    // escolhe (vidro ou cor sólida) e o mesmo fio. O canto é o do menu da
-    // faixa (30dp contínuo).
+    // O mesmo painel dos alertas (albumAlertPanel), nos três modos. O
+    // canto é o do menu da faixa (30dp contínuo).
     val shape = IosMenuShape
-    val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
 
     // #290: o mesmo fundo dos menus do ⋮ da página do álbum (AlbumMenuBackdrop):
     // foto da janela pelo PixelCopy, reduzida, borrada pelo RenderScript e com
@@ -1865,7 +1865,14 @@ internal fun CoverActionsSheet(
                     Modifier
                 },
             )
-            .then(if (reduceDynamicBlur) Modifier.background(SCRIM_COLOR) else Modifier)
+            // Reduzir desfoque: véu tingido do ambiente, não preto.
+            .then(
+                if (reduceDynamicBlur) {
+                    Modifier.background(editorTint.copy(alpha = 0.45f))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1908,15 +1915,10 @@ internal fun CoverActionsSheet(
                             translationY = (1f - p) * 16.dp.toPx()
                             alpha = p
                         }
-                        .pageBarSurface(
-                            shape = shape,
-                            colors = colors,
-                            paint = colors.paint,
-                            behind = when {
-                                glassEnabled -> Modifier.liquidGlass(shape = shape)
-                                else -> Modifier.background(container)
-                            },
-                        )
+                        // O painel do alerta, nos três modos: antes o
+                        // BlurTint era surface cinza do tema com o tom
+                        // por cima, sem frost nenhum.
+                        .albumAlertPanel(shape, colors, hazeState)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -2176,12 +2178,6 @@ private enum class AlbumEditorTab(val labelRes: Int) {
     COLORS(R.string.album_editor_tab_colors),
     FONTS(R.string.album_editor_tab_fonts),
 }
-
-/**
- * O fio claro das cápsulas/círculos/abas cinza do editor: 1dp de branco a
- * 12%, o bastante para separar o cinza do fundo preto sem virar moldura.
- */
-private val EDITOR_HAIRLINE = Color.White.copy(alpha = 0.12f)
 
 /** Para onde a saída animada do editor vai quando ela termina. */
 private enum class EditorExit { CANCEL, DONE }
@@ -2555,7 +2551,22 @@ private fun AlbumStyleEditorOverlay(
     } else {
         palette.onBackground
     }
+    // O vidro líquido dentro do Dialog amostra ESTE backdrop (ambiente
+    // tingido + cartão, registrado no cartão abaixo), não o da Activity:
+    // o do host refratava a página em tela cheia atrás do Dialog, o
+    // fantasma desalinhado que o Haze já tinha corrigido com o
+    // cardHazeState. A cor do ambiente é lida no draw, então trocar a
+    // cor em CORES tinge a amostragem junto, sem recriar a camada.
+    val paintEditorBackdrop: ContentDrawScope.() -> Unit =
+        remember(editorBackgroundState) {
+            {
+                drawRect(editorBackgroundState.value)
+                drawContent()
+            }
+        }
+    val editorBackdrop = rememberLayerBackdrop(onDraw = paintEditorBackdrop)
 
+    CompositionLocalProvider(LocalAppBackdrop provides editorBackdrop) {
     Dialog(
         onDismissRequest = { requestCancel(true) },
         properties = DialogProperties(
@@ -2787,6 +2798,10 @@ private fun AlbumStyleEditorOverlay(
                                 (40f * p.coerceIn(0f, 1f) / multiplier).dp,
                             )
                             clip = true
+                            // Sombra macia sobre o ambiente, nascendo
+                            // com o cartão: sem ela (e sem o fio abaixo)
+                            // a borda sumia em álbum escuro saturado.
+                            shadowElevation = 20.dp.toPx() * p.coerceIn(0f, 1f)
                         }
                         // A fonte que os véus e as pílulas borram (ver
                         // cardHazeState). Só registrada quando há borrão:
@@ -2799,7 +2814,43 @@ private fun AlbumStyleEditorOverlay(
                             } else {
                                 Modifier
                             },
-                        ),
+                        )
+                        // A fonte do vidro líquido do editor: ambiente
+                        // + cartão. Só no modo vidro — nos outros
+                        // ninguém lê a camada e gravá-la era custo puro.
+                        .then(
+                            if (pageBar.paint == PageBarPaint.LiquidGlass) {
+                                Modifier.layerBackdrop(editorBackdrop)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        // O fio do cartão, no raio concêntrico dele,
+                        // nascendo com o progresso (na página em tela
+                        // cheia não há borda nenhuma).
+                        .drawWithContent {
+                            drawContent()
+                            val p = progress.value.coerceIn(0f, 1f)
+                            if (p > 0f) {
+                                // Inset de meio fio: o clip da camada
+                                // cortaria a metade externa do traço.
+                                val inset = 0.5.dp.toPx()
+                                val radius = (40.dp.toPx() * p - inset)
+                                    .coerceAtLeast(0f)
+                                drawRoundRect(
+                                    color = pageBar.edge.copy(
+                                        alpha = pageBar.edge.alpha * p,
+                                    ),
+                                    topLeft = Offset(inset, inset),
+                                    size = size.copy(
+                                        width = size.width - inset * 2,
+                                        height = size.height - inset * 2,
+                                    ),
+                                    cornerRadius = CornerRadius(radius, radius),
+                                    style = Stroke(1.dp.toPx()),
+                                )
+                            }
+                        },
                 ) {
                     // A página é medida no tamanho real da tela e
                     // posicionada escalada em (0,0) dentro do cartão, com
@@ -2860,6 +2911,13 @@ private fun AlbumStyleEditorOverlay(
                 } else {
                     150.dp
                 }
+                // O véu termina onde a faixa de navegação começa: ela é
+                // sempre o ambiente, com ou sem painel aberto (antes o
+                // véu pintava a faixa na cor da página e abrir o painel
+                // trocava a cor dos gestos).
+                val navBottomInset = with(density) {
+                    WindowInsets.navigationBars.getBottom(density).toDp()
+                }
                 EditorEdgeVeil(
                     color = palette.background,
                     hazeState = cardHazeState,
@@ -2874,6 +2932,7 @@ private fun AlbumStyleEditorOverlay(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .padding(bottom = navBottomInset)
                         .fillMaxWidth()
                         .height(bottomVeilControls + 64.dp),
                 )
@@ -2927,9 +2986,13 @@ private fun AlbumStyleEditorOverlay(
                 ) {
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pageBar.container)
-                            .border(1.dp, pageBar.edge, RoundedCornerShape(999.dp))
+                            .editorMaterial(
+                                shape = RoundedCornerShape(999.dp),
+                                solidColor = pageBar.container,
+                                edgeColor = pageBar.edge,
+                                edgeWidth = 1.dp,
+                                hazeState = cardHazeState,
+                            )
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text(
@@ -3026,6 +3089,7 @@ private fun AlbumStyleEditorOverlay(
             }
             CompositionLocalProvider(
                 LocalEditorChrome provides EditorChrome(
+                    hazeState = cardHazeState,
                     container = pageBar.container,
                     ink = pageBar.title,
                     secondaryInk = pageBar.secondary,
@@ -3433,7 +3497,14 @@ private fun AlbumStyleEditorOverlay(
                                 }
                                 EditorCircle(
                                     "Hex",
-                                    selected = null,
+                                    // Cor manual que não é sugestão marca
+                                    // o Hex: antes nenhum círculo de
+                                    // CORES ficava marcado nesse caso.
+                                    selected = draft.backgroundColor != null &&
+                                        colorSuggestions.isNotEmpty() &&
+                                        colorSuggestions.none {
+                                            it.seedColor == draft.backgroundColor
+                                        },
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { onPanel(EditorPanel.HEX) },
@@ -3582,9 +3653,13 @@ private fun AlbumStyleEditorOverlay(
             ) {
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(pageBar.container)
-                        .border(1.dp, pageBar.edge, RoundedCornerShape(999.dp))
+                        .editorMaterial(
+                            shape = RoundedCornerShape(999.dp),
+                            solidColor = pageBar.container,
+                            edgeColor = pageBar.edge,
+                            edgeWidth = 1.dp,
+                            hazeState = cardHazeState,
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -3750,6 +3825,7 @@ private fun AlbumStyleEditorOverlay(
             ) {
                 CoverActionsSheet(
                     palette = palette,
+                    hazeState = cardHazeState,
                     hasCover = draft.picked != null || draft.savedCover != null,
                     hasVideo = draft.pickedVideo != null || draft.savedVideo != null,
                     onPickPhoto = {
@@ -3772,6 +3848,7 @@ private fun AlbumStyleEditorOverlay(
                 )
             }
         }
+    }
     }
 }
 
@@ -4073,6 +4150,8 @@ private fun EyedropperLoupe(
 
 /** O material dos controles do editor: o contêiner/tinta da página, um só. */
 private data class EditorChrome(
+    /** A fonte de borrão do cartão, para o material dos controles. */
+    val hazeState: HazeState?,
     val container: Color,
     val ink: Color,
     val secondaryInk: Color,
@@ -4084,17 +4163,10 @@ private data class EditorChrome(
     val panelSecondaryInk: Color,
 )
 
-private val LocalEditorChrome = staticCompositionLocalOf {
-    EditorChrome(
-        container = Color(0xFF1C1C1E),
-        ink = Color.White,
-        secondaryInk = Color(0xFF9A9AA0),
-        edge = EDITOR_HAIRLINE,
-        backdropInk = Color.White,
-        panel = Color(0xFF242426),
-        panelInk = Color.White,
-        panelSecondaryInk = Color.White.copy(alpha = 0.62f),
-    )
+private val LocalEditorChrome = staticCompositionLocalOf<EditorChrome> {
+    // Sem default cinza: quem lê fora do provider do editor é bug, e
+    // nascer cinza de tema escuro em qualquer álbum escondia isso.
+    error("LocalEditorChrome fora do editor do álbum")
 }
 
 /**
@@ -4219,9 +4291,13 @@ private fun FontsTabControls(
                     Box(
                         Modifier
                             .size(28.dp)
-                            .clip(CircleShape)
-                            .background(chrome.container)
-                            .border(1.dp, chrome.edge, CircleShape),
+                            .editorMaterial(
+                                shape = CircleShape,
+                                solidColor = chrome.container,
+                                edgeColor = chrome.edge,
+                                edgeWidth = 1.dp,
+                                hazeState = chrome.hazeState,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -4586,8 +4662,13 @@ private fun FontWeightSlider(
                 .align(Alignment.CenterStart)
                 .fillMaxWidth()
                 .height(30.dp)
-                .clip(capsule)
-                .background(chrome.container)
+                .editorMaterial(
+                    shape = capsule,
+                    solidColor = chrome.container,
+                    edgeColor = chrome.edge,
+                    edgeWidth = 1.dp,
+                    hazeState = chrome.hazeState,
+                )
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -4596,8 +4677,7 @@ private fun FontWeightSlider(
                             Color.Black.copy(alpha = 0.08f),
                         ),
                     ),
-                )
-                .border(1.dp, chrome.edge, capsule),
+                ),
         )
         // O trecho percorrido, na tinta legível, até o centro da alça.
         Box(
@@ -4742,7 +4822,11 @@ private fun EditorAlert(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .background(
+                // Véu tingido do ambiente, nunca preto puro.
+                lerp(palette.background, Color.Black, 0.55f)
+                    .copy(alpha = 0.45f),
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -4892,14 +4976,26 @@ private fun EditorCircle(
             Box(
                 Modifier
                     .size(circleSize)
-                    .clip(CircleShape)
-                    // Sem cor própria (presets têm a deles), o círculo é o
-                    // contêiner da página, como Cancelar/Pronto.
-                    .background(circleColor ?: chrome.container)
-                    .border(
-                        width = borderWidth,
-                        color = borderColor,
-                        shape = CircleShape,
+                    .then(
+                        if (circleColor != null) {
+                            // Sugestão de cor: a cor é conteúdo, não
+                            // material — fica sólida nos três modos.
+                            Modifier
+                                .clip(CircleShape)
+                                .background(circleColor)
+                                .border(borderWidth, borderColor, CircleShape)
+                        } else {
+                            // Sem cor própria, o círculo é o material do
+                            // editor, como Cancelar/Pronto: sólido
+                            // tingido, frost ou vidro conforme o modo.
+                            Modifier.editorMaterial(
+                                shape = CircleShape,
+                                solidColor = chrome.container,
+                                edgeColor = borderColor,
+                                edgeWidth = borderWidth,
+                                hazeState = chrome.hazeState,
+                            )
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -4912,7 +5008,10 @@ private fun EditorCircle(
                         .offset(x = 3.dp, y = (-3).dp)
                         .size(11.dp)
                         .clip(CircleShape)
-                        .background(chrome.ink),
+                        .background(chrome.ink)
+                        // Anel do contêiner: metade do pontinho mora
+                        // sobre o véu e sumia em fundo da mesma tinta.
+                        .border(1.dp, chrome.container, CircleShape),
                 )
             }
         }
@@ -4979,6 +5078,16 @@ private fun EditorTabPill(
         ),
         label = "editorTabContainer",
     )
+    // O reforço da seleção nos modos translúcidos anima junto com a
+    // tinta (no sólido quem anima é o contêiner acima).
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (selected) 0.18f else 0f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else 160,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "editorTabOverlay",
+    )
     val ink by animateColorAsState(
         targetValue = if (selected) chrome.ink else chrome.secondaryInk,
         animationSpec = tween(
@@ -5007,9 +5116,15 @@ private fun EditorTabPill(
                     role = Role.Tab,
                     onClick = onClick,
                 )
-                .clip(RoundedCornerShape(999.dp))
-                .background(container)
-                .border(1.dp, chrome.edge, RoundedCornerShape(999.dp))
+                .editorMaterial(
+                    shape = RoundedCornerShape(999.dp),
+                    solidColor = container,
+                    tintColor = chrome.container,
+                    overlay = chrome.ink.copy(alpha = overlayAlpha),
+                    edgeColor = chrome.edge,
+                    edgeWidth = 1.dp,
+                    hazeState = chrome.hazeState,
+                )
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -5034,6 +5149,7 @@ private fun EditorTabPill(
                     .size(9.dp)
                     .clip(CircleShape)
                     .background(chrome.ink)
+                    .border(1.dp, chrome.container, CircleShape)
                     .clearAndSetSemantics { },
             )
         }
@@ -5059,7 +5175,8 @@ private fun EditorFieldPanel(
     onClose: () -> Unit,
 ) {
     val chrome = LocalEditorChrome.current
-    val shape = RoundedCornerShape(28.dp)
+    // Canto contínuo da família dos menus/alertas, não raio comum.
+    val shape = IosMenuShape
     val label = when (panel) {
         EditorPanel.TITLE -> stringResource(R.string.metadata_title)
         EditorPanel.ARTIST -> stringResource(R.string.metadata_artists)
@@ -5077,9 +5194,16 @@ private fun EditorFieldPanel(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .padding(bottom = 8.dp)
-            .clip(shape)
-            .background(chrome.panel)
-            .border(1.dp, chrome.edge, shape)
+            .editorMaterial(
+                shape = shape,
+                solidColor = chrome.panel,
+                edgeColor = chrome.edge,
+                edgeWidth = 1.dp,
+                hazeState = chrome.hazeState,
+                // No frost/vidro o painel assenta com o próprio tom por
+                // cima, para o campo ler sobre o cartão desfocado.
+                overlay = chrome.panel.copy(alpha = 0.35f),
+            )
             .padding(16.dp),
     ) {
         Row(
@@ -5101,7 +5225,8 @@ private fun EditorFieldPanel(
                     .size(36.dp)
                     .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClose)
                     .clip(CircleShape)
-                    .background(chrome.panelInk.copy(alpha = 0.10f)),
+                    .background(chrome.panelInk.copy(alpha = 0.10f))
+                    .border(1.dp, chrome.edge, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -5130,6 +5255,7 @@ private fun EditorFieldPanel(
                     .heightIn(max = artistMaxHeight)
                     .verticalScroll(rememberScrollState()),
             ) {
+              InfoFieldTheme(chrome.panelInk) {
                 ArtistChipsField(
                     artists = draft.artists,
                     onChange = { next ->
@@ -5148,6 +5274,7 @@ private fun EditorFieldPanel(
                     maxResults = 2,
                     enabled = enabled,
                 )
+              }
             }
             EditorPanel.YEAR -> PanelYearField(draft, palette, enabled, onClose)
             EditorPanel.DESCRIPTION -> PanelDescriptionField(draft, palette, enabled)
@@ -5171,6 +5298,17 @@ private fun EditorFieldPanel(
                                     chrome.panelInk.copy(alpha = 0.12f)
                                 } else {
                                     Color.Transparent
+                                },
+                            )
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        1.dp,
+                                        chrome.edge,
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                } else {
+                                    Modifier
                                 },
                             )
                             .heightIn(min = 48.dp)
@@ -5200,11 +5338,11 @@ private fun EditorFieldPanel(
     }
 }
 
-/** A superfície do campo dentro do painel: 28 - 16 = 12dp, concêntrica. */
+/** A superfície do campo dentro do painel: 30 - 16 = 14dp, concêntrica. */
 @Composable
 private fun Modifier.panelFieldSurface(): Modifier {
     val chrome = LocalEditorChrome.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     return this
         .clip(shape)
         .background(chrome.panelInk.copy(alpha = 0.07f))
@@ -5479,7 +5617,7 @@ private fun PanelHexField(
         }
         // O campo de texto continua o mesmo material dos outros painéis.
         // Sem foco automático. O teclado só sobe ao tocar nele.
-        InfoFieldTheme(palette) {
+        InfoFieldTheme(chrome.panelInk) {
             BasicTextField(
                 value = hexDraft,
                 onValueChange = { next ->
@@ -5583,7 +5721,7 @@ private fun PanelTitleField(
     // juntos: só a família com o SemiBold fixo de antes fazia o campo
     // desenhar sempre o mesmo corte, fosse qual fosse a escolha.
     val titleFont = albumTitleFont(draft.fontFamily, draft.fontWeight)
-    InfoFieldTheme(palette) {
+    InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
             value = value,
             onValueChange = { next ->
@@ -5642,7 +5780,7 @@ private fun PanelYearField(
     val chrome = LocalEditorChrome.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    InfoFieldTheme(palette) {
+    InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
             value = draft.year,
             onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
@@ -5700,7 +5838,7 @@ private fun PanelDescriptionField(
         }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    InfoFieldTheme(palette) {
+    InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
             value = value,
             onValueChange = { next ->
@@ -5799,13 +5937,16 @@ private fun AnimatedMetaLabel(
 
 // OS CAMPOS NO LUGAR ------------------------------------------------------------
 
-/** A seleção e as alças do texto, na cor da página em vez da do tema. */
+/**
+ * A seleção e as alças do texto, na tinta da superfície onde o campo
+ * mora (painel ou página), nunca no primary do tema Material.
+ */
 @Composable
-private fun InfoFieldTheme(palette: ArtworkPalette, content: @Composable () -> Unit) {
-    val selection = remember(palette.onBackground) {
+private fun InfoFieldTheme(color: Color, content: @Composable () -> Unit) {
+    val selection = remember(color) {
         TextSelectionColors(
-            handleColor = palette.onBackground,
-            backgroundColor = palette.onBackground.copy(alpha = INFO_FIELD_SELECTION_ALPHA),
+            handleColor = color,
+            backgroundColor = color.copy(alpha = INFO_FIELD_SELECTION_ALPHA),
         )
     }
     CompositionLocalProvider(LocalTextSelectionColors provides selection) { content() }
@@ -5824,7 +5965,7 @@ private fun InfoDescriptionInvite(
     palette: ArtworkPalette,
     onClick: () -> Unit,
 ) {
-    InfoFieldTheme(palette) {
+    InfoFieldTheme(palette.onBackground) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -5866,7 +6007,11 @@ fun DiscardEditsAlert(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .background(
+                // Véu tingido do ambiente, nunca preto puro.
+                lerp(palette.background, Color.Black, 0.55f)
+                    .copy(alpha = 0.45f),
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

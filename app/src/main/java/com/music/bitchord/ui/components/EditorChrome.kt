@@ -4,12 +4,14 @@ import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -19,12 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -121,7 +125,11 @@ internal fun EditorEdgeVeil(
     alpha: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val maxAlpha = if (blur) 0.62f else 0.96f
+    // A promessa mora no componente, não no chamador: reduzir desfoque
+    // derruba o borrão mesmo se quem chama passar blur = true.
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val effectiveBlur = blur && !reduceDynamicBlur
+    val maxAlpha = if (effectiveBlur) 0.62f else 0.96f
     val brush = remember(color, fromTop, maxAlpha, fadeFraction) {
         val fade = fadeFraction.coerceIn(0.05f, 0.9f)
         Brush.verticalGradient(
@@ -143,7 +151,7 @@ internal fun EditorEdgeVeil(
         modifier
             .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
             .then(
-                if (blur && hazeState != null) {
+                if (effectiveBlur && hazeState != null) {
                     Modifier.optimizedHazeEffect(
                         state = hazeState,
                         style = pageGlassFrost(color),
@@ -161,6 +169,89 @@ internal fun EditorEdgeVeil(
             .background(brush),
     )
 }
+
+/**
+ * O material de toda superfície flutuante do editor (círculos, abas,
+ * painel, chip, pílulas, trilho do slider, Cancelar/Pronto), na régua
+ * única do app ([rememberPageBarPaint]):
+ * - Solid (Android 11 e abaixo, ou reduzir desfoque): [solidColor]
+ *   fechado, tingido pela página, com o fio.
+ * - BlurTint (12+ sem vidro): frost do cartão ([hazeState], registrado
+ *   dentro do Dialog) tingido por [tintColor], o mesmo tom a
+ *   [PAGE_BAR_BLUR_TINT_ALPHA] por cima e o fio — o par do alerta e da
+ *   barra, não o cinza do tema. Fora da área do cartão o frost cai no
+ *   fallback tingido do estilo.
+ * - LiquidGlass (12+ com vidro): o vidro da casa, que dentro do editor
+ *   amostra o backdrop do próprio editor (o cartão; fora dele, como
+ *   Cancelar/Pronto acima do cartão, a amostragem é transparente) com
+ *   o tint de superfície do contêiner no lugar do tint do tema — é ele
+ *   que garante a tinta da página legível em qualquer desencontro
+ *   tema/álbum.
+ * [overlay] é o reforço de estado nos modos translúcidos (aba
+ * selecionada, painel assentado): no Solid quem carrega o estado é o
+ * próprio [solidColor] (a aba já anima o contêiner), e somar o reforço
+ * por cima dobrava a seleção justamente no modo sólido.
+ */
+@Composable
+internal fun Modifier.editorMaterial(
+    shape: CornerBasedShape,
+    solidColor: Color,
+    edgeColor: Color,
+    edgeWidth: Dp,
+    hazeState: HazeState?,
+    tintColor: Color = solidColor,
+    overlay: Color = Color.Transparent,
+): Modifier {
+    val paint = rememberPageBarPaint()
+    return when (paint) {
+        PageBarPaint.Solid -> this
+            .clip(shape)
+            .background(solidColor)
+            .border(edgeWidth, edgeColor, shape)
+        PageBarPaint.BlurTint -> this
+            .clip(shape)
+            .then(
+                if (hazeState != null) {
+                    Modifier.optimizedHazeEffect(
+                        state = hazeState,
+                        style = pageGlassFrost(tintColor),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            // Sem fonte de borrão, o tom translúcido sozinho lia
+            // lavado: cai para o sólido, como o painel do alerta.
+            .background(
+                if (hazeState != null) {
+                    tintColor.copy(alpha = PAGE_BAR_BLUR_TINT_ALPHA)
+                } else {
+                    solidColor
+                },
+            )
+            .background(overlay)
+            .border(edgeWidth, edgeColor, shape)
+        PageBarPaint.LiquidGlass -> this
+            .liquidGlass(
+                shape = shape,
+                surfaceTint = tintColor.copy(alpha = EDITOR_GLASS_TINT_ALPHA),
+            )
+            .background(overlay, shape)
+            .clip(shape)
+            // O fio comum o rim do vidro já faz; o anel de seleção
+            // (2dp) continua, senão o selecionado sumia no vidro.
+            .then(
+                if (edgeWidth > 1.dp) {
+                    Modifier.border(edgeWidth, edgeColor, shape)
+                } else {
+                    Modifier
+                },
+            )
+    }
+}
+
+/** O tint do vidro no editor: o contêiner a 40%, a opacidade do vidro da casa. */
+private const val EDITOR_GLASS_TINT_ALPHA = 0.4f
 
 /**
  * Cancelar/Pronto do topo do editor: pílulas com o MESMO material dos
@@ -184,13 +275,10 @@ internal fun EditorTopButton(
     onClick: () -> Unit,
 ) {
     val pageBar = rememberPageBarColors(palette = palette, active = true)
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val ink = when {
-        useLiquidGlass && !reduceDynamicBlur -> glassContentColor()
-        emphasised -> pageBar.title
-        else -> pageBar.secondary
-    }
+    // A tinta é a da página nos três modos: dentro do editor o vidro
+    // amostra o ambiente tingido e o cartão, não o tema — tinta de tema
+    // punha branco sobre vidro claro em álbum claro de tema escuro.
+    val ink = if (emphasised) pageBar.title else pageBar.secondary
     val shape = RoundedCornerShape(999.dp)
     Box(
         Modifier
@@ -198,15 +286,16 @@ internal fun EditorTopButton(
             .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        ArtworkTopBarSurface(
-            color = palette.background,
-            progress = { 1f },
-            hazeState = hazeState,
-            modifier = Modifier.matchParentSize(),
-            shape = shape,
-            solidColor = pageBar.container,
-            edgeColor = pageBar.edge,
-            edgeWidth = pageBar.edgeWidth,
+        Box(
+            Modifier
+                .matchParentSize()
+                .editorMaterial(
+                    shape = shape,
+                    solidColor = pageBar.container,
+                    edgeColor = pageBar.edge,
+                    edgeWidth = pageBar.edgeWidth,
+                    hazeState = hazeState,
+                ),
         )
         // Uma linha inteira sempre: em idioma comprido com fonte do
         // sistema maior (Abbrechen/Speichern a 1,3x) a letra encolhe

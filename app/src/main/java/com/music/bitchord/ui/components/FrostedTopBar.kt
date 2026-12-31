@@ -831,7 +831,7 @@ internal fun ArtworkTopBarSurface(
                     if (hazeState != null) {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = pageGlassFrost(MaterialTheme.colorScheme.surface),
+                            style = pageGlassFrost(color),
                         )
                     } else {
                         Modifier

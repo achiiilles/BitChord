@@ -1197,7 +1197,7 @@ private fun TrackFooterNote(text: String) {
 //
 // No padrão dos menus do app (CoverActionsSheet do editor do álbum): fundo
 // desfocado e tingido pela página — nunca preto puro —, painel IosMenuShape
-// no material da barra (pageBarSurface) e linhas AlertAction. Mora no host,
+// no painel do alerta (albumAlertPanel) e linhas AlertAction. Mora no host,
 // por cima das barras de baixo, como os outros menus.
 
 /**
@@ -1211,16 +1211,16 @@ private fun TrackFooterNote(text: String) {
 @Composable
 fun TrackCoverSheet(
     palette: ArtworkPalette,
+    /** A fonte de borrão do host, para o painel no BlurTint. */
+    hazeState: HazeState?,
     draft: TrackEditDraft,
     onChooseImage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = rememberPageBarColors(palette = palette, active = true)
     val shape = IosMenuShape
-    val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion = rememberReduceMotion()
-    val glassEnabled = LocalLiquidGlassEnabled.current && isGlassSupported()
     val coverMaxSide by AppSettings.coverMaxSide.collectAsStateWithLifecycle()
 
     // O mesmo fundo dos menus do ⋮ da página do álbum: foto da janela,
@@ -1277,7 +1277,14 @@ fun TrackCoverSheet(
                     Modifier
                 },
             )
-            .then(if (reduceDynamicBlur) Modifier.background(SCRIM_COLOR) else Modifier)
+            // Reduzir desfoque: véu tingido da página, não preto.
+            .then(
+                if (reduceDynamicBlur) {
+                    Modifier.background(pageTint.copy(alpha = 0.45f))
+                } else {
+                    Modifier
+                },
+            )
             .imePadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1317,15 +1324,10 @@ fun TrackCoverSheet(
                             translationY = (1f - p) * 16.dp.toPx()
                             alpha = p
                         }
-                        .pageBarSurface(
-                            shape = shape,
-                            colors = colors,
-                            paint = colors.paint,
-                            behind = when {
-                                glassEnabled -> Modifier.liquidGlass(shape = shape)
-                                else -> Modifier.background(container)
-                            },
-                        )
+                        // O painel do alerta, nos três modos: antes o
+                        // BlurTint era surface cinza do tema com o tom
+                        // por cima, sem frost nenhum.
+                        .albumAlertPanel(shape, colors, hazeState)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1552,7 +1554,11 @@ fun TrackDiscardAlert(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .background(
+                // Véu tingido do ambiente, nunca preto puro.
+                lerp(palette.background, Color.Black, 0.55f)
+                    .copy(alpha = 0.45f),
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1655,7 +1661,11 @@ private fun TrackFillOriginalAlert(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .background(
+                // Véu tingido do ambiente, nunca preto puro.
+                lerp(palette.background, Color.Black, 0.55f)
+                    .copy(alpha = 0.45f),
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

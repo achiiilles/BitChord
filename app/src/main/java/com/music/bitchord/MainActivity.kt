@@ -8310,6 +8310,7 @@ private fun BitChordApp(
                 BackHandler { trackCoverSheetOpen = false }
                 TrackCoverSheet(
                     palette = detailPalette,
+                    hazeState = hazeState,
                     draft = draft,
                     onChooseImage = {
                         trackCoverSheetOpen = false
