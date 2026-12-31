@@ -61,15 +61,15 @@ internal const val EDITOR_INERT_ALPHA = 0.38f
 
 /**
  * A altura de um campo cápsula de uma linha e das linhas-ação da mesma
- * família, nos dois editores: 47dp, a proporção de linha de formulário do
- * iOS (44–48dp) — os 52–55dp de antes empilhavam bloco sobre bloco nas
- * tags. É altura mínima, nunca fixa: fonte grande do sistema faz o campo
- * crescer sem cortar o texto, e o alvo de toque fica acima dos 44dp.
+ * família, nos dois editores: 44dp, a linha de formulário do iOS — os
+ * 47dp de antes ainda liam grossos dentro do painel. É altura mínima,
+ * nunca fixa: fonte grande do sistema faz o campo crescer sem cortar o
+ * texto, e o alvo de toque fica nos 44dp do HIG.
  */
-internal val EDITOR_CAPSULE_HEIGHT = 47.dp
+internal val EDITOR_CAPSULE_HEIGHT = 44.dp
 
 /** O respiro lateral do texto dentro da cápsula, proporcional à altura. */
-internal val EDITOR_CAPSULE_PAD_H = 18.dp
+internal val EDITOR_CAPSULE_PAD_H = 16.dp
 
 /**
  * O toque dos botões do editor: sem ripple do Material, encolhendo para

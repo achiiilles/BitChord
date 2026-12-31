@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +76,7 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -191,8 +194,9 @@ fun ArtistChipsField(
     searchFieldPadH: Dp = ARTIST_FIELD_PAD_H,
     searchFieldPadV: Dp = ARTIST_FIELD_PAD_V,
     /**
-     * Resultados dentro de um contêiner agrupado (raio concêntrico,
-     * divisórias recuadas), como as listas do iOS. O padrão é a lista
+     * Modo editor: busca na cápsula comum dos editores (com lupa) e
+     * resultados como linhas direto na superfície que chama, com
+     * divisórias recuadas — sem contêiner aninhado. O padrão é a lista
      * solta do bloco inline.
      */
     groupedResults: Boolean = false,
@@ -353,7 +357,7 @@ fun ArtistChipsField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = if (artists.isNotEmpty()) 6.dp else 0.dp)
-                // Nos editores (resultados agrupados) a busca é a mesma
+                // Nos editores a busca é a mesma
                 // cápsula dos outros campos: mesma altura mínima, e fonte
                 // grande faz crescer em vez de cortar.
                 .heightIn(
@@ -395,32 +399,43 @@ fun ArtistChipsField(
                 // Nome maior que a cápsula dissolve na ponta que esconde
                 // texto, em vez de cortar reto na curva. A ponta do
                 // cursor nunca dissolve.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .capsuleTextInnerWidth(searchOverflow)
-                        .capsuleTextEdgeFade(
-                            startFade = fieldFocused && searchOverflow.overflows &&
-                                queryValue.selection.start > 0,
-                            endFade = searchOverflow.overflows &&
-                                queryValue.selection.end < queryValue.text.length,
-                            overflowPx = searchOverflow.textWidthPx -
-                                searchOverflow.innerWidthPx,
-                        ),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.metadata_artist_search),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                lineHeight = 20.sp,
-                            ),
-                            color = colors.secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (groupedResults) {
+                        Icon(
+                            BitChordIcons.Search,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(16.dp),
                         )
+                        Spacer(Modifier.width(8.dp))
                     }
-                    inner()
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .capsuleTextInnerWidth(searchOverflow)
+                            .capsuleTextEdgeFade(
+                                startFade = fieldFocused && searchOverflow.overflows &&
+                                    queryValue.selection.start > 0,
+                                endFade = searchOverflow.overflows &&
+                                    queryValue.selection.end < queryValue.text.length,
+                                overflowPx = searchOverflow.textWidthPx -
+                                    searchOverflow.innerWidthPx,
+                            ),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.metadata_artist_search),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    lineHeight = 20.sp,
+                                ),
+                                color = colors.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
                 }
             },
         )
@@ -455,15 +470,15 @@ fun ArtistChipsField(
                 ArtistNote(
                     stringResource(R.string.metadata_artist_searching),
                     colors.secondary,
-                    startPad = if (groupedResults) 20.dp else ARTIST_ROW_PAD_H,
-                    topPad = if (groupedResults) 8.dp else 4.dp,
+                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 6.dp else 4.dp,
                 )
             } else if (answered && options.isEmpty()) {
                 ArtistNote(
                     stringResource(R.string.metadata_artist_none),
                     colors.secondary,
-                    startPad = if (groupedResults) 20.dp else ARTIST_ROW_PAD_H,
-                    topPad = if (groupedResults) 8.dp else 4.dp,
+                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 6.dp else 4.dp,
                 )
             }
         }
@@ -493,36 +508,12 @@ fun ArtistChipsField(
                 clip = true,
             ),
         ) {
-            Column(
-                Modifier
-                    .padding(top = if (groupedResults) 10.dp else 2.dp)
-                    .then(
-                        if (groupedResults) {
-                            Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(colors.chip)
-                                .then(
-                                    if (colors.chipEdgeWidth > 0.dp &&
-                                        colors.chipEdge != Color.Unspecified
-                                    ) {
-                                        Modifier.border(
-                                            colors.chipEdgeWidth,
-                                            colors.chipEdge,
-                                            RoundedCornerShape(24.dp),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
+            // Linhas direto na superfície: nada de caixa dentro da caixa.
+            Column(Modifier.padding(top = if (groupedResults) 6.dp else 2.dp)) {
                 shownOptions.forEachIndexed { index, item ->
                     if (groupedResults && index > 0) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 48.dp),
+                            modifier = Modifier.padding(start = 36.dp),
                             thickness = 0.5.dp,
                             color = colors.ink.copy(alpha = 0.14f),
                         )
@@ -531,7 +522,7 @@ fun ArtistChipsField(
                         item = item,
                         colors = colors,
                         enabled = enabled,
-                        padH = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
+                        padH = if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
                         faceBackground = if (groupedResults) {
                             colors.ink.copy(alpha = 0.14f)
                         } else {
@@ -571,37 +562,30 @@ fun ArtistChipsField(
                 clip = true,
             ),
         ) {
+            // Linhas direto na superfície: nada de caixa dentro da caixa.
+            // Com resultados acima, a linha livre continua a mesma lista:
+            // divisória recuada e sem vão extra.
             Column(
-                Modifier
-                    .padding(top = if (groupedResults) 10.dp else 2.dp)
-                    .then(
-                        if (groupedResults) {
-                            Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(colors.chip)
-                                .then(
-                                    if (colors.chipEdgeWidth > 0.dp &&
-                                        colors.chipEdge != Color.Unspecified
-                                    ) {
-                                        Modifier.border(
-                                            colors.chipEdgeWidth,
-                                            colors.chipEdge,
-                                            RoundedCornerShape(24.dp),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    ),
+                Modifier.padding(
+                    top = when {
+                        groupedResults && shownOptions.isNotEmpty() -> 0.dp
+                        groupedResults -> 6.dp
+                        else -> 2.dp
+                    },
+                ),
             ) {
+                if (groupedResults && shownOptions.isNotEmpty()) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 36.dp),
+                        thickness = 0.5.dp,
+                        color = colors.ink.copy(alpha = 0.14f),
+                    )
+                }
                 ArtistFreeRow(
                     name = freeName,
                     colors = colors,
                     enabled = enabled,
-                    padH = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
+                    padH = if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
                 ) {
                     if (artists.none { it.name.equals(query.trim(), ignoreCase = true) }) {
                         onChange(artists + EditArtist(query.trim()))
@@ -613,9 +597,9 @@ fun ArtistChipsField(
                 ArtistNote(
                     text = stringResource(R.string.metadata_artist_plain_hint),
                     color = colors.secondary,
-                    startPad = if (groupedResults) 16.dp else ARTIST_ROW_PAD_H,
-                    topPad = if (groupedResults) 8.dp else 0.dp,
-                    bottomPad = if (groupedResults) 12.dp else 2.dp,
+                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    topPad = if (groupedResults) 2.dp else 0.dp,
+                    bottomPad = if (groupedResults) 0.dp else 2.dp,
                 )
             }
         }

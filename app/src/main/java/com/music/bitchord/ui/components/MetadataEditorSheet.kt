@@ -547,22 +547,22 @@ private val EDITOR_GUTTER = 20.dp
 private val GROUP_SHAPE: CornerBasedShape = RoundedCornerShape(28.dp).continuous()
 
 /** O recuo do conteúdo dentro do cartão do cabeçalho. */
-private val GROUP_INSET = 14.dp
+private val GROUP_INSET = 12.dp
 
 /** A capa do cabeçalho de identidade: protagonista sem virar buraco. */
-private val COVER_THUMB = 68.dp
+private val COVER_THUMB = 60.dp
 
 /** O raio da capa dentro do cartão: concêntrico com ele. */
-private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(14.dp).continuous()
+private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(12.dp).continuous()
 
 /** A folga entre a capa e a coluna de texto ao lado dela. */
-private val COVER_GAP = 14.dp
+private val COVER_GAP = 12.dp
 
 /** O respiro entre uma seção e a próxima. */
-private val SECTION_GAP = 22.dp
+private val SECTION_GAP = 16.dp
 
 /** O respiro entre um campo e o próximo. */
-private val FIELD_GAP = 14.dp
+private val FIELD_GAP = 10.dp
 
 /** A altura de um campo cápsula e de uma linha tocável: a dos editores. */
 private val ROW_TOUCH = EDITOR_CAPSULE_HEIGHT
@@ -590,7 +590,7 @@ private fun TrackFieldLabel(text: String) {
             fontWeight = FontWeight.SemiBold,
         ),
         color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+        modifier = Modifier.padding(start = 4.dp, bottom = 5.dp),
     )
 }
 
@@ -601,7 +601,7 @@ private fun TrackFieldLabel(text: String) {
  * De cima para baixo: o cabeçalho de identidade (capa menor, título e
  * artista ao vivo ao lado e a cápsula de trocar, com as opções dela na folha
  * do host), "Informações" com Título, Artistas, Álbum, Nº e Explícito em
- * campos cápsula, e a lista agrupada final com "Preencher com o original" e
+ * campos cápsula, e a linha final com "Preencher com o original" e
  * o rodapé. Miniplayer e barra de navegação somem enquanto ela está aberta
  * (o host cuida disso): tela de editar é tela de editar.
  *
@@ -839,7 +839,7 @@ private fun TrackEditorForm(
             )
             Spacer(Modifier.height(10.dp))
             TrackFooterNote(footerNote)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -856,7 +856,7 @@ private fun TrackSectionHeader(text: String) {
         // O cinza da página: neste esquema, onSurfaceVariant é o
         // palette.onBackgroundVariant (mapeado no TrackEditorPage).
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
 }
 
@@ -954,7 +954,7 @@ private fun TrackCoverGroup(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 // Valor apagado no campo: o cabeçalho mostra o original
@@ -992,7 +992,7 @@ private fun TrackCoverGroup(
                         MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
                     )
                     .border(1.dp, colors.edge, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -1110,7 +1110,7 @@ private fun TrackField(
                     lerp(edge, accent.copy(alpha = 0.30f), focusGlow),
                     CircleShape,
                 )
-                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 11.dp),
+                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 9.dp),
             decorationBox = { inner ->
                 // Texto maior que a cápsula dissolve na ponta que esconde
                 // texto, em vez de cortar reto encostando na curva. A
@@ -1163,7 +1163,7 @@ private fun TrackField(
                     text = message,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = 20.dp, top = 8.dp),
+                    modifier = Modifier.padding(start = 16.dp, top = 6.dp),
                 )
             }
         }
@@ -1174,7 +1174,7 @@ private fun TrackField(
  * Os artistas, pelo mesmo campo do editor do álbum (cápsulas, busca e
  * resultados), sem pedir foco ao abrir e podendo ficar vazio. A busca é a
  * mesma cápsula dos outros campos e os resultados
- * vêm agrupados no raio concêntrico, como no painel.
+ * são linhas direto na página, como no painel.
  */
 @Composable
 private fun TrackArtistsRow(
@@ -1202,7 +1202,7 @@ private fun TrackArtistsRow(
             autoFocus = false,
             bringIntoViewOnFocus = true,
             searchFieldPadH = EDITOR_CAPSULE_PAD_H,
-            searchFieldPadV = 13.dp,
+            searchFieldPadV = 10.dp,
             groupedResults = true,
         )
     }
@@ -1224,7 +1224,7 @@ private fun TrackStoredRow(label: String, value: String, edge: Color) {
                 .fillMaxWidth()
                 .heightIn(min = ROW_TOUCH)
                 .trackCapsuleSurface(edge)
-                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 11.dp),
+                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 9.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -1297,8 +1297,8 @@ private fun TrackToggleRow(
 }
 
 /**
- * "Preencher com o original" como linha de lista agrupada iOS: contêiner de
- * raio concêntrico no véu dos campos, símbolo de reverter, texto à esquerda
+ * "Preencher com o original" como linha cápsula iOS no véu dos campos,
+ * símbolo de reverter, texto à esquerda
  * e chevron — ação secundária, sem gritar mais que o Pronto. A nota de
  * prioridade é o rodapé da seção, embaixo dela.
  */
@@ -1309,7 +1309,7 @@ private fun TrackFillOriginalRow(
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(24.dp)
+    val shape = CircleShape
     Row(
         modifier = Modifier
             .fillMaxWidth()
