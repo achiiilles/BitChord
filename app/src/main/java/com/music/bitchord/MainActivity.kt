@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -6221,7 +6222,7 @@ private fun BitChordApp(
                 // tags e voltam ao sair, deslizando para baixo/fora —
                 // o mesmo gesto de saída do chrome no editor do álbum.
                 // A reprodução não é tocada: é só o desenho que sai.
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = !trackEditOpen,
                     enter = slideInVertically(
                         tween(if (reducePlayerMotion) 0 else 260),
