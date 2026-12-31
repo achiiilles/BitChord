@@ -126,6 +126,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
@@ -139,6 +140,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -234,6 +236,7 @@ import com.music.bitchord.ui.components.editorMaterial
 import com.music.bitchord.ui.components.rememberCapsuleTextOverflow
 import com.music.bitchord.ui.components.EditorTopButton
 import com.music.bitchord.ui.components.editorPress
+import com.music.bitchord.ui.components.floatingBarInsets
 import com.music.bitchord.ui.components.ArtistFieldColors
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOAD
 import com.music.bitchord.ui.components.DOWNLOAD_STATE_DOWNLOADED
@@ -3064,8 +3067,8 @@ private fun AlbumStyleEditorOverlay(
                 // mais escura que a página. Com painel aberto o véu
                 // apaga no fade e a faixa volta ao ambiente, na mesma
                 // transição — sem corte nos dois estados.
-                // A aba FONTES é mais alta que a referência (206dp de
-                // círculos contra 88; 162 no peso único): sem o
+                // A aba FONTES é mais alta que a referência (168dp de
+                // círculos contra 88; 136 no peso único): sem o
                 // excedente, a leitura e o slider dela moravam dentro
                 // da dissolução, brigando com o cartão. O excedente
                 // anda na mesma mola da altura da aba.
@@ -3081,8 +3084,8 @@ private fun AlbumStyleEditorOverlay(
                         tab != AlbumEditorTab.FONTS -> 0.dp
                         // Referência já medida na FONTES: sem excedente.
                         tabControlsHeight > 200.dp -> 0.dp
-                        veilFontSingleWeight -> 74.dp
-                        else -> 118.dp
+                        veilFontSingleWeight -> 48.dp
+                        else -> 80.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3254,10 +3257,13 @@ private fun AlbumStyleEditorOverlay(
             // vão de 2dp) e um respiro de 8dp sob as pílulas. O piso de
             // 120dp mantém o campo e um resultado usáveis em tela curta,
             // mesmo que aí o painel encoste no topo.
+            // A mesma base da barra de navegação do app: inset com
+            // piso de gesto (floatingBarInsets), para o segmentado
+            // assentar onde ela assenta mesmo com a dica de gesto
+            // desligada; 3 botões, mais altos, continuam mandando.
+            val controlsInsets = WindowInsets.ime.union(floatingBarInsets)
             val controlsBottomInset = with(density) {
-                WindowInsets.ime.union(WindowInsets.navigationBars)
-                    .getBottom(density)
-                    .toDp()
+                controlsInsets.getBottom(density).toDp()
             }
             val artistPanelMaxHeight = minOf(
                 360.dp,
@@ -3324,9 +3330,7 @@ private fun AlbumStyleEditorOverlay(
                             tabControlsHeight = height
                         }
                     }
-                    .windowInsetsPadding(
-                        WindowInsets.ime.union(WindowInsets.navigationBars),
-                    )
+                    .windowInsetsPadding(controlsInsets)
                     // Os limites do "tocar fora" continuam sendo os do
                     // conteúdo visível, dentro do padding.
                     .onGloballyPositioned { controlsBounds = it.boundsInWindow() }
@@ -3339,10 +3343,16 @@ private fun AlbumStyleEditorOverlay(
                 label = "editorControls",
             ) { currentPanel ->
             if (currentPanel == null) {
+            // A base assenta onde a barra de navegação do app assenta:
+            // 6dp acima do inset de gestos (o NAV_BAR_LIFT dela), não
+            // flutuando 22dp acima — o cartão ganha o espaço e o
+            // segmentado mora na última linha antes do traço. Com
+            // navegação de 3 botões o inset é maior e ele sobe junto,
+            // sem colidir com os botões do sistema.
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 14.dp),
+                    .padding(bottom = 6.dp),
             ) {
                 // A aba FONTES é mais alta: os arrastadores de peso e
                 // tamanho moram acima dos círculos. Fonte de peso único
@@ -3362,8 +3372,8 @@ private fun AlbumStyleEditorOverlay(
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 88.dp
-                        selectedFontSingleWeight -> 162.dp
-                        else -> 206.dp
+                        selectedFontSingleWeight -> 136.dp
+                        else -> 168.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -4541,13 +4551,15 @@ private fun FontsTabControls(
     val removeLabel = stringResource(R.string.remove) +
         (selectedImported?.let { ", ${it.familyName}" } ?: "")
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = 4.dp),
+        modifier = Modifier.fillMaxSize(),
     ) {
+        // Leitura colada na barra: a fileira reporta no máximo 30dp
+        // (a lixeira de 44dp continua desenhada e tocável, centrada),
+        // em vez de empurrar o trilho para longe do texto.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .compactRowHeight(reportedDp = 30f)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4671,6 +4683,7 @@ private fun FontsTabControls(
                 onWeight = { draft.fontWeight = it },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .compactRowHeight(reportedDp = 32f)
                     .padding(horizontal = 20.dp),
             )
         }
@@ -4684,6 +4697,7 @@ private fun FontsTabControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .compactRowHeight(reportedDp = 32f)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4948,6 +4962,26 @@ private val FONT_SAMPLE_MAX_SIZE = 44.dp
 
 /** O tamanho nominal quando a fonte não mede. */
 private const val FONT_SAMPLE_FALLBACK_SP = 20f
+
+/**
+ * Compacta a altura reportada de uma fileira sem encolher o desenho
+ * nem o alvo de toque: o conteúdo mede o tamanho de sempre (alça de
+ * 44dp, lixeira de 44dp) e é colocado centrado, mas a fileira só
+ * ocupa [reportedDp] no ritmo da coluna. É o que cola a
+ * leitura ("Peso", nome da fonte, "%") na barra dela: antes cada
+ * fileira pagava os 44dp inteiros e o texto flutuava longe do trilho.
+ */
+private fun Modifier.compactRowHeight(
+    reportedDp: Float,
+): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    // Altura fixa, não teto: selecionar uma fonte importada (lixeira
+    // na fileira) não pode empurrar sliders e círculos para baixo.
+    val reported = reportedDp.dp.roundToPx()
+    layout(placeable.width, reported) {
+        placeable.placeRelative(0, (reported - placeable.height) / 2)
+    }
+}
 
 /**
  * O arrastador de peso da fonte selecionada, no desenho dos sliders do
@@ -5857,6 +5891,16 @@ private fun EditorCircle(
  * cheia e os demais atenuados. Segmentos de largura igual dentro das
  * margens da casa; idioma comprido encolhe a letra até caber, nunca
  * corta. O pontinho de aba alterada mora no canto do segmento.
+ *
+ * O gesto é o da Apple, não só o clique: segurar e arrastar leva a
+ * pílula com o dedo 1:1, trocando de aba (e de conteúdo) ao cruzar
+ * cada segmento, com o toque de seleção a cada cruzamento. Continuar
+ * arrastando além da primeira/última aba estica a pílula como
+ * gelatina, com resistência e teto — ancorada na borda de dentro,
+ * como a alça dos sliders — e soltar assenta na aba com a mola
+ * subamortecida balançando uma vez. Toque simples continua trocando
+ * com a pílula deslizando; arrasto cancelado volta sem trocar errado.
+ * "Reduzir animação" é borda seca: sem gelatina nem balanço.
  */
 @Composable
 private fun EditorSegmentedTabs(
@@ -5868,12 +5912,73 @@ private fun EditorSegmentedTabs(
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val chrome = LocalEditorChrome.current
+    val haptics = rememberHaptics()
     val tabs = AlbumEditorTab.values()
     val selectedIndex = tabs.indexOf(tab).coerceAtLeast(0)
+    val currentOnTab by rememberUpdatedState(onTab)
+    val currentTab by rememberUpdatedState(tab)
+    val currentReduceMotion by rememberUpdatedState(reduceMotion)
+    // Posição da pílula em segmentos (0 = primeira aba). Nasce na aba
+    // certa: voltar de um painel não desliza desde a primeira. Fora do
+    // arrasto ela persegue a aba selecionada com a mola da casa; no
+    // arrasto quem manda é o dedo, 1:1, sem mola atrás.
+    val pillPos = remember { Animatable(selectedIndex.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    // Soltar de um arrasto assenta balançando uma vez; toque e troca
+    // programática usam a mola da casa.
+    var settleBouncy by remember { mutableStateOf(false) }
+    // Gelatina das bordas em dp, com sinal lógico (positivo além da
+    // última aba, negativo além da primeira; em RTL o desenho espelha
+    // sozinho). No arrasto é função direta do excedente do dedo; ao
+    // soltar, a mola subamortecida traz de volta balançando uma vez.
+    var jelly by remember { mutableFloatStateOf(0f) }
+    val jellyScope = rememberCoroutineScope()
+    var jellyJob by remember { mutableStateOf<Job?>(null) }
+    fun settleJelly(bouncy: Boolean) {
+        jellyJob?.cancel()
+        if (jelly == 0f) return
+        if (currentReduceMotion) {
+            jelly = 0f
+            return
+        }
+        jellyJob = jellyScope.launch {
+            val job = currentCoroutineContext()[Job]
+            animate(
+                initialValue = jelly,
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = if (bouncy) 0.6f else 0.92f,
+                    stiffness = if (bouncy) 380f else 700f,
+                ),
+            ) { value, _ ->
+                if (job?.isActive != false) jelly = value
+            }
+        }
+    }
+    LaunchedEffect(selectedIndex, dragging, reduceMotion, settleBouncy) {
+        if (dragging) return@LaunchedEffect
+        if (reduceMotion) {
+            pillPos.snapTo(selectedIndex.toFloat())
+        } else {
+            val bouncy = settleBouncy
+            settleBouncy = false
+            pillPos.animateTo(
+                selectedIndex.toFloat(),
+                if (bouncy) {
+                    spring(dampingRatio = 0.72f, stiffness = 380f)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+            )
+        }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp)
+            .padding(top = 8.dp)
             .alpha(if (dimmed) INERT_ALPHA else 1f),
     ) {
         BoxWithConstraints(
@@ -5887,21 +5992,175 @@ private fun EditorSegmentedTabs(
                     edgeColor = chrome.edge,
                     edgeWidth = 1.dp,
                     hazeState = chrome.hazeState,
-                ),
-        ) {
-            // A largura do segmento já existe na primeira composição
-            // (BoxWithConstraints): voltar de um painel nasce com a
-            // pílula no lugar, sem deslizar desde a primeira aba.
-            val segmentWidth = maxWidth / tabs.size
-            val pillOffset by animateDpAsState(
-                targetValue = segmentWidth * selectedIndex,
-                animationSpec = if (reduceMotion) {
-                    tween(0)
-                } else {
-                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                )
+                .pointerInput(enabled, rtl, tabs.size) {
+                    if (!enabled) return@pointerInput
+                    val slop = 4.dp.toPx()
+                    try {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                )
+                                down.consume()
+                                // Largura corrente: girar a tela não
+                                // recria a Activity nem este gesto.
+                                val segmentPx =
+                                    size.width.toFloat() / tabs.size
+                                pressed = true
+                                // Pegou no meio do balanço: assenta
+                                // rápido sob o dedo.
+                                settleJelly(bouncy = false)
+                                var startX = down.position.x
+                                val startY = down.position.y
+                                var lastY = startY
+                                var startPos = pillPos.value
+                                var lastIndex = startPos.roundToInt()
+                                    .coerceIn(0, tabs.lastIndex)
+                                var pulledBeyond = false
+                                var finished = false
+                                var cancelled = false
+                                while (!finished) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes
+                                        .firstOrNull { it.id == down.id }
+                                    when {
+                                        change == null -> {
+                                            finished = true
+                                            cancelled = true
+                                        }
+                                        change.changedToUp() -> {
+                                            change.consume()
+                                            finished = true
+                                        }
+                                        !change.pressed -> {
+                                            finished = true
+                                            cancelled = true
+                                        }
+                                        else -> {
+                                            change.consume()
+                                            lastY = change.position.y
+                                            val dx = change.position.x -
+                                                startX
+                                            if (!dragging &&
+                                                kotlin.math.abs(dx) > slop
+                                            ) {
+                                                dragging = true
+                                                // Rebaseia na posição
+                                                // viva: pegar a pílula
+                                                // no meio do deslize de
+                                                // um toque anterior não
+                                                // pode teleportá-la de
+                                                // volta ao ponto do
+                                                // down.
+                                                startPos = pillPos.value
+                                                startX = change.position.x
+                                                lastIndex = startPos
+                                                    .roundToInt()
+                                                    .coerceIn(
+                                                        0,
+                                                        tabs.lastIndex,
+                                                    )
+                                            }
+                                            if (dragging) {
+                                                // Relativo à pegada: a
+                                                // pílula anda o que o
+                                                // dedo anda, sem saltar
+                                                // para o centro dele.
+                                                val dragDx =
+                                                    change.position.x -
+                                                        startX
+                                                val rawPos = startPos +
+                                                    (if (rtl) {
+                                                        -dragDx
+                                                    } else {
+                                                        dragDx
+                                                    }) / segmentPx
+                                                val clamped = rawPos
+                                                    .coerceIn(
+                                                        0f,
+                                                        tabs.lastIndex
+                                                            .toFloat(),
+                                                    )
+                                                pillPos.snapTo(clamped)
+                                                val overDp = (
+                                                    (rawPos - clamped) *
+                                                        segmentPx
+                                                    ).toDp().value
+                                                if (overDp != 0f) {
+                                                    pulledBeyond = true
+                                                }
+                                                if (overDp != 0f ||
+                                                    jellyJob?.isActive !=
+                                                    true
+                                                ) {
+                                                    jelly = if (
+                                                        currentReduceMotion
+                                                    ) {
+                                                        0f
+                                                    } else {
+                                                        16f * overDp /
+                                                            (48f +
+                                                                kotlin.math
+                                                                    .abs(
+                                                                        overDp,
+                                                                    ))
+                                                    }
+                                                }
+                                                val index = clamped
+                                                    .roundToInt()
+                                                    .coerceIn(
+                                                        0,
+                                                        tabs.lastIndex,
+                                                    )
+                                                if (index != lastIndex) {
+                                                    lastIndex = index
+                                                    haptics.play(
+                                                        Haptic.Select,
+                                                    )
+                                                    currentOnTab(
+                                                        tabs[index],
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!dragging && !cancelled &&
+                                    kotlin.math.abs(lastY - startY) <=
+                                    18.dp.toPx()
+                                ) {
+                                    // Toque simples: troca para o
+                                    // segmento sob o dedo e a pílula
+                                    // desliza até lá.
+                                    val x = if (rtl) {
+                                        size.width - startX
+                                    } else {
+                                        startX
+                                    }
+                                    val index = (x / segmentPx).toInt()
+                                        .coerceIn(0, tabs.lastIndex)
+                                    if (tabs[index] != currentTab) {
+                                        haptics.play(Haptic.Select)
+                                        currentOnTab(tabs[index])
+                                    }
+                                }
+                                settleBouncy = dragging && !cancelled
+                                pressed = false
+                                dragging = false
+                                settleJelly(bouncy = pulledBeyond)
+                            }
+                        }
+                    } finally {
+                        pressed = false
+                        dragging = false
+                        if (jellyJob?.isActive != true) {
+                            settleJelly(bouncy = true)
+                        }
+                    }
                 },
-                label = "editorTabPillOffset",
-            )
+        ) {
+            val segmentWidth = maxWidth / tabs.size
             // A pílula selecionada: preenchimento mais claro dentro do
             // container, sem borda própria — quem desenha o contorno é
             // o container, um objeto só. Ela não reamostra o material:
@@ -5909,14 +6168,38 @@ private fun EditorSegmentedTabs(
             // o reforço de tinta sobre o material do container (vidro
             // dentro de vidro ganharia rim e sombra próprios). O
             // offset já é ciente de direção: acompanha a fileira em
-            // RTL sem fórmula manual.
+            // RTL sem fórmula manual. A gelatina alonga a pílula
+            // ancorada na borda de dentro e afina a altura, volume
+            // preservado, como a alça dos sliders.
             val pillShape = RoundedCornerShape(999.dp)
+            val stretch = if (reduceMotion) 0f else jelly
+            val stretchAbs = kotlin.math.abs(stretch)
             Box(
                 Modifier
-                    .offset(x = pillOffset)
-                    .width(segmentWidth)
+                    .offset(
+                        x = segmentWidth * pillPos.value +
+                            minOf(stretch, 0f).dp,
+                    )
+                    .width(segmentWidth + stretchAbs.dp)
                     .fillMaxHeight()
                     .padding(3.dp)
+                    .graphicsLayer {
+                        // Pegar a pílula cresce um degrau, como o
+                        // vidro do iOS 26 sob o dedo; soltar assenta.
+                        val grow = if (pressed && enabled &&
+                            !reduceMotion
+                        ) {
+                            1.04f
+                        } else {
+                            1f
+                        }
+                        scaleX = grow
+                        scaleY = grow *
+                            kotlin.math.sqrt(
+                                segmentWidth.value /
+                                    (segmentWidth.value + stretchAbs),
+                            )
+                    }
                     .then(
                         if (rememberPageBarPaint() == PageBarPaint.Solid) {
                             Modifier.editorMaterial(
@@ -5945,7 +6228,7 @@ private fun EditorSegmentedTabs(
                         changed = changed(t),
                         enabled = enabled,
                         modifier = Modifier.weight(1f),
-                        onClick = { onTab(t) },
+                        onSelect = { onTab(t) },
                     )
                 }
             }
@@ -5961,10 +6244,11 @@ private fun EditorTabSegment(
     changed: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onSelect: () -> Unit,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val chrome = LocalEditorChrome.current
+    val haptics = rememberHaptics()
     val ink by animateColorAsState(
         targetValue = if (selected) chrome.ink else chrome.secondaryInk,
         animationSpec = tween(
@@ -5988,13 +6272,18 @@ private fun EditorTabSegment(
                 this.selected = isSelected
                 role = Role.Tab
                 if (!enabled) disabled()
-            }
-            .editorPress(
-                enabled = enabled,
-                haptic = Haptic.Select,
-                role = Role.Tab,
-                onClick = onClick,
-            ),
+                // O toque/arrasto é do container do segmentado; o
+                // TalkBack troca de aba por esta ação.
+                onClick {
+                    if (enabled) {
+                        haptics.play(Haptic.Select)
+                        onSelect()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
