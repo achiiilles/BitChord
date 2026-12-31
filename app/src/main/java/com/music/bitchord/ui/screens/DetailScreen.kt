@@ -694,6 +694,23 @@ private const val COVER_SINK_SHRINK_END = 1.20f   // lados de capa até o encolh
 private const val COVER_SINK_FADE_START = 0.60f   // onde começa a ficar translúcida
 private const val COVER_SINK_FADE_END = 1.25f     // onde ela some de vez
 
+/**
+ * O mesmo afundar na capa sangrada (3:4 animada/estática, foto/vídeo manual,
+ * 1:1 sangrada): o texto sobe por cima da foto como na emoldurada. Encolher
+ * abriria faixas da cor da página nas laterais, então aqui a capa fica para
+ * trás no mesmo atraso, amplia um tiquinho ancorada no pé (profundidade sem
+ * faixa) e quem dissolve é um véu na cor da página por cima dela — é ele que
+ * garante o título, o artista e a tracklist legíveis sobre qualquer foto,
+ * clara ou escura, enquanto sobem. O véu assenta em meio lado de capa
+ * rolado: o título alcança a foto crua bem antes disso, então a rampa é
+ * curta de propósito. Na emoldurada o véu entra mais fraco (a capa já some
+ * pelo alfa) só para o texto não brigar com a foto no caminho.
+ */
+private const val COVER_BLEED_ZOOM = 0.05f        // 1 -> 1,05 ancorado no pé
+private const val COVER_BLEED_ZOOM_END = 1.0f     // lados de capa até o zoom terminar
+private const val COVER_VEIL_END = 0.50f          // lados de capa até o véu assentar
+private const val COVER_VEIL_FRAMED = 0.40f       // força do véu na emoldurada
+
 /** Topo do conteúdo da página do álbum: barra de status + 56dp da barra + 8dp. */
 @Composable
 private fun albumArtworkTopBarContentPadding(): Dp =
@@ -4677,14 +4694,13 @@ internal fun AlbumArtworkBackground(
         val coverSidePx = with(LocalDensity.current) {
             (maxWidth * sleeveFraction).toPx()
         }
-        // #188: no modo sangrado a capa rola colada à lista (1:1), como um
-        // item qualquer; o afundar do #175 (atraso, encolher e fade) fica só
-        // na capa emoldurada — encolher a capa de largura toda abriria faixas
-        // da cor da página nas laterais.
-        // Na volta da sangria o afundar so reassume quando a morph assenta em 0:
-        // ligar no meio trocaria o comportamento de rolar no meio da mola.
-        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion && !albumFullBleed &&
-            albumBleedT < 0.001f
+        // #175: o afundar vale nos dois quadros. Na emoldurada é atraso +
+        // encolher + fade; na sangrada é o mesmo atraso + zoom leve no pé +
+        // véu na cor da página (encolher a capa de largura toda abriria
+        // faixas nas laterais). Quem reparte os dois é o albumBleedT dentro
+        // da camada da capa, então a morph 1:1 <-> 3:4 não troca o
+        // comportamento de rolar no meio da mola.
+        val sinkEnabled = page.type == BrowseType.ALBUM && !reduceMotion
         // #211: a altura da capa como fração da largura (1 = quadrada, 4/3 =
         // 3:4), com a MESMA mola e o MESMO alvo do espaço da capa no
         // cabeçalho (coverPortraitScale, em AlbumHeaderBlock). O #210 animava a
@@ -4866,10 +4882,17 @@ internal fun AlbumArtworkBackground(
                                     } else {
                                         1f
                                     }
-                                    // #175: afundar ao rolar, só na
-                                    // emoldurada (sinkEnabled já exige
-                                    // albumBleedT ~0, então os dois nunca
-                                    // disputam a escala).
+                                    // #175: afundar ao rolar nos dois
+                                    // quadros, repartido pelo albumBleedT:
+                                    // emoldurada encolhe e some pelo alfa;
+                                    // sangrada amplia um tiquinho e quem
+                                    // dissolve é o véu por cima dela (o
+                                    // alfa fica cheio). O atraso é o mesmo
+                                    // nos dois — é ele que faz o texto
+                                    // subir por cima da foto. No topo
+                                    // (sides 0) tudo é neutro, então o
+                                    // stretch do puxão nunca disputa com
+                                    // o afundar.
                                     // Escritas sempre, mesmo desligado: o
                                     // layer é permanente e propriedade não
                                     // escrita guarda o valor do quadro
@@ -4885,17 +4908,38 @@ internal fun AlbumArtworkBackground(
                                         )
                                         sinkLag =
                                             albumCoverLagPx(sides, size.width)
-                                        sinkScale = albumCoverSinkScale(sides)
-                                        sinkAlpha = 1f - albumCoverFade(sides)
+                                        val framedScale =
+                                            albumCoverSinkScale(sides)
+                                        val bleedScale = 1f + COVER_BLEED_ZOOM *
+                                            smootherStep(
+                                                (sides / COVER_BLEED_ZOOM_END)
+                                                    .coerceIn(0f, 1f),
+                                            )
+                                        sinkScale = framedScale +
+                                            (bleedScale - framedScale) *
+                                            albumBleedT
+                                        val framedAlpha =
+                                            1f - albumCoverFade(sides)
+                                        sinkAlpha = framedAlpha +
+                                            (1f - framedAlpha) * albumBleedT
                                     }
                                     translationY = sinkLag
                                     alpha = sinkAlpha
                                     scaleX = stretch * sinkScale
                                     scaleY = stretch * sinkScale
+                                    // O zoom da sangrada ancora no pé (o
+                                    // pé e o título não se separam); o
+                                    // encolher da emoldurada ancora no
+                                    // centro. A origem anda com a morph,
+                                    // sem salto. Puxando, a âncora é o
+                                    // topo colado, como sempre.
                                     transformOrigin = if (stretch > 1f) {
                                         TransformOrigin(0.5f, 0f)
                                     } else {
-                                        TransformOrigin.Center
+                                        TransformOrigin(
+                                            0.5f,
+                                            0.5f + 0.5f * albumBleedT,
+                                        )
                                     }
                                 }
                             } else {
@@ -5117,6 +5161,51 @@ internal fun AlbumArtworkBackground(
                                 .graphicsLayer { alpha = portraitT },
                         )
                     }
+                    // O véu do afundar: cor da página sobre a capa, mais
+                    // forte embaixo, assentando conforme o texto sobe por
+                    // cima da foto. Mora dentro da caixa da capa, então
+                    // herda atraso, zoom e stretch sem conta própria; só o
+                    // alfa lê o rolar, na camada, sem recompor. Em repouso
+                    // é zero — quem dissolve o pé em repouso continua sendo
+                    // o AlbumBleedFootFade. Sem desfoque: é só um degradê,
+                    // barato no Android 11.
+                    if (page.type == BrowseType.ALBUM) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    // Incondicional, como na camada da
+                                    // capa: desligar no meio guardaria o
+                                    // alfa do quadro anterior.
+                                    alpha = if (sinkEnabled && size.width > 0f) {
+                                        val sides = albumCoverSides(
+                                            listState,
+                                            size.width,
+                                        )
+                                        smootherStep(
+                                            (sides / COVER_VEIL_END)
+                                                .coerceIn(0f, 1f),
+                                        ) * (COVER_VEIL_FRAMED +
+                                            (1f - COVER_VEIL_FRAMED) *
+                                            albumBleedT)
+                                    } else {
+                                        0f
+                                    }
+                                }
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to palette.background
+                                            .copy(alpha = 0.28f),
+                                        0.40f to palette.background
+                                            .copy(alpha = 0.62f),
+                                        0.72f to palette.background
+                                            .copy(alpha = 0.90f),
+                                        1f to palette.background
+                                            .copy(alpha = 0.97f),
+                                    ),
+                                ),
+                        )
+                    }
                 }
                 // O esfumado do pé da capa sangrada, por cima de estática,
                 // canvas e animada manual e continuando sólido abaixo da
@@ -5156,8 +5245,44 @@ internal fun AlbumArtworkBackground(
                                 } else {
                                     1f
                                 }
+                                // O pé acompanha o atraso do afundar
+                                // junto com a caixa da capa: sem isto o
+                                // degradê ficaria para cima do pé real
+                                // e a foto crua vazaria embaixo dele
+                                // enquanto o texto sobe. A largura
+                                // desta camada é a largura da capa, a
+                                // mesma régua de lados do afundar.
+                                var sinkLag = 0f
+                                // A largura acompanha a escala da caixa
+                                // da capa (zoom da sangrada, encolher da
+                                // morph): sem isto sobravam tirinhas da
+                                // foto nos cantos inferiores, fora do
+                                // degradê, terminando de repente no pé.
+                                var sinkScaleX = 1f
+                                if (sinkEnabled && size.width > 0f) {
+                                    val sides = albumCoverSides(
+                                        listState,
+                                        size.width,
+                                    )
+                                    sinkLag = albumCoverLagPx(
+                                        sides,
+                                        size.width,
+                                    )
+                                    val framedScale =
+                                        albumCoverSinkScale(sides)
+                                    val bleedScale = 1f + COVER_BLEED_ZOOM *
+                                        smootherStep(
+                                            (sides / COVER_BLEED_ZOOM_END)
+                                                .coerceIn(0f, 1f),
+                                        )
+                                    sinkScaleX = framedScale +
+                                        (bleedScale - framedScale) *
+                                        albumBleedT
+                                }
+                                scaleX = sinkScaleX
                                 translationY =
-                                    (1f - ALBUM_BLEED_FOOT_FADE) * pull
+                                    (1f - ALBUM_BLEED_FOOT_FADE) * pull +
+                                    sinkLag
                             },
                     )
                 }
