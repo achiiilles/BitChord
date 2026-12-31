@@ -4225,7 +4225,22 @@ private fun BitChordApp(
                                 val editState = rememberScrollState()
                                 TrackEditorPage(
                                     draft = draft,
-                                    contentPadding = artworkListPadding,
+                                    // Modo focado: sem miniplayer nem barra
+                                    // de navegação embaixo, o rodapé não
+                                    // reserva a altura deles — só o respiro
+                                    // da faixa de gestos.
+                                    contentPadding = PaddingValues(
+                                        top = artworkListPadding.calculateTopPadding(),
+                                        // + o inset da barra do sistema:
+                                        // com navegação por botões ela tem
+                                        // altura própria e a nota de rodapé
+                                        // não pode encostar nela.
+                                        bottom = 24.dp + with(LocalDensity.current) {
+                                            WindowInsets.navigationBars
+                                                .getBottom(this)
+                                                .toDp()
+                                        },
+                                    ),
                                     palette = detailPalette,
                                     onCoverClick = { if (!draft.saving) trackCoverSheetOpen = true },
                                     scrollState = editState,
@@ -6126,7 +6141,12 @@ private fun BitChordApp(
                 // guard to read at layout — never in composition, see the guard.
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
                 FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
+                    // No editor de tags as barras somem (modo focado): a
+                    // faixa morta some junto, senão o rodapé da página
+                    // parava de responder sem nada desenhado ali.
+                    barsHeight = {
+                        if (trackEditOpen) 0 else floatingBarsHeight.intValue
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
 
@@ -6168,12 +6188,22 @@ private fun BitChordApp(
                 // e morre antes de encostar na lista. A parada do meio impede a
                 // faixa visível que duas paradas fariam no meio da tela. Fora da
                 // página, presence é 0 e nada é desenhado.
+                // No editor de tags o chrome de baixo sai de cena (modo
+                // focado, como no editor do álbum): o degradê dissolve
+                // junto com as barras, na mesma batida.
+                val bottomChromePresence by animateFloatAsState(
+                    targetValue = if (trackEditOpen) 0f else 1f,
+                    animationSpec = tween(if (reducePlayerMotion) 0 else 220),
+                    label = "bottomChromePresence",
+                )
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(BOTTOM_FADE_HEIGHT)
                         .align(Alignment.BottomCenter)
-                        .graphicsLayer { alpha = pageBarColors.presence },
+                        .graphicsLayer {
+                            alpha = pageBarColors.presence * bottomChromePresence
+                        },
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
                         drawRect(
@@ -6187,9 +6217,24 @@ private fun BitChordApp(
                         )
                     }
                 }
+                // Miniplayer e barra de navegação somem enquanto edita
+                // tags e voltam ao sair, deslizando para baixo/fora —
+                // o mesmo gesto de saída do chrome no editor do álbum.
+                // A reprodução não é tocada: é só o desenho que sai.
+                AnimatedVisibility(
+                    visible = !trackEditOpen,
+                    enter = slideInVertically(
+                        tween(if (reducePlayerMotion) 0 else 260),
+                    ) { height -> height } +
+                        fadeIn(tween(if (reducePlayerMotion) 0 else 220)),
+                    exit = slideOutVertically(
+                        tween(if (reducePlayerMotion) 0 else 220),
+                    ) { height -> height } +
+                        fadeOut(tween(if (reducePlayerMotion) 0 else 180)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
                 if (glassActive) Column(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
                         .fillMaxWidth()
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
@@ -6229,7 +6274,6 @@ private fun BitChordApp(
                     )
                 } else Column(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         // Capped and centred rather than run to the page's edges
                         // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
                         // rather than on each bar so the two are held to the same
@@ -6305,6 +6349,7 @@ private fun BitChordApp(
                         onActiveTabTap = onActiveTabTap,
                         pageBar = pageBarColors,
                     )
+                }
                 }
 
                 }

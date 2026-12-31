@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -88,10 +88,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -109,6 +107,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.haptics.Haptic
@@ -519,44 +518,78 @@ fun trackEditDraftOf(
 
 // OS TOKENS DESTA PÁGINA -------------------------------------------------------
 //
-// Grupos recuados no molde dos Ajustes do iOS, sobre o fundo tingido pela
-// capa: cartão de raio 28 no tom do chrome da página (pageBar.container, um
-// degrau acima do fundo, sem escurecer com preto), fio pageBar.edge e
-// divisórias hairline recuadas. A margem lateral é 20dp, a mesma das pílulas
-// Cancelar/Pronto do topo, para as duas colunas baterem.
+// A mesma linguagem dos painéis do editor do álbum, sobre o fundo tingido
+// pela capa: campo de uma linha é cápsula de verdade (véu da tinta sobre o
+// fundo assentado, fio do chrome, respiro de 20dp), o cabeçalho da capa é
+// um cartão de identidade no tom do chrome da página (pageBar.container, um
+// degrau acima do fundo, sem escurecer com preto) e a ação secundária mora
+// numa lista agrupada de raio concêntrico. A margem lateral é 20dp, a mesma
+// das pílulas Cancelar/Pronto do topo, para as duas colunas baterem.
 
 /** A margem lateral: a das pílulas do topo (20dp). */
 private val EDITOR_GUTTER = 20.dp
 
-/** O raio do cartão de grupo, contínuo como os menus do app. */
+/** O raio do cartão do cabeçalho, contínuo como os menus do app. */
 private val GROUP_SHAPE: CornerBasedShape = RoundedCornerShape(28.dp).continuous()
 
-/** O recuo do conteúdo dentro do grupo; a divisória começa aqui. */
+/** O recuo do conteúdo dentro do cartão do cabeçalho. */
 private val GROUP_INSET = 16.dp
 
-/** A capa do grupo do topo. */
-private val COVER_THUMB = 120.dp
+/** A capa do cabeçalho de identidade: protagonista sem virar buraco. */
+private val COVER_THUMB = 72.dp
 
-/** O raio da capa dentro do grupo: concêntrico com o cartão. */
-private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(16.dp).continuous()
+/** O raio da capa dentro do cartão: concêntrico com ele. */
+private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(14.dp).continuous()
 
 /** A folga entre a capa e a coluna de texto ao lado dela. */
-private val COVER_GAP = 16.dp
+private val COVER_GAP = 14.dp
 
-/** O respiro entre um grupo e o próximo. */
+/** O respiro entre uma seção e a próxima. */
 private val SECTION_GAP = 24.dp
 
-/** O alvo de toque de uma linha inteira. */
+/** O respiro entre um campo e o próximo. */
+private val FIELD_GAP = 16.dp
+
+/** A altura de um campo cápsula e de uma linha tocável. */
 private val ROW_TOUCH = 52.dp
 
 /**
- * O editor da faixa como página, em grupos recuados sobre o fundo tingido.
+ * A superfície de um campo cápsula, a mesma dos painéis do editor do álbum:
+ * véu da tinta a 7% sobre o fundo já assentado nos três materiais (sólido,
+ * desfocado e vidro leem o mesmo desenho, porque o véu mora sobre a página
+ * tingida e não amostra nada), fio do chrome e respiro de 20dp para o texto
+ * não colar na curva.
+ */
+@Composable
+private fun Modifier.trackCapsuleSurface(edge: Color): Modifier = this
+    .clip(CircleShape)
+    .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
+    .border(1.dp, edge, CircleShape)
+
+/** O rótulo de um campo: pequeno, semibold, alinhado à curva da cápsula. */
+@Composable
+private fun TrackFieldLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+    )
+}
+
+/**
+ * O editor da faixa como página focada, na linguagem dos painéis do editor
+ * do álbum, sobre o fundo tingido.
  *
- * De cima para baixo: o grupo da capa (miniatura com "Toque para trocar", e
- * as opções dela na folha do host), "Informações" com Título, Artistas, Álbum,
- * Nº e Explícito, e o grupo final com "Preencher com o original" e o rodapé.
- * Não existe cabeçalho de prévia: título, artista, álbum e número aparecem
- * uma vez, nos campos.
+ * De cima para baixo: o cabeçalho de identidade (capa menor, título e
+ * artista ao vivo ao lado e a cápsula de trocar, com as opções dela na folha
+ * do host), "Informações" com Título, Artistas, Álbum, Nº e Explícito em
+ * campos cápsula, e a lista agrupada final com "Preencher com o original" e
+ * o rodapé. Miniplayer e barra de navegação somem enquanto ela está aberta
+ * (o host cuida disso): tela de editar é tela de editar.
  *
  * O fundo é o da página de álbum, e vem da paleta da capa: o host já passa
  * [palette] por esta rota (MainActivity, albumPage, com TrackEditor na lista) e
@@ -629,74 +662,80 @@ fun TrackEditorPage(
             TrackCoverGroup(
                 colors = barColors,
                 sources = draft.coverSources,
+                title = draft.title.ifBlank { draft.originalTitle },
+                titleIsPlaceholder = draft.title.isBlank(),
+                artist = draft.artists.joinToString(", ") { it.name }
+                    .ifBlank { draft.originalArtist },
+                artistIsPlaceholder = draft.artists.isEmpty(),
                 enabled = !draft.saving,
                 onOpen = onCoverClick,
             )
             Spacer(Modifier.height(SECTION_GAP))
             TrackSectionHeader(stringResource(R.string.metadata_info_section))
-            TrackGroup(colors = barColors) {
-                TrackField(
-                    label = stringResource(R.string.metadata_title),
-                    value = draft.title,
-                    onValueChange = { draft.title = it },
-                    enabled = !draft.saving,
-                    error = if (draft.saveAttempted && draft.titleMissing) {
-                        stringResource(R.string.metadata_error_title)
-                    } else {
-                        null
-                    },
-                    dividerColor = barColors.edge,
-                    focusRequester = titleFocus,
-                )
-                TrackArtistsRow(
-                    palette = palette,
-                    colors = barColors,
-                    artists = draft.artists,
-                    onChange = { draft.artists = it },
-                    enabled = !draft.saving,
-                )
-                TrackStoredRow(
-                    label = stringResource(R.string.metadata_album_name),
-                    value = draft.currentAlbum.orEmpty(),
-                    dividerColor = barColors.edge,
-                )
-                TrackField(
-                    label = stringResource(R.string.metadata_number),
-                    value = draft.number,
-                    onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
-                    enabled = !draft.saving,
-                    hint = stringResource(R.string.metadata_number_hint),
-                    error = if (draft.saveAttempted && draft.numberInvalid) {
-                        stringResource(R.string.metadata_error_number)
-                    } else {
-                        null
-                    },
-                    keyboardType = KeyboardType.Number,
-                    dividerColor = barColors.edge,
-                )
-                TrackToggleRow(
-                    label = stringResource(R.string.metadata_explicit),
-                    checked = draft.explicit,
-                    onCheckedChange = { draft.explicit = it },
-                    enabled = !draft.saving,
-                    last = true,
-                )
-            }
+            TrackField(
+                label = stringResource(R.string.metadata_title),
+                value = draft.title,
+                onValueChange = { draft.title = it },
+                enabled = !draft.saving,
+                error = if (draft.saveAttempted && draft.titleMissing) {
+                    stringResource(R.string.metadata_error_title)
+                } else {
+                    null
+                },
+                edge = barColors.edge,
+                focusRequester = titleFocus,
+            )
+            Spacer(Modifier.height(FIELD_GAP))
+            TrackArtistsRow(
+                palette = palette,
+                colors = barColors,
+                artists = draft.artists,
+                onChange = { draft.artists = it },
+                enabled = !draft.saving,
+            )
+            Spacer(Modifier.height(FIELD_GAP))
+            TrackStoredRow(
+                label = stringResource(R.string.metadata_album_name),
+                value = draft.currentAlbum.orEmpty(),
+                edge = barColors.edge,
+            )
+            Spacer(Modifier.height(FIELD_GAP))
+            TrackField(
+                label = stringResource(R.string.metadata_number),
+                value = draft.number,
+                onValueChange = { draft.number = it.filter(Char::isDigit).take(3) },
+                enabled = !draft.saving,
+                hint = stringResource(R.string.metadata_number_hint),
+                error = if (draft.saveAttempted && draft.numberInvalid) {
+                    stringResource(R.string.metadata_error_number)
+                } else {
+                    null
+                },
+                keyboardType = KeyboardType.Number,
+                edge = barColors.edge,
+            )
+            Spacer(Modifier.height(FIELD_GAP))
+            TrackToggleRow(
+                label = stringResource(R.string.metadata_explicit),
+                checked = draft.explicit,
+                onCheckedChange = { draft.explicit = it },
+                enabled = !draft.saving,
+                edge = barColors.edge,
+            )
             Spacer(Modifier.height(SECTION_GAP))
-            TrackGroup(colors = barColors) {
-                TrackFillOriginalRow(
-                    enabled = !draft.saving,
-                    onClick = {
-                        // A confirmação é para não perder edição não salva;
-                        // sem nada sujo, preencher é direto (e fica sujo se
-                        // havia edição salva para apagar).
-                        if (draft.dirty) confirmFill = true else draft.fillOriginal()
-                    },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+            TrackFillOriginalRow(
+                colors = barColors,
+                enabled = !draft.saving,
+                onClick = {
+                    // A confirmação é para não perder edição não salva;
+                    // sem nada sujo, preencher é direto (e fica sujo se
+                    // havia edição salva para apagar).
+                    if (draft.dirty) confirmFill = true else draft.fillOriginal()
+                },
+            )
+            Spacer(Modifier.height(10.dp))
             TrackFooterNote(stringResource(R.string.metadata_priority_note))
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -720,27 +759,7 @@ fun TrackEditorPage(
     }
 }
 
-/**
- * Um grupo recuado: o cartão no tom do chrome da página, um degrau acima do
- * fundo tingido, com o fio do chrome em volta. Nada de lerp com preto: o tom
- * é o pageBar.container, o mesmo das pílulas e das barras.
- */
-@Composable
-private fun TrackGroup(
-    colors: PageBarColors,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(GROUP_SHAPE)
-            .background(colors.container)
-            .border(colors.edgeWidth, colors.edge, GROUP_SHAPE),
-        content = content,
-    )
-}
-
-/** O cabeçalho de uma seção: discreto, alinhado ao recuo do grupo. */
+/** O cabeçalho de uma seção: discreto, alinhado aos rótulos dos campos. */
 @Composable
 private fun TrackSectionHeader(text: String) {
     Text(
@@ -752,29 +771,25 @@ private fun TrackSectionHeader(text: String) {
         // O cinza da página: neste esquema, onSurfaceVariant é o
         // palette.onBackgroundVariant (mapeado no TrackEditorPage).
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = GROUP_INSET, bottom = 8.dp),
-    )
-}
-
-/** A divisória hairline dentro do grupo, recuada até o texto. */
-@Composable
-private fun TrackGroupDivider(color: Color) {
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = color,
-        modifier = Modifier.padding(start = GROUP_INSET),
+        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
     )
 }
 
 /**
- * O grupo da capa: miniatura tocável e o texto ao lado, o cartão inteiro
- * respondendo à pressão. As opções (escolher imagem, resolução) moram na
- * folha que o host abre.
+ * O cabeçalho de identidade da faixa: capa menor, título e artista ao vivo
+ * ao lado e a cápsula de trocar — o cartão inteiro responde à pressão e
+ * abre a folha da capa do host (escolher imagem, resolução). Nada de
+ * retângulo oco com "Toque para trocar" solto: quem a faixa é aparece aqui,
+ * e a affordance é a cápsula.
  */
 @Composable
 private fun TrackCoverGroup(
     colors: PageBarColors,
     sources: List<String>,
+    title: String,
+    titleIsPlaceholder: Boolean = false,
+    artist: String,
+    artistIsPlaceholder: Boolean = false,
     enabled: Boolean = true,
     onOpen: () -> Unit,
 ) {
@@ -786,9 +801,14 @@ private fun TrackCoverGroup(
     val shown = sources.firstOrNull { it !in failed }
     val haptics = rememberHaptics()
     val reduceMotion = rememberReduceMotion()
+    val coverLabel = stringResource(R.string.metadata_cover)
+    val coverTapLabel = stringResource(R.string.metadata_cover_tap)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$coverLabel: $title, $artist. $coverTapLabel"
+            }
             .editorPressable(scale = 0.98f, enabled = enabled) {
                 haptics.play(Haptic.Tap)
                 onOpen()
@@ -847,29 +867,76 @@ private fun TrackCoverGroup(
         Spacer(Modifier.width(COVER_GAP))
         Column(Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.metadata_cover),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.sp,
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onBackground,
+                // Valor apagado no campo: o cabeçalho mostra o original
+                // como placeholder, nunca como se fosse o valor atual.
+                color = if (titleIsPlaceholder) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.metadata_cover_tap),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (artist.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (artistIsPlaceholder) 0.72f else 1f,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            // A affordance de trocar: cápsula discreta com o símbolo de
+            // foto, no mesmo véu dos campos. O toque é do cartão inteiro.
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+                    )
+                    .border(1.dp, colors.edge, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    SfIcons.Photo,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = coverTapLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 /**
- * Um campo do grupo: rótulo pequeno em cima, valor grande embaixo, fio de
- * foco de 1dp no fim e a divisória recuada separando do próximo.
+ * Um campo cápsula, na linguagem dos painéis do editor do álbum: rótulo
+ * pequeno acima, pílula de verdade embaixo (raio = metade da altura,
+ * respiro de 20dp) e o fio acendendo na cor da página quando ganha foco.
+ * A dica mora dentro da cápsula vazia, discreta, sem linha extra.
  */
 @Composable
 private fun TrackField(
@@ -881,48 +948,36 @@ private fun TrackField(
     error: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
-    last: Boolean = false,
-    dividerColor: Color,
+    edge: Color,
     focusRequester: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val reduceMotion = rememberReduceMotion()
-    val focusLine by animateFloatAsState(
+    val focusGlow by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
         animationSpec = tween(editorMs(reduceMotion, 160)),
         label = "trackFieldFocus",
     )
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        val primaryColor = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth()) {
+        TrackFieldLabel(label)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onBackground,
             ),
             enabled = enabled,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(accent),
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,
                 imeAction = imeAction,
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp)
+                .heightIn(min = ROW_TOUCH)
                 .then(
                     if (focusRequester != null) {
                         Modifier.focusRequester(focusRequester)
@@ -932,31 +987,26 @@ private fun TrackField(
                 )
                 .editorBringIntoViewOnFocus()
                 .onFocusChanged { focused = it.isFocused }
-                .drawBehind {
-                    // #163 (item 13): o mesmo fio de foco do título da página
-                    // de informações, 1dp, 160ms, na cor da página.
-                    val stroke = 1.dp.toPx()
-                    val alpha = focusLine * 0.30f
-                    if (alpha > 0.001f) {
-                        val y = size.height - stroke / 2f
-                        drawLine(
-                            color = primaryColor.copy(alpha = alpha),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = stroke,
-                        )
-                    }
-                }
-                // O respiro entre o texto e a linha, como no título do álbum:
-                // o padding fica DEPOIS do fio (por dentro dele), então a
-                // linha desce junto com o fim do campo.
-                .padding(bottom = 10.dp),
+                .clip(CircleShape)
+                .background(
+                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
+                )
+                .border(
+                    1.dp,
+                    lerp(edge, accent.copy(alpha = 0.30f), focusGlow),
+                    CircleShape,
+                )
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             decorationBox = { inner ->
                 if (value.isEmpty() && hint != null) {
                     Text(
                         text = hint,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 16.sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 inner()
@@ -979,20 +1029,18 @@ private fun TrackField(
                     text = message,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 10.dp),
+                    modifier = Modifier.padding(start = 20.dp, top = 8.dp),
                 )
             }
         }
     }
-    if (!last) TrackGroupDivider(dividerColor)
 }
 
 /**
  * Os artistas, pelo mesmo campo do editor do álbum (cápsulas, busca e
- * resultados), sem pedir foco ao abrir e podendo ficar vazio. As cápsulas e
- * a pílula de busca pegam o degrau seguinte ao do grupo (elevated da
- * paleta) com o fio do chrome, para lerem dentro do cartão sem espaçamento
- * inventado.
+ * resultados), sem pedir foco ao abrir e podendo ficar vazio. A busca é a
+ * mesma cápsula dos outros campos (52dp, respiro de 20dp) e os resultados
+ * vêm agrupados no raio concêntrico, como no painel.
  */
 @Composable
 private fun TrackArtistsRow(
@@ -1002,27 +1050,15 @@ private fun TrackArtistsRow(
     onChange: (List<EditArtist>) -> Unit,
     enabled: Boolean = true,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET),
-    ) {
-        Text(
-            text = stringResource(R.string.metadata_artists),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
-        )
+    Column(Modifier.fillMaxWidth()) {
+        TrackFieldLabel(stringResource(R.string.metadata_artists))
         ArtistChipsField(
             artists = artists,
             onChange = onChange,
             colors = ArtistFieldColors(
                 ink = palette.onBackground,
                 secondary = palette.onBackgroundVariant,
-                chip = palette.elevated,
+                chip = palette.onBackground.copy(alpha = 0.08f),
                 accent = palette.accent,
                 chipEdge = colors.edge,
                 chipEdgeWidth = colors.edgeWidth,
@@ -1031,49 +1067,51 @@ private fun TrackArtistsRow(
             enabled = enabled,
             autoFocus = false,
             bringIntoViewOnFocus = true,
-            modifier = Modifier.padding(bottom = 12.dp),
+            searchFieldPadH = 20.dp,
+            searchFieldPadV = 16.dp,
+            groupedResults = true,
         )
     }
-    TrackGroupDivider(colors.edge)
 }
 
 /** Um valor que a faixa só mostra, porque ele é do álbum: Álbum. */
 @Composable
-private fun TrackStoredRow(label: String, value: String, dividerColor: Color) {
+private fun TrackStoredRow(label: String, value: String, edge: Color) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Text(
-            text = value.ifBlank { stringResource(R.string.metadata_optional) },
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (value.isBlank()) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onBackground
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$label: $value"
             },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
-        )
+    ) {
+        TrackFieldLabel(label)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ROW_TOUCH)
+                .trackCapsuleSurface(edge)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = value.ifBlank { stringResource(R.string.metadata_optional) },
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                color = if (value.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
-    TrackGroupDivider(dividerColor)
 }
 
 /**
- * Explícito: a linha inteira alterna, o interruptor é o desenho (o azul é o
- * padrão do app inteiro e fica). A vibração vem do próprio IosSwitch, que
- * vibra quando o valor vira, por qualquer caminho.
+ * Explícito: linha cápsula enxuta, inteira tocável, o interruptor é o
+ * desenho (o azul é o padrão do app inteiro e fica). A vibração vem do
+ * próprio IosSwitch, que vibra quando o valor vira, por qualquer caminho.
  */
 @Composable
 private fun TrackToggleRow(
@@ -1081,13 +1119,13 @@ private fun TrackToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
-    last: Boolean = false,
+    edge: Color,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 toggleableState = if (checked) {
                     ToggleableState.On
                 } else {
@@ -1095,21 +1133,22 @@ private fun TrackToggleRow(
                 }
             }
             .editorPressable(
-                scale = 1f,
-                pressedAlpha = 0.60f,
+                scale = 0.99f,
+                pressedAlpha = 0.85f,
                 role = Role.Switch,
                 enabled = enabled,
             ) {
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = GROUP_INSET),
+            .trackCapsuleSurface(edge)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
             ),
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
@@ -1121,29 +1160,56 @@ private fun TrackToggleRow(
             checkedColor = SELECTED_TAB_BLUE,
         )
     }
-    if (!last) TrackGroupDivider(MaterialTheme.colorScheme.outlineVariant)
 }
 
-/** "Preencher com o original" como linha do grupo final, centrada. */
+/**
+ * "Preencher com o original" como linha de lista agrupada iOS: contêiner de
+ * raio concêntrico no véu dos campos, símbolo de reverter, texto à esquerda
+ * e chevron — ação secundária, sem gritar mais que o Pronto. A nota de
+ * prioridade é o rodapé da seção, embaixo dela.
+ */
 @Composable
-private fun TrackFillOriginalRow(enabled: Boolean = true, onClick: () -> Unit) {
+private fun TrackFillOriginalRow(
+    colors: PageBarColors,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val haptics = rememberHaptics()
-    Box(
+    val shape = RoundedCornerShape(24.dp)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ROW_TOUCH)
-            .editorPressable(scale = 1f, pressedAlpha = 0.60f, enabled = enabled) {
+            .semantics(mergeDescendants = true) {}
+            .editorPressable(scale = 0.99f, pressedAlpha = 0.85f, enabled = enabled) {
                 haptics.play(Haptic.Tap)
                 onClick()
             }
-            .padding(horizontal = GROUP_INSET),
-        contentAlignment = Alignment.Center,
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
+            .border(1.dp, colors.edge, shape)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            SfIcons.Revert,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = stringResource(R.string.metadata_fill_original),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            SfIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
@@ -1175,7 +1241,7 @@ private fun TrackSaveError(draft: TrackEditDraft) {
 @Composable
 private fun TrackFooterNote(text: String) {
     Row(
-        modifier = Modifier.padding(start = GROUP_INSET),
+        modifier = Modifier.padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
