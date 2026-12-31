@@ -185,8 +185,8 @@ fun ArtistChipsField(
     bringIntoViewOnFocus: Boolean = false,
     /**
      * Respiro interno da cápsula de busca. O padrão é o bloco inline
-     * compacto (36dp); o painel do editor do álbum passa o respiro dos
-     * outros campos dele (52dp, 20dp nas laterais).
+     * compacto (36dp); os editores passam o respiro dos outros campos
+     * deles, na altura comum das cápsulas.
      */
     searchFieldPadH: Dp = ARTIST_FIELD_PAD_H,
     searchFieldPadV: Dp = ARTIST_FIELD_PAD_V,
@@ -353,6 +353,12 @@ fun ArtistChipsField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = if (artists.isNotEmpty()) 6.dp else 0.dp)
+                // Nos editores (resultados agrupados) a busca é a mesma
+                // cápsula dos outros campos: mesma altura mínima, e fonte
+                // grande faz crescer em vez de cortar.
+                .heightIn(
+                    min = if (groupedResults) EDITOR_CAPSULE_HEIGHT else 0.dp,
+                )
                 .artistSurface(ARTIST_FIELD_SHAPE, colors)
                 .border(
                     width = 1.dp,

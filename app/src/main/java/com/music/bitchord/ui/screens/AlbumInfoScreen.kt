@@ -217,6 +217,8 @@ import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistChipsField
+import com.music.bitchord.ui.components.EDITOR_CAPSULE_HEIGHT
+import com.music.bitchord.ui.components.EDITOR_CAPSULE_PAD_H
 import com.music.bitchord.ui.components.EditorEdgeVeil
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
@@ -5841,10 +5843,10 @@ private fun EditorFieldPanel(
                     maxResults = 2,
                     enabled = enabled,
                     // A busca na mesma cápsula dos outros campos do
-                    // painel (52dp, respiro de 20dp) e os resultados
-                    // agrupados no raio concêntrico.
-                    searchFieldPadH = 20.dp,
-                    searchFieldPadV = 16.dp,
+                    // painel e os resultados agrupados no raio
+                    // concêntrico.
+                    searchFieldPadH = EDITOR_CAPSULE_PAD_H,
+                    searchFieldPadV = 13.dp,
                     groupedResults = true,
                 )
               }
@@ -5888,7 +5890,7 @@ private fun EditorFieldPanel(
                                     Color.Transparent
                                 },
                             )
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = EDITOR_CAPSULE_HEIGHT)
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                             .semantics { this.selected = selected },
                         verticalAlignment = Alignment.CenterVertically,
@@ -5922,22 +5924,30 @@ private fun EditorFieldPanel(
 
 /**
  * A superfície do campo dentro do painel. Uma linha é cápsula de verdade
- * (raio = metade da altura, respiro de 20dp para o texto não colar na
- * curva); a descrição, multilinha, fica no raio grande concêntrico com o
- * painel. Nos três modos é o véu da tinta sobre o painel já assentado
- * no material do editor, com o fio comum.
+ * (raio = metade da altura, a altura mínima dos campos dos editores e
+ * respiro lateral para o texto não colar na curva); a descrição,
+ * multilinha, fica no raio grande concêntrico com o painel. Nos três
+ * modos é o véu da tinta sobre o painel já assentado no material do
+ * editor, com o fio comum.
  */
 @Composable
 private fun Modifier.panelFieldSurface(multiline: Boolean = false): Modifier {
     val chrome = LocalEditorChrome.current
     val shape = if (multiline) RoundedCornerShape(28.dp) else CircleShape
     return this
+        .then(
+            if (multiline) {
+                Modifier
+            } else {
+                Modifier.heightIn(min = EDITOR_CAPSULE_HEIGHT)
+            },
+        )
         .clip(shape)
         .background(chrome.panelInk.copy(alpha = 0.07f))
         .border(1.dp, chrome.edge, shape)
         .padding(
-            horizontal = 20.dp,
-            vertical = if (multiline) 16.dp else 14.dp,
+            horizontal = if (multiline) 20.dp else EDITOR_CAPSULE_PAD_H,
+            vertical = if (multiline) 16.dp else 10.dp,
         )
 }
 
@@ -6241,6 +6251,7 @@ private fun PanelHexField(
                 textStyle = TextStyle(
                     color = chrome.panelInk,
                     fontSize = 20.sp,
+                    lineHeight = 27.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 cursorBrush = SolidColor(chrome.panelInk),
@@ -6260,6 +6271,7 @@ private fun PanelHexField(
                             text = "#",
                             color = chrome.panelSecondaryInk,
                             fontSize = 20.sp,
+                            lineHeight = 27.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Box(Modifier.weight(1f)) {
@@ -6268,6 +6280,7 @@ private fun PanelHexField(
                                     text = "RRGGBB",
                                     color = chrome.panelSecondaryInk,
                                     fontSize = 20.sp,
+                                    lineHeight = 27.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -6402,6 +6415,7 @@ private fun PanelYearField(
             textStyle = TextStyle(
                 color = chrome.panelInk,
                 fontSize = 20.sp,
+                lineHeight = 27.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             cursorBrush = SolidColor(chrome.panelInk),
@@ -6420,6 +6434,7 @@ private fun PanelYearField(
                         text = "0000",
                         color = chrome.panelSecondaryInk,
                         fontSize = 20.sp,
+                        lineHeight = 27.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

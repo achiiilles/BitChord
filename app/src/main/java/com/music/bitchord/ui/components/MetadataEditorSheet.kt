@@ -521,7 +521,7 @@ fun trackEditDraftOf(
 //
 // A mesma linguagem dos painéis do editor do álbum, sobre o fundo tingido
 // pela capa: campo de uma linha é cápsula de verdade (véu da tinta sobre o
-// fundo assentado, fio do chrome, respiro de 20dp), o cabeçalho da capa é
+// fundo assentado, fio do chrome), o cabeçalho da capa é
 // um cartão de identidade no tom do chrome da página (pageBar.container, um
 // degrau acima do fundo, sem escurecer com preto) e a ação secundária mora
 // numa lista agrupada de raio concêntrico. A margem lateral é 20dp, a mesma
@@ -534,10 +534,10 @@ private val EDITOR_GUTTER = 20.dp
 private val GROUP_SHAPE: CornerBasedShape = RoundedCornerShape(28.dp).continuous()
 
 /** O recuo do conteúdo dentro do cartão do cabeçalho. */
-private val GROUP_INSET = 16.dp
+private val GROUP_INSET = 14.dp
 
 /** A capa do cabeçalho de identidade: protagonista sem virar buraco. */
-private val COVER_THUMB = 72.dp
+private val COVER_THUMB = 68.dp
 
 /** O raio da capa dentro do cartão: concêntrico com ele. */
 private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(14.dp).continuous()
@@ -546,19 +546,19 @@ private val COVER_SHAPE: CornerBasedShape = RoundedCornerShape(14.dp).continuous
 private val COVER_GAP = 14.dp
 
 /** O respiro entre uma seção e a próxima. */
-private val SECTION_GAP = 24.dp
+private val SECTION_GAP = 22.dp
 
 /** O respiro entre um campo e o próximo. */
-private val FIELD_GAP = 16.dp
+private val FIELD_GAP = 14.dp
 
-/** A altura de um campo cápsula e de uma linha tocável. */
-private val ROW_TOUCH = 52.dp
+/** A altura de um campo cápsula e de uma linha tocável: a dos editores. */
+private val ROW_TOUCH = EDITOR_CAPSULE_HEIGHT
 
 /**
  * A superfície de um campo cápsula, a mesma dos painéis do editor do álbum:
  * véu da tinta a 7% sobre o fundo já assentado nos três materiais (sólido,
  * desfocado e vidro leem o mesmo desenho, porque o véu mora sobre a página
- * tingida e não amostra nada), fio do chrome e respiro de 20dp para o texto
+ * tingida e não amostra nada), fio do chrome e respiro lateral para o texto
  * não colar na curva.
  */
 @Composable
@@ -577,7 +577,7 @@ private fun TrackFieldLabel(text: String) {
             fontWeight = FontWeight.SemiBold,
         ),
         color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
     )
 }
 
@@ -843,7 +843,7 @@ private fun TrackSectionHeader(text: String) {
         // O cinza da página: neste esquema, onSurfaceVariant é o
         // palette.onBackgroundVariant (mapeado no TrackEditorPage).
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
     )
 }
 
@@ -969,7 +969,7 @@ private fun TrackCoverGroup(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             // A affordance de trocar: cápsula discreta com o símbolo de
             // foto, no mesmo véu dos campos. O toque é do cartão inteiro.
             Row(
@@ -979,7 +979,7 @@ private fun TrackCoverGroup(
                         MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
                     )
                     .border(1.dp, colors.edge, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -1006,8 +1006,8 @@ private fun TrackCoverGroup(
 
 /**
  * Um campo cápsula, na linguagem dos painéis do editor do álbum: rótulo
- * pequeno acima, pílula de verdade embaixo (raio = metade da altura,
- * respiro de 20dp) e o fio acendendo na cor da página quando ganha foco.
+ * pequeno acima, pílula de verdade embaixo (raio = metade da altura)
+ * e o fio acendendo na cor da página quando ganha foco.
  * A dica mora dentro da cápsula vazia, discreta, sem linha extra.
  */
 @Composable
@@ -1097,7 +1097,7 @@ private fun TrackField(
                     lerp(edge, accent.copy(alpha = 0.30f), focusGlow),
                     CircleShape,
                 )
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 11.dp),
             decorationBox = { inner ->
                 // Texto maior que a cápsula dissolve na ponta que esconde
                 // texto, em vez de cortar reto encostando na curva. A
@@ -1160,7 +1160,7 @@ private fun TrackField(
 /**
  * Os artistas, pelo mesmo campo do editor do álbum (cápsulas, busca e
  * resultados), sem pedir foco ao abrir e podendo ficar vazio. A busca é a
- * mesma cápsula dos outros campos (52dp, respiro de 20dp) e os resultados
+ * mesma cápsula dos outros campos e os resultados
  * vêm agrupados no raio concêntrico, como no painel.
  */
 @Composable
@@ -1188,8 +1188,8 @@ private fun TrackArtistsRow(
             enabled = enabled,
             autoFocus = false,
             bringIntoViewOnFocus = true,
-            searchFieldPadH = 20.dp,
-            searchFieldPadV = 16.dp,
+            searchFieldPadH = EDITOR_CAPSULE_PAD_H,
+            searchFieldPadV = 13.dp,
             groupedResults = true,
         )
     }
@@ -1211,7 +1211,7 @@ private fun TrackStoredRow(label: String, value: String, edge: Color) {
                 .fillMaxWidth()
                 .heightIn(min = ROW_TOUCH)
                 .trackCapsuleSurface(edge)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 11.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -1262,7 +1262,7 @@ private fun TrackToggleRow(
                 onCheckedChange(!checked)
             }
             .trackCapsuleSurface(edge)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1309,7 +1309,7 @@ private fun TrackFillOriginalRow(
             .clip(shape)
             .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f))
             .border(1.dp, colors.edge, shape)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
