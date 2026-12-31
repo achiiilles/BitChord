@@ -7825,7 +7825,15 @@ private fun BitChordApp(
                 } else {
                     null
                 },
-                onAddLocalTrack = if (target.browseId != null && target.type == BrowseType.ALBUM) {
+                // Só do cabeçalho da página do álbum: é lá que target.songs
+                // está em mãos e a posição padrão do editor é o fim da
+                // lista. De um card ela nasceria 1.
+                onAddLocalTrack = if (
+                    browseMenuFromAlbumHeader &&
+                    !target.fromCard &&
+                    target.browseId != null &&
+                    target.type == BrowseType.ALBUM
+                ) {
                     {
                         browseActions = null
                         localTrackAlbum = target
