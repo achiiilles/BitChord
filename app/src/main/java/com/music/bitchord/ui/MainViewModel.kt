@@ -1099,8 +1099,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var addedCount = 0
             var alreadyThereCount = 0
-            var failedCount = 0
-            val uniqueSongs = songs.distinctBy { it.videoId }
+            // Arquivo do aparelho não tem id no catálogo: nunca vai para a
+            // conta (um id inválido pode derrubar o lote inteiro), e conta
+            // como não adicionado em vez de sumir da conta.
+            var failedCount = songs.count { LocalTrackRows.isDeviceFile(it) }
+            val uniqueSongs = songs.filterNot { LocalTrackRows.isDeviceFile(it) }.distinctBy { it.videoId }
             playlists.forEach { playlist ->
                 val openSongs = (_detailStack.value.firstOrNull { it.browseId == playlist.browseId }
                     ?.songs as? UiState.Success)?.data
@@ -1189,7 +1192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
-        val uniqueSongs = songs.distinctBy { it.videoId }
+        val uniqueSongs = songs.filterNot { LocalTrackRows.isDeviceFile(it) }.distinctBy { it.videoId }
         viewModelScope.launch {
             val initial = uniqueSongs.take(50)
             val playlistId = YtMusicRepository.createPlaylist(
@@ -1272,17 +1275,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         onResult: ((browseId: String?, title: String, savedLocally: Boolean) -> Unit)? = null,
     ) {
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
+        // Id de linha local ou de arquivo não existe no catálogo.
+        val catalogueIds = videoIds.filterNot {
+            it.startsWith("lt_") || it.startsWith("content://") || it.startsWith("file://")
+        }
         viewModelScope.launch {
             if (authStore.isSignedIn) {
-                val initialBatch = videoIds.take(50)
+                val initialBatch = catalogueIds.take(50)
                 YtMusicRepository.createPlaylist(
                     title = name,
                     privacy = privacy,
                     videoIds = initialBatch,
                 ).fold(
                     onSuccess = { playlistId ->
-                        if (videoIds.size > 50) {
-                            videoIds.drop(50).chunked(50).forEach { chunk ->
+                        if (catalogueIds.size > 50) {
+                            catalogueIds.drop(50).chunked(50).forEach { chunk ->
                                 YtMusicRepository.addToPlaylist(playlistId, chunk)
                             }
                         }
@@ -1291,7 +1298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val created = UserPlaylist(
                             playlistId = playlistId,
                             title = name,
-                            subtitle = "${videoIds.size} songs",
+                            subtitle = "${catalogueIds.size} songs",
                             thumbnailUrl = null,
                         )
                         _playlists.value = listOf(created) +
@@ -2491,16 +2498,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadLibrarySongs() {
         viewModelScope.launch {
             val context = getApplication<Application>()
-            _librarySongs.value = if (!LocalMediaRepository.hasStoragePermission(context)) {
-                UiState.Error(text(R.string.storage_required_read))
+            val listed = if (LocalMediaRepository.hasStoragePermission(context)) {
+                runCatching { LocalMediaRepository.getLocalMusic(context) }.getOrDefault(emptyList())
             } else {
-                runCatching { LocalMediaRepository.getLocalMusic(context) }.fold(
-                    onSuccess = { songs ->
-                        if (songs.isEmpty()) UiState.Error(text(R.string.no_local_audio_found))
-                        else UiState.Success(songs)
-                    },
-                    onFailure = { UiState.Error(text(R.string.no_local_audio_found)) },
-                )
+                emptyList()
+            }
+            // As linhas locais entram com a identidade editada, mesmo sem
+            // permissão de listar o aparelho inteiro: o arquivo delas já
+            // foi escolhido e autorizado um a um.
+            val songs = LocalTrackRows.mergedInto(listed)
+            _librarySongs.value = when {
+                songs.isNotEmpty() -> UiState.Success(songs)
+                !LocalMediaRepository.hasStoragePermission(context) ->
+                    UiState.Error(text(R.string.storage_required_read))
+                else -> UiState.Error(text(R.string.no_local_audio_found))
             }
         }
     }
@@ -3118,7 +3129,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 emptyList()
             }
-            if (onDevice.isNotEmpty()) {
+            // Álbum não baixado mas com faixa local: o arquivo está no
+            // aparelho, então a página sobe com ele mesmo sem rede — a
+            // listagem online substitui quando chegar, e uma falha de rede
+            // não esconde a única faixa que dá para tocar.
+            val hasLocalRows = resolved == BrowseType.ALBUM &&
+                LocalTrackRows.inAlbum(browseId).isNotEmpty()
+            val earlyShown = onDevice.isNotEmpty() || hasLocalRows
+            if (earlyShown) {
                 // #248: a copia baixada ja sobe completa. No album, o cabecalho
                 // tambem entra aqui com as edicoes por cima; sem rede a pagina
                 // nao volta ao titulo/capa do catalogo.
@@ -3150,7 +3168,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _detailStack.value = _detailStack.value.map {
                     if (it.browseId == browseId && it.songs is UiState.Loading) {
                         val localSongs = UiState.Success(
-                            LocalTrackRows.withRows(browseId, MetadataOverrides.songs(onDevice, browseId)),
+                            LocalTrackRows.withRows(
+                                browseId,
+                                MetadataOverrides.songs(onDevice, browseId),
+                                thumbnailUrl,
+                            ),
                         )
                         if (resolved != BrowseType.ALBUM) {
                             it.copy(songs = localSongs)
@@ -3285,7 +3307,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val albumEdit = MetadataOverrides.albumEdit(browseId)
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId &&
-                    (it.songs is UiState.Loading || (onDevice.isNotEmpty() && state is UiState.Success))
+                    (it.songs is UiState.Loading || (earlyShown && state is UiState.Success))
                 ) {
                     // O cru fica guardado na página uma vez: a edição entra por
                     // cima e o "Restaurar" tem para onde voltar sem rede.
@@ -3397,6 +3419,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * sem rede: é o que faz uma edição valer na hora, e o desfazer voltar na
      * hora. O cache da página é invalidado para a próxima visita vir do cru.
      */
+    /** Troca a lista de uma página aberta — a nova ordem de uma playlist do aparelho. */
+    fun setDetailSongs(browseId: String, songs: List<Song>) {
+        _detailStack.value = _detailStack.value.map { page ->
+            if (page.browseId == browseId) page.copy(songs = UiState.Success(songs)) else page
+        }
+    }
+
     fun remapDetail(browseId: String) {
         val edit = MetadataOverrides.albumEdit(browseId)
         val version = MetadataOverrides.version
@@ -3727,10 +3756,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             browseId == "local:downloads" ->
                 nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded tracks" }
             browseId == CACHE_FOLDER_BROWSE_ID -> cachedSongsState()
-            browseId == "local:all" -> if (!LocalMediaRepository.hasStoragePermission(context)) {
-                UiState.Error(text(R.string.storage_required_read))
-            } else {
-                nonEmpty(LocalMediaRepository.getLocalMusic(context)) { text(R.string.no_local_audio_found) }
+            browseId == "local:all" -> {
+                val listed = if (LocalMediaRepository.hasStoragePermission(context)) {
+                    LocalMediaRepository.getLocalMusic(context)
+                } else {
+                    emptyList()
+                }
+                val songs = LocalTrackRows.mergedInto(listed)
+                when {
+                    songs.isNotEmpty() -> UiState.Success(songs)
+                    !LocalMediaRepository.hasStoragePermission(context) ->
+                        UiState.Error(text(R.string.storage_required_read))
+                    else -> UiState.Error(text(R.string.no_local_audio_found))
+                }
             }
             else -> null
         }
@@ -3962,7 +4000,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 UiState.Loading -> Result.failure(IllegalStateException(text(R.string.no_tracks_here)))
                 null -> YtMusicRepository.allSongs(browseId)
             }
-            onResult(result.map { it.withArtwork(artworkFallback) })
+            // Pelo card vale o mesmo que pela página: as linhas locais do
+            // álbum entram na posição delas — tocar, aleatório, fila,
+            // playlist e download a partir de um card não podem pular a
+            // faixa que a página mostra.
+            val withLocal = result.map {
+                LocalTrackRows.withRows(browseId, it.withArtwork(artworkFallback), artworkFallback)
+            }
+            // Sem rede e sem download, o card ainda toca a faixa local que
+            // a página mostra, em vez de erro.
+            onResult(
+                if (withLocal.isFailure && LocalTrackRows.inAlbum(browseId).isNotEmpty()) {
+                    Result.success(
+                        LocalTrackRows.withRows(browseId, emptyList(), artworkFallback),
+                    )
+                } else {
+                    withLocal
+                },
+            )
         }
     }
 

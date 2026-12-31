@@ -183,6 +183,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.data.canvas.AlbumDescriptionRepository
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -1481,10 +1482,15 @@ fun AlbumInfoScreen(
         }
     }
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
     val hiddenByAlbum by HiddenTracksStore.hidden.collectAsStateWithLifecycle()
     val hiddenHere = hiddenByAlbum[page.browseId].orEmpty()
     val downloadedIds by Downloads.saved.collectAsStateWithLifecycle()
-    val downloaded = songs.isNotEmpty() && songs.all { it.videoId in downloadedIds }
+    // A linha local já está no aparelho: fora da conta, como no cabeçalho
+    // da página, senão o glifo nunca acendia com ela na lista.
+    val downloadableSongs = songs.filterNot { LocalTrackRows.isLocal(it.videoId) }
+    val downloaded = downloadableSongs.isNotEmpty() &&
+        downloadableSongs.all { it.videoId in downloadedIds }
     // A linha que está tocando é a mesma linha destacada na página.
     val isCurrentRow = playingRowMatcher(songs, currentSong)
     val pageContent: @Composable () -> Unit = {
@@ -1733,7 +1739,8 @@ fun AlbumInfoScreen(
                     artistBadgeSurface = albumExplicitBadgeSurface(palette),
                     detailTint = palette.onBackgroundDetail,
                     downloadedTint = palette.onBackground,
-                    liked = likeOverrides[song.videoId] == LikeStatus.LIKE,
+                    liked = likeOverrides[song.videoId] == LikeStatus.LIKE ||
+                        (LocalTrackRows.isLocal(song.videoId) && song.localUri in offlineLiked),
                     isCurrent = isCurrentRow(song),
                     isPlaying = isCurrentRow(song) && isPlaying,
                     localRow = LocalTrackRows.row(song.videoId) != null,

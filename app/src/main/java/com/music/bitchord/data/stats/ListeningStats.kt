@@ -3,6 +3,7 @@ package com.music.bitchord.data.stats
 import android.content.Context
 import android.util.Log
 import com.music.bitchord.data.metadata.AlbumEdit
+import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
@@ -900,7 +901,17 @@ object ListeningStats {
      * poster e a fila sairem todos do mesmo lugar. Uma edicao desfeita volta
      * ao original sozinha, porque nada foi gravado.
      */
-    private fun editedSong(entry: TrackEntry): Song = MetadataOverrides.song(
+    private fun editedSong(entry: TrackEntry): Song {
+        // Linha local: o registro guarda título e capa do dia, mas tocar a
+        // partir do Replay precisa do arquivo — sem o localUri a fila
+        // tentava resolver o id da linha no catálogo. A linha viva manda.
+        LocalTrackRows.row(entry.id)?.let { row ->
+            with(LocalTrackRows) {
+                return row.toSong(LocalTrackRows.albumCoverFor(row))
+                    .copy(albumName = entry.album ?: row.albumTitle)
+            }
+        }
+        return MetadataOverrides.song(
         Song(
             videoId = entry.id,
             title = entry.title,
@@ -911,7 +922,8 @@ object ListeningStats {
             albumName = entry.album,
         ),
         albumId = entry.albumId,
-    )
+        )
+    }
 
     /**
      * As linhas do album com a edicao dele por cima, refundidas pelo nome que

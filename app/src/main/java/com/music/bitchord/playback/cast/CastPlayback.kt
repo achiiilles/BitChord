@@ -561,8 +561,14 @@ class CastPlayback(
 
         val current = player.currentMediaItemIndex
         if (current == C.INDEX_UNSET) return
+        // Arquivo do aparelho não tem stream para o receptor: ele é pulado
+        // na fila remota em vez de truncar tudo o que vem depois dele.
         val wanted = ((current + 1)..minOf(current + AHEAD, player.mediaItemCount - 1))
             .map { player.getMediaItemAt(it) }
+            .filterNot {
+                it.mediaId.startsWith("lt_") ||
+                    it.mediaId.startsWith("content://") || it.mediaId.startsWith("file://")
+            }
 
         var kept = 0
         while (kept < remoteAhead.size && kept < wanted.size && remoteAhead[kept].mediaId() == wanted[kept].mediaId) {
@@ -574,7 +580,7 @@ class CastPlayback(
             remote.queueRemoveItems(remoteAhead.drop(kept).map { it.itemId }.toIntArray(), null).awaitResult()
         }
         for (next in wanted.drop(kept)) {
-            val queueItem = buildQueueItem(next, autoplay = true) ?: break
+            val queueItem = buildQueueItem(next, autoplay = true) ?: continue
             if (!active) return
             remote.queueInsertItems(arrayOf(queueItem), MediaQueueItem.INVALID_ITEM_ID, null).awaitResult()
         }

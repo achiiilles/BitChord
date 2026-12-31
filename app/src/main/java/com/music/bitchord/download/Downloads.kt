@@ -612,8 +612,12 @@ object Downloads {
      * [collectionsAmong].
      */
     fun rememberCollection(target: DownloadTarget, songs: List<Song>) {
-        if (songs.isEmpty()) return
-        val ids = songs.map { it.videoId }.distinct()
+        // Linha local já está no aparelho e não é download: o id dela fora
+        // do registro, senão removê-la do álbum deixava um id morto e o
+        // álbum nunca mais contava como baixado.
+        val downloadable = songs.filterNot { it.localUri != null && it.videoId.startsWith("lt_") }
+        if (downloadable.isEmpty()) return
+        val ids = downloadable.map { it.videoId }.distinct()
         recordCollections { current ->
             val existing = current[target.id]
             val record = SavedCollection(
@@ -628,7 +632,9 @@ object Downloads {
                 // different depths of the same page, so the two asks are merged
                 // rather than the second replacing the first — but the new order
                 // leads, since it is the one just seen on screen.
-                videoIds = (ids + (existing?.videoIds ?: emptyList())).distinct(),
+                videoIds = (ids + (existing?.videoIds ?: emptyList()))
+                    .filterNot { it.startsWith("lt_") }
+                    .distinct(),
             )
             current + (target.id to record)
         }

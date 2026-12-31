@@ -3,6 +3,9 @@ package com.music.bitchord.data.stats
 import android.content.Context
 import android.net.Uri
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.metadata.LocalTrackStore
+import com.music.bitchord.data.metadata.MetadataEditStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +99,13 @@ object Backup {
                 PrefValue.of(value)?.let { key to it }
             }.toMap(),
             listening = buckets,
+            // Playlists e Curtidas do aparelho, linhas locais e edições:
+            // sem elas, trocar de celular perdia justamente o que só
+            // existe neste aparelho. O áudio continua fora — restaurar
+            // pede reescolher cada arquivo, como no backup de edições.
+            devicePlaylists = OfflinePlaylists.exportJson(),
+            localTracks = LocalTrackStore.rawJson(),
+            metadataEdits = MetadataEditStore.rawJson(),
         )
         (if (pretty) json else compactJson).encodeToStream(BackupFile.serializer(), file, out)
         out.flush()
@@ -132,7 +142,30 @@ object Backup {
             "That backup was written by a newer version of BitChord"
         }
 
+        // Tudo ou nada também nas partes novas: campo presente mas
+        // ilegível recusa o arquivo inteiro antes de tocar em qualquer
+        // registro, em vez de aplicar metade e apagar a outra.
+        file.devicePlaylists?.takeIf { it.isNotBlank() }?.let {
+            require(runCatching { org.json.JSONArray(it) }.isSuccess) {
+                "That backup's device playlists are unreadable"
+            }
+        }
+        file.localTracks?.takeIf { it.isNotBlank() }?.let {
+            require(
+                runCatching { org.json.JSONObject(it).optJSONArray("rows") != null }
+                    .getOrDefault(false),
+            ) { "That backup's local tracks are unreadable" }
+        }
+        file.metadataEdits?.takeIf { it.isNotBlank() }?.let {
+            require(runCatching { org.json.JSONObject(it) }.isSuccess) {
+                "That backup's edits are unreadable"
+            }
+        }
+
         ListeningStats.importAll(file.listening)
+        OfflinePlaylists.importJson(file.devicePlaylists)
+        file.localTracks?.let { LocalTrackStore.restore(LocalTrackStore.load(it), replace = true) }
+        file.metadataEdits?.let { MetadataEditStore.restore(MetadataEditStore.load(it), replace = true) }
         AppSettings.importPrefs(file.settings.mapValues { it.value.decoded() })
         // Shares AppSettings' preference file, so it has already been
         // overwritten by the line above — it just doesn't know yet.
@@ -171,6 +204,9 @@ object Backup {
         val exportedAt: String = "",
         val settings: Map<String, PrefValue> = emptyMap(),
         val listening: List<StoredBucket> = emptyList(),
+        val devicePlaylists: String? = null,
+        val localTracks: String? = null,
+        val metadataEdits: String? = null,
     )
 
     /** One preference, with the type it has to be restored as. */

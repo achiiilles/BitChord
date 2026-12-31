@@ -18,10 +18,57 @@ object LocalTrackRows {
 
     fun isLocal(videoId: String?): Boolean = LocalTrackStore.find(videoId) != null
 
+    /**
+     * Arquivo do aparelho sem id no catálogo: linha local ou arquivo cru.
+     * Faixa baixada também tem localUri, mas o id dela é do catálogo e ela
+     * se comporta como faixa online em tudo — curtir, playlist da conta,
+     * rádio, compartilhar.
+     */
+    fun isDeviceFile(song: Song): Boolean = song.localUri != null &&
+        (isLocal(song.videoId) ||
+            song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))
+
+    /** A capa do álbum fora da página: a editada, ou a original guardada. */
+    fun albumCoverFor(row: LocalTrack): String? =
+        MetadataOverrides.albumEdit(row.albumId)?.let { it.cover ?: it.originalCover }
+
     fun row(videoId: String?): LocalTrack? = LocalTrackStore.find(videoId)
 
     fun inAlbum(albumId: String?): List<LocalTrack> =
         albumId?.let { LocalTrackStore.forAlbum(it) }.orEmpty()
+
+    /**
+     * A lista de arquivos do aparelho com as linhas locais no lugar do
+     * arquivo cru: busca na Biblioteca e Música local mostram a faixa como
+     * ela foi editada e encaixada no álbum — título, capa, artistas e o
+     * caminho de volta ao álbum — em vez de uma segunda identidade vinda
+     * das tags do MediaStore. Linha cujo arquivo o MediaStore não indexa
+     * (escolhido via SAF) entra no fim em vez de não existir na busca.
+     */
+    fun mergedInto(songs: List<Song>): List<Song> {
+        val rows = LocalTrackStore.all()
+        if (rows.isEmpty()) return songs
+        val byUri = rows.associateBy { it.uri }
+        val seen = HashSet<String>()
+        val merged = songs.map { song ->
+            // Só o arquivo cru vira linha: baixada do catálogo que por acaso
+            // aponta para o mesmo uri mantém a identidade dela.
+            val raw = song.videoId.startsWith("content://") || song.videoId.startsWith("file://")
+            val row = if (raw) song.localUri?.let { byUri[it] } else null
+            if (row == null) return@map song
+            seen += row.id
+            row.toSong(albumCoverFor(row))
+                .copy(albumName = row.albumTitle, localDateAddedSeconds = song.localDateAddedSeconds)
+        }
+        val missing = rows.filterNot { it.id in seen }
+            // Arquivo que sumiu do disco não entra como faixa morta; o que
+            // não dá para conferir aqui (content:// sem caminho) entra.
+            .filter { row -> row.path == null || java.io.File(row.path).exists() }
+            .map { row ->
+                row.toSong(albumCoverFor(row)).copy(albumName = row.albumTitle)
+            }
+        return merged + missing
+    }
 
     /**
      * A lista do álbum com as linhas locais nas posições delas.
@@ -30,7 +77,7 @@ object LocalTrackRows {
      * YouTube abaixo, e o mapa de números da página (que conta posição)
      * segue sozinho.
      */
-    fun withRows(albumId: String, songs: List<Song>): List<Song> {
+    fun withRows(albumId: String, songs: List<Song>, fallbackCover: String? = null): List<Song> {
         val rows = LocalTrackStore.forAlbum(albumId)
         if (rows.isEmpty()) return songs
         // Uma linha registrada antes deste campo existir nao tem nome de
@@ -55,6 +102,7 @@ object LocalTrackRows {
             ?: songs.filterNot { isLocal(it.videoId) }
                 .filter { MetadataOverrides.trackEdit(it.videoId)?.cover.isNullOrBlank() }
                 .firstNotNullOfOrNull { it.thumbnailUrl?.takeIf { url -> url.isNotBlank() } }
+            ?: fallbackCover?.takeIf { it.isNotBlank() }
         val out = songs.filterNot { isLocal(it.videoId) }.toMutableList()
         rows.sortedBy { it.number }.forEach { row ->
             out.add((row.number - 1).coerceIn(0, out.size), row.toSong(albumCover))

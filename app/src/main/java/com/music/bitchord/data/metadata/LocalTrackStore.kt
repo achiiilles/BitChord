@@ -2,6 +2,7 @@ package com.music.bitchord.data.metadata
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.model.ArtistRef
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,11 +94,20 @@ object LocalTrackStore {
     fun save(row: LocalTrack) {
         val next = rows.filterNot { it.id == row.id } + row
         publish(next)
+        // Playlists e Curtidas do aparelho guardam cópia da linha: ela
+        // acompanha tags, capa e reapontamento em vez de congelar.
+        with(LocalTrackRows) {
+            OfflinePlaylists.refresh(
+                row.toSong(LocalTrackRows.albumCoverFor(row))
+                    .copy(albumName = row.albumTitle),
+            )
+        }
     }
 
     fun remove(id: String) {
         if (rows.none { it.id == id }) return
         publish(rows.filterNot { it.id == id })
+        OfflinePlaylists.detach(id)
     }
 
     fun rawJson(): String? = prefs?.getString(KEY, null)

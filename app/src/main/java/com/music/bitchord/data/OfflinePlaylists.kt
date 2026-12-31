@@ -2,6 +2,7 @@ package com.music.bitchord.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +169,87 @@ object OfflinePlaylists {
         mutate { list -> list.filterNot { it.id == id } }
     }
 
+    /**
+     * A linha local mudou (tags, capa, arquivo reapontado): as cópias
+     * guardadas nas playlists e nas Curtidas acompanham, em vez de
+     * congelarem no dia em que entraram — e reapontar não perde a curtida,
+     * porque o casamento é pelo id da linha, não só pelo arquivo.
+     */
+    fun refresh(song: Song) {
+        val key = song.localUri ?: return
+        val held = _playlists.value.any { playlist ->
+            playlist.songs.any { it.videoId == song.videoId || it.localUri == key }
+        }
+        if (!held) return
+        mutate { list ->
+            list.map { playlist ->
+                playlist.copy(
+                    songs = playlist.songs.map { held ->
+                        if (held.videoId == song.videoId || held.localUri == key) {
+                            song.stored().copy(
+                                thumbnailUrl = song.thumbnailUrl ?: held.thumbnailUrl,
+                                localDateAddedSeconds = held.localDateAddedSeconds,
+                                localDateModifiedSeconds = held.localDateModifiedSeconds,
+                                trackNumber = held.trackNumber,
+                            )
+                        } else {
+                            held
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * A linha saiu do álbum: a entrada na playlist continua tocável como o
+     * arquivo cru que ela é, sem id de linha apontando para um registro
+     * que não existe mais.
+     */
+    fun detach(videoId: String) {
+        mutate { list ->
+            list.map { playlist ->
+                playlist.copy(
+                    songs = playlist.songs.map { held ->
+                        val uri = held.localUri
+                        if (held.videoId == videoId && uri != null) {
+                            held.copy(videoId = uri)
+                        } else {
+                            held
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    /** A nova ordem de uma playlist do aparelho, como a da conta. */
+    fun reorder(browseId: String, ordered: List<Song>) {
+        val id = browseId.removePrefix(PREFIX)
+        if (id == LIKED_ID) return
+        mutate { list ->
+            list.map { playlist ->
+                if (playlist.id != id) return@map playlist
+                val held = playlist.songs.associateBy { it.localUri }
+                val next = ordered.mapNotNull { held[it.localUri] }
+                // O que a página não mostrou (arquivo ausente) fica no fim,
+                // na ordem em que estava, em vez de sumir no salvar.
+                val rest = playlist.songs.filter { song -> next.none { it.localUri == song.localUri } }
+                playlist.copy(songs = next + rest)
+            }
+        }
+    }
+
+    /** O documento inteiro, para o backup principal levar junto. */
+    fun exportJson(): String = encode(_playlists.value)
+
+    /** Volta do backup principal, substituindo o que há — como o resto dele. */
+    fun importJson(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        val decoded = runCatching { decode(raw) }.getOrNull() ?: return
+        mutate { decoded }
+    }
+
     private inline fun mutate(change: (List<OfflinePlaylist>) -> List<OfflinePlaylist>) {
         synchronized(lock) { publish(change(_playlists.value)) }
     }
@@ -192,6 +274,8 @@ object OfflinePlaylists {
         thumbnailUrl = thumbnailUrl,
         durationText = durationText,
         artistId = artistId,
+        artists = artists,
+        isExplicit = isExplicit,
         albumId = albumId,
         albumName = albumName,
         localUri = localUri,
@@ -203,38 +287,46 @@ object OfflinePlaylists {
 
     private fun load(): List<OfflinePlaylist> {
         val raw = prefs.getString(KEY_PLAYLISTS, null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).map { i ->
-                val obj = array.getJSONObject(i)
-                val songs = obj.getJSONArray("songs")
-                OfflinePlaylist(
-                    id = obj.getString("id"),
-                    title = obj.optString("title"),
-                    songs = (0 until songs.length()).mapNotNull { songFrom(songs.getJSONObject(it)) },
-                )
-            }
-        }.getOrElse {
+        return runCatching { decode(raw) }.getOrElse {
             DebugLog.w("BitChord", "Offline playlists unreadable: ${it.message}")
             emptyList()
         }
     }
 
+    private fun decode(raw: String): List<OfflinePlaylist> {
+        val array = JSONArray(raw)
+        return (0 until array.length()).map { i ->
+            val obj = array.getJSONObject(i)
+            val songs = obj.getJSONArray("songs")
+            OfflinePlaylist(
+                id = obj.getString("id"),
+                title = obj.optString("title"),
+                songs = (0 until songs.length())
+                    .mapNotNull { songFrom(songs.getJSONObject(it)) }
+                    .distinctBy { it.localUri },
+            )
+        }
+    }
+
     private fun persist(list: List<OfflinePlaylist>) {
         runCatching {
-            val array = JSONArray()
-            list.forEach { playlist ->
-                val songs = JSONArray()
-                playlist.songs.forEach { songs.put(it.toJson()) }
-                array.put(
-                    JSONObject()
-                        .put("id", playlist.id)
-                        .put("title", playlist.title)
-                        .put("songs", songs),
-                )
-            }
-            prefs.edit().putString(KEY_PLAYLISTS, array.toString()).apply()
+            prefs.edit().putString(KEY_PLAYLISTS, encode(list)).apply()
         }.onFailure { DebugLog.w("BitChord", "Offline playlists not saved: ${it.message}") }
+    }
+
+    private fun encode(list: List<OfflinePlaylist>): String {
+        val array = JSONArray()
+        list.forEach { playlist ->
+            val songs = JSONArray()
+            playlist.songs.forEach { songs.put(it.toJson()) }
+            array.put(
+                JSONObject()
+                    .put("id", playlist.id)
+                    .put("title", playlist.title)
+                    .put("songs", songs),
+            )
+        }
+        return array.toString()
     }
 
     private fun Song.toJson(): JSONObject = JSONObject().apply {
@@ -244,6 +336,14 @@ object OfflinePlaylists {
         putOpt("thumbnailUrl", thumbnailUrl)
         putOpt("durationText", durationText)
         putOpt("artistId", artistId)
+        if (artists.isNotEmpty()) {
+            val credits = JSONArray()
+            artists.forEach { credit ->
+                credits.put(JSONObject().put("name", credit.name).putOpt("id", credit.browseId))
+            }
+            put("artists", credits)
+        }
+        isExplicit?.let { put("explicit", it) }
         putOpt("albumId", albumId)
         putOpt("albumName", albumName)
         putOpt("localUri", localUri)
@@ -263,6 +363,15 @@ object OfflinePlaylists {
             thumbnailUrl = obj.text("thumbnailUrl"),
             durationText = obj.text("durationText"),
             artistId = obj.text("artistId"),
+            artists = obj.optJSONArray("artists")?.let { credits ->
+                (0 until credits.length()).mapNotNull { i ->
+                    val credit = credits.optJSONObject(i) ?: return@mapNotNull null
+                    val name = credit.optString("name").takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    ArtistRef(name, credit.text("id"))
+                }
+            }.orEmpty(),
+            isExplicit = if (obj.has("explicit")) obj.getBoolean("explicit") else null,
             albumId = obj.text("albumId"),
             albumName = obj.text("albumName"),
             localUri = uri,

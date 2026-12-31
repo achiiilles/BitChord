@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import com.music.bitchord.data.TelemetryProvenance
+import com.music.bitchord.data.metadata.LocalTrackRows
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -320,9 +321,7 @@ private const val ALIGNMENT_HEAD_TIMEOUT_MS = 20_000L
 private const val ALIGNMENT_MEASURE_TIMEOUT_MS = 30_000L
 
 private fun Song.canStartStation(): Boolean =
-    videoId.isNotBlank() &&
-        !videoId.startsWith("content://") &&
-        !videoId.startsWith("file://")
+    videoId.isNotBlank() && !LocalTrackRows.isDeviceFile(this)
 
 /**
  * Background playback via Media3. A [MediaLibraryService] gives us the media
@@ -10032,7 +10031,9 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
                 MEDIA_LOCAL_MUSIC_ID -> {
-                    val local = LocalMediaRepository.getLocalMusic(this@PlaybackService)
+                    val local = LocalTrackRows.mergedInto(
+                        LocalMediaRepository.getLocalMusic(this@PlaybackService),
+                    )
                     local.forEach { songCache[it.videoId] = it }
                     if (local.isNotEmpty()) autoBrowseItems(local, QueueSource(getString(R.string.local_music), PlaybackSourceType.BROWSE, parentId), cookie = null) else listOf(
                         createInfoItem(
@@ -10053,13 +10054,14 @@ class PlaybackService : MediaLibraryService() {
                                     ?: if (browseId != id) YtMusicRepository.browseSongs(id).getOrNull() else null
                             }
                             if (songPage == null) emptyList() else {
-                                songPage.songs.forEach { songCache[it.videoId] = it }
+                                val pageSongs = LocalTrackRows.withRows(id, songPage.songs)
+                                pageSongs.forEach { songCache[it.videoId] = it }
                                 val source = QueueSource(
                                     songPage.header?.title ?: getString(R.string.playlists),
                                     PlaybackSourceType.BROWSE,
                                     browseId,
                                 )
-                                autoBrowseItems(songPage.songs, source, songPage.continuation, cookie)
+                                autoBrowseItems(pageSongs, source, songPage.continuation, cookie)
                             }
                         }
                         else -> {
@@ -10400,8 +10402,9 @@ class PlaybackService : MediaLibraryService() {
                         } catch (_: Exception) {
                             emptyList()
                         }
-                        songs.forEach { songCache[it.videoId] = it }
-                        resolved.addAll(songs.map { it.toMediaItem() })
+                        val withLocal = LocalTrackRows.withRows(browseId, songs)
+                        withLocal.forEach { songCache[it.videoId] = it }
+                        resolved.addAll(withLocal.map { it.toMediaItem() })
                     }
                     id == MEDIA_ROOT_ID || id == MEDIA_RECENTS_ID -> {
                         val songs = cachedRecentsSongs()
@@ -10439,7 +10442,9 @@ class PlaybackService : MediaLibraryService() {
                         resolved.addAll(songs.map { it.toMediaItem() })
                     }
                     id == MEDIA_LOCAL_MUSIC_ID -> {
-                        val local = LocalMediaRepository.getLocalMusic(this@PlaybackService)
+                        val local = LocalTrackRows.mergedInto(
+                            LocalMediaRepository.getLocalMusic(this@PlaybackService),
+                        )
                         local.forEach { songCache[it.videoId] = it }
                         resolved.addAll(local.map { it.toMediaItem() })
                     }

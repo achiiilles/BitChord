@@ -1018,8 +1018,10 @@ private class AlbumCredits(
     private fun albumKey(albumTitle: String, artist: String): String =
         fold(albumTitle) + "|" + fold(primaryArtist(artist))
 
+    // Faixa do aparelho casa por título e artista como qualquer outra:
+    // os créditos do Sobre não dependem de id do catálogo.
     private fun eligible(song: Song): Boolean =
-        song.localUri == null && song.videoId.isNotBlank() && song.title.isNotBlank()
+        song.videoId.isNotBlank() && song.title.isNotBlank()
 
     private fun songArtists(song: Song): List<String> =
         (song.artists.map { it.name } + song.artist).map { it.trim() }.filter { it.isNotEmpty() }

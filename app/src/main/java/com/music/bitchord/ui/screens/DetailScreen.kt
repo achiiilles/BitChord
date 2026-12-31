@@ -1047,6 +1047,7 @@ fun DetailScreen(
     val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
     val hiddenByAlbum by HiddenTracksStore.hidden.collectAsStateWithLifecycle()
     val hiddenHere = hiddenByAlbum[page.browseId].orEmpty()
     var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
@@ -1784,7 +1785,10 @@ fun DetailScreen(
                                     null
                                 }
                             },
-                            liked = likeOverrides[song.videoId] == LikeStatus.LIKE,
+                            // A estrela da linha local é a Curtidas do
+                            // aparelho, não a avaliação da conta.
+                            liked = likeOverrides[song.videoId] == LikeStatus.LIKE ||
+                                (localRow != null && song.localUri in offlineLiked),
                             isCurrent = current,
                             isPlaying = current && isPlaying,
                             localRow = localRow != null,

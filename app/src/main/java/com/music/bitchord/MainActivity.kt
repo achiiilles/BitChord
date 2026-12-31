@@ -962,6 +962,8 @@ private fun BitChordApp(
     var localTrackPickPending by remember { mutableStateOf(false) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
     var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
+    /** A página a que a reorganização pertence — conta (VL…) ou aparelho (local:offline:…). */
+    var reorderPageId by remember { mutableStateOf<String?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
     var reorderEntries by remember { mutableStateOf<UiState<List<Song>>>(UiState.Loading) }
     var reorderSaving by remember { mutableStateOf(false) }
@@ -1109,7 +1111,10 @@ private fun BitChordApp(
     // The reorder list lives on its playlist's page; leaving that page by any
     // route — Back, a tab, another page over it — puts the list away with it.
     LaunchedEffect(detail?.browseId) {
-        if (reorderTarget?.browseId != detail?.browseId) reorderTarget = null
+        if (reorderPageId != detail?.browseId) {
+            reorderTarget = null
+            reorderPageId = null
+        }
     }
 
 
@@ -1297,12 +1302,18 @@ private fun BitChordApp(
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
-            uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+            // Baixada tem id do catálogo: o coração dela é o da conta.
+            uri != null && LocalTrackRows.isDeviceFile(song) ->
+                if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
             else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (LocalTrackRows.isDeviceFile(song)) {
+            OfflinePlaylists.toggleLike(song)
+        } else {
+            viewModel.toggleLike(song.videoId)
+        }
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -3056,7 +3067,7 @@ private fun BitChordApp(
                             ?: AppleArtistPhotos.artistNameFromSubtitle(from.subtitle),
                         coverUrl = from.thumbnailUrl,
                         subtitle = from.subtitle,
-                        songs = requested,
+                        songs = requested.filterNot { LocalTrackRows.isLocal(it.videoId) },
                     ),
                 )
             } else if (!from.thumbnailUrl.isNullOrBlank()) {
@@ -3378,6 +3389,7 @@ private fun BitChordApp(
         linksLoading = false
         if (!playerShowing) return@LaunchedEffect
         val current = player.song ?: return@LaunchedEffect
+        if (LocalTrackRows.isDeviceFile(current)) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
         linksLoading = true
         links = YtMusicRepository.trackLinks(current.videoId).getOrNull()
@@ -4773,7 +4785,7 @@ private fun BitChordApp(
                                 )
                             }
                             // This page's songs being rearranged, drawn in place of its list.
-                            val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val reordering = reorderTarget?.takeIf { reorderPageId == page.browseId }
                             DetailScreen(
                                 page = page,
                                 pullState = detailPull,
@@ -4884,7 +4896,8 @@ private fun BitChordApp(
                                                     artist = albumOfflineArtist,
                                                     coverUrl = page.thumbnailUrl,
                                                     subtitle = page.subtitle,
-                                                    songs = (page.songs as? UiState.Success)?.data.orEmpty(),
+                                                    songs = (page.songs as? UiState.Success)?.data.orEmpty()
+                                                        .filterNot { LocalTrackRows.isLocal(it.videoId) },
                                                 ),
                                             )
                                             val target = DownloadTarget(
@@ -5085,9 +5098,25 @@ private fun BitChordApp(
                                             contentPadding = PaddingValues(
                                                 bottom = listPadding.calculateBottomPadding(),
                                             ),
-                                            onClose = { reorderTarget = null },
+                                            onClose = { reorderTarget = null; reorderPageId = null },
                                             onSave = { reordered ->
                                                 val original = (reorderEntries as? UiState.Success)?.data.orEmpty()
+                                                if (OfflinePlaylists.isOfflinePlaylist(page.browseId)) {
+                                                    // Playlist do aparelho: a ordem grava
+                                                    // aqui mesmo, sem conta no meio.
+                                                    OfflinePlaylists.reorder(page.browseId, reordered)
+                                                    scope.launch {
+                                                        viewModel.setDetailSongs(
+                                                            page.browseId,
+                                                            LocalMediaRepository.present(context, reordered),
+                                                        )
+                                                    }
+                                                    showQueueNotice(
+                                                        context.getString(R.string.playlist_reordered),
+                                                    )
+                                                    reorderTarget = null
+                                                    reorderPageId = null
+                                                } else {
                                                 reorderSaving = true
                                                 viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
                                                     reorderSaving = false
@@ -5096,7 +5125,11 @@ private fun BitChordApp(
                                                             if (saved) R.string.playlist_reordered else R.string.reorder_failed,
                                                         ),
                                                     )
-                                                    if (saved && reorderTarget == reordering) reorderTarget = null
+                                                    if (saved && reorderTarget == reordering) {
+                                                        reorderTarget = null
+                                                        reorderPageId = null
+                                                    }
+                                                }
                                                 }
                                             },
                                         )
@@ -6837,7 +6870,8 @@ private fun BitChordApp(
             // way to get there. Ask as the menu opens, the way the player
             // backfills its own track — the player's copy is already kept in
             // sync above, so it is left alone here.
-            val needsLinks = (!fromPlayer || fromQueue) && heldSong.localUri == null &&
+            val needsLinks = (!fromPlayer || fromQueue) &&
+                !LocalTrackRows.isDeviceFile(heldSong) &&
                 heldSong.videoId.isNotBlank() &&
                 (heldSong.albumId == null || heldSong.artistId == null)
             var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(null) }
@@ -6901,6 +6935,7 @@ private fun BitChordApp(
             // whether or not the other version has been found yet: the
             // switch looks it up, and says so when there isn't one.
             val onToggleVersion: (() -> Unit)? = if (
+                !LocalTrackRows.isDeviceFile(song) &&
                 controller?.currentMediaItem?.mediaId == song.videoId
             ) {
                 toggle@{
@@ -7016,11 +7051,12 @@ private fun BitChordApp(
                 // menus da faixa ficam como estão.
                 cappedScroll = albumTrackMenu,
                 // "Ocultar neste álbum" / "Mostrar neste álbum": só no menu
-                // da faixa dentro de um álbum, e nunca para linha do celular.
+                // da faixa dentro de um álbum — linha local inclusive, para
+                // o ocultar da seleção ter caminho de volta.
                 hiddenInAlbum = albumTrackMenu &&
                     HiddenTracksStore.isHidden(detail?.browseId, song.videoId),
                 onToggleHiddenInAlbum = if (
-                    albumTrackMenu && detail?.browseId != null && !LocalTrackRows.isLocal(song.videoId)
+                    albumTrackMenu && detail?.browseId != null
                 ) {
                     {
                         detail?.browseId?.let { albumId ->
@@ -7221,7 +7257,7 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf {
-                    song.videoId.isNotBlank() && !LocalTrackRows.isLocal(song.videoId)
+                    song.videoId.isNotBlank() && !LocalTrackRows.isDeviceFile(song)
                 },
                 albumPageTitle = detail?.takeIf { it.browseId == song.albumId }?.title
                     ?: LocalTrackRows.row(song.videoId)?.albumTitle,
@@ -7756,12 +7792,15 @@ private fun BitChordApp(
                 albumBackdrop = albumPageMenuBackdrop,
                 albumGlassTint = albumMenuGlassTint,
             ) { _ ->
+                val onlyLocalSelection = selectedAlbumSongs().let { songs ->
+                    songs.isNotEmpty() && songs.all { LocalTrackRows.isDeviceFile(it) }
+                }
                 AlbumTrackSelectionMenu(
                     onLike = {
                         albumSelectionMenuOpen = false
                         val songs = selectedAlbumSongs()
                         songs.forEach { song ->
-                            if (song.localUri != null) {
+                            if (LocalTrackRows.isDeviceFile(song)) {
                                 if (likeStatusOf(song) != LikeStatus.LIKE) OfflinePlaylists.toggleLike(song)
                             } else if (signedIn && likeStatusOf(song) != LikeStatus.LIKE) {
                                 viewModel.setLike(song.videoId, LikeStatus.LIKE)
@@ -7769,13 +7808,17 @@ private fun BitChordApp(
                         }
                         albumTrackSelection.clear()
                     },
-                    onDownload = {
-                        albumSelectionMenuOpen = false
-                        val songs = selectedAlbumSongs()
-                        if (songs.isNotEmpty()) {
-                            scope.launch { performQueueBulkAction(songs, QueueBulkAction.DOWNLOAD) }
+                    onDownload = if (onlyLocalSelection) {
+                        null
+                    } else {
+                        {
+                            albumSelectionMenuOpen = false
+                            val songs = selectedAlbumSongs()
+                            if (songs.isNotEmpty()) {
+                                scope.launch { performQueueBulkAction(songs, QueueBulkAction.DOWNLOAD) }
+                            }
+                            albumTrackSelection.clear()
                         }
-                        albumTrackSelection.clear()
                     },
                     onAddToPlaylist = {
                         albumSelectionMenuOpen = false
@@ -7802,31 +7845,35 @@ private fun BitChordApp(
                         val albumId = detail?.browseId
                         if (albumId != null) {
                             selectedAlbumSongs()
-                                .filter { !LocalTrackRows.isLocal(it.videoId) && !HiddenTracksStore.isHidden(albumId, it.videoId) }
+                                .filter { !HiddenTracksStore.isHidden(albumId, it.videoId) }
                                 .forEach { song -> HiddenTracksStore.toggle(albumId, song.videoId) }
                         }
                         albumTrackSelection.clear()
                     },
-                    onDislike = {
-                        albumSelectionMenuOpen = false
-                        val songs = selectedAlbumSongs()
-                        val currentId = player.song?.videoId
-                        var skipCurrent = false
-                        if (signedIn) {
-                            songs.forEach { song ->
-                                if (song.localUri == null) {
-                                    val previous = likeStatusOf(song)
-                                    if (previous != LikeStatus.DISLIKE) {
-                                        viewModel.setLike(song.videoId, LikeStatus.DISLIKE)
-                                        if (shouldSkipAfterDislike(previous, song.videoId, currentId)) {
-                                            skipCurrent = true
+                    onDislike = if (onlyLocalSelection) {
+                        null
+                    } else {
+                        {
+                            albumSelectionMenuOpen = false
+                            val songs = selectedAlbumSongs()
+                            val currentId = player.song?.videoId
+                            var skipCurrent = false
+                            if (signedIn) {
+                                songs.forEach { song ->
+                                    if (!LocalTrackRows.isDeviceFile(song)) {
+                                        val previous = likeStatusOf(song)
+                                        if (previous != LikeStatus.DISLIKE) {
+                                            viewModel.setLike(song.videoId, LikeStatus.DISLIKE)
+                                            if (shouldSkipAfterDislike(previous, song.videoId, currentId)) {
+                                                skipCurrent = true
+                                            }
                                         }
                                     }
                                 }
                             }
+                            if (skipCurrent) controller?.seekToNextMediaItem()
+                            albumTrackSelection.clear()
                         }
-                        if (skipCurrent) controller?.seekToNextMediaItem()
-                        albumTrackSelection.clear()
                     },
                 )
             }
@@ -8197,12 +8244,23 @@ private fun BitChordApp(
                     QueueShuffle.enableForNextQueue()
                     play(songs, songs.indices.random())
                 }.takeIf { target.fromCard },
-                onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && signedIn) {
+                onAddToPlaylists = if (
+                    target.type == BrowseType.ALBUM && target.browseId != null &&
+                    (signedIn || target.songs.any { LocalTrackRows.isDeviceFile(it) })
+                ) {
                     {
                         browseActions = null
                         viewModel.loadPlaylists()
                         withBrowseSongs(target) { songs ->
-                            if (songs.isNotEmpty()) albumPlaylistTarget = target.copy(songs = songs)
+                            when {
+                                songs.isEmpty() -> Unit
+                                // Com faixa local no meio, o picker da fila
+                                // despacha certo: tudo local vai para o
+                                // aparelho, misto conta o que não coube na
+                                // conta em vez de mandar id inválido.
+                                songs.any { LocalTrackRows.isDeviceFile(it) } -> queuePlaylistSongs = songs
+                                else -> albumPlaylistTarget = target.copy(songs = songs)
+                            }
                         }
                     }
                 } else {
@@ -8344,6 +8402,7 @@ private fun BitChordApp(
                         }
                         detailSearching = false
                         reorderTarget = p
+                        reorderPageId = p.browseId
                         reorderEntries = UiState.Loading
                         reorderSaving = false
                         viewModel.loadPlaylistEntries(p) { result ->
@@ -8353,6 +8412,29 @@ private fun BitChordApp(
                                 onFailure = { UiState.Error(context.getString(R.string.failed)) },
                             )
                         }
+                    }
+                } ?: offlineEditable?.let { p ->
+                    {
+                        browseActions = null
+                        if (detail?.browseId != p.browseId) {
+                            viewModel.openDetail(
+                                browseId = p.browseId,
+                                title = p.title,
+                                subtitle = "",
+                                thumbnailUrl = null,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        }
+                        detailSearching = false
+                        reorderTarget = UserPlaylist(
+                            playlistId = p.id,
+                            title = p.title,
+                            subtitle = "",
+                            thumbnailUrl = null,
+                        )
+                        reorderPageId = p.browseId
+                        reorderEntries = UiState.Success(p.songs)
+                        reorderSaving = false
                     }
                 },
                 onDelete = playlist?.let { p ->

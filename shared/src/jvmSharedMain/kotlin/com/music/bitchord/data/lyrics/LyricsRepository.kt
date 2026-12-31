@@ -104,9 +104,20 @@ object LyricsRepository {
         /** Lets callers turn a cancelled race loser back into "not fetched". */
         onSourceCancelled: ((LyricsSource) -> Unit)? = null,
     ): Result? = coroutineScope {
+        // Fonte que só conhece id do catálogo não é consultada com id de
+        // linha local ou de arquivo: falharia à toa a cada faixa. As de
+        // título/artista respondem igual para a faixa do aparelho.
+        val catalogueId = Regex("[A-Za-z0-9_-]{11}").matches(videoId)
         val sequence = (order + LyricsSource.offered)
             .distinct()
             .filter { it in sources && !it.hidden }
+            .filter {
+                catalogueId || it !in setOf(
+                    LyricsSource.SIMP_MUSIC,
+                    LyricsSource.YOUTUBE_TRANSCRIPT,
+                    LyricsSource.YOUTUBE_MUSIC,
+                )
+            }
 
         // Every source but [SimpMusicLyrics] is asked for a name, and
         // YouTube's is not the name anyone catalogued. Cleaned once, here,

@@ -222,12 +222,14 @@ internal fun AlbumSelectionCountPill(
 @Composable
 fun AlbumTrackSelectionMenu(
     onLike: () -> Unit,
-    onDownload: () -> Unit,
+    /** Null quando só há arquivo do aparelho: já está baixado por definição. */
+    onDownload: (() -> Unit)?,
     onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onHideInAlbum: () -> Unit,
-    onDislike: () -> Unit,
+    /** Null quando só há arquivo do aparelho: não há avaliação da conta. */
+    onDislike: (() -> Unit)?,
 ) {
     // Sem haptic aqui: IosMenuRow/IosMenuQuickAction já tocam o Select no
     // toque, e o Tap que cada onClick tocava virava vibração dupla.
@@ -237,11 +239,13 @@ fun AlbumTrackSelectionMenu(
             label = stringResource(R.string.like),
             onClick = onLike,
         )
-        IosMenuQuickAction(
-            icon = SfIcons.Download,
-            label = stringResource(R.string.download),
-            onClick = onDownload,
-        )
+        onDownload?.let { download ->
+            IosMenuQuickAction(
+                icon = SfIcons.Download,
+                label = stringResource(R.string.download),
+                onClick = download,
+            )
+        }
         IosMenuQuickAction(
             icon = SfIcons.AddToPlaylist,
             label = stringResource(R.string.playlist_action),
@@ -265,9 +269,11 @@ fun AlbumTrackSelectionMenu(
         icon = SfIcons.AlbumMinusCircle,
         onClick = onHideInAlbum,
     )
-    IosMenuRow(
-        label = stringResource(R.string.dislike),
-        icon = SfIcons.ThumbsDown,
-        onClick = onDislike,
-    )
+    onDislike?.let { dislike ->
+        IosMenuRow(
+            label = stringResource(R.string.dislike),
+            icon = SfIcons.ThumbsDown,
+            onClick = dislike,
+        )
+    }
 }

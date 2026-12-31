@@ -80,7 +80,13 @@ fun autoplayQueueNeedsRefresh(
  * carry YouTube ids, so they are matched on YouTube before the radio request.
  */
 suspend fun youtubeSeedFor(song: Song): String? {
-    if (SourceRegistry.parseTrackKey(song.videoId) == null) return song.videoId
+    // A file on the device has no catalogue id to seed a station with — its
+    // `lt_…` row id (or raw uri) sent to the radio endpoint only ever came
+    // back empty, and a queue ending on it polled that failure forever. It
+    // is matched by title and artist, like a module track; no match, no
+    // station, which is the honest end of the queue.
+    val deviceFile = com.music.bitchord.data.metadata.LocalTrackRows.isDeviceFile(song)
+    if (!deviceFile && SourceRegistry.parseTrackKey(song.videoId) == null) return song.videoId
     val target = TrackMatcher.targetOf(song)
     val query = TrackMatcher.queries(target).firstOrNull() ?: return null
     return YtMusicRepository.search(query, SearchFilter.SONGS)

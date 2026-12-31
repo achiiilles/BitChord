@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.music.bitchord.R
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.ui.MainViewModel
@@ -119,9 +120,12 @@ fun QueuePlaylistPicker(
     )
 }
 
-/** Match MainActivity's existing single-song dispatcher, not generic locality. */
-private fun usesDevicePlaylist(song: Song): Boolean = song.localUri != null &&
-    (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))
+/**
+ * Match MainActivity's existing single-song dispatcher: any file on the
+ * device — a raw MediaStore row or an album's local row (`lt_…`) — lives in
+ * the device's playlists, never the account's.
+ */
+private fun usesDevicePlaylist(song: Song): Boolean = LocalTrackRows.isDeviceFile(song)
 
 /**
  * Adds [songs] to the device playlists picked, counting songs rather than
