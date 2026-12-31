@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -83,6 +84,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
@@ -162,6 +164,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -4511,6 +4515,14 @@ private fun FontsTabControls(
  * assenta. Toque em qualquer ponto do trilho leva o valor para lá e a
  * alça desliza até ele; arrasto de verdade assume o dedo na hora.
  *
+ * Nas bordas, continuar puxando vira gelatina iOS 26: o valor trava
+ * no mínimo/máximo e o excedente do dedo estica a alça na direção do
+ * puxão (ancorada no lado de dentro, afinando na altura, azul
+ * acompanhando), com resistência e teto — puxar muito não deforma
+ * infinito. Voltar o dedo desfaz 1:1; soltar volta com mola
+ * subamortecida, balançando uma vez. "Reduzir animação" desliga a
+ * deformação e o balanço: borda seca.
+ *
  * Fonte variável é o slider Continuous: sem marcas, o arrasto anda
  * livre entre os limites do eixo wght e o título do cartão acompanha
  * quadro a quadro. Fonte de cortes discretos é o Stepped: pontinhos
@@ -4550,6 +4562,63 @@ private fun FontWeightSlider(
         animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
         label = "fontWeightThumbShadow",
     )
+    // A gelatina das bordas, em dp com sinal lógico: positivo estica
+    // para o máximo, negativo para o mínimo (em RTL o desenho espelha
+    // sozinho, como o resto da barra). No arrasto ela é função direta
+    // do excedente do dedo; ao soltar, uma mola subamortecida traz de
+    // volta balançando uma vez. Pegar a alça no meio do balanço
+    // assenta rápido, sem salto.
+    val currentReduceMotion by rememberUpdatedState(reduceMotion)
+    val jellyScope = rememberCoroutineScope()
+    var jelly by remember(choice.id) { mutableFloatStateOf(0f) }
+    var jellyJob by remember(choice.id) { mutableStateOf<Job?>(null) }
+    // Resíduo de um balanço retomado no meio: quando o dedo puxa além
+    // da borda antes de assentar, a deformação vigente vira base que
+    // decai sozinha, em vez de sumir num quadro. O desenho soma os
+    // dois.
+    var jellyBase by remember(choice.id) { mutableFloatStateOf(0f) }
+    var jellyBaseJob by remember(choice.id) { mutableStateOf<Job?>(null) }
+    fun decayJellyBase() {
+        if (jellyBase == 0f || jellyBaseJob?.isActive == true) return
+        if (currentReduceMotion) {
+            jellyBase = 0f
+            return
+        }
+        jellyBaseJob = jellyScope.launch {
+            val job = currentCoroutineContext()[Job]
+            animate(
+                initialValue = jellyBase,
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = 700f),
+            ) { value, _ ->
+                if (job?.isActive != false) jellyBase = value
+            }
+        }
+    }
+    fun settleJelly(bouncy: Boolean) {
+        jellyJob?.cancel()
+        decayJellyBase()
+        if (jelly == 0f) return
+        if (currentReduceMotion) {
+            jelly = 0f
+            return
+        }
+        jellyJob = jellyScope.launch {
+            val job = currentCoroutineContext()[Job]
+            animate(
+                initialValue = jelly,
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = if (bouncy) 0.6f else 0.92f,
+                    stiffness = if (bouncy) 380f else 700f,
+                ),
+            ) { value, _ ->
+                // Quadro já em voo quando o dedo retoma não pisa no
+                // arrasto.
+                if (job?.isActive != false) jelly = value
+            }
+        }
+    }
     val stops = choice.discreteWeights
     val fraction = if (choice.weightMax > choice.weightMin) {
         (weight - choice.weightMin).toFloat() /
@@ -4637,10 +4706,15 @@ private fun FontWeightSlider(
                 // deslocamento da pegada acompanha o arrasto inteiro.
                 // Toque fora da alça é salto para o ponto, como no iOS.
                 var grabOffset = 0f
+                // Este gesto chegou a puxar além da borda? Só ele
+                // merece o balanço ao soltar; toque que só pegou um
+                // balanço em voo assenta sem inventar outro.
+                var pulledBeyond = false
                 fun apply(rawX: Float) {
                     val x = if (rtl) size.width - rawX else rawX
                     val travel = (size.width - inset * 2).coerceAtLeast(1f)
-                    val next = weightAt((x - grabOffset - inset) / travel)
+                    val rawFraction = (x - grabOffset - inset) / travel
+                    val next = weightAt(rawFraction)
                     // Tick ao cruzar parada (discreta) ou centena
                     // (contínua): o dedo sente a grade sem virar chocalho.
                     val tickAt = if (stops != null) next else next / 100
@@ -4648,6 +4722,38 @@ private fun FontWeightSlider(
                     if (tickAt != lastAt) haptics.play(Haptic.Tick)
                     lastTick = next
                     if (next != currentWeight) currentOnWeight(next)
+                    // Gelatina: o excedente além da borda vira esticão
+                    // com resistência e teto de 16dp; voltar o dedo
+                    // desfaz na mesma curva, 1:1, sem salto. Na ponta do
+                    // trilho a pegada é rebaseada no toque (abaixo),
+                    // então o excedente nasce zero e cresce com o dedo
+                    // desde o primeiro movimento — toque parado na
+                    // ponta não deforma. Se
+                    // um balanço de soltura ainda está assentando e o
+                    // dedo está dentro da faixa, ele termina sozinho.
+                    val overDp = (
+                        (rawFraction - rawFraction.coerceIn(0f, 1f)) *
+                            travel
+                        ).toDp().value
+                    if (overDp != 0f) pulledBeyond = true
+                    if (overDp != 0f || jellyJob?.isActive != true) {
+                        val curve = if (currentReduceMotion) {
+                            0f
+                        } else {
+                            16f * overDp /
+                                (48f + kotlin.math.abs(overDp))
+                        }
+                        if (jellyJob?.isActive == true) {
+                            // Retomou um balanço em voo puxando além da
+                            // borda: o que ainda deformava vira base
+                            // que decai, sem encolher num quadro.
+                            jellyBaseJob?.cancel()
+                            jellyBase += jelly - curve
+                            jellyJob?.cancel()
+                            decayJellyBase()
+                        }
+                        jelly = curve
+                    }
                 }
                 try {
                 awaitPointerEventScope {
@@ -4656,6 +4762,10 @@ private fun FontWeightSlider(
                         down.consume()
                         pressed = true
                         dragging = false
+                        pulledBeyond = false
+                        // Pegou no meio do balanço: assenta rápido sob
+                        // o dedo em vez de congelar deformada.
+                        settleJelly(bouncy = false)
                         lastTick = currentWeight
                         val downX = if (rtl) {
                             size.width - down.position.x
@@ -4678,6 +4788,35 @@ private fun FontWeightSlider(
                             downX - center
                         } else {
                             0f
+                        }
+                        // Dedo além do centro da borda (toque na ponta
+                        // do trilho): rebaseia a pegada nesse centro.
+                        // Sem isso o excedente da gelatina nasceria
+                        // cheio no primeiro movimento e o arrasto para
+                        // dentro teria zona morta. Só aí — nos outros
+                        // toques o mapeamento continua absoluto, para
+                        // os limiares de snap/Tick do stepped ficarem
+                        // sob o dedo, não deslocados pelo resíduo do
+                        // toque.
+                        val tapped = weightAt(
+                            (downX - grabOffset - inset) / travel,
+                        )
+                        if (
+                            (tapped == choice.weightMin && downX < inset) ||
+                            (
+                                tapped == choice.weightMax &&
+                                    downX > inset + travel
+                                )
+                        ) {
+                            val tappedFraction = if (
+                                tapped == choice.weightMin
+                            ) {
+                                0f
+                            } else {
+                                1f
+                            }
+                            grabOffset =
+                                downX - (inset + travel * tappedFraction)
                         }
                         apply(down.position.x)
                         var finished = false
@@ -4708,13 +4847,21 @@ private fun FontWeightSlider(
                         }
                         pressed = false
                         dragging = false
+                        // Soltou depois de puxar além da borda: volta
+                        // balançando uma vez.
+                        settleJelly(bouncy = pulledBeyond)
                     }
                 }
                 } finally {
                     // Gesto cancelado no meio (troca de enabled/direção,
-                    // saída da composição) não deixa a alça crescida.
+                    // saída da composição) não deixa a alça crescida
+                    // nem deformada. Balanço já em voo continua; não
+                    // relança do zero a cada restart do gesto.
                     pressed = false
                     dragging = false
+                    if (jellyJob?.isActive != true) {
+                        settleJelly(bouncy = true)
+                    }
                 }
             },
     ) {
@@ -4729,6 +4876,12 @@ private fun FontWeightSlider(
         } else {
             shown.value
         }.coerceIn(0f, 1f)
+        // O esticão da gelatina: a alça alonga na direção do puxão
+        // ancorada no lado de dentro e afina na altura (volume
+        // preservado); o azul acompanha até a ponta esticada. O trilho
+        // restante e os pontinhos não se movem — parada é parada.
+        val stretch = if (reduceMotion) 0f else jelly + jellyBase
+        val stretchAbs = kotlin.math.abs(stretch)
         // O trilho fino da referência: restante na tinta do fundo
         // apagada (legível em álbum claro e escuro, nos três modos),
         // percorrido no azul do sistema até o centro da alça. A linha
@@ -4746,8 +4899,8 @@ private fun FontWeightSlider(
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .offset(y = (-2).dp)
-                .width(23.dp + travel * valueFraction)
+                .offset(x = minOf(stretch, 0f).dp, y = (-2).dp)
+                .width(23.dp + travel * valueFraction + stretchAbs.dp)
                 .height(6.dp)
                 .clip(capsule)
                 .background(SELECTED_TAB_BLUE),
@@ -4783,8 +4936,16 @@ private fun FontWeightSlider(
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = travel * valueFraction, y = (-2).dp)
-                .size(width = 46.dp, height = 28.dp)
+                .offset(
+                    x = travel * valueFraction + minOf(stretch, 0f).dp,
+                    y = (-2).dp,
+                )
+                .size(
+                    width = 46.dp + stretchAbs.dp,
+                    height = (
+                        28f * kotlin.math.sqrt(46f / (46f + stretchAbs))
+                        ).dp,
+                )
                 .graphicsLayer {
                     scaleX = thumbScale
                     scaleY = thumbScale
