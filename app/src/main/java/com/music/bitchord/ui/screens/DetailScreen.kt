@@ -166,6 +166,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -4617,9 +4618,21 @@ internal fun AlbumArtworkBackground(
                 // #265: camada começa em y=0, altura artHeight, sem padding de topo.
                 .height(artHeight)
                 .offset {
+                    // Capa sangrada não desce com o puxão: o topo fica colado
+                    // no topo da tela e ela estica a partir dele (stretchy
+                    // header, ver o graphicsLayer da caixa da capa) — descer
+                    // inteira abria uma faixa do fundo acima dela, com a
+                    // borda superior reta e dura. A emoldurada (1:1 com
+                    // margens) desce junto com o conteúdo, como um cartão.
+                    // Na morph entre os dois, o puxão reparte entre descer e
+                    // esticar pelo mesmo progresso. Puxão negativo
+                    // (overscroll do fim da lista) desce inteiro: para
+                    // cima não abre buraco.
+                    val pull = pullOffset()
+                    val descend = if (pull > 0f) pull * (1f - albumBleedT) else pull
                     IntOffset(
                         0,
-                        (listState.headerTop(artHeight.toPx()) + pullOffset()).roundToInt(),
+                        (listState.headerTop(artHeight.toPx()) + descend).roundToInt(),
                     )
                 },
         ) {
@@ -4728,10 +4741,64 @@ internal fun AlbumArtworkBackground(
                             },
                         )
                         .then(
-                            if (sinkEnabled) {
-                                // #175: a capa lê o rolar aqui dentro: só a
-                                // camada muda por quadro, nada recompõe.
-                                Modifier.albumCoverSink(listState)
+                            if (page.type == BrowseType.ALBUM) {
+                                // Uma camada só para os dois movimentos da
+                                // capa, lidos aqui dentro: só a camada muda
+                                // por quadro, nada recompõe.
+                                Modifier.graphicsLayer {
+                                    // Stretchy header: puxando para baixo, a
+                                    // capa sangrada cresce a partir do topo
+                                    // colado (a camada de fora não desce
+                                    // essa parte do puxão). Escala uniforme
+                                    // ancorada no topo-centro é o mesmo que
+                                    // a caixa ficar mais alta com Crop: a
+                                    // arte amplia, as laterais cortam mais,
+                                    // o pé desce exatamente o puxão — junto
+                                    // com o título, que a lista translada
+                                    // pelos mesmos pixels — e não sobra
+                                    // faixa de fundo nem borda reta no topo.
+                                    // Vale para estática, canvas e animada
+                                    // manual: todas moram nesta caixa. Na
+                                    // emoldurada albumBleedT é 0 e nada
+                                    // estica; ela desce como cartão.
+                                    val pull = pullOffset().coerceAtLeast(0f)
+                                    val stretch = if (size.height > 0f) {
+                                        1f + pull * albumBleedT / size.height
+                                    } else {
+                                        1f
+                                    }
+                                    // #175: afundar ao rolar, só na
+                                    // emoldurada (sinkEnabled já exige
+                                    // albumBleedT ~0, então os dois nunca
+                                    // disputam a escala).
+                                    // Escritas sempre, mesmo desligado: o
+                                    // layer é permanente e propriedade não
+                                    // escrita guarda o valor do quadro
+                                    // anterior — desligar o sink com a capa
+                                    // afundada congelaria alfa e atraso.
+                                    var sinkScale = 1f
+                                    var sinkLag = 0f
+                                    var sinkAlpha = 1f
+                                    if (sinkEnabled && size.width > 0f) {
+                                        val sides = albumCoverSides(
+                                            listState,
+                                            size.width,
+                                        )
+                                        sinkLag =
+                                            albumCoverLagPx(sides, size.width)
+                                        sinkScale = albumCoverSinkScale(sides)
+                                        sinkAlpha = 1f - albumCoverFade(sides)
+                                    }
+                                    translationY = sinkLag
+                                    alpha = sinkAlpha
+                                    scaleX = stretch * sinkScale
+                                    scaleY = stretch * sinkScale
+                                    transformOrigin = if (stretch > 1f) {
+                                        TransformOrigin(0.5f, 0f)
+                                    } else {
+                                        TransformOrigin.Center
+                                    }
+                                }
                             } else {
                                 Modifier
                             },
@@ -4969,7 +5036,30 @@ internal fun AlbumArtworkBackground(
                             .offset(
                                 y = coverTopPadding * (1f - albumBleedT) +
                                     coverHeight * (1f - ALBUM_BLEED_FOOT_FADE),
-                            ),
+                            )
+                            // O pé acompanha o esticão da capa: o topo do
+                            // degradê desce a fração não dissolvida do
+                            // puxão e a altura dele cresce a fração
+                            // dissolvida, então ele continua terminando
+                            // sólido abaixo do pé esticado, sem emenda.
+                            .graphicsLayer {
+                                // Incondicional: com pull = 0 as fórmulas
+                                // dão escala 1 e deslocamento 0; escrever
+                                // só com pull > 0 deixaria o resíduo do
+                                // último quadro quando o dedo volta de
+                                // uma vez e o puxão zera num evento só.
+                                val pull = pullOffset().coerceAtLeast(0f) *
+                                    albumBleedT
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                scaleY = if (size.height > 0f) {
+                                    1f + ALBUM_BLEED_FOOT_FADE * pull /
+                                        size.height
+                                } else {
+                                    1f
+                                }
+                                translationY =
+                                    (1f - ALBUM_BLEED_FOOT_FADE) * pull
+                            },
                     )
                 }
             } else {
@@ -5230,23 +5320,6 @@ private fun albumCoverFade(sides: Float): Float = smootherStep(
 /** #175: o quanto a capa fica para trás da lista, em px; o texto alcança e passa por cima. */
 private fun albumCoverLagPx(sides: Float, sidePx: Float): Float =
     sides * sidePx * COVER_SINK_LAG
-
-/**
- * #175: atraso, encolhimento e fade no mesmo graphicsLayer da capa. A capa
- * continua sendo a camada de trás (a lista desenha por cima), e o rolar é lido
- * aqui dentro — só a camada muda por quadro, nada recompõe a página. Em
- * repouso (0 rolado) devolve o desenho de hoje: escala 1, alfa 1, sem atraso.
- */
-private fun Modifier.albumCoverSink(listState: LazyListState): Modifier = graphicsLayer {
-    val side = size.width
-    if (side <= 0f) return@graphicsLayer
-    val sides = albumCoverSides(listState, side)
-    translationY = albumCoverLagPx(sides, side)
-    val scale = albumCoverSinkScale(sides)
-    scaleX = scale
-    scaleY = scale
-    alpha = 1f - albumCoverFade(sides)
-}
 
 /** Where the blurred copy starts to show and where it has fully taken over. */
 private val SOFT_FOOT_MASK = Brush.verticalGradient(
