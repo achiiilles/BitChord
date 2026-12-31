@@ -262,6 +262,38 @@ fun rememberPageBarColors(
 }
 
 /**
+ * A cor percebida da barra de baixo sobre o fundo da página, já composta —
+ * o que o olho vê na pílula, sem amostrar fundo nenhum. É a fonte do lavado
+ * e do disco do modo seleção da tracklist: item marcado e barra leem como a
+ * mesma superfície, nos três materiais.
+ *
+ * - [PageBarPaint.Solid]: o contêiner fechado, alfa 1.
+ * - [PageBarPaint.BlurTint]: o fundo da página com o véu do frost
+ *   ([PAGE_GLASS_TINT_ALPHA] da superfície do tema) e o contêiner a
+ *   [PAGE_BAR_BLUR_TINT_ALPHA] por cima — a mesma pilha que a barra desenha
+ *   sobre o conteúdo desfocado, com o fundo sólido no lugar do blur.
+ * - [PageBarPaint.LiquidGlass]: o fundo da página sob a tinta do vidro
+ *   ([glassSurfaceTint]); a cor da página não entra, como na barra.
+ *
+ * Pressupõe presença 1 (página aberta): a seleção só existe nela.
+ */
+internal fun PageBarColors.perceivedSurface(
+    pageBackground: Color,
+    themeSurface: Color,
+): Color = when (paint) {
+    PageBarPaint.Solid -> container
+    PageBarPaint.BlurTint -> lerp(
+        lerp(pageBackground, themeSurface, PAGE_GLASS_TINT_ALPHA),
+        container,
+        PAGE_BAR_BLUR_TINT_ALPHA,
+    )
+    PageBarPaint.LiquidGlass -> {
+        val tint = glassSurfaceTint(themeSurface)
+        lerp(pageBackground, tint.copy(alpha = 1f), tint.alpha)
+    }
+}
+
+/**
  * A decisão única de como a cor da página entra na pílula, pela capacidade do
  * aparelho e pelo modo ligado:
  *

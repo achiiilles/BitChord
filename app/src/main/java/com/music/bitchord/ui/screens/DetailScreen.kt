@@ -294,6 +294,10 @@ import com.music.bitchord.ui.components.DOWNLOAD_STATE_PROGRESS
 import com.music.bitchord.ui.components.DownloadGlyph
 import com.music.bitchord.ui.components.DownloadedBadge
 import com.music.bitchord.ui.components.rememberDownloadAction
+import com.music.bitchord.ui.components.PageBarColors
+import com.music.bitchord.ui.components.PageBarPaint
+import com.music.bitchord.ui.components.glassContentColor
+import com.music.bitchord.ui.components.perceivedSurface
 import com.music.bitchord.ui.components.rememberPageBarColors
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
@@ -1066,6 +1070,12 @@ fun DetailScreen(
         palette = palette,
         active = page.type == BrowseType.ALBUM,
     )
+    // O item marcado da seleção veste a cor percebida da barra de navegação
+    // (a mesma superfície, nos três materiais), não mais o lavado do accent.
+    val selectionSurface = pageBar.perceivedSurface(
+        pageBackground = palette.background,
+        themeSurface = MaterialTheme.colorScheme.surface,
+    )
 
     // Narrowing the running order in place — the release equivalent of the
     // filter box on the Local Music tab, and the one thing a long track list
@@ -1810,6 +1820,7 @@ fun DetailScreen(
                             // na primeira linha: o lavado não sobe para o
                             // respiro acima dela.
                             selectionWashExtendsTop = position == 0 && !searching,
+                            pageBar = pageBar.takeIf { numbered },
                         )
                         if (position < matches.lastIndex) {
                             val nextSong = matches[position + 1].value
@@ -1825,6 +1836,8 @@ fun DetailScreen(
                                 selectionBelow = inSelection &&
                                     albumSelection?.isSelected(nextSong.videoId) == true,
                                 selectionReduceMotion = selectionReduceMotion,
+                                selectionWashColor = selectionSurface
+                                    .takeIf { numbered },
                             )
 
                         }
@@ -1837,6 +1850,7 @@ fun DetailScreen(
                                 selectionAbove = albumSelection?.active == true &&
                                     albumSelection?.isSelected(lastSong.videoId) == true,
                                 selectionReduceMotion = selectionReduceMotion,
+                                selectionWashColor = selectionSurface,
                             )
                         }
                     }
@@ -8355,6 +8369,8 @@ internal fun AlbumRowDivider(
     selectionAbove: Boolean = false,
     selectionBelow: Boolean = false,
     selectionReduceMotion: Boolean = false,
+    /** Cor cheia do lavado da seleção; null mantém o accent a 10% de antes. */
+    selectionWashColor: Color? = null,
 ) {
     val washMs = if (selectionReduceMotion) 0 else ALBUM_SELECTION_WASH_MS
     val above by animateFloatAsState(
@@ -8378,7 +8394,13 @@ internal fun AlbumRowDivider(
         Box(
             Modifier
                 .matchParentSize()
-                .background(palette.accent.copy(alpha = 0.10f * wash)),
+                .background(
+                    run {
+                        val washBase = selectionWashColor
+                            ?: palette.accent.copy(alpha = 0.10f)
+                        washBase.copy(alpha = washBase.alpha * wash)
+                    },
+                ),
         )
         HorizontalDivider(
             modifier = Modifier
@@ -8404,6 +8426,8 @@ internal fun AlbumTracklistEnd(
     palette: ArtworkPalette,
     selectionAbove: Boolean = false,
     selectionReduceMotion: Boolean = false,
+    /** Cor cheia do lavado da seleção; null mantém o accent a 10% de antes. */
+    selectionWashColor: Color? = null,
 ) {
     val wash by animateFloatAsState(
         targetValue = if (selectionAbove) 1f else 0f,
@@ -8421,7 +8445,13 @@ internal fun AlbumTracklistEnd(
         Box(
             Modifier
                 .matchParentSize()
-                .background(palette.accent.copy(alpha = 0.10f * wash)),
+                .background(
+                    run {
+                        val washBase = selectionWashColor
+                            ?: palette.accent.copy(alpha = 0.10f)
+                        washBase.copy(alpha = washBase.alpha * wash)
+                    },
+                ),
         )
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
@@ -8612,6 +8642,12 @@ internal fun AlbumTrackRow(
     selectionReduceMotion: Boolean = false,
     /** Primeira linha: o lavado sobe sobre a faixa da divisória do cabeçalho. */
     selectionWashExtendsTop: Boolean = false,
+    /**
+     * As cores da barra de navegação nesta página: o lavado do item marcado
+     * e o disco do check vestem a cor percebida dela. Null (Informações do
+     * álbum, playlists) mantém o lavado e o disco do accent de antes.
+     */
+    pageBar: PageBarColors? = null,
     onMore: (() -> Unit)? = null,
     downloadFailed: Boolean = false,
     downloadFailedIcon: ImageVector? = null,
@@ -8649,6 +8685,10 @@ internal fun AlbumTrackRow(
     // #219: na página do álbum o número, o ⋮, a duração e o baixado saem no
     // tom do selo E; null (Informações do álbum, playlists) mantém os de hoje.
     val detail = detailTint?.takeIf { numbered }
+    val selectionSurface = pageBar?.takeIf { numbered }?.perceivedSurface(
+        pageBackground = palette.background,
+        themeSurface = MaterialTheme.colorScheme.surface,
+    )
     SongRow(
         song = rowSong,
         compactAlbumTracklist = numbered,
@@ -8681,12 +8721,26 @@ internal fun AlbumTrackRow(
         // mesmo dos menus — não o CheckCircle do Material que a linha
         // desenhava por conta própria.
         selectionCheckIcon = SfIcons.Check,
-        // O check contrasta com o disco (palette.accent): no tema escuro o
-        // accent é claro e o branco sumia; onAccent escolhe preto ou branco
-        // pela luminância dele.
-        selectionCheckTint = palette.onAccent,
+        // O check contrasta com o disco: com a cor da barra, a tinta é a
+        // dos ícones dela (pageBar.title); sem ela, onAccent escolhe preto
+        // ou branco pela luminância do accent.
+        selectionCheckTint = when {
+            // No vidro líquido os glifos da barra são preto/branco puros
+            // (glassContentColor); o check usa a mesma tinta.
+            pageBar?.paint == PageBarPaint.LiquidGlass && numbered ->
+                glassContentColor()
+            else -> pageBar?.takeIf { numbered }?.title ?: palette.onAccent
+        },
         selectionReduceMotion = selectionReduceMotion,
         selectionWashExtendsTop = selectionWashExtendsTop,
+        // Lavado e disco na cor percebida da barra de navegação; o fio é o
+        // da própria barra, para o disco se separar do lavado igual.
+        selectionWashColor = selectionSurface,
+        selectionDiscColor = selectionSurface,
+        selectionDiscEdgeColor = pageBar?.takeIf { numbered }?.edge
+            ?: Color.Transparent,
+        selectionDiscEdgeWidth = pageBar?.takeIf { numbered }?.edgeWidth
+            ?: 1.dp,
         onMore = onMore,
         onSwipeToQueue = onSwipe,
         queueSwipeEnabled = swipeEnabled,

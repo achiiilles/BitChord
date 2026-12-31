@@ -524,6 +524,22 @@ fun SongRow(
      */
     selectionWashExtendsTop: Boolean = false,
     /**
+     * Cor cheia do lavado do item marcado. Null mantém o lavado de sempre
+     * (accent a 10%); a página de álbum passa a cor percebida da barra de
+     * navegação, para o item marcado ler como a mesma superfície dela.
+     */
+    selectionWashColor: Color? = null,
+    /**
+     * Cor cheia do disco do check. Null mantém o accent; a página de álbum
+     * passa a mesma cor do lavado, com [selectionDiscEdgeColor] de fio para
+     * o disco não sumir sobre o fundo igual.
+     */
+    selectionDiscColor: Color? = null,
+    /** Fio em volta do disco do check; transparente = sem fio, como antes. */
+    selectionDiscEdgeColor: Color = Color.Transparent,
+    /** Espessura do fio do disco; a página passa a da barra de navegação. */
+    selectionDiscEdgeWidth: Dp = 1.dp,
+    /**
      * Faixa oculta neste álbum: linha cinza, ⊖ no lugar do número, sem
      * indicador de tocando. Falso em todo o resto: nenhuma outra lista muda.
      */
@@ -603,6 +619,10 @@ fun SongRow(
             selectionCheckTint = selectionCheckTint,
             selectionReduceMotion = selectionReduceMotion,
             selectionWashExtendsTop = selectionWashExtendsTop,
+            selectionWashColor = selectionWashColor,
+            selectionDiscColor = selectionDiscColor,
+            selectionDiscEdgeColor = selectionDiscEdgeColor,
+            selectionDiscEdgeWidth = selectionDiscEdgeWidth,
             albumHidden = albumHidden,
             hiddenIcon = hiddenIcon,
             playingIndicatorColor = playingIndicatorColor,
@@ -961,6 +981,22 @@ private fun SongRowContent(
     selectionCheckTint: Color = Color.White,
     selectionReduceMotion: Boolean = false,
     selectionWashExtendsTop: Boolean = false,
+    /**
+     * Cor cheia do lavado do item marcado. Null mantém o lavado de sempre
+     * (accent a 10%); a página de álbum passa a cor percebida da barra de
+     * navegação, para o item marcado ler como a mesma superfície dela.
+     */
+    selectionWashColor: Color? = null,
+    /**
+     * Cor cheia do disco do check. Null mantém o accent; a página de álbum
+     * passa a mesma cor do lavado, com [selectionDiscEdgeColor] de fio para
+     * o disco não sumir sobre o fundo igual.
+     */
+    selectionDiscColor: Color? = null,
+    /** Fio em volta do disco do check; transparente = sem fio, como antes. */
+    selectionDiscEdgeColor: Color = Color.Transparent,
+    /** Espessura do fio do disco; a página passa a da barra de navegação. */
+    selectionDiscEdgeWidth: Dp = 1.dp,
     albumHidden: Boolean = false,
     hiddenIcon: ImageVector? = null,
 ) {
@@ -1115,15 +1151,27 @@ private fun SongRowContent(
             // o mesmo alfa animado — sem entalhe fino onde a linha recuada
             // da divisória termina perto da borda.
             .background(
-                if (preview) Color.Transparent else activeTint.copy(alpha = 0.10f * selectionWash),
+                if (preview) {
+                    Color.Transparent
+                } else {
+                    // Cor cheia pedida (a da barra) entra com o alfa do
+                    // morph; sem pedido, o lavado de sempre: accent a 10%.
+                    val washBase = selectionWashColor
+                        ?: activeTint.copy(alpha = 0.10f)
+                    washBase.copy(alpha = washBase.alpha * selectionWash)
+                },
             )
             .then(
                 if (selectionWashExtendsTop && !preview) {
                     Modifier.drawBehind {
                         if (selectionWash > 0f) {
                             val strip = 1.dp.toPx()
+                            val washBase = selectionWashColor
+                                ?: activeTint.copy(alpha = 0.10f)
                             drawRect(
-                                color = activeTint.copy(alpha = 0.10f * selectionWash),
+                                color = washBase.copy(
+                                    alpha = washBase.alpha * selectionWash,
+                                ),
                                 topLeft = Offset(0f, -strip),
                                 size = Size(size.width, strip),
                             )
@@ -1216,9 +1264,13 @@ private fun SongRowContent(
                     )
                     if (selectionCheckIcon != null) {
                         // O disco marcado: o círculo cheio na cor de destaque
-                        // com o checkmark do pacote SF por cima, na cor de
-                        // contraste do accent (selectionCheckTint), no mesmo
-                        // diâmetro do anel vazio. O disco nasce menor e a
+                        // (ou na cor pedida, a da barra de navegação, na
+                        // página de álbum) com o checkmark do pacote SF por
+                        // cima, na cor de contraste dela
+                        // (selectionCheckTint), no mesmo diâmetro do anel
+                        // vazio. Quando disco e lavado têm a mesma cor, o
+                        // fio da barra e a sombra macia são o que separa o
+                        // disco do fundo. O disco nasce menor e a
                         // mola passa um fio do tamanho final antes de
                         // assentar — o "pop" da marcação da Apple. O alfa
                         // também espera o ringIn: entrando na seleção com a
@@ -1234,9 +1286,18 @@ private fun SongRowContent(
                                     val discScale = 0.7f + 0.3f * checkedAmount
                                     scaleX = discScale
                                     scaleY = discScale
+                                    if (selectionDiscColor != null) {
+                                        shadowElevation = 2.dp.toPx()
+                                        shape = CircleShape
+                                    }
                                 }
                                 .clip(CircleShape)
-                                .background(activeTint),
+                                .background(selectionDiscColor ?: activeTint)
+                                .border(
+                                    width = selectionDiscEdgeWidth,
+                                    color = selectionDiscEdgeColor,
+                                    shape = CircleShape,
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(

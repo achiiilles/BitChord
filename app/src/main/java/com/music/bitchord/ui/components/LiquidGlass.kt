@@ -68,6 +68,16 @@ private const val LENS_MAX_DP = 48f
 private const val SURFACE_OPACITY = 0.4f
 
 /**
+ * A tinta que o vidro líquido põe sobre o fundo amostrado: vidro claro no
+ * tema claro, escuro no escuro, sempre a [SURFACE_OPACITY]. Uma fonte só
+ * para o vidro cheio, o leve e quem precisa da cor percebida da barra sem
+ * amostrar o fundo (o lavado da seleção da página do álbum).
+ */
+internal fun glassSurfaceTint(surface: Color): Color =
+    (if (surface.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFF121212))
+        .copy(alpha = SURFACE_OPACITY)
+
+/**
  * Resolution fraction the glass surface records and processes its backdrop at.
  *
  * A third, which is what Echo's `glassResolutionScale` comes to at this blur
@@ -148,16 +158,12 @@ fun Modifier.lightweightLiquidGlass(
     // sem isso o fio/tinta de vidro sobrava com a acessibilidade ligada.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
-    val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color(0xFFFAFAFA)
-    } else {
-        Color(0xFF121212)
-    }
+    val glassTint = glassSurfaceTint(MaterialTheme.colorScheme.surface)
     val shapeProvider = ShapeProvider { shape }
 
     return clip(shape)
         .background(
-            color = if (useGlass) glassTint.copy(alpha = SURFACE_OPACITY) else fallbackColor,
+            color = if (useGlass) glassTint else fallbackColor,
             shape = shape,
         )
         .then(
@@ -236,12 +242,7 @@ fun Modifier.liquidGlass(
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color(0xFFFAFAFA)
-    } else {
-        Color(0xFF121212)
-    }
-    val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
+    val surfaceTintColor = surfaceTint ?: glassSurfaceTint(MaterialTheme.colorScheme.surface)
 
     return drawBackdrop(
         backdrop = backdrop,
