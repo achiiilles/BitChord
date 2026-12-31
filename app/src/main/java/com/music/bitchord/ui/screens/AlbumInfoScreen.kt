@@ -4942,8 +4942,9 @@ private fun EditorCircle(
         animationSpec = tween(if (reduceMotion) 0 else 160, easing = INFO_SWAP_EASING),
         label = "editorCircleWidth",
     )
-    // Capturado fora do bloco de semântica, onde `selected` é a
-    // propriedade do receptor e sombrearia o parâmetro.
+    // Capturado fora do bloco de semântica: lá dentro, o parâmetro
+    // `selected` sombreia a propriedade do receptor, então a escrita
+    // precisa do `this.` para cair na propriedade.
     val isSelected = selected
     Column(
         modifier = modifier
@@ -4954,7 +4955,7 @@ private fun EditorCircle(
             // o rótulo solto embaixo como texto sem ação.
             .semantics(mergeDescendants = true) {
                 contentDescription = accessibilityLabel ?: label
-                if (isSelected != null) selected = isSelected
+                if (isSelected != null) this.selected = isSelected
                 role = Role.Button
                 if (!enabled) disabled()
             }
@@ -5103,7 +5104,7 @@ private fun EditorTabPill(
             // Aba de verdade para o TalkBack: nome, papel e selecionada.
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                selected = isSelected
+                this.selected = isSelected
                 role = Role.Tab
                 if (!enabled) disabled()
             },
