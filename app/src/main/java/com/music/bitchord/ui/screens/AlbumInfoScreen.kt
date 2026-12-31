@@ -108,6 +108,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -218,6 +219,8 @@ import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.EditorEdgeVeil
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.capsuleTextEdgeFade
@@ -3828,8 +3831,6 @@ private fun AlbumStyleEditorOverlay(
                     sample = eyedropperSample,
                     bitmap = pickBitmap,
                     rootBounds = rootBounds,
-                    containerColor = pageBar.container,
-                    edgeColor = pageBar.edge,
                     modifier = Modifier.zIndex(5f),
                 )
             }
@@ -3991,43 +3992,44 @@ private fun AlbumStyleEditorOverlay(
 }
 
 /**
- * A lupa do conta-gotas no jeito da Apple. Um círculo flutuando a 88dp do
- * dedo (folga de ~34dp entre o aro e o dedo, igual dos dois lados) com o
- * trecho ampliado da capa e a mira no centro. Perto do topo ela vira para
- * baixo do dedo, com histerese de 16dp para não tremer na fronteira; nas
- * bordas ela gruda com margem e a ponta desliza (até ±26dp) para continuar
- * apontando o dedo.
+ * A lupa do conta-gotas como disco de vidro, no espírito do Liquid Glass:
+ * a capa ampliada mora até a borda do círculo, sem aro chapado nem
+ * pontinha. Perto do rim, camadas da mesma imagem com ampliação crescente
+ * entortam o desenho como lente (refração simulada com desenho, sem blur
+ * nem shader — igual no Android 11 sólido e nos modos de cima, onde só o
+ * especular ganha força com o vidro líquido ligado). O fio de luz mora na
+ * borda (forte em cima, sutil embaixo), a cor amostrada vira anel fino
+ * por dentro do rim e o centro é um anelzinho discreto com o ponto exato.
+ *
+ * Um círculo flutuando a 88dp do dedo; perto do topo ele vira para baixo
+ * do dedo, com histerese de 16dp para não tremer na fronteira; nas bordas
+ * ele gruda com margem e o nascimento cresce a partir do lado do dedo.
  *
  * A POSIÇÃO é direta, 1:1 com o dedo via offset em lambda: a mola de
  * perseguição de antes era reiniciada a cada MOVE, e o centro vivia ~70ms
  * atrás do dedo com estilingue ao parar. Só o flip anima (o lift de -88
- * para +88dp, criticamente amortecido, sem overshoot) e a entrada escala
- * 0,84 -> 1 sem pulso. Soltar congela onde está e só some no fade.
+ * para +88dp, criticamente amortecido, sem overshoot), a entrada cresce
+ * do dedo com um respiro de mola e soltar encolhe um tiquinho sumindo.
  * Reduzir animação: sem escala de entrada e flip seco.
- *
- * O aro é o material das pílulas do editor (pageBar container/edge),
- * sólido no Android 11: fio de luz direcional (arco superior branco,
- * inferior preto), especular radial sutil no canto superior esquerdo,
- * sombra em degradê radial macio, anel da cor amostrada com fios edge e
- * ponta na cor amostrada com contorno edge. Fora da capa só a imagem e o
- * anel apagam — aro e sombra ficam inteiros.
+ * Fora da capa só a imagem e o anel da cor apagam — vidro e sombra ficam.
  */
 @Composable
 private fun EyedropperLoupe(
     sample: EyedropperSample,
     bitmap: android.graphics.Bitmap?,
     rootBounds: Rect,
-    containerColor: Color,
-    edgeColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val liquidGlass = LocalLiquidGlassEnabled.current &&
+        isGlassSupported() && !reduceDynamicBlur
     val density = LocalDensity.current
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
-    // Caixa ~120dp de largura; a altura guarda a ponta dos dois lados.
-    val boxWidth = 120.dp
-    val boxHeight = 148.dp
-    val radiusPx = with(density) { 54.dp.toPx() }
+    // Caixa quadrada: sem pontinha, o disco é o desenho inteiro; a folga
+    // em volta guarda sombra e halo sem corte na borda do Canvas.
+    val boxSize = 144.dp
+    val radiusPx = with(density) { 56.dp.toPx() }
     val marginPx = with(density) { 10.dp.toPx() }
     val liftPx = with(density) { 88.dp.toPx() }
     val hysteresisPx = with(density) { 16.dp.toPx() }
@@ -4038,8 +4040,9 @@ private fun EyedropperLoupe(
         radiusPx + marginPx,
         maxOf(radiusPx + marginPx, rootBounds.width - radiusPx - marginPx),
     )
-    // A ponta desliza para o dedo quando o clamp segura o centro na borda.
-    val tipShiftPx = (fingerLocal.x - centerX)
+    // O nascimento cresce a partir do dedo: quando o clamp segura o
+    // centro na borda, o pivô anda para o lado do dedo.
+    val pivotShiftPx = (fingerLocal.x - centerX)
         .coerceIn(-with(density) { 26.dp.toPx() }, with(density) { 26.dp.toPx() })
     // Flip com histerese: vira para baixo quando o centro acima encostaria
     // no topo, e só volta para cima 16dp depois do ponto de virada.
@@ -4068,15 +4071,24 @@ private fun EyedropperLoupe(
             lift.animateTo(target, spring(dampingRatio = 1f, stiffness = 900f))
         }
     }
-    // Entrada: escala 0,84 -> 1, sem pulso. Soltar: congela e fade.
+    // Entrada: nasce crescendo do dedo, com um respiro de mola. Soltar:
+    // encolhe um tiquinho enquanto some, sem duplicar.
     val appear = remember(sample.generation) {
-        Animatable(if (reduceMotion) 1f else 0.84f)
+        Animatable(if (reduceMotion) 1f else 0.68f)
     }
     LaunchedEffect(sample.generation) {
         if (!reduceMotion) {
-            appear.animateTo(1f, spring(dampingRatio = 1f, stiffness = 700f))
+            appear.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 640f))
         }
     }
+    val settleScale by animateFloatAsState(
+        targetValue = if (sample.settling && !reduceMotion) 0.92f else 1f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 60 else 180,
+            easing = INFO_SWAP_EASING,
+        ),
+        label = "eyedropperLoupeSettleScale",
+    )
     val loupeAlpha by animateFloatAsState(
         targetValue = if (sample.settling) 0f else 1f,
         animationSpec = tween(
@@ -4094,107 +4106,114 @@ private fun EyedropperLoupe(
                 val centerY = (fingerLocal.y + lift.value)
                     .coerceIn(topLimit, bottomLimit)
                 IntOffset(
-                    x = (centerX - boxWidth.toPx() / 2f).roundToInt(),
-                    y = (centerY - boxHeight.toPx() / 2f).roundToInt(),
+                    x = (centerX - boxSize.toPx() / 2f).roundToInt(),
+                    y = (centerY - boxSize.toPx() / 2f).roundToInt(),
                 )
             }
-            .size(boxWidth, boxHeight)
+            .size(boxSize)
             .graphicsLayer {
-                scaleX = appear.value
-                scaleY = appear.value
+                val scale = appear.value * settleScale
+                scaleX = scale
+                scaleY = scale
                 alpha = loupeAlpha
                 transformOrigin = TransformOrigin(
-                    pivotFractionX = 0.5f + tipShiftPx / boxWidth.toPx(),
-                    pivotFractionY = if (flipped) 0.04f else 0.96f,
+                    pivotFractionX = 0.5f + pivotShiftPx / boxSize.toPx(),
+                    pivotFractionY = if (flipped) 0.06f else 0.94f,
                 )
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
             val r = radiusPx
-            val imageR = r - 12.dp.toPx()
-            // Fora da capa só imagem e anel apagam; aro e sombra ficam.
+            // Fora da capa só imagem e anel da cor apagam; vidro fica.
             val insideAlpha = if (sample.inside) 1f else 0.45f
-            // Sombra em degradê radial macio, não um disco duro.
+            // O especular ganha força com o vidro líquido ligado; no
+            // sólido do Android 11 o desenho simula o vidro sozinho.
+            val specular = if (liquidGlass) 1.25f else 1f
+
+            // Sombra de flutuação em degradê radial macio, deslocada para
+            // baixo, com um halo sutil da cor amostrada em volta do disco.
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = 0.28f),
+                        sampledColor.copy(alpha = 0.20f * insideAlpha),
                         Color.Transparent,
                     ),
-                    center = c + Offset(0f, 6.dp.toPx()),
-                    radius = r + 16.dp.toPx(),
+                    center = c,
+                    radius = r + 14.dp.toPx(),
                 ),
-                radius = r + 16.dp.toPx(),
-                center = c + Offset(0f, 6.dp.toPx()),
+                radius = r + 14.dp.toPx(),
+                center = c,
             )
-            // A ponta, em curvas, apontando o dedo (deslocada no clamp).
-            // Desenhada antes do aro: a base some atrás dele.
-            val direction = if (flipped) -1f else 1f
-            val tipPoint = Offset(c.x + tipShiftPx, c.y + direction * (r + 12.dp.toPx()))
-            val baseCenterX = c.x + tipShiftPx * 0.55f
-            val baseY = c.y + direction * (r - 8.dp.toPx())
-            val tipHalf = 13.dp.toPx()
-            val tip = Path().apply {
-                moveTo(baseCenterX - tipHalf, baseY)
-                quadraticBezierTo(
-                    baseCenterX - tipHalf * 0.35f,
-                    c.y + direction * (r + 4.dp.toPx()),
-                    tipPoint.x,
-                    tipPoint.y,
-                )
-                quadraticBezierTo(
-                    baseCenterX + tipHalf * 0.35f,
-                    c.y + direction * (r + 4.dp.toPx()),
-                    baseCenterX + tipHalf,
-                    baseY,
-                )
-                close()
-            }
-            drawPath(tip, sampledColor)
-            drawPath(tip, edgeColor, style = Stroke(1.dp.toPx()))
-            // O aro: material das pílulas do editor.
-            drawCircle(containerColor, r, c)
-            // O chão da imagem é a cor amostrada: sem foto decodificada a
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.34f),
+                        Color.Transparent,
+                    ),
+                    center = c + Offset(0f, 9.dp.toPx()),
+                    radius = r + 15.dp.toPx(),
+                ),
+                radius = r + 15.dp.toPx(),
+                center = c + Offset(0f, 9.dp.toPx()),
+            )
+
+            // O chão do disco é a cor amostrada: sem foto decodificada a
             // lupa mostra a cor em vez de um buraco transparente.
             drawCircle(
                 sampledColor.copy(alpha = sampledColor.alpha * insideAlpha),
-                imageR,
+                r,
                 c,
             )
             if (image != null && bitmap != null) {
-                // Trecho de 64 pixels do bitmap espalhado pelo círculo.
-                // Nas bordas da foto o recorte encolhe e o destino anda
-                // junto para a mira continuar sobre o pixel amostrado.
-                val srcDiameter = 64
-                val pxPerBitmapPx = (2f * imageR) / srcDiameter
-                var srcLeft = sample.bitmapX - srcDiameter / 2
-                var srcTop = sample.bitmapY - srcDiameter / 2
-                var dstLeft = c.x - imageR
-                var dstTop = c.y - imageR
-                if (srcLeft < 0) {
-                    dstLeft += -srcLeft * pxPerBitmapPx
-                    srcLeft = 0
-                }
-                if (srcTop < 0) {
-                    dstTop += -srcTop * pxPerBitmapPx
-                    srcTop = 0
-                }
-                val srcWidth = minOf(srcDiameter, bitmap.width - srcLeft)
-                val srcHeight = minOf(srcDiameter, bitmap.height - srcTop)
-                if (srcWidth > 0 && srcHeight > 0) {
-                    clipPath(
-                        Path().apply {
+                // A imagem mora até a borda. A base amplia um trecho de 80
+                // pixels do bitmap; perto do rim, anéis da mesma imagem
+                // com trecho cada vez menor (ampliação crescente) entortam
+                // o desenho como lente — refração simulada com cinco
+                // desenhos recortados, barato em qualquer Android. Nas
+                // bordas da foto o recorte encolhe e o destino anda junto
+                // para o centro continuar sobre o pixel amostrado.
+                // (raio interno do anel em fração de r, trecho, alfa)
+                val layers = listOf(
+                    Triple(0f, 80, 1f),
+                    Triple(0.80f, 70, 0.20f),
+                    Triple(0.87f, 62, 0.28f),
+                    Triple(0.92f, 55, 0.36f),
+                    Triple(0.96f, 49, 0.44f),
+                )
+                for ((innerFraction, srcDiameter, layerAlpha) in layers) {
+                    val pxPerBitmapPx = (2f * r) / srcDiameter
+                    var srcLeft = sample.bitmapX - srcDiameter / 2
+                    var srcTop = sample.bitmapY - srcDiameter / 2
+                    var dstLeft = c.x - r
+                    var dstTop = c.y - r
+                    if (srcLeft < 0) {
+                        dstLeft += -srcLeft * pxPerBitmapPx
+                        srcLeft = 0
+                    }
+                    if (srcTop < 0) {
+                        dstTop += -srcTop * pxPerBitmapPx
+                        srcTop = 0
+                    }
+                    val srcWidth = minOf(srcDiameter, bitmap.width - srcLeft)
+                    val srcHeight = minOf(srcDiameter, bitmap.height - srcTop)
+                    if (srcWidth <= 0 || srcHeight <= 0) continue
+                    val clip = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+                        if (innerFraction > 0f) {
+                            val innerR = r * innerFraction
                             addOval(
                                 Rect(
-                                    c.x - imageR,
-                                    c.y - imageR,
-                                    c.x + imageR,
-                                    c.y + imageR,
+                                    c.x - innerR,
+                                    c.y - innerR,
+                                    c.x + innerR,
+                                    c.y + innerR,
                                 ),
                             )
-                        },
-                    ) {
+                        }
+                    }
+                    clipPath(clip) {
                         drawImage(
                             image = image,
                             srcOffset = IntOffset(srcLeft, srcTop),
@@ -4207,81 +4226,128 @@ private fun EyedropperLoupe(
                                 (srcWidth * pxPerBitmapPx).roundToInt(),
                                 (srcHeight * pxPerBitmapPx).roundToInt(),
                             ),
-                            alpha = insideAlpha,
+                            alpha = insideAlpha * layerAlpha,
                         )
                     }
                 }
             }
-            // Especular radial sutil no canto superior esquerdo, sobre a
-            // imagem e sob o anel: o brilho do vidro sólido.
+
+            // A espessura do vidro: vinheta que escurece só no rim e
+            // especular radial no canto superior esquerdo, sobre a imagem.
             clipPath(
                 Path().apply {
-                    addOval(Rect(c.x - imageR, c.y - imageR, c.x + imageR, c.y + imageR))
+                    addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r))
                 },
             ) {
                 drawCircle(
                     brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.62f to Color.Transparent,
+                            0.88f to Color.Black.copy(alpha = 0.05f),
+                            1f to Color.Black.copy(alpha = 0.22f),
+                        ),
+                        center = c,
+                        radius = r,
+                    ),
+                    radius = r,
+                    center = c,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.16f),
+                            Color.White.copy(alpha = 0.20f * specular),
                             Color.Transparent,
                         ),
-                        center = Offset(c.x - imageR * 0.38f, c.y - imageR * 0.42f),
-                        radius = imageR * 0.95f,
+                        center = Offset(c.x - r * 0.40f, c.y - r * 0.46f),
+                        radius = r * 0.95f,
                     ),
-                    radius = imageR * 0.95f,
-                    center = Offset(c.x - imageR * 0.38f, c.y - imageR * 0.42f),
+                    radius = r * 0.95f,
+                    center = Offset(c.x - r * 0.40f, c.y - r * 0.46f),
+                )
+                // Reflexo de baixo, bem mais fraco: a luz volta do ambiente.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.07f * specular),
+                            Color.Transparent,
+                        ),
+                        center = Offset(c.x + r * 0.30f, c.y + r * 0.72f),
+                        radius = r * 0.80f,
+                    ),
+                    radius = r * 0.80f,
+                    center = Offset(c.x + r * 0.30f, c.y + r * 0.72f),
                 )
             }
-            // Anel da cor amostrada (~5dp) com fios edge dos dois lados.
+
+            // Anel fino da cor amostrada por dentro do rim, com fio branco
+            // separando da imagem: a cor lida, sem aro chapado.
+            drawCircle(
+                Color.White.copy(alpha = 0.55f * insideAlpha),
+                r - 4.5.dp.toPx(),
+                c,
+                style = Stroke(1.dp.toPx()),
+            )
             drawCircle(
                 sampledColor.copy(alpha = sampledColor.alpha * insideAlpha),
-                r - 9.5.dp.toPx(),
+                r - 2.75.dp.toPx(),
                 c,
-                style = Stroke(5.dp.toPx()),
+                style = Stroke(2.5.dp.toPx()),
             )
-            drawCircle(edgeColor, imageR, c, style = Stroke(1.dp.toPx()))
-            drawCircle(edgeColor, r - 7.dp.toPx(), c, style = Stroke(1.dp.toPx()))
-            // Fio de luz direcional do aro: arco superior branco, inferior
-            // preto, 1dp — a luz vem de cima, como nas pílulas.
-            drawArc(
-                color = Color.White.copy(alpha = 0.38f),
-                startAngle = 195f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(c.x - r + 0.5.dp.toPx(), c.y - r + 0.5.dp.toPx()),
-                size = androidx.compose.ui.geometry.Size(
-                    (r - 0.5.dp.toPx()) * 2f,
-                    (r - 0.5.dp.toPx()) * 2f,
-                ),
-                style = Stroke(1.dp.toPx()),
-            )
-            drawArc(
-                color = Color.Black.copy(alpha = 0.18f),
-                startAngle = 15f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(c.x - r + 0.5.dp.toPx(), c.y - r + 0.5.dp.toPx()),
-                size = androidx.compose.ui.geometry.Size(
-                    (r - 0.5.dp.toPx()) * 2f,
-                    (r - 0.5.dp.toPx()) * 2f,
-                ),
-                style = Stroke(1.dp.toPx()),
-            )
-            // A mira discreta: anel de 7dp e o ponto da cor exata.
+
+            // Fio de luz da borda: arco superior forte, inferior sutil e
+            // um hairline inteiro fechando o disco — luz de cima, como no
+            // vidro líquido, sem anel grosso.
             drawCircle(
-                Color.Black.copy(alpha = 0.30f),
-                7.dp.toPx(),
+                Color.White.copy(alpha = 0.30f * specular),
+                r - 0.75.dp.toPx(),
                 c,
+                style = Stroke(1.5.dp.toPx()),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.65f * specular),
+                startAngle = 200f,
+                sweepAngle = 140f,
+                useCenter = false,
+                topLeft = Offset(c.x - r + 1.dp.toPx(), c.y - r + 1.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    (r - 1.dp.toPx()) * 2f,
+                    (r - 1.dp.toPx()) * 2f,
+                ),
+                style = Stroke(2.dp.toPx()),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.22f * specular),
+                startAngle = 35f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(c.x - r + 1.dp.toPx(), c.y - r + 1.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(
+                    (r - 1.dp.toPx()) * 2f,
+                    (r - 1.dp.toPx()) * 2f,
+                ),
+                style = Stroke(1.5.dp.toPx()),
+            )
+
+            // Centro discreto: anelzinho branco com sombra e o ponto da
+            // cor exata — mira sem grosseria.
+            drawCircle(
+                Color.Black.copy(alpha = 0.28f),
+                6.5.dp.toPx(),
+                c + Offset(0f, 1.dp.toPx()),
                 style = Stroke(2.dp.toPx()),
             )
             drawCircle(
-                Color.White.copy(alpha = 0.92f),
-                7.dp.toPx(),
+                Color.White.copy(alpha = 0.95f),
+                6.5.dp.toPx(),
                 c,
-                style = Stroke(1.2.dp.toPx()),
+                style = Stroke(1.4.dp.toPx()),
             )
-            drawCircle(sampledColor, 2.6.dp.toPx(), c)
-            drawCircle(Color.White, 2.6.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+            drawCircle(
+                sampledColor.copy(alpha = sampledColor.alpha * insideAlpha),
+                2.4.dp.toPx(),
+                c,
+            )
+            drawCircle(Color.White, 2.4.dp.toPx(), c, style = Stroke(0.8.dp.toPx()))
         }
     }
 }
