@@ -1795,6 +1795,7 @@
     <string name="add_local_track">Añadir pista local</string>
     <string name="local_track_position">Posición</string>
     <string name="local_track_note">Esta canción vive en este álbum, desde el archivo de tu teléfono.</string>
+    <string name="local_track_use_album_cover">Usar portada del álbum</string>
     <string name="local_file_missing">Falta el archivo</string>
     <string name="local_file_replace">Elegir archivo de nuevo</string>
     <string name="local_file_remove">Quitar del álbum</string>

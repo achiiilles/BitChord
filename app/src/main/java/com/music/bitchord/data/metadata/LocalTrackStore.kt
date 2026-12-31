@@ -40,6 +40,15 @@ data class LocalTrack(
      * Ausente no JSON antigo = desligado, como nas edições de faixa.
      */
     val explicit: Boolean = false,
+    /**
+     * A capa é a do álbum, por referência viva: nada de imagem copiada na
+     * linha — quem desenha resolve a capa atual do álbum na hora (ver
+     * LocalTrackRows.withRows), então trocar a capa do álbum depois troca
+     * a desta faixa junto. [cover] continua guardando a capa própria por
+     * baixo, para desligar a referência voltar a ela. Ausente no JSON
+     * antigo = capa própria, como sempre foi.
+     */
+    val useAlbumCover: Boolean = false,
 ) {
     /** A linha de crédito que a lista e o player desenham. */
     val artistLine: String get() = artists.joinToString(", ") { it.name }
@@ -132,6 +141,7 @@ object LocalTrackStore {
                     row.cover?.let { put("cover", it) }
                     put("addedAt", row.addedAt)
                     if (row.explicit) put("explicit", true)
+                    if (row.useAlbumCover) put("useAlbumCover", true)
                     val artists = JSONArray()
                     row.artists.forEach { artist ->
                         artists.put(
@@ -176,6 +186,7 @@ object LocalTrackStore {
                     cover = o.optString("cover").takeIf { it.isNotBlank() },
                     addedAt = o.optLong("addedAt"),
                     explicit = o.optBoolean("explicit"),
+                    useAlbumCover = o.optBoolean("useAlbumCover"),
                 )
             }
         } catch (e: Exception) {

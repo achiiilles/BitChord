@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1403,6 +1404,15 @@ fun TrackCoverSheet(
     onResolutionChanged: () -> Unit,
     onChooseImage: () -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * A capa atual do álbum, só na faixa local: com ela a folha abre com
+     * "Usar capa do álbum" (miniatura e check quando ativa). Null na faixa
+     * do catálogo e quando o álbum não tem capa utilizável — sem linha
+     * morta na folha.
+     */
+    albumCover: String? = null,
+    useAlbumCover: Boolean = false,
+    onUseAlbumCover: () -> Unit = {},
 ) {
     val colors = rememberPageBarColors(palette = palette, active = true)
     val shape = IosMenuShape
@@ -1521,6 +1531,19 @@ fun TrackCoverSheet(
                             onClick = {},
                         ),
                 ) {
+                    var albumCoverFailed by remember(albumCover) {
+                        mutableStateOf(false)
+                    }
+                    if (!albumCover.isNullOrBlank() && !albumCoverFailed) {
+                        TrackCoverAlbumRow(
+                            albumCover = albumCover,
+                            selected = useAlbumCover,
+                            enabled = !saving,
+                            onClick = onUseAlbumCover,
+                            onArtError = { albumCoverFailed = true },
+                        )
+                        AlertRule()
+                    }
                     AlertAction(
                         label = stringResource(R.string.metadata_choose_cover),
                         emphasised = false,
@@ -1605,7 +1628,7 @@ private fun TrackCoverResolutionRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ACTION_HEIGHT)
+            .heightIn(min = ACTION_HEIGHT)
             .background(
                 if (pressed) {
                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
@@ -1618,7 +1641,7 @@ private fun TrackCoverResolutionRow(
                 indication = null,
                 enabled = enabled,
             ) {
-                // Só quando a escolha muda: tocar no que já vale não vibra.
+                // Liga e desliga vibram igual: os dois mudam a escolha.
                 if (!selected) haptics.play(Haptic.Select)
                 onClick()
             },
@@ -1634,6 +1657,110 @@ private fun TrackCoverResolutionRow(
                 .align(Alignment.CenterEnd)
                 .padding(end = 16.dp)
                 .size(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                SfIcons.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer {
+                        alpha = checkAlpha
+                        scaleX = checkScale
+                        scaleY = checkScale
+                    },
+            )
+        }
+    }
+}
+
+/**
+ * "Usar capa do álbum", a primeira linha da folha na faixa local: a
+ * miniatura da capa atual do álbum à esquerda, o nome e o check SF quando
+ * a referência está ativa — a mesma métrica e o mesmo check das linhas de
+ * resolução. É referência viva, não cópia: quem grava é o Pronto, e trocar
+ * a capa do álbum depois troca a da faixa junto.
+ */
+@Composable
+private fun TrackCoverAlbumRow(
+    albumCover: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    onArtError: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(editorMs(reduceMotion, 160), easing = EDITOR_EASE),
+        label = "albumCoverCheckAlpha",
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.8f,
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        },
+        label = "albumCoverCheckScale",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ACTION_HEIGHT)
+            .background(
+                if (pressed) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                } else {
+                    Color.Transparent
+                },
+            )
+            .semantics(mergeDescendants = true) {
+                toggleableState = if (selected) {
+                    ToggleableState.On
+                } else {
+                    ToggleableState.Off
+                }
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.RadioButton,
+            ) {
+                // Só quando a escolha muda: tocar no que já vale não vibra.
+                haptics.play(Haptic.Select)
+                onClick()
+            }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = albumCover.artworkAt(HEADER_ART_PX),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onError = { onArtError() },
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp).continuous())
+                .alpha(if (enabled) 1f else 0.35f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = stringResource(R.string.local_track_use_album_cover),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+            color = MaterialTheme.colorScheme.primary
+                .copy(alpha = if (enabled) 1f else 0.4f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.size(16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1985,6 +2112,8 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
     private val initialNumber: Int = request.replacing?.number ?: request.position
     private val initialCover: String? = request.replacing?.cover ?: originalCover
     private val initialExplicit: Boolean = request.replacing?.explicit ?: false
+    private val initialUseAlbumCover: Boolean =
+        request.replacing?.useAlbumCover ?: false
 
     var title by mutableStateOf(initialTitle)
     var artists by mutableStateOf(initialArtists)
@@ -1998,6 +2127,18 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
     var picked by mutableStateOf<Uri?>(null)
 
     /**
+     * A capa é a do álbum, por referência viva (ver LocalTrack): o cabeçalho
+     * e o fundo mostram a capa atual do álbum — a do rascunho do editor,
+     * quando o fluxo veio dele — e o Pronto grava só a referência, sem
+     * importar imagem nenhuma. Escolher imagem própria ou preencher com o
+     * original desliga e volta à capa do arquivo/escolhida.
+     */
+    var useAlbumCover by mutableStateOf(initialUseAlbumCover)
+
+    /** A capa atual do álbum, para a folha oferecer a referência. */
+    val albumCover: String? get() = request.albumCover?.takeIf { it.isNotBlank() }
+
+    /**
      * Uma linha de resolução da folha da capa foi tocada: a preferência já
      * gravou, e o Pronto encolhe a capa desta linha no novo teto, como nas
      * tags — por isso conta como sujeira do Cancelar.
@@ -2007,17 +2148,29 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
     var saving by mutableStateOf(false)
     var saveAttempted by mutableStateOf(false)
 
-    /** As fontes da capa em ordem: foto escolhida, capa da linha/arquivo, álbum. */
+    /**
+     * As fontes da capa em ordem: foto escolhida; com a referência viva, a
+     * capa do álbum primeiro e a própria de reserva; sem ela, capa da
+     * linha/arquivo e o álbum de reserva, como sempre.
+     */
     val coverSources: List<String>
-        get() = listOfNotNull(
-            picked?.toString()?.takeIf { it.isNotBlank() },
-            cover?.takeIf { it.isNotBlank() },
-            request.albumCover?.takeIf { it.isNotBlank() },
-        ).distinct()
+        get() = if (useAlbumCover && picked == null) {
+            listOfNotNull(
+                albumCover,
+                cover?.takeIf { it.isNotBlank() },
+            ).distinct()
+        } else {
+            listOfNotNull(
+                picked?.toString()?.takeIf { it.isNotBlank() },
+                cover?.takeIf { it.isNotBlank() },
+                albumCover,
+            ).distinct()
+        }
 
-    /** A capa que tinge a página: a do arquivo/linha, senão a do álbum. */
+    /** A capa que tinge a página: a exibida no cabeçalho. */
     val paletteCover: String?
-        get() = picked?.toString() ?: cover ?: request.albumCover
+        get() = picked?.toString()
+            ?: if (useAlbumCover) albumCover ?: cover else cover ?: albumCover
 
     val titleMissing: Boolean get() = title.isBlank()
 
@@ -2033,6 +2186,7 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         get() =
             picked != null ||
                 resolutionChanged ||
+                useAlbumCover != initialUseAlbumCover ||
                 cover != initialCover ||
                 title.trim() != initialTitle.trim() ||
                 artists.map { it.name to it.browseId } !=
@@ -2053,6 +2207,8 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         artists = originalArtists
         cover = originalCover
         picked = null
+        // O original é a capa do arquivo: a referência ao álbum sai junto.
+        useAlbumCover = false
         saveAttempted = false
     }
 
@@ -2074,6 +2230,7 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         cover = savedCover,
         addedAt = request.replacing?.addedAt ?: System.currentTimeMillis(),
         explicit = explicit,
+        useAlbumCover = useAlbumCover,
     )
 
     /** A capa mudou de verdade nesta sessão (foto nova ou outra fonte). */
@@ -2115,7 +2272,12 @@ fun LocalTrackEditorPage(
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null && !draft.saving) draft.picked = uri
+        if (uri != null && !draft.saving) {
+            draft.picked = uri
+            // Imagem própria escolhida: a referência ao álbum desliga.
+            // Cancelar o seletor não mexe em nada.
+            draft.useAlbumCover = false
+        }
     }
 
     fun requestCancel() {
@@ -2169,6 +2331,9 @@ fun LocalTrackEditorPage(
                     }
                 val imported = when {
                     picked != null -> importCover(picked.toString())
+                    // Referência viva à capa do álbum: nada importa, nada
+                    // duplica — o Pronto grava só a referência.
+                    draft.useAlbumCover && !resolutionChanged -> null
                     draft.coverChanged || draft.isNew ->
                         draft.cover?.let { importCover(it) }
                     draft.resolutionChanged ->
@@ -2190,6 +2355,9 @@ fun LocalTrackEditorPage(
                 }
                 // Capa nova/embutida que não importou não vira URI morta
                 // gravada na linha: sem capa, o cabeçalho herda a do álbum.
+                // Com a referência viva, a capa própria de antes fica
+                // guardada por baixo (desligar volta a ela); faixa nova não
+                // guarda a embutida crua, que poderia morrer com o arquivo.
                 val savedCover = imported ?: draft.cover.takeUnless {
                     draft.coverChanged || draft.isNew
                 }
@@ -2339,6 +2507,20 @@ fun LocalTrackEditorPage(
                 )
             },
             onDismiss = { coverSheetOpen = false },
+            albumCover = draft.albumCover,
+            useAlbumCover = draft.useAlbumCover,
+            onUseAlbumCover = {
+                // Tocar de novo desliga e a capa própria guardada por baixo
+                // reaparece; ligar descarta a foto escolhida e ainda não
+                // salva — o check e o cabeçalho contam a mesma história.
+                if (draft.useAlbumCover) {
+                    draft.useAlbumCover = false
+                } else {
+                    draft.picked = null
+                    draft.useAlbumCover = true
+                }
+                coverSheetOpen = false
+            },
         )
     }
 

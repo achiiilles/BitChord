@@ -1789,6 +1789,7 @@
     <string name="add_local_track">Tambah lagu lokal</string>
     <string name="local_track_position">Posisi</string>
     <string name="local_track_note">Lagu ini tinggal di album ini, dari berkas di ponselmu.</string>
+    <string name="local_track_use_album_cover">Gunakan sampul album</string>
     <string name="local_file_missing">File tidak ada</string>
     <string name="local_file_replace">Pilih file lagi</string>
     <string name="local_file_remove">Hapus dari album</string>

@@ -1818,6 +1818,7 @@
     <string name="add_local_track">Titel lokal hinzufügen</string>
     <string name="local_track_position">Position</string>
     <string name="local_track_note">Dieser Titel lebt in diesem Album, aus der Datei auf deinem Handy.</string>
+    <string name="local_track_use_album_cover">Albumcover verwenden</string>
     <string name="local_file_missing">Datei fehlt</string>
     <string name="local_file_replace">Datei erneut wählen</string>
     <string name="local_file_remove">Aus dem Album entfernen</string>

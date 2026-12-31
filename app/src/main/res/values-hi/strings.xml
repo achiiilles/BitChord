@@ -1818,6 +1818,7 @@
     <string name="add_local_track">स्थानीय ट्रैक जोड़ें</string>
     <string name="local_track_position">स्थिति</string>
     <string name="local_track_note">यह गाना इस एल्बम में रहता है, आपके फ़ोन की फ़ाइल से।</string>
+    <string name="local_track_use_album_cover">एल्बम कवर का उपयोग करें</string>
     <string name="local_file_missing">फ़ाइल मौजूद नहीं</string>
     <string name="local_file_replace">फ़ाइल फिर से चुनें</string>
     <string name="local_file_remove">एल्बम से हटाएँ</string>

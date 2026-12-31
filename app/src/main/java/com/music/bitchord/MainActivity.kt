@@ -1776,10 +1776,21 @@ private fun BitChordApp(
                     albumTitle = targetAlbum?.title
                         ?: topDetail?.takeIf { it.browseId == albumId }?.title
                         ?: replacingRow?.albumTitle,
-                    albumCover = targetAlbum?.thumbnailUrl
-                        ?: MetadataOverrides.albumEdit(albumId)?.cover
-                            ?.takeIf { it.isNotBlank() }
-                        ?: topDetail?.takeIf { it.browseId == albumId }?.thumbnailUrl,
+                    albumCover = listOf(
+                        targetAlbum?.thumbnailUrl,
+                        MetadataOverrides.albumEdit(albumId)?.cover,
+                        topDetail?.takeIf { it.browseId == albumId }?.thumbnailUrl,
+                    ).firstNotNullOfOrNull { candidate ->
+                        candidate?.takeIf { it.isNotBlank() }?.takeIf { url ->
+                            // file:// de capa apagada (restaurar de outro
+                            // aparelho) não é capa utilizável: cai para o
+                            // próximo degrau em vez de virar linha vazia.
+                            !url.startsWith("file://") ||
+                                java.io.File(
+                                    android.net.Uri.parse(url).path.orEmpty(),
+                                ).exists()
+                        }
+                    },
                     // Faixa nova nasce no fim da lista atual do álbum,
                     // contando as locais que já estão nela — não depois
                     // da última faixa do lançamento, que a deixaria no
@@ -3238,11 +3249,15 @@ private fun BitChordApp(
         seedColor = if (
             localPaletteDraft != null &&
             localPaletteDraft.picked == null &&
-            localPaletteDraft.cover == null
+            (localPaletteDraft.cover == null || localPaletteDraft.useAlbumCover)
         ) {
-            topDetail
-                ?.takeIf { it.browseId == localPaletteDraft.albumId }
+            // No fluxo do editor vale a cor do rascunho; fora dele, a
+            // salva na página.
+            albumInfoDraft?.takeIf { it.browseId == localPaletteDraft.albumId }
                 ?.backgroundColor
+                ?: topDetail
+                    ?.takeIf { it.browseId == localPaletteDraft.albumId }
+                    ?.backgroundColor
         } else {
             null
         },
@@ -6565,6 +6580,7 @@ private fun BitChordApp(
                                 subtitle = "",
                                 thumbnailUrl = infoDraft.picked?.toString()
                                     ?: infoDraft.savedCover
+                                    ?: infoDraft.originalCover
                                     ?: infoPage.thumbnailUrl,
                                 type = BrowseType.ALBUM,
                                 songs = (infoPage.songs as? UiState.Success)
@@ -7124,7 +7140,7 @@ private fun BitChordApp(
                             FileTags.Request(
                                 uri = song.localUri.orEmpty(),
                                 values = if (row != null) {
-                                    FileTags.valuesFor(row, detail?.title)
+                                    FileTags.valuesFor(row, detail?.title, song.thumbnailUrl)
                                 } else {
                                     FileTags.valuesFor(song, detail?.title, position)
                                 },

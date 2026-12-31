@@ -89,12 +89,16 @@ object FileTags {
     )
 
     /** De uma linha do celular (#35): o registro e a verdade. */
-    fun valuesFor(row: LocalTrack, albumTitle: String?): Values = Values(
+    fun valuesFor(row: LocalTrack, albumTitle: String?, displayedCover: String? = null): Values = Values(
         title = row.title.takeIf { it.isNotBlank() },
         artists = row.artistLine.takeIf { it.isNotBlank() },
         album = albumTitle,
         number = row.number,
-        cover = coverBytes(row.cover),
+        // Com a referência viva, a capa exibida é a do álbum: é ela que a
+        // gravação explícita põe no arquivo (quando já está no aparelho;
+        // remota continua fora, como sempre, e o APIC fica como está).
+        // Nunca a própria escondida por baixo da referência.
+        cover = coverBytes(if (row.useAlbumCover) displayedCover else row.cover),
     )
 
     /**

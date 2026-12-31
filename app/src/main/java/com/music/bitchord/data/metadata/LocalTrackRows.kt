@@ -45,21 +45,36 @@ object LocalTrackRows {
                 LocalTrackStore.save(row.copy(albumTitle = albumTitle))
             }
         }
+        // A capa do álbum como ela está agora: a editada vence; sem edição,
+        // a miniatura das irmãs (a página já as entrega com a arte do álbum
+        // e com a capa editada aplicada). É ela que a linha com referência
+        // viva desenha — trocar a capa do álbum e remontar a lista troca a
+        // da faixa junto, sem imagem copiada no registro.
+        val albumCover = MetadataOverrides.albumEdit(albumId)?.cover
+            ?.takeIf { it.isNotBlank() }
+            ?: songs.filterNot { isLocal(it.videoId) }
+                .filter { MetadataOverrides.trackEdit(it.videoId)?.cover.isNullOrBlank() }
+                .firstNotNullOfOrNull { it.thumbnailUrl?.takeIf { url -> url.isNotBlank() } }
         val out = songs.filterNot { isLocal(it.videoId) }.toMutableList()
         rows.sortedBy { it.number }.forEach { row ->
-            out.add((row.number - 1).coerceIn(0, out.size), row.toSong())
+            out.add((row.number - 1).coerceIn(0, out.size), row.toSong(albumCover))
         }
         return out
     }
 
-    /** A linha no formato que a tracklist, o player e a fila já entendem. */
-    fun LocalTrack.toSong(): Song = Song(
+    /**
+     * A linha no formato que a tracklist, o player e a fila já entendem.
+     * Com [LocalTrack.useAlbumCover], a miniatura é a capa atual do álbum
+     * ([albumCover], resolvida por quem monta a lista); sem ela em mãos, a
+     * capa própria guardada continua valendo de reserva.
+     */
+    fun LocalTrack.toSong(albumCover: String? = null): Song = Song(
         videoId = id,
         title = title,
         artist = artistLine,
         artists = artists,
         artistId = artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId,
-        thumbnailUrl = cover,
+        thumbnailUrl = if (useAlbumCover) albumCover ?: cover else cover,
         durationText = durationText,
         albumId = albumId,
         // Sem albumName e sem trackNumber de propósito: o álbum desta
