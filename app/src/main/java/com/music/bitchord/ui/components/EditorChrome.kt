@@ -3,6 +3,7 @@ package com.music.bitchord.ui.components
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,14 +18,22 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -344,3 +353,86 @@ internal fun EditorTopButton(
     }
 }
 
+
+/**
+ * O transbordo de um campo cápsula de uma linha: a largura do texto
+ * inteiro (do onTextLayout, que numa linha só mede sem o teto do campo)
+ * contra a largura visível de dentro da cápsula. Só com os dois números
+ * dá para saber se há texto escondido atrás de cada ponta — sem isso a
+ * dissolução comeria a primeira letra de um texto curto.
+ */
+internal class CapsuleTextOverflow {
+    var textWidthPx by mutableIntStateOf(0)
+    var innerWidthPx by mutableIntStateOf(0)
+
+    val overflows: Boolean
+        get() = innerWidthPx > 0 && textWidthPx > innerWidthPx + 2
+}
+
+@Composable
+internal fun rememberCapsuleTextOverflow(): CapsuleTextOverflow =
+    remember { CapsuleTextOverflow() }
+
+/** Registra a largura visível de dentro da cápsula (a caixa do decorationBox). */
+internal fun Modifier.capsuleTextInnerWidth(overflow: CapsuleTextOverflow): Modifier =
+    onSizeChanged { overflow.innerWidthPx = it.width }
+
+/**
+ * A dissolução das pontas do texto dentro da cápsula: quando o texto é
+ * maior que o campo, o que some atrás da curva dissolve em vez de ser
+ * cortado em linha reta encostando na ponta. É máscara (DstIn) sobre o
+ * desenho do próprio texto, então vale igual no sólido, no desfoque e
+ * no vidro — nenhuma cor de fundo é pintada por cima.
+ *
+ * Quem chama decide os lados pelo cursor: a ponta onde o cursor está
+ * nunca dissolve (cursor e alça de seleção não somem atrás do fade), só
+ * a ponta que esconde texto. Entrada e saída em 160ms; reduzir animação
+ * troca seco. Em RTL, começo e fim trocam de lado físico.
+ */
+@Composable
+internal fun Modifier.capsuleTextEdgeFade(
+    startFade: Boolean,
+    endFade: Boolean,
+    /** Quanto o texto passa do campo: a dissolução não passa disso (+ respiro). */
+    overflowPx: Int = Int.MAX_VALUE,
+): Modifier {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val startAmount by animateFloatAsState(
+        targetValue = if (startFade) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else 160),
+        label = "capsuleFadeStart",
+    )
+    val endAmount by animateFloatAsState(
+        targetValue = if (endFade) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else 160),
+        label = "capsuleFadeEnd",
+    )
+    val leftAmount = if (rtl) endAmount else startAmount
+    val rightAmount = if (rtl) startAmount else endAmount
+    if (leftAmount <= 0f && rightAmount <= 0f) return this
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = size.width
+            if (w <= 0f) return@drawWithContent
+            // A dissolução mora no respiro da cápsula e um pouco além:
+            // 22dp, sem passar de um terço de cada lado em campo estreito.
+            val fadePx = minOf(
+                22.dp.toPx(),
+                maxOf(overflowPx.toFloat(), 8.dp.toPx()),
+                w / 3f,
+            )
+            val f = fadePx / w
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.White.copy(alpha = 1f - leftAmount),
+                    f to Color.White,
+                    1f - f to Color.White,
+                    1f to Color.White.copy(alpha = 1f - rightAmount),
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+}

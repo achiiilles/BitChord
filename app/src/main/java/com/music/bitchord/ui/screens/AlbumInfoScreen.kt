@@ -219,7 +219,10 @@ import com.music.bitchord.ui.components.EditorEdgeVeil
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.ui.components.capsuleTextEdgeFade
+import com.music.bitchord.ui.components.capsuleTextInnerWidth
 import com.music.bitchord.ui.components.editorMaterial
+import com.music.bitchord.ui.components.rememberCapsuleTextOverflow
 import com.music.bitchord.ui.components.EditorTopButton
 import com.music.bitchord.ui.components.editorPress
 import com.music.bitchord.ui.components.ArtistFieldColors
@@ -6064,9 +6067,11 @@ private fun PanelTitleField(
     // juntos: só a família com o SemiBold fixo de antes fazia o campo
     // desenhar sempre o mesmo corte, fosse qual fosse a escolha.
     val titleFont = albumTitleFont(draft.fontFamily, draft.fontWeight)
+    val overflow = rememberCapsuleTextOverflow()
     InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
             value = value,
+            onTextLayout = { overflow.textWidthPx = it.size.width },
             onValueChange = { next ->
                 // Título é uma linha: colar texto com quebra não entra.
                 val clean = next.text.filter { it != '\n' && it != '\r' }
@@ -6097,17 +6102,37 @@ private fun PanelTitleField(
                 .focusRequester(focus)
                 .panelFieldSurface(),
             decorationBox = { inner ->
-                if (value.text.isEmpty()) {
-                    Text(
-                        text = draft.originalTitle,
-                        color = chrome.panelSecondaryInk,
-                        fontSize = 22.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
-                        fontFamily = titleFont?.family,
-                    )
+                // Título maior que a cápsula dissolve na ponta que esconde
+                // texto, em vez de cortar reto encostando na curva. A
+                // ponta do cursor nunca dissolve.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .capsuleTextInnerWidth(overflow)
+                        .capsuleTextEdgeFade(
+                            startFade = overflow.overflows &&
+                                value.selection.start > 0,
+                            endFade = overflow.overflows &&
+                                value.selection.end < value.text.length,
+                            overflowPx = overflow.textWidthPx -
+                                overflow.innerWidthPx,
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.text.isEmpty()) {
+                        Text(
+                            text = draft.originalTitle,
+                            color = chrome.panelSecondaryInk,
+                            fontSize = 22.sp,
+                            lineHeight = 27.sp,
+                            fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
+                            fontFamily = titleFont?.family,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
     }

@@ -44,8 +44,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
@@ -1028,11 +1030,33 @@ private fun TrackField(
         label = "trackFieldFocus",
     )
     val accent = MaterialTheme.colorScheme.primary
+    // O campo guarda a própria seleção: é ela que diz qual ponta esconde
+    // texto (dissolve) e qual guarda o cursor (nunca dissolve). Valor
+    // trocado por fora (Preencher com o original) recoloca o cursor no fim.
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(value, TextRange(0)))
+    }
+    // Valor trocado por fora (Preencher com o original) ou recusado pelo
+    // pai (letra no Número, que só aceita dígitos) volta para o campo:
+    // sem isso a letra recusada ficava desenhada sem estar salva.
+    LaunchedEffect(value, fieldValue.text) {
+        if (value != fieldValue.text) {
+            fieldValue = TextFieldValue(
+                value,
+                TextRange(if (focused) value.length else 0),
+            )
+        }
+    }
+    val overflow = rememberCapsuleTextOverflow()
     Column(Modifier.fillMaxWidth()) {
         TrackFieldLabel(label)
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = fieldValue,
+            onValueChange = { next ->
+                fieldValue = next
+                if (next.text != value) onValueChange(next.text)
+            },
+            onTextLayout = { overflow.textWidthPx = it.size.width },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 fontSize = 16.sp,
@@ -1055,7 +1079,14 @@ private fun TrackField(
                     },
                 )
                 .editorBringIntoViewOnFocus()
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { state ->
+                    focused = state.isFocused
+                    // Sem foco o campo mostra o começo do texto: o cursor
+                    // volta para lá para a dissolução cair na ponta certa.
+                    if (!state.isFocused) {
+                        fieldValue = fieldValue.copy(selection = TextRange(0))
+                    }
+                }
                 .clip(CircleShape)
                 .background(
                     MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
@@ -1067,18 +1098,38 @@ private fun TrackField(
                 )
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             decorationBox = { inner ->
-                if (value.isEmpty() && hint != null) {
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = 16.sp,
+                // Texto maior que a cápsula dissolve na ponta que esconde
+                // texto, em vez de cortar reto encostando na curva. A
+                // ponta do cursor nunca dissolve.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .capsuleTextInnerWidth(overflow)
+                        .capsuleTextEdgeFade(
+                            // Sem foco o campo mostra o começo: só a
+                            // ponta do fim dissolve, nunca a do início.
+                            startFade = focused && overflow.overflows &&
+                                fieldValue.selection.start > 0,
+                            endFade = overflow.overflows &&
+                                fieldValue.selection.end < fieldValue.text.length,
+                            overflowPx = overflow.textWidthPx -
+                                overflow.innerWidthPx,
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (fieldValue.text.isEmpty() && hint != null) {
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
         AnimatedVisibility(

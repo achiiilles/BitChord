@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -52,8 +54,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -190,7 +197,10 @@ fun ArtistChipsField(
      */
     groupedResults: Boolean = false,
 ) {
-    var query by remember { mutableStateOf("") }
+    // A busca guarda a própria seleção: é ela que diz qual ponta da
+    // cápsula esconde texto (dissolve) e qual guarda o cursor (nunca).
+    var queryValue by remember { mutableStateOf(TextFieldValue("")) }
+    val query = queryValue.text
     var results by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
     // De qual busca os resultados são: resultado de nome anterior não
     // aparece (nem é tocável) enquanto o nome novo ainda busca.
@@ -266,7 +276,9 @@ fun ArtistChipsField(
                 // do slot nomes<->editor já anima esta altura; duas
                 // molas na mesma altura davam atraso e balanço.
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                // 8dp: o alvo de 44dp do x passa 7dp de cada lado da
+                // cápsula de 30dp e não alcança a fileira vizinha.
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 extraArtists.forEachIndexed { index, artist ->
                     // Nome repetido existe (dois artistas homonimos): a chave
@@ -320,14 +332,16 @@ fun ArtistChipsField(
         // O campo: a cor da capsula o segura na linha da pagina, e o fio de foco
         // do #163 (1dp do acento a 30%, 160ms) so acende quando ele tem o foco.
         var fieldFocused by remember { mutableStateOf(false) }
+        val searchOverflow = rememberCapsuleTextOverflow()
         val focusLine by animateFloatAsState(
             targetValue = if (fieldFocused) 1f else 0f,
             animationSpec = tween(if (reduceMotion) 0 else ARTIST_FIELD_LINE_MS),
             label = "artistFieldFocus",
         )
         BasicTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = queryValue,
+            onValueChange = { queryValue = it },
+            onTextLayout = { searchOverflow.textWidthPx = it.size.width },
             enabled = enabled,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -355,6 +369,9 @@ fun ArtistChipsField(
                 .focusRequester(searchFocus)
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
+                    if (!state.isFocused) {
+                        queryValue = queryValue.copy(selection = TextRange(0))
+                    }
                     if (bringIntoViewOnFocus && state.isFocused) {
                         bringScope.launch {
                             delay(80)
@@ -369,14 +386,36 @@ fun ArtistChipsField(
                     vertical = searchFieldPadV,
                 ),
             decorationBox = { inner ->
-                if (query.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.metadata_artist_search),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
-                        color = colors.secondary,
-                    )
+                // Nome maior que a cápsula dissolve na ponta que esconde
+                // texto, em vez de cortar reto na curva. A ponta do
+                // cursor nunca dissolve.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .capsuleTextInnerWidth(searchOverflow)
+                        .capsuleTextEdgeFade(
+                            startFade = fieldFocused && searchOverflow.overflows &&
+                                queryValue.selection.start > 0,
+                            endFade = searchOverflow.overflows &&
+                                queryValue.selection.end < queryValue.text.length,
+                            overflowPx = searchOverflow.textWidthPx -
+                                searchOverflow.innerWidthPx,
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.metadata_artist_search),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                lineHeight = 20.sp,
+                            ),
+                            color = colors.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
         val options = results.filter { row ->
@@ -494,7 +533,7 @@ fun ArtistChipsField(
                         },
                     ) {
                         onChange(artists + EditArtist(item.title, item.browseId, item.thumbnailUrl))
-                        query = ""
+                        queryValue = TextFieldValue("")
                         results = emptyList()
                         answered = false
                     }
@@ -561,7 +600,7 @@ fun ArtistChipsField(
                     if (artists.none { it.name.equals(query.trim(), ignoreCase = true) }) {
                         onChange(artists + EditArtist(query.trim()))
                     }
-                    query = ""
+                    queryValue = TextFieldValue("")
                     results = emptyList()
                     answered = false
                 }
@@ -577,7 +616,15 @@ fun ArtistChipsField(
     }
 }
 
-/** A capsula de um artista ja escolhido: foto, nome e o x que o tira (#163). */
+/**
+ * A capsula de um artista ja escolhido: foto, nome e o x que o tira (#163).
+ *
+ * Fina como um chip do iOS: 30dp de altura (era 34: x de 28dp mais os
+ * respiros), foto de 22dp concêntrica (4dp de cada lado) e x de 11dp.
+ * O alvo do x continua 44x44dp — uma caixa invisível por cima da ponta
+ * direita, fora do clip da cápsula, que passa 7dp acima e abaixo sem
+ * alcançar a fileira vizinha (o espaçamento vertical é 8dp).
+ */
 @Composable
 private fun ArtistPill(
     artist: EditArtist,
@@ -585,34 +632,56 @@ private fun ArtistPill(
     colors: ArtistFieldColors,
     onRemove: (() -> Unit)?,
 ) {
-    Row(
-        modifier = Modifier
+    // Altura fixa nos 30dp da cápsula: sem ela o Box mediria os 44dp do
+    // alvo do x, a fileira inflava e o x descia do centro.
+    Box(
+        Modifier
             .widthIn(max = 220.dp)
-            .artistSurface(RoundedCornerShape(50), colors)
-            .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .height(30.dp),
     ) {
-        ArtistFace(name = artist.name, photo = photo, side = ARTIST_FACE_SIDE, colors = colors)
-        Text(
-            text = artist.name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
-        )
+        Row(
+            modifier = Modifier
+                .artistSurface(CircleShape, colors)
+                .height(30.dp)
+                .padding(start = 4.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ArtistFace(
+                name = artist.name,
+                photo = photo,
+                side = 22.dp,
+                colors = colors,
+            )
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    lineHeight = 18.sp,
+                ),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
+            if (onRemove != null) {
+                // Só reserva o lugar do x; o desenho e o toque moram na
+                // caixa de 44dp por cima, fora do clip da cápsula.
+                Box(Modifier.size(18.dp))
+            }
+        }
         if (onRemove != null) {
+            // Em RTL a ponta do x é a esquerda: CenterEnd é físico.
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Box(
                 Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
+                    .align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd)
+                    .requiredSize(44.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        role = Role.Button,
                         onClick = onRemove,
                     ),
-                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     SfIcons.Close,
@@ -621,7 +690,15 @@ private fun ArtistPill(
                         artist.name,
                     ),
                     tint = colors.secondary,
-                    modifier = Modifier.size(13.dp),
+                    // Centro do x a 15dp da ponta direita da cápsula:
+                    // 6dp de respiro + metade da reserva de 18dp.
+                    modifier = Modifier
+                        .align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(
+                            start = if (rtl) 9.5.dp else 0.dp,
+                            end = if (rtl) 0.dp else 9.5.dp,
+                        )
+                        .size(11.dp),
                 )
             }
         }
