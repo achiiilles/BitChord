@@ -2745,7 +2745,7 @@ internal fun AlbumHeaderBlock(
                     fontWeight = titleFont?.weight ?: FontWeight.ExtraBold,
                     fontFamily = titleFont?.family
                         ?: MaterialTheme.typography.headlineMedium.fontFamily,
-                    lineBreak = LineBreak.Heading,
+                    lineBreak = LineBreak.Simple,
                 )
                 // O tamanho é medido no peso vivo, o mesmo que desenha:
                 // afinar deixa caber mais texto na linha e a quebra
@@ -2772,14 +2772,12 @@ internal fun AlbumHeaderBlock(
                         36f / 28f
                     }
                 }
-                // Trim.None só quando a fonte pede linha maior que o
-                // ritmo de sempre: nele, a caixa guarda ascendente e
-                // descendente inteiros. No piso, o Trim.Both de sempre
-                // preserva o ritmo que a página já tinha. Medida,
-                // reserva e desenho usam o mesmo, senão divergem.
-                val titleLineTrim = if (
-                    albumScale && titleLineHeightFactor > 36f / 28f + 0.001f
-                ) {
+                // Trim.None sempre na escala do álbum: o Trim.Both
+                // aparava a caixa da última linha e cortava o rabinho
+                // do g/y de manuscrita cuja métrica declarada cabe no
+                // piso (a tinta desce além do descendente declarado).
+                // Medida, reserva e desenho usam o mesmo, senão divergem.
+                val titleLineTrim = if (albumScale) {
                     LineHeightStyle.Trim.None
                 } else {
                     LineHeightStyle.Trim.Both
@@ -2821,9 +2819,12 @@ internal fun AlbumHeaderBlock(
                 // largura — só barra a palavra sozinha embaixo. O
                 // teto antigo de 55% encolhia o título para equilibrar
                 // as linhas e deixava a primeira com vazio à direita
-                // mesmo cabendo mais texto nela; preencher a largura
-                // é o que o olho pede, e o LineBreak.Heading já
-                // equilibra o que sobra. Uma linha só é sempre boa:
+                // mesmo cabendo mais texto nela. Preencher a largura
+                // é o que o olho pede: a quebra é gulosa
+                // (LineBreak.Simple, enche a primeira linha até onde
+                // cabe) — o Heading equilibrava as duas linhas e
+                // sobrava vazio à direita mesmo cabendo a palavra
+                // seguinte. Uma linha só é sempre boa:
                 // título curto fica no maior tamanho. Passos de 0,5:
                 // o tamanho acompanha o peso quase contínuo, sem o
                 // degrau de 1sp que fazia a quebra oscilar no limiar,
@@ -2908,7 +2909,7 @@ internal fun AlbumHeaderBlock(
                         // reservam alturas diferentes e o artista salta
                         // na entrega do Pronto.
                         val baseStyle = titleHeadlineStyle.copy(
-                            lineBreak = LineBreak.Heading,
+                            lineBreak = LineBreak.Simple,
                         )
                         val extremes = listOf(100, null, 1000)
                             .map { extreme ->

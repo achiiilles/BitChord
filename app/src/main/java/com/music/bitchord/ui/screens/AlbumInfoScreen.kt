@@ -2287,7 +2287,7 @@ private fun Modifier.editorChromeLayer(progress: Animatable<Float, *>): Modifier
 
 /** O piso da saída pelo Pronto: cartão em tela cheia e opaco (crossfade
  *  da entrega em 1), esperando o salvar confirmar para completar. */
-private const val EDITOR_EXIT_FLOOR = 0.14f
+private const val EDITOR_EXIT_FLOOR = 0.04f
 
 /**
  * O trecho do progresso que é geometria: 0 é o cartão casado com a
@@ -2589,7 +2589,7 @@ private fun AlbumStyleEditorOverlay(
             // Salvar e sair JUNTOS, no toque: antes a saída só começava no
             // callback do salvar inteiro (importação + commit), e o Pronto
             // parecia travado. Agora o cartão cresce até o piso da entrega
-            // (progresso 0,14: tela cheia, opaco, controles já fora) e só
+            // (progresso 0,04: tela cheia, opaco, controles já fora) e só
             // completa o crossfade quando o salvar confirmar que a página
             // de baixo mostra o salvo. Se falhar, volta a 1 com o
             // rascunho intacto para tentar de novo.

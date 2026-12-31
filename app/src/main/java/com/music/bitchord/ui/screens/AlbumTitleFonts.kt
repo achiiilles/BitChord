@@ -571,11 +571,14 @@ internal fun albumTitleFontLineHeightFactor(context: Context, key: String?): Flo
     // 1,756em) — teto baixo aqui é descendente cortado de novo.
     val glyphHeight = albumTitleFontGlyphBounds(
         context, key, weight, "ÁgjypQ",
-    )?.height?.plus(0.06f) ?: 0f
-    val factor = maxOf(
+    )?.height?.plus(0.14f) ?: 0f
+    // Folga de tinta sempre: métrica declarada de manuscrita
+    // importada subestima o rabinho real, e caixa de linha justa
+    // demais corta o descendente no cartão recortado.
+    val factor = (maxOf(
         (metrics.descent - metrics.ascent) / GLYPH_MEASURE_EM,
         glyphHeight,
-    ).coerceIn(TITLE_LINE_HEIGHT_FLOOR, 2f)
+    ) + 0.08f).coerceIn(TITLE_LINE_HEIGHT_FLOOR, 2.1f)
     if (lineHeightFactorCache.size > 128) lineHeightFactorCache.clear()
     lineHeightFactorCache[cacheKey] = factor
     return factor
