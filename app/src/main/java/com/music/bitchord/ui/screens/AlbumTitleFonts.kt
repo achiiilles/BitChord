@@ -365,6 +365,7 @@ internal class TitleFontGlyphBounds(
 private val typefaceCache = HashMap<String, Typeface?>()
 private val glyphBoundsCache = HashMap<String, TitleFontGlyphBounds?>()
 private val opticalScaleCache = HashMap<String, Float>()
+private val lineHeightFactorCache = HashMap<String, Float>()
 
 /** O corte da fonte do app mais perto de [weight], como Typeface. */
 private fun appTitleTypeface(context: Context, weight: Int): Typeface? {
@@ -535,3 +536,50 @@ internal fun albumTitleFontOpticalScale(context: Context, key: String?): Float {
     opticalScaleCache[key] = scale
     return scale
 }
+
+/**
+ * A altura de linha que a fonte [key] precisa, em fração do corpo:
+ * ascendente + descendente das métricas dela, nunca menos que o ritmo
+ * de sempre do título (36/28). Manuscrita tem rabinho fundo (g, y) e
+ * ascendente alto; com a altura de linha fixa herdada do estilo, o
+ * glifo saía da caixa de linha e o cartão do editor — camada escalada
+ * e recortada — cortava o descendente, enquanto a página desenhava o
+ * transbordo inteiro. Medido no peso padrão da família: o arrastador
+ * não muda o ritmo, como não muda a escala óptica. Sem medida de
+ * verdade, o ritmo de sempre.
+ */
+internal fun albumTitleFontLineHeightFactor(context: Context, key: String?): Float {
+    val cacheKey = key ?: ""
+    lineHeightFactorCache[cacheKey]?.let { return it }
+    val choice = if (key != null) albumTitleFontChoice(key) else null
+    val imported = if (key != null && choice == null) {
+        TitleFontStore.importedFont(key)
+    } else {
+        null
+    }
+    val weight = choice?.defaultWeight ?: imported?.defaultWeight ?: 800
+    val (typeface, real) = titleTypeface(context, key, weight)
+    if (typeface == null || !real) return TITLE_LINE_HEIGHT_FLOOR
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.typeface = typeface
+        textSize = GLYPH_MEASURE_EM
+    }
+    val metrics = paint.fontMetrics
+    // Métrica declarada e tinta de verdade, o maior dos dois: há
+    // fonte cujo glifo desce além do descendente declarado, e há
+    // métrica maior que qualquer teto razoável (Pacifico declara
+    // 1,756em) — teto baixo aqui é descendente cortado de novo.
+    val glyphHeight = albumTitleFontGlyphBounds(
+        context, key, weight, "ÁgjypQ",
+    )?.height?.plus(0.06f) ?: 0f
+    val factor = maxOf(
+        (metrics.descent - metrics.ascent) / GLYPH_MEASURE_EM,
+        glyphHeight,
+    ).coerceIn(TITLE_LINE_HEIGHT_FLOOR, 2f)
+    if (lineHeightFactorCache.size > 128) lineHeightFactorCache.clear()
+    lineHeightFactorCache[cacheKey] = factor
+    return factor
+}
+
+/** O ritmo de sempre do título: 36 de linha para 28 de corpo. */
+private const val TITLE_LINE_HEIGHT_FLOOR = 36f / 28f
