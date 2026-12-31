@@ -949,6 +949,17 @@ private fun BitChordApp(
     var localTrackReplace by remember { mutableStateOf<LocalTrack?>(null) }
     /** True quando o arquivo vai para a linha já registrada. */
     var replacingLocal by remember { mutableStateOf(false) }
+    /**
+     * O fluxo da faixa local nasceu no círculo Faixa do editor do álbum:
+     * enquanto as tags estão abertas, o Dialog do editor sai de cena e o
+     * rascunho espera; salvar ou cancelar nas tags volta para ele.
+     */
+    var localTrackFromAlbumEditor by remember { mutableStateOf(false) }
+    /**
+     * Seletor aberto ou arquivo sendo lido a partir do editor do álbum:
+     * os controles dele travam para nenhum toque cair no meio do fluxo.
+     */
+    var localTrackPickPending by remember { mutableStateOf(false) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
     var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
@@ -1682,6 +1693,10 @@ private fun BitChordApp(
             replacingLocal = false
             localTrackReplace = null
             localTrackAlbum = null
+            // Cancelou no seletor: o editor do álbum destrava e segue
+            // com o rascunho intacto, como se nada tivesse acontecido.
+            localTrackFromAlbumEditor = false
+            localTrackPickPending = false
             return@rememberLauncherForActivityResult
         }
         runCatching {
@@ -1701,7 +1716,20 @@ private fun BitChordApp(
         localTrackAlbum = null
         val generation = ++localEditGeneration
         scope.launch {
-            val read = LocalMediaRepository.songFromUri(context, uri)
+            // Leitura que explode não pode deixar o editor do álbum
+            // travado esperando um fluxo que morreu: destrava e nada
+            // abre, como cancelar no seletor.
+            val read = try {
+                LocalMediaRepository.songFromUri(context, uri)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == localEditGeneration) {
+                    localTrackFromAlbumEditor = false
+                    localTrackPickPending = false
+                }
+                return@launch
+            }
             // O MediaStore aponta albumart mesmo sem arte nenhuma: URI
             // morta tratada como sem capa, para a página tingir pelo álbum
             // e o Pronto não gravar a URI morta na linha.
@@ -1737,6 +1765,10 @@ private fun BitChordApp(
                         playerSheetMotion.close()
                     }
                 }
+                // O alvo vem do rascunho do editor do álbum (título e
+                // capa como estão lá, mesmo sem Pronto): ele manda na
+                // identidade que as tags mostram. A capa salva só entra
+                // quando não há alvo, como no reapontar.
                 localEditRequest = LocalTrackEditRequest(
                     uri = uri,
                     fileSong = song,
@@ -1744,17 +1776,26 @@ private fun BitChordApp(
                     albumTitle = targetAlbum?.title
                         ?: topDetail?.takeIf { it.browseId == albumId }?.title
                         ?: replacingRow?.albumTitle,
-                    albumCover = MetadataOverrides.albumEdit(albumId)?.cover
-                        ?.takeIf { it.isNotBlank() }
-                        ?: targetAlbum?.thumbnailUrl
+                    albumCover = targetAlbum?.thumbnailUrl
+                        ?: MetadataOverrides.albumEdit(albumId)?.cover
+                            ?.takeIf { it.isNotBlank() }
                         ?: topDetail?.takeIf { it.browseId == albumId }?.thumbnailUrl,
+                    // Faixa nova nasce no fim da lista atual do álbum,
+                    // contando as locais que já estão nela — não depois
+                    // da última faixa do lançamento, que a deixaria no
+                    // meio das locais existentes.
                     position = replacingRow?.number
-                        ?: (targetAlbum?.songs
-                            ?.count { !LocalTrackRows.isLocal(it.videoId) }
-                            ?.plus(1)
-                            ?: 1),
+                        ?: (targetAlbum?.songs?.size?.plus(1) ?: 1),
                     replacing = replacingRow,
                 )
+                // As tags abriram: o editor do álbum sai de cena pelo
+                // suspendForLocalTrack, não precisa mais travar.
+                localTrackPickPending = false
+            } else if (generation == localEditGeneration) {
+                // Sem álbum de destino nada abre: destrava o editor em
+                // vez de deixá-lo preso esperando um fluxo que morreu.
+                localTrackFromAlbumEditor = false
+                localTrackPickPending = false
             }
         }
     }
@@ -3169,6 +3210,16 @@ private fun BitChordApp(
     // navegação fora), fundo tingido pela capa do arquivo — ou pela do
     // álbum, com a cor personalizada dele, quando o arquivo não tem capa.
     val localEditOpen = localEditRequest != null
+    // O retorno das tags para o editor do álbum: a marca de origem fica
+    // de pé um instante depois do fechar, cobrindo a animação de saída
+    // da página — um segundo voltar nessa janela caía no voltar do host
+    // e popava a rota do editor com o rascunho sujo, sem confirmação.
+    LaunchedEffect(localEditOpen, localTrackFromAlbumEditor, localTrackPickPending) {
+        if (!localEditOpen && localTrackFromAlbumEditor && !localTrackPickPending) {
+            delay(320)
+            localTrackFromAlbumEditor = false
+        }
+    }
     val localEditDraft = remember(localEditRequest) {
         localEditRequest?.let { LocalTrackEditDraft(it) }
     }
@@ -3897,6 +3948,11 @@ private fun BitChordApp(
         // and dialog further down registers its own handler as it opens, and
         // so outranks all of these while it is up.
         BackHandler(enabled = canGoBack, onBack = goBack)
+        // Durante o fluxo da faixa local nascido no editor do álbum, o
+        // voltar é das tags (registrado depois, manda mais) ou de
+        // ninguém: na saída delas, ele não pode popar a rota do editor
+        // por baixo da animação. A marca cai sozinha logo depois.
+        BackHandler(enabled = localTrackFromAlbumEditor) { }
         // Replay's stories and its share sheet are drawn over everything, and
         // unwind in the order they were opened. Only while there is a summary
         // to draw them from — otherwise back would spend a step closing
@@ -6492,6 +6548,37 @@ private fun BitChordApp(
                                 ),
                             )
                         },
+                        // Círculo Faixa da aba CAPA: o alvo nasce do
+                        // rascunho (título e capa como estão no editor,
+                        // mesmo sem Pronto) e das faixas atuais da
+                        // página, para a posição nascer no fim da lista.
+                        // Salvar nas tags grava a faixa de verdade, fora
+                        // do rascunho: o Cancelar daqui depois não a
+                        // remove, e cancelar nas tags volta para cá com
+                        // o rascunho intacto.
+                        onAddLocalTrack = {
+                            localTrackAlbum = BrowseTarget(
+                                browseId = infoPage.browseId,
+                                title = infoDraft.title.ifBlank {
+                                    infoDraft.originalTitle
+                                },
+                                subtitle = "",
+                                thumbnailUrl = infoDraft.picked?.toString()
+                                    ?: infoDraft.savedCover
+                                    ?: infoPage.thumbnailUrl,
+                                type = BrowseType.ALBUM,
+                                songs = (infoPage.songs as? UiState.Success)
+                                    ?.data.orEmpty(),
+                            )
+                            replacingLocal = false
+                            localTrackReplace = null
+                            localTrackFromAlbumEditor = true
+                            localTrackPickPending = true
+                            pickLocalAudio.launch(arrayOf("audio/*"))
+                        },
+                        localTrackPending = localTrackPickPending,
+                        suspendForLocalTrack = localTrackFromAlbumEditor &&
+                            localEditOpen,
                         currentSong = player.song,
                         isPlaying = player.isPlaying,
                     )
@@ -7055,6 +7142,10 @@ private fun BitChordApp(
                         songActions = null
                         localTrackReplace = row
                         replacingLocal = true
+                        // Reapontar não nasceu no editor do álbum: o
+                        // retorno das tags é a página, não o Dialog dele.
+                        localTrackFromAlbumEditor = false
+                        localTrackPickPending = false
                         pickLocalAudio.launch(arrayOf("audio/*"))
                     }
                 },
@@ -7962,24 +8053,6 @@ private fun BitChordApp(
                 } else {
                     null
                 },
-                // Só do cabeçalho da página do álbum: é lá que target.songs
-                // está em mãos e a posição padrão do editor é o fim da
-                // lista. De um card ela nasceria 1.
-                onAddLocalTrack = if (
-                    browseMenuFromAlbumHeader &&
-                    !target.fromCard &&
-                    target.browseId != null &&
-                    target.type == BrowseType.ALBUM
-                ) {
-                    {
-                        browseActions = null
-                        localTrackAlbum = target
-                        replacingLocal = false
-                        pickLocalAudio.launch(arrayOf("audio/*"))
-                    }
-                } else {
-                    null
-                },
                 startRenaming = browseRenameInSheet,
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
@@ -8229,11 +8302,22 @@ private fun BitChordApp(
                             },
                         ),
                         palette = localPalette,
-                        onCancel = { localEditRequest = null },
+                        onCancel = {
+                            // Nada foi adicionado: o editor do álbum
+                            // volta com o rascunho intacto.
+                            localEditRequest = null
+                            localTrackPickPending = false
+                        },
                         onSave = { row ->
+                            // A faixa entra de verdade agora, fora do
+                            // rascunho do editor do álbum: o remap põe a
+                            // linha na página e o cartão do editor já a
+                            // mostra ao voltar; o Cancelar de lá depois
+                            // desfaz só capa/cor/fonte/detalhes.
                             LocalTrackStore.save(row)
                             viewModel.remapDetail(row.albumId)
                             localEditRequest = null
+                            localTrackPickPending = false
                         },
                     )
                 }

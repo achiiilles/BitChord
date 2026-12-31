@@ -984,6 +984,27 @@ fun AlbumInfoScreen(
     /** Escolher foto/vídeo da capa: os launchers moram no host. */
     onPickCoverPhoto: () -> Unit,
     onPickCoverVideo: () -> Unit,
+    /**
+     * Adicionar faixa local (círculo Faixa na aba CAPA): o host abre o
+     * seletor de arquivo e depois o editor de tags unificado. Salvar lá
+     * adiciona a faixa de verdade, fora do rascunho deste editor —
+     * Cancelar aqui depois desfaz só capa/cor/fonte/detalhes, nunca a
+     * faixa; e cancelar nas tags volta para cá com o rascunho intacto.
+     */
+    onAddLocalTrack: () -> Unit,
+    /**
+     * O fluxo da faixa local está em voo (seletor aberto ou arquivo sendo
+     * lido): os controles do editor travam para nenhum toque cair no
+     * meio, e o voltar não cancela o editor por baixo do seletor.
+     */
+    localTrackPending: Boolean = false,
+    /**
+     * O editor de tags da faixa local está aberto: o Dialog deste editor
+     * sai de cena (ele é janela própria e ficaria por cima das tags),
+     * mas a composição fica — rascunho, aba e progresso esperam aqui e
+     * o retorno é o mesmo cartão, sem reentrar.
+     */
+    suspendForLocalTrack: Boolean = false,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
 ) {
@@ -1779,6 +1800,9 @@ fun AlbumInfoScreen(
             coverMenuOpen = false
             onPickCoverVideo()
         },
+        onAddLocalTrack = onAddLocalTrack,
+        localTrackPending = localTrackPending,
+        suspendForLocalTrack = suspendForLocalTrack,
         onPrepareCancel = {
             // No começo da saída o rascunho volta ao que a página mostra:
             // o cartão cresce já com o conteúdo dela. O retrato da sessão
@@ -2274,6 +2298,12 @@ private fun AlbumStyleEditorOverlay(
     onRestore: () -> Unit,
     onPickCoverPhoto: () -> Unit,
     onPickCoverVideo: () -> Unit,
+    /** Círculo Faixa da aba CAPA: seletor de arquivo + editor de tags. */
+    onAddLocalTrack: () -> Unit,
+    /** Fluxo da faixa local em voo: controles travados, voltar contido. */
+    localTrackPending: Boolean,
+    /** Tags da faixa local abertas: o Dialog sai, a composição fica. */
+    suspendForLocalTrack: Boolean,
     /** Desfaz a sessão no começo da saída pelo Cancelar. */
     onPrepareCancel: () -> Unit,
     /** Fecha a rota; false se a rota visível já não é este editor. */
@@ -2352,7 +2382,7 @@ private fun AlbumStyleEditorOverlay(
     }
     val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
         !askRestore && !fontImportFailed && fontToRemove == null &&
-        !fontImporting && pastChromeThreshold
+        !fontImporting && !localTrackPending && pastChromeThreshold
     val exiting = exitAction != null
     // No modo conta-gotas os controles recolhem com a mola do editor e o
     // cartao ganha destaque. Um progresso só move abas e pílulas do topo
@@ -2397,7 +2427,9 @@ private fun AlbumStyleEditorOverlay(
     val startExit: (EditorExit) -> Unit = { action ->
         // O latch vale também sem animação: sem ele, toque duplo em
         // Cancelar (ou Cancelar+Pronto) podia dar dois pops.
-        if (exitAction == null && !draft.saving && !fontImporting) {
+        if (exitAction == null && !draft.saving && !fontImporting &&
+            !localTrackPending
+        ) {
             exitAction = action
             // Congela escala/topo antes de fechar painel e teclado: os
             // dois encolhem a área de controles, e sem o congelamento o
@@ -2439,7 +2471,8 @@ private fun AlbumStyleEditorOverlay(
     // cancela de verdade, mesmo com um campo aberto.
     val requestCancel: (Boolean) -> Unit = { fromBack ->
         when {
-            draft.saving || exitAction != null || fontImporting -> Unit
+            draft.saving || exitAction != null || fontImporting ||
+                localTrackPending -> Unit
             // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
             askDiscard -> askDiscard = false
             askRestore -> askRestore = false
@@ -2468,13 +2501,14 @@ private fun AlbumStyleEditorOverlay(
         if (draft.title.isBlank()) draft.title = draft.originalTitle
         if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
             !fontImportFailed && fontToRemove == null && !fontImporting &&
-            !draft.sessionDirty
+            !localTrackPending && !draft.sessionDirty
         ) {
             // Pronto limpo só sai, como nas tags: presente e tocável,
             // apagado, sem gravar nada à toa.
             startExit(EditorExit.DONE)
         } else if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
-            !fontImportFailed && fontToRemove == null && !fontImporting
+            !fontImportFailed && fontToRemove == null && !fontImporting &&
+            !localTrackPending
         ) {
             exitAction = EditorExit.DONE
             freezeCardGeometry()
@@ -2581,6 +2615,11 @@ private fun AlbumStyleEditorOverlay(
         }
     val editorBackdrop = rememberLayerBackdrop(onDraw = paintEditorBackdrop)
 
+    // Com as tags da faixa local abertas, o Dialog sai de cena: ele é
+    // janela própria e ficaria por cima delas. Tudo acima desta linha
+    // (rascunho, progresso, travas) continua composto e lembrado, então
+    // voltar das tags é o mesmo editor, sem reentrada nem perda.
+    if (!suspendForLocalTrack) {
     CompositionLocalProvider(LocalAppBackdrop provides editorBackdrop) {
     Dialog(
         onDismissRequest = { requestCancel(true) },
@@ -3095,7 +3134,8 @@ private fun AlbumStyleEditorOverlay(
                         emphasised = true,
                         primary = false,
                         enabled = chromeEnabled,
-                        dimmed = draft.saving || fontImporting,
+                        dimmed = draft.saving || fontImporting ||
+                            localTrackPending,
                         onClick = { requestCancel(false) },
                     )
                     EditorTopButton(
@@ -3113,7 +3153,8 @@ private fun AlbumStyleEditorOverlay(
                         emphasised = true,
                         primary = true,
                         enabled = chromeEnabled,
-                        dimmed = fontImporting || draft.saving || !draft.sessionDirty,
+                        dimmed = fontImporting || draft.saving ||
+                            localTrackPending || !draft.sessionDirty,
                         onClick = requestDone,
                     )
                 }
@@ -3386,6 +3427,33 @@ private fun AlbumStyleEditorOverlay(
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
+                                }
+                                // Adicionar faixa local: o arquivo do
+                                // celular entra na tracklist pelo editor
+                                // de tags unificado, e salvar lá já
+                                // adiciona de verdade — fora do rascunho
+                                // daqui, então o Cancelar deste editor
+                                // não remove a faixa. Mora aqui, e não no
+                                // menu ... do álbum: um lugar só, junto
+                                // do resto da personalização. O rótulo
+                                // curto cabe no círculo; o TalkBack ouve
+                                // a ação inteira.
+                                EditorCircle(
+                                    stringResource(R.string.album_editor_track),
+                                    selected = null,
+                                    enabled = chromeEnabled,
+                                    dimmed = draft.saving,
+                                    onClick = onAddLocalTrack,
+                                    accessibilityLabel = stringResource(
+                                        R.string.add_local_track,
+                                    ),
+                                ) {
+                                    Icon(
+                                        SfIcons.MusicNote,
+                                        contentDescription = null,
+                                        tint = pageBar.title,
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                 }
                                 // O único Restaurar do editor, com
                                 // confirmação: apaga a edição salva (ou
@@ -3917,6 +3985,7 @@ private fun AlbumStyleEditorOverlay(
                 )
             }
         }
+    }
     }
     }
 }

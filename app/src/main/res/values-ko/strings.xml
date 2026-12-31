@@ -1577,6 +1577,7 @@
     <string name="album_editor_change">변경</string>
     <string name="album_editor_format">형식</string>
     <string name="album_editor_animated">움직이는</string>
+    <string name="album_editor_track">곡</string>
     <string name="album_editor_restore_message">원래 앨범으로 복원하시겠습니까? 모든 편집 내용이 삭제됩니다.</string>
     <string name="album_editor_drag_to_frame">드래그하여 구도 맞추기</string>
     <string name="album_editor_type">종류</string>
@@ -1663,7 +1664,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">휴대폰에서 파일 추가</string>
+    <string name="add_local_track">로컬 곡 추가</string>
     <string name="local_track_position">위치</string>
     <string name="local_track_note">이 곡은 휴대폰의 파일에서 가져와 이 앨범에 들어 있습니다.</string>
     <string name="local_file_missing">파일 없음</string>

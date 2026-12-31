@@ -1700,6 +1700,7 @@
     <string name="album_editor_change">変更</string>
     <string name="album_editor_format">フォーマット</string>
     <string name="album_editor_animated">アニメーション</string>
+    <string name="album_editor_track">曲</string>
     <string name="album_editor_restore_message">元のアルバムに戻しますか？すべての編集が削除されます。</string>
     <string name="album_editor_drag_to_frame">ドラッグして位置を調整</string>
     <string name="album_editor_type">種類</string>
@@ -1786,7 +1787,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">スマホからファイルを追加</string>
+    <string name="add_local_track">ローカル曲を追加</string>
     <string name="local_track_position">位置</string>
     <string name="local_track_note">この曲は、あなたのスマートフォンのファイルから、このアルバムに収まっています。</string>
     <string name="local_file_missing">ファイルが見つかりません</string>

@@ -1728,6 +1728,7 @@
     <string name="album_editor_change">बदलें</string>
     <string name="album_editor_format">फ़ॉर्मेट</string>
     <string name="album_editor_animated">एनिमेटेड</string>
+    <string name="album_editor_track">ट्रैक</string>
     <string name="album_editor_restore_message">मूल एल्बम पुनर्स्थापित करें? सभी एडिट्स मिटा दिए जाएँगे।</string>
     <string name="album_editor_drag_to_frame">फ़्रेम करने के लिए खींचें</string>
     <string name="album_editor_type">प्रकार</string>
@@ -1814,7 +1815,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">फ़ोन से फ़ाइल जोड़ें</string>
+    <string name="add_local_track">स्थानीय ट्रैक जोड़ें</string>
     <string name="local_track_position">स्थिति</string>
     <string name="local_track_note">यह गाना इस एल्बम में रहता है, आपके फ़ोन की फ़ाइल से।</string>
     <string name="local_file_missing">फ़ाइल मौजूद नहीं</string>

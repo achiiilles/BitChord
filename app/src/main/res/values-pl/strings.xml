@@ -1780,6 +1780,7 @@
     <string name="album_editor_change">Zmień</string>
     <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animowana</string>
+    <string name="album_editor_track">Utwór</string>
     <string name="album_editor_restore_message">Przywrócić oryginalny album? Wszystkie edycje zostaną usunięte.</string>
     <string name="album_editor_drag_to_frame">Przeciągnij, aby wykadrować</string>
     <string name="album_editor_type">Typ</string>
@@ -1866,7 +1867,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">Dodaj plik z telefonu</string>
+    <string name="add_local_track">Dodaj lokalny utwór</string>
     <string name="local_track_position">Pozycja</string>
     <string name="local_track_note">Ten utwór mieszka w tym albumie, z pliku w twoim telefonie.</string>
     <string name="local_file_missing">Brak pliku</string>

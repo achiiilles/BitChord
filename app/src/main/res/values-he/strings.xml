@@ -1740,6 +1740,7 @@
     <string name="album_editor_change">שינוי</string>
     <string name="album_editor_format">פורמט</string>
     <string name="album_editor_animated">מונפשת</string>
+    <string name="album_editor_track">רצועה</string>
     <string name="album_editor_restore_message">לשחזר את האלבום המקורי? כל העריכות יימחקו.</string>
     <string name="album_editor_drag_to_frame">גררו כדי למסגר</string>
     <string name="album_editor_type">סוג</string>
@@ -1826,7 +1827,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">הוספת קובץ מהטלפון</string>
+    <string name="add_local_track">הוספת רצועה מקומית</string>
     <string name="local_track_position">מיקום</string>
     <string name="local_track_note">השיר הזה גר באלבום הזה, מהקובץ בטלפון שלך.</string>
     <string name="local_file_missing">הקובץ חסר</string>

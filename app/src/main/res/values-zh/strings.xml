@@ -1699,6 +1699,7 @@
     <string name="album_editor_change">更换</string>
     <string name="album_editor_format">格式</string>
     <string name="album_editor_animated">动态</string>
+    <string name="album_editor_track">歌曲</string>
     <string name="album_editor_restore_message">恢复原始专辑？所有编辑将被删除。</string>
     <string name="album_editor_drag_to_frame">拖动以取景</string>
     <string name="album_editor_type">类型</string>
@@ -1785,7 +1786,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">从手机添加文件</string>
+    <string name="add_local_track">添加本地歌曲</string>
     <string name="local_track_position">位置</string>
     <string name="local_track_note">这首歌来自你手机里的文件，收在这个专辑里。</string>
     <string name="local_file_missing">文件缺失</string>

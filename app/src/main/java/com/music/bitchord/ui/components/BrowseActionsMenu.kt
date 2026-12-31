@@ -183,13 +183,6 @@ fun BrowseActionsMenu(
      * editar.
      */
     onEditMetadata: (() -> Unit)? = null,
-    /**
-     * Abre o seletor de arquivo do celular para encaixar uma faixa neste
-     * álbum. Só o menu do cabeçalho da página de álbum passa isto: é lá que
-     * as faixas estão em mãos para a posição padrão ser o fim da lista — de
-     * um card cuja página nunca abriu ela nasceria 1.
-     */
-    onAddLocalTrack: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -324,25 +317,19 @@ fun BrowseActionsMenu(
                 onShare?.let {
                     ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
                 }
-                if (onEditMetadata != null || onAddLocalTrack != null) {
+                if (onEditMetadata != null) {
                     // Sem Compartilhar, o separador acima já abriu este grupo;
                     // outro aqui viraria duas hairlines coladas.
                     if (onShare != null) IosMenuSeparator()
                     // Informação, não edição: a linha abre uma página, e o lápis
                     // já quer dizer "editar" em todo o resto do app.
-                    onEditMetadata?.let {
-                        ActionRow(SfIcons.Info, stringResource(R.string.edit_album), onClick = it)
-                    }
-                    // Customização do álbum, ao lado de Editar álbum: a faixa
-                    // que só existe em vinil ou compra digital entra na
-                    // tracklist pelo arquivo do celular.
-                    onAddLocalTrack?.let {
-                        ActionRow(
-                            SfIcons.PlusCircle,
-                            stringResource(R.string.add_local_file),
-                            onClick = it,
-                        )
-                    }
+                    // Adicionar faixa local mora dentro do editor (círculo
+                    // Faixa na aba CAPA), não aqui: um lugar só.
+                    ActionRow(
+                        SfIcons.Info,
+                        stringResource(R.string.edit_album),
+                        onClick = onEditMetadata,
+                    )
                 }
             } else if (!target.fromCard) {
                 onAddToPlaylists?.let {

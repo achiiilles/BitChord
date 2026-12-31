@@ -1699,6 +1699,7 @@
     <string name="album_editor_change">Ganti</string>
     <string name="album_editor_format">Format</string>
     <string name="album_editor_animated">Animasi</string>
+    <string name="album_editor_track">Lagu</string>
     <string name="album_editor_restore_message">Pulihkan album asli? Semua editan akan dihapus.</string>
     <string name="album_editor_drag_to_frame">Seret untuk membingkai</string>
     <string name="album_editor_type">Tipe</string>
@@ -1785,7 +1786,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">Tambah file dari ponsel</string>
+    <string name="add_local_track">Tambah lagu lokal</string>
     <string name="local_track_position">Posisi</string>
     <string name="local_track_note">Lagu ini tinggal di album ini, dari berkas di ponselmu.</string>
     <string name="local_file_missing">File tidak ada</string>

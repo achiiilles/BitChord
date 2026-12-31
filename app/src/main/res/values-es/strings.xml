@@ -1705,6 +1705,7 @@
     <string name="album_editor_change">Cambiar</string>
     <string name="album_editor_format">Formato</string>
     <string name="album_editor_animated">Animada</string>
+    <string name="album_editor_track">Pista</string>
     <string name="album_editor_restore_message">¿Restaurar el álbum original? Todas las ediciones se borrarán.</string>
     <string name="album_editor_drag_to_frame">Arrastra para encuadrar</string>
     <string name="album_editor_type">Tipo</string>
@@ -1791,7 +1792,7 @@
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
     <string name="release_type_compilation">Compilation</string>
-    <string name="add_local_file">Agregar archivo del teléfono</string>
+    <string name="add_local_track">Añadir pista local</string>
     <string name="local_track_position">Posición</string>
     <string name="local_track_note">Esta canción vive en este álbum, desde el archivo de tu teléfono.</string>
     <string name="local_file_missing">Falta el archivo</string>
