@@ -7257,24 +7257,6 @@ private fun BitChordApp(
                 },
                 albumPageTitle = detail?.takeIf { it.browseId == song.albumId }?.title
                     ?: LocalTrackRows.row(song.videoId)?.albumTitle,
-                // Editar tags: linha local abre o editor local completo;
-                // faixa normal, o editor de tags de sempre.
-                onEditMetadata = LocalTrackRows.row(song.videoId)?.let { row ->
-                    {
-                        songActions = null
-                        val page = detail?.takeIf { it.browseId == row.albumId }
-                        openLocalTrackEditor(row, page?.title, page?.thumbnailUrl)
-                    }
-                } ?: if (albumTrackMenu) {
-                    {
-                        songActions = null
-                        trackEditorAlbumId = detail?.browseId
-                        trackEditorAlbumCover = detail?.thumbnailUrl
-                        navigator.push(AppRoute.TrackEditor(song.videoId))
-                    }
-                } else {
-                    null
-                },
                 // A mesma linha, agora abrindo a página em vez do cartão.
                 // A mesma linha, agora abrindo a folha "Sobre a música".
                 onOpenSongInfo = if (albumTrackMenu) {

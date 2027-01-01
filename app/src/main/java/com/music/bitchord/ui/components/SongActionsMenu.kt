@@ -228,11 +228,6 @@ fun SongActionsMenu(
     audioVersionMissing: Boolean = false,
     onShare: (() -> Unit)? = null,
     /**
-     * Abre o editor de metadados; o host levanta a folha. Só a página de
-     * álbum passa isto, então fora dela o menu sai idêntico ao de hoje.
-     */
-    onEditMetadata: (() -> Unit)? = null,
-    /**
      * Abre a página de informações da faixa no lugar do diálogo. Só a página de
      * álbum passa isto: o player, a fila e as outras listas continuam com o
      * cartão de sempre.
@@ -325,7 +320,6 @@ fun SongActionsMenu(
                 onOpenArtistChoice = onOpenArtistChoice,
                 onShowSongInfo = onOpenSongInfo ?: { showingSongInfo = true },
                 onShare = onShare,
-                onEditMetadata = onEditMetadata,
                 resolvingLinks = resolvingLinks,
                 localFile = localFile,
                 onReplaceLocalFile = onReplaceLocalFile,
@@ -583,11 +577,8 @@ fun SongActionsMenu(
             }
         }
         // O que é só da linha local fecha o menu, como na página do álbum.
-        if (localFile && (onEditMetadata != null || onReplaceLocalFile != null || onRemoveLocalRow != null)) {
+        if (localFile && (onReplaceLocalFile != null || onRemoveLocalRow != null)) {
             if (startsGroup()) IosMenuSeparator()
-            onEditMetadata?.let {
-                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
-            }
             onReplaceLocalFile?.let {
                 ActionRow(SfIcons.Folder, stringResource(R.string.local_file_replace), accent = palette.accent, onClick = it)
             }
@@ -811,7 +802,6 @@ private fun AlbumTrackMenuRows(
     onOpenArtistChoice: ((Song) -> Unit)? = null,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
-    onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -851,7 +841,6 @@ private fun AlbumTrackMenuRows(
         onOpenArtist = onOpenArtist,
         onShowSongInfo = onShowSongInfo,
         onShare = onShare,
-        onEditMetadata = onEditMetadata,
         resolvingLinks = resolvingLinks,
         localFile = localFile,
         onReplaceLocalFile = onReplaceLocalFile,
@@ -892,7 +881,6 @@ private fun AlbumTrackMenuList(
     onOpenArtist: (String) -> Unit,
     onShowSongInfo: () -> Unit,
     onShare: (() -> Unit)? = null,
-    onEditMetadata: (() -> Unit)? = null,
     resolvingLinks: Boolean,
     localFile: Boolean = false,
     onReplaceLocalFile: (() -> Unit)? = null,
@@ -1001,9 +989,6 @@ private fun AlbumTrackMenuList(
             }
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent, onClick = onShowSongInfo)
-        onEditMetadata?.let {
-            ActionRow(SfIcons.Pencil, stringResource(R.string.edit_tags), accent = palette.accent, onClick = it)
-        }
         // "Gravar tags no arquivo" não mora mais no menu: fica discreto
         // no Sobre a música da faixa local.
         if (!localFile) {
