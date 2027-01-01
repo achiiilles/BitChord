@@ -10,6 +10,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.widget.Toast
 import android.os.Bundle
@@ -756,6 +759,47 @@ class PlaybackService : MediaLibraryService() {
      */
     private var consecutiveErrorSkips = 0
 
+    /**
+     * How many downloaded/local/cached tracks in a row have failed after
+     * being jumped to as the offline rescue, reset the moment anything
+     * actually plays.
+     *
+     * Kept apart from [consecutiveErrorSkips] on purpose. That counter is
+     * spent by online tracks failing, and reaching its cap is precisely the
+     * moment the queue jumps to a track that can play offline — if the jump
+     * target then turned out corrupt, charging it to the same spent counter
+     * would park playback with a second downloaded track still ahead. This
+     * one only counts tracks that were given their chance *because* they
+     * looked playable offline, which is what bounds the walk through a queue
+     * of corrupt local files (and, under repeat-all, stops it wrapping
+     * forever) without re-imposing a cap on skipping online tracks.
+     */
+    private var consecutivePlayableFailures = 0
+
+    /**
+     * The track playback is parked on because the connection went away,
+     * and where in it to pick back up — see [parkForNetworkReturn].
+     *
+     * Null whenever nothing is waiting on the network: a jump to a playable
+     * track, a manual skip, or the track actually playing again all clear
+     * it, so the network coming back can only ever resume the one track
+     * that was left waiting for it.
+     */
+    private var parkedForNetworkMediaId: String? = null
+    private var parkedForNetworkPositionMs = 0L
+
+    /**
+     * Whether the last network observation said "offline", so the watcher
+     * can tell a return from a handover — see [watchNetworkReturn].
+     */
+    private var networkWasOffline = false
+
+    /** When a parked track was last resumed on a capabilities change alone. */
+    private var lastParkedResumeAtMs = 0L
+
+    /** Registered in [onCreate], unregistered in [onDestroy]. */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     private var scrobbleManager: ScrobbleManager? = null
     private var listenBrainzSong: Song? = null
 
@@ -1051,6 +1095,9 @@ class PlaybackService : MediaLibraryService() {
                 // say the queue is not simply unplayable end to end.
                 audibleMediaId = exoPlayer.currentMediaItem?.mediaId
                 consecutiveErrorSkips = 0
+                consecutivePlayableFailures = 0
+                // Sound is out, so nothing is waiting on the network any more.
+                parkedForNetworkMediaId = null
             }
             if (isPlaying) registerCurrentPlay()
             // Nothing to read ahead for while paused, and a pause is often
@@ -1157,6 +1204,16 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            // The queue moved on from the track that was waiting for the
+            // network — a manual skip, a jump to a playable track, a new
+            // queue. Whatever was parked is not what the listener is on any
+            // more, so a returning connection must not resume it. A seek
+            // within the parked track itself keeps the same id and the park.
+            if (parkedForNetworkMediaId != null &&
+                parkedForNetworkMediaId != mediaItem?.mediaId
+            ) {
+                parkedForNetworkMediaId = null
+            }
 
             // Uma faixa oculta neste álbum não toca, mesmo vinda de uma
             // fila montada antes de ela ser ocultada: pula para a próxima.
@@ -1583,6 +1640,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         bluetoothTracker.start()
+        watchNetworkReturn()
         scope.launch {
             // A codec change (LDAC 24-bit ↔ SBC) can flip float output on or off,
             // which needs a sink rebuild, not just a route refresh. Any other real
@@ -2500,7 +2558,9 @@ class PlaybackService : MediaLibraryService() {
             imageUrl = trackCover
             seedColor = null
         } else {
-            imageUrl = albumEdit?.cover?.takeIf { it.isNotBlank() } ?: song.thumbnailUrl
+            imageUrl = albumEdit?.cover?.takeIf { it.isNotBlank() }
+                ?: albumId?.let { com.music.bitchord.download.OfflineAlbums.localCoverFor(it) }
+                ?: song.thumbnailUrl
             seedColor = albumEdit?.backgroundColor
         }
         val dark = when (AppSettings.themeMode.value) {
@@ -4066,6 +4126,13 @@ class PlaybackService : MediaLibraryService() {
         if (boundedContextWindow != null && !boundedAutoplayEligible(exoPlayer)) {
             return
         }
+        // Offline there is nothing to top up with: the radio is network work
+        // and every suggestion it could make would be unplayable until the
+        // connection returns. Return *without* latching the seed or
+        // launching the watchdog loop, so nothing probes the network on a
+        // timer while there is none — [watchNetworkReturn] re-asks the
+        // moment there is a connection again.
+        if (AudioCache.isOffline()) return
         val current = exoPlayer.currentMediaItem?.toSong() ?: return
         if (AppSettings.dontRepeatSuggestions.value) sessionSongHistory += current
         // In a party the server's queue is the one being topped up, and this
@@ -4087,6 +4154,12 @@ class PlaybackService : MediaLibraryService() {
             // time, as the web player's watchdog does.
             var seedBack = 0
             while (isActive) {
+                // The connection went away under this load. Stop rather than
+                // fall into the watchdog below and ask again every
+                // [AUTOPLAY_WATCHDOG_MS] for as long as the song plays: the
+                // seed stays latched, and the network watcher's return path
+                // cancels this job, clears the seed and re-asks once.
+                if (AudioCache.isOffline()) return@launch
                 val activePlayer = player ?: return@launch
                 val activeParty = ListenTogether.state.value
                 if (!autoplayEnabled(activeParty) ||
@@ -4111,13 +4184,24 @@ class PlaybackService : MediaLibraryService() {
                     if (at >= 0) activePlayer.getMediaItemAt(at).toSong() else current
                 }
                 val result = loadAutoplayTracks(existing, seedSong, remaining)
-                val resolved = result.getOrElse {
+                val answered = result.getOrElse {
                     TrackLog.w(
                         "BitChord",
                         "notification autoplay failed: ${it.message}",
                         about = current.videoId,
                     )
                     emptyList()
+                }
+                // The connection can drop while the radio request is out.
+                // Suggestions that land after it are only queued if they can
+                // actually play without it — downloaded, local or fully
+                // cached — rather than filling the tail with tracks that
+                // fail on arrival. The rest are not lost: the seed stays
+                // latched and the network return re-asks.
+                val resolved = if (AudioCache.isOffline()) {
+                    answered.filter { it.toMediaItem().playableOffline() }
+                } else {
+                    answered
                 }
                 val latestPlayer = player ?: return@launch
                 val latestParty = ListenTogether.state.value
@@ -4175,6 +4259,11 @@ class PlaybackService : MediaLibraryService() {
                 // plays at the end of the queue, and stops with it.
                 val at = latestPlayer.currentMediaItemIndex
                 if (at < 0 || at != latestPlayer.mediaItemCount - 1) return@launch
+                // An empty answer because there is no connection is not a
+                // radio with nothing new, and waiting it out on the watchdog
+                // is probing a network that is not there. Stop; the return
+                // of the connection re-asks.
+                if (AudioCache.isOffline()) return@launch
                 if (emptyRefreshesRemaining-- > 0) {
                     delay(AUTOPLAY_EMPTY_REFRESH_DELAY_MS)
                 } else {
@@ -4344,7 +4433,14 @@ class PlaybackService : MediaLibraryService() {
         // twice for having been in the mix before it.
         val present = (0 until exoPlayer.mediaItemCount)
             .mapTo(mutableSetOf()) { exoPlayer.getMediaItemAt(it).mediaId }
-        val restored = stashed.filter { it.mediaId !in present }
+        // Offline, only the stashed suggestions that can actually play go
+        // back in. The rest would sit in the tail failing on arrival; the
+        // seed was cleared above, so the connection's return tops the queue
+        // up properly instead.
+        val offline = AudioCache.isOffline()
+        val restored = stashed.filter {
+            it.mediaId !in present && (!offline || it.playableOffline())
+        }
         if (restored.isEmpty()) return
         exoPlayer.addMediaItems(restored)
     }
@@ -4668,6 +4764,8 @@ class PlaybackService : MediaLibraryService() {
             // advance would leave every track looking like it never started.
             audibleMediaId = mediaItem?.mediaId
             consecutiveErrorSkips = 0
+            consecutivePlayableFailures = 0
+            parkedForNetworkMediaId = null
         }
         // And the same instant on the wall clock, which is the one
         // logcat stamps its lines with — see [TrackLog].
@@ -4896,6 +4994,254 @@ class PlaybackService : MediaLibraryService() {
             AudioCache.isOffline()
 
     /**
+     * Whether this item can play with no connection at all: a file on the
+     * device (a local track, or a download the item was built from), a
+     * download finished after the item was queued, or a stream the disk
+     * cache already holds whole.
+     *
+     * The download record and the local uri are consulted even when the
+     * item's own uri still says `bitchord://watch` — that is an item queued
+     * before its download landed, and [jumpToPlayableOffline] rebuilds it
+     * so the player is handed the file. A `file://` that no longer exists
+     * does not count, for the reason [Downloads.isMissingLocalFile] exists.
+     *
+     * Deliberately cheap: a scheme, two map/extra lookups, and the cache's
+     * own contiguous-prefix check. It is asked of every row ahead of the
+     * playhead when the queue has to jump, so it must not walk the cache
+     * index per row — which is also its one blind spot: a track held whole
+     * under a sibling cache key (see AudioCache's `completeSibling`) reads
+     * as unplayable here and is jumped over, though it stays in the queue
+     * and plays if reached normally.
+     */
+    private fun MediaItem.playableOffline(): Boolean {
+        val uri = localConfiguration?.uri
+        if (uri != null && (uri.scheme == "file" || uri.scheme == "content")) {
+            return !Downloads.isMissingLocalFile(uri.toString())
+        }
+        val local = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI)
+        if (local != null && !Downloads.isMissingLocalFile(local)) return true
+        val saved = Downloads.saved.value[mediaId]
+        if (saved != null && !Downloads.isMissingLocalFile(saved)) return true
+        return uri != null && AudioCache.isFullyCached(uri)
+    }
+
+    /**
+     * Leaves a track the connection cannot serve and lands on the next one
+     * that needs no connection, however many online tracks sit between —
+     * or parks on this track for the connection's return when there is
+     * none. Main thread only, like everything that touches the player.
+     *
+     * This is what a mixed queue does offline instead of walking track by
+     * track into [MAX_CONSECUTIVE_SKIPS] and stopping on the fifth online
+     * track with a downloaded one still ahead. Online tracks jumped over
+     * are not charged to any counter: they were never given a chance to
+     * fail, they were simply not playable here. A track that *was* playable
+     * offline and failed anyway is charged to
+     * [consecutivePlayableFailures], which is the bound that keeps a queue
+     * of corrupt local files from being walked (or, under repeat-all,
+     * wrapped) forever.
+     *
+     * A paused queue is parked rather than jumped: the listener paused on
+     * this track, and silently cueing a different one behind the pause
+     * would be the queue deciding for them. The park resumes it — still
+     * paused — when the connection returns.
+     */
+    private fun jumpToPlayableOfflineOrPark(mediaId: String, positionMs: Long) {
+        val exoPlayer = player ?: return
+        if (exoPlayer.currentMediaItem?.mediaId != mediaId) return
+        if (!exoPlayer.playWhenReady) {
+            parkForNetworkReturn(mediaId, positionMs)
+            return
+        }
+        val currentPlayable = exoPlayer.currentMediaItem?.playableOffline() == true
+        if (currentPlayable && consecutivePlayableFailures >= MAX_CONSECUTIVE_SKIPS) {
+            TrackLog.w(
+                "BitChord",
+                "$MAX_CONSECUTIVE_SKIPS downloaded/local tracks in a row failed; " +
+                    "stopping here rather than walking the queue",
+                about = mediaId,
+            )
+            parkForNetworkReturn(mediaId, positionMs)
+            return
+        }
+        val target = QueueCoordinator.nextPlayableIndex(
+            currentIndex = exoPlayer.currentMediaItemIndex,
+            itemCount = exoPlayer.mediaItemCount,
+            repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL,
+        ) { index -> exoPlayer.getMediaItemAt(index).playableOffline() }
+        if (target == null) {
+            parkForNetworkReturn(mediaId, positionMs)
+            return
+        }
+        if (currentPlayable) consecutivePlayableFailures++
+        parkedForNetworkMediaId = null
+        val item = exoPlayer.getMediaItemAt(target)
+        TrackLog.w(
+            "BitChord",
+            "no connection for $mediaId; jumping to ${item.mediaId}, " +
+                "the next track that plays offline",
+            about = mediaId,
+        )
+        // Queued before its download landed (or carrying its local uri only
+        // in the extras): the item as it stands would still resolve over
+        // the network, so rebuild it and let [Song.toMediaItem] hand the
+        // player the file. Queue identity is carried across explicitly —
+        // a rebuilt item that lost its tier/canonical index would come
+        // back as a different row of the queue than the one jumped to.
+        val uri = item.localConfiguration?.uri
+        if (uri == null || (uri.scheme != "file" && uri.scheme != "content")) {
+            val rebuilt = item.toSong().toMediaItem()
+            val rebuiltUri = rebuilt.localConfiguration?.uri
+            if (rebuiltUri != null &&
+                (rebuiltUri.scheme == "file" || rebuiltUri.scheme == "content")
+            ) {
+                exoPlayer.replaceMediaItem(
+                    target,
+                    QueueShuffle.withQueueMetadata(
+                        rebuilt,
+                        newEntryId = item.queueEntryId,
+                        newCanonicalIndex = item.canonicalIndex,
+                        newTier = item.queueTier,
+                        newContextCycleId = item.contextCycleId,
+                    ),
+                )
+            }
+        }
+        exoPlayer.seekTo(target, 0L)
+        // No play(): an error does not clear playWhenReady, so prepare()
+        // resumes exactly as far as the listener had asked for — the same
+        // reasoning as [skipPastUnplayable].
+        exoPlayer.prepare()
+    }
+
+    /**
+     * Parks playback on [mediaId] at [positionMs] until the connection
+     * returns, instead of leaving a dead player that only a press of play
+     * (which does not even re-prepare it) could revive.
+     *
+     * The error stays on the player, which is what puts the translated
+     * message in front of the listener; the attempt budget is handed back,
+     * so the resume is a fresh try rather than the tail of the failed one.
+     */
+    private fun parkForNetworkReturn(mediaId: String, positionMs: Long) {
+        parkedForNetworkMediaId = mediaId
+        parkedForNetworkPositionMs = positionMs
+        recoveries.remove(mediaId)
+        TrackLog.w(
+            "BitChord",
+            "no connection and nothing playable offline ahead of $mediaId; " +
+                "parked at ${positionMs}ms until the network returns",
+            about = mediaId,
+        )
+    }
+
+    /**
+     * Watches for the connection coming back, which is the other half of
+     * surviving it going away: a track parked by [parkForNetworkReturn]
+     * resumes by itself, and AutoPlay — held while offline — tops the
+     * queue up again. Nobody has to press play, and nothing polls.
+     *
+     * Capabilities are watched as well as availability because a network
+     * can be present without internet (a captive portal, a router whose
+     * uplink died): that is "offline" to [AudioCache.isOffline], and its
+     * recovery is a capabilities change on a network that never went away.
+     */
+    private fun watchNetworkReturn() {
+        networkWasOffline = AudioCache.isOffline()
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onNetworkObserved(validated = false)
+
+            override fun onLost(network: Network) = onNetworkObserved(validated = false)
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: NetworkCapabilities,
+            ) = onNetworkObserved(
+                validated = capabilities.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_VALIDATED,
+                ),
+            )
+        }
+        networkCallback = callback
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+    }
+
+    /**
+     * One network observation, from the callback's thread. Only a genuine
+     * offline → online transition acts, plus one throttled exception: a
+     * track parked while a network was present but useless (captive
+     * portal) never saw an offline state to transition from, so a later
+     * validated network is its return — throttled, because capabilities
+     * also change with signal strength and each unthrottled one would
+     * re-prepare the parked track.
+     */
+    private fun onNetworkObserved(validated: Boolean) {
+        val offline = AudioCache.isOffline()
+        val returned = networkWasOffline && !offline
+        networkWasOffline = offline
+        if (offline) return
+        if (!returned) {
+            if (!validated || parkedForNetworkMediaId == null) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastParkedResumeAtMs < PARKED_RESUME_THROTTLE_MS) return
+            lastParkedResumeAtMs = now
+        }
+        scope.launch { resumeAfterNetworkReturn(returned) }
+    }
+
+    /**
+     * The connection is back: resume the parked track where it stopped,
+     * and let AutoPlay ask again. Main thread (the service scope).
+     *
+     * [playWhenReady] is left exactly as the listener left it — a queue
+     * that was playing resumes playing with no press of play, and one that
+     * was paused while parked is re-prepared and stays paused.
+     */
+    private fun resumeAfterNetworkReturn(connectionReturned: Boolean) {
+        if (AudioCache.isOffline()) {
+            // The callback raced a second drop; stay armed for the real one.
+            networkWasOffline = true
+            return
+        }
+        val exoPlayer = player
+        val parkedId = parkedForNetworkMediaId
+        if (parkedId != null) {
+            if (exoPlayer != null &&
+                exoPlayer.currentMediaItem?.mediaId == parkedId &&
+                exoPlayer.playerError != null
+            ) {
+                val positionMs = parkedForNetworkPositionMs
+                parkedForNetworkMediaId = null
+                recoveries.remove(parkedId)
+                TrackLog.d(
+                    "BitChord",
+                    "connection back; resuming $parkedId at ${positionMs}ms",
+                    about = parkedId,
+                )
+                // Claimed as this service's own retry, like [recoverFrom]'s,
+                // so the seek's transition is not read as a fresh start.
+                retryingMediaId = parkedId
+                exoPlayer.seekTo(exoPlayer.currentMediaItemIndex, positionMs)
+                exoPlayer.prepare()
+            } else if (exoPlayer?.currentMediaItem?.mediaId != parkedId) {
+                // The queue moved on while parked; nothing to resume.
+                parkedForNetworkMediaId = null
+            }
+            // Same track, no error: it recovered or was restarted by hand,
+            // and the park clears when it plays or the queue moves.
+        }
+        if (!connectionReturned) return
+        // AutoPlay was held for the whole offline spell, seed latched or
+        // not. Cancel whatever it left behind and ask once, now that
+        // asking can be answered.
+        autoplayLoadJob?.cancel()
+        autoplayLoadJob = null
+        autoplaySeed = null
+        loadAutoplayForCurrentTrack()
+    }
+
+    /**
      * Puts a track that died mid-read back on its feet.
      *
      * Two things get thrown away before trying again, because both have been
@@ -4924,6 +5270,24 @@ class PlaybackService : MediaLibraryService() {
             error,
             about = mediaId,
         )
+        // No connection, and this track needs one. Nothing below can help:
+        // re-streaming a missing download, falling back to YouTube and the
+        // ordinary retry all resolve over the network that is not there,
+        // and each online track in a mixed queue would spend its full
+        // attempt budget proving it before [MAX_CONSECUTIVE_SKIPS] parked
+        // the queue — even with a downloaded track further down. Jump
+        // straight to the next track that plays offline, or park here for
+        // the connection's return. The cached bytes are left alone either
+        // way: a partial entry is exactly what the resume will want.
+        //
+        // A track that *can* play offline and failed anyway falls through
+        // to the ordinary recovery below — its bytes, not the connection,
+        // are the problem.
+        if (AudioCache.isOffline() && !item.playableOffline()) {
+            recoveries.remove(mediaId)
+            jumpToPlayableOfflineOrPark(mediaId, position)
+            return
+        }
         // A local file that is not there is the one failure retrying cannot
         // touch, and the only one where the fix is to stop asking for the file.
         //
@@ -5080,8 +5444,24 @@ class PlaybackService : MediaLibraryService() {
                 // the outside that is indistinguishable from a hung app — which
                 // is what the report describes and what "it was stuck on my
                 // phone too" means. Moving on is the only honest answer.
-                skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
+                val reason = skipReason(verdict, error, neverStarted, attempts)
+                if (reason != null) {
                     withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
+                } else if (networkFault || AudioCache.isOffline()) {
+                    // [skipReason] refused — the skip cap is spent, or the
+                    // track died mid-song, which it rightly will not skip
+                    // past on a guess. But this failure is the connection's,
+                    // and refusing used to mean parking in IDLE for good:
+                    // the fifth online track stopped a mixed queue with a
+                    // downloaded one still ahead, and a connection dropping
+                    // mid-song took the song and left a play button that
+                    // did nothing. Jump to the next track that plays
+                    // offline if there is one; if there is not, park at
+                    // this position and resume by itself when the
+                    // connection returns.
+                    withContext(Dispatchers.Main) {
+                        jumpToPlayableOfflineOrPark(mediaId, position)
+                    }
                 }
                 return@launch
             }
@@ -5348,12 +5728,17 @@ class PlaybackService : MediaLibraryService() {
      * a broken track from a broken network, and offline every track in the queue
      * fails identically — so without a limit a dropped connection would quietly
      * walk to the end of the queue, spending a full attempt budget per track,
-     * and hand back a queue the listener no longer recognises. Stopping instead
-     * leaves the error on the player, which is what puts a message on screen,
-     * and leaves the queue where it was. The count only resets when something
-     * actually plays, so a working track anywhere in a bad patch restores the
-     * full allowance. Verdicts are exempt: they are a statement about one track
-     * rather than a guess, and their skipping is behaviour that already works.
+     * and hand back a queue the listener no longer recognises. The count only
+     * resets when something actually plays, so a working track anywhere in a
+     * bad patch restores the full allowance. Verdicts are exempt: they are a
+     * statement about one track rather than a guess, and their skipping is
+     * behaviour that already works.
+     *
+     * A refusal here is no longer the end of the road when the failure was
+     * the connection's: [recoverFrom] then jumps to the next track that
+     * plays offline, or parks for the connection's return — see
+     * [jumpToPlayableOfflineOrPark]. This function still only decides the
+     * blind walk to the *next* track, which is the part that needs a cap.
      */
     private fun skipReason(
         verdict: String?,
@@ -8841,6 +9226,13 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
@@ -11031,6 +11423,13 @@ class PlaybackService : MediaLibraryService() {
          * long as the song plays. The web player's watchdog does the same.
          */
         const val AUTOPLAY_WATCHDOG_MS = 15_000L
+
+        /**
+         * The shortest gap between two attempts to resume a parked track on
+         * a capabilities change alone — see `onNetworkObserved`. A genuine
+         * offline → online transition is never throttled.
+         */
+        const val PARKED_RESUME_THROTTLE_MS = 30_000L
 
         /**
          * How long AutoPlay waits for the party to echo back the tracks it just

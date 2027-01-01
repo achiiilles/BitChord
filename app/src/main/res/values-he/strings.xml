@@ -2067,4 +2067,17 @@
     <string name="cover_choose_video">בחירת סרטון</string>
     <string name="cover_back_to_original">חזרה לעטיפה המקורית</string>
     <string name="cover_remove_video">הסרת סרטון</string>
+    <string name="playback_track_unplayable">לא ניתן לנגן רצועה זו</string>
+    <string name="playback_file_missing">קובץ זה אינו נמצא עוד במכשיר שלך</string>
+    <string name="playback_failed">לא ניתן היה לנגן רצועה זו</string>
+    <string name="offline_showing_saved_data">אתה במצב לא מקוון — מציג נתונים שמורים</string>
+    <string name="track_not_downloaded">לא הורדה</string>
+    <string name="track_info_no_credits_offline">הקרדיטים עדיין לא נשמרו במכשיר זה. התחבר כדי לטעון אותם.</string>
+    <string name="album_editor_eyedropper_no_cover">אין עטיפה לבחירת צבע</string>
+    <string name="album_editor_cover_import_failed">לא ניתן היה לייבא את העטיפה שנבחרה. העטיפה הקודמת נשמרה.</string>
+    <string name="download_not_enough_space">אין מספיק אחסון — פנה %1$d MB כדי להוריד זאת</string>
+    <string name="download_not_enough_space_no_amount">אין מספיק אחסון כדי לסיים הורדה זו</string>
+    <string name="download_failed_check_connection">ההורדה נכשלה — בדוק את החיבור שלך</string>
+    <string name="download_stopped_retry">ההורדה נעצרה — הקש כדי לנסות שוב</string>
+    <string name="download_waiting_for_connection">ממתין לחיבור</string>
 </resources>

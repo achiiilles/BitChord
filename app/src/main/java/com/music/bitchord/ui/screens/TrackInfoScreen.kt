@@ -79,6 +79,7 @@ import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.MusicBrainzCredits
 import com.music.bitchord.download.OfflineAlbums
+import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
@@ -552,8 +553,13 @@ fun TrackInfoSheet(
     // se o MusicBrainz chegar depois, troca sem fechar a folha.
     // #163 (item 3): o corpo nunca espera o carregamento — a seção Artista já
     // está na mão pelo song.artists e aparece no primeiro quadro.
+    // Sem rede, a folha vive do guardado: snapshot do download e caches.
+    // Buscar mesmo assim só devolvia falha — e a folha dizia "não há mais
+    // dados" como se tivesse perguntado e a resposta fosse vazia.
+    val offline = remember(song.videoId) { AudioCache.isOffline() }
+    var artistOfflineNotice by remember(song.videoId) { mutableStateOf(false) }
     LaunchedEffect(song.videoId) {
-        if (info == null && mbCredits.isNullOrEmpty()) {
+        if (!offline && info == null && mbCredits.isNullOrEmpty()) {
             info = SongInfoRepository.cachedOrLoad(song)
         }
     }
@@ -564,7 +570,7 @@ fun TrackInfoSheet(
         // faixas da coleção, não só com as do registro (que podem estar
         // vazias), antes de qualquer busca nova.
         OfflineAlbums.restoreForTrack(song.videoId)
-        MusicBrainzCredits.prefetchFirst(song)
+        if (!offline) MusicBrainzCredits.prefetchFirst(song)
     }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
@@ -602,7 +608,16 @@ fun TrackInfoSheet(
             }
         }
     }
-    val openArtist: (String?, String) -> Unit = { id, name -> closeThen { onOpenArtist(id, name) } }
+    // Sem rede a página do artista não abre (nem a busca pelo nome, quando
+    // não há canal): avisar aqui, na folha, em vez de fechar e deixar o
+    // toque morrer numa exceção ou num "não encontrei" que não perguntou.
+    val openArtist: (String?, String) -> Unit = { id, name ->
+        if (AudioCache.isOffline()) {
+            artistOfflineNotice = true
+        } else {
+            closeThen { onOpenArtist(id, name) }
+        }
+    }
 
     val dark = palette.background.luminance() < 0.5f
     val edge = if (dark) {
@@ -829,6 +844,15 @@ fun TrackInfoSheet(
                                     .animateContentSize(tween(CONTENT_MS, easing = APP_CURVE))
                                     .padding(horizontal = CONTENT_GUTTER),
                             ) {
+                                if (artistOfflineNotice) {
+                                    Text(
+                                        text = stringResource(R.string.no_internet_connection),
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        color = palette.onBackgroundVariant,
+                                        modifier = Modifier.padding(top = 12.dp),
+                                    )
+                                }
                                 CreditSections(
                                     sections = sections,
                                     sourceKey = if (fromMusicBrainz) "mb" else "yt",
@@ -842,13 +866,21 @@ fun TrackInfoSheet(
                                 // #163 (item 25): sem créditos do MusicBrainz e
                                 // sem nada do YouTube, a folha diz de onde vem o
                                 // que está mostrado e que não há mais dados.
+                                // Offline e sem nada guardado é outra frase:
+                                // não é "não há dados", é "não deu para buscar".
                                 if (
                                     !fromMusicBrainz &&
                                     credits.isEmpty() &&
                                     extras?.composer.isNullOrBlank()
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.track_info_no_credits),
+                                        text = stringResource(
+                                            if (offline && info == null) {
+                                                R.string.track_info_no_credits_offline
+                                            } else {
+                                                R.string.track_info_no_credits
+                                            },
+                                        ),
                                         fontSize = 13.sp,
                                         lineHeight = 17.sp,
                                         color = palette.onBackgroundVariant,

@@ -1943,4 +1943,17 @@
     <string name="local_track_note">這首歌來自你手機裡的檔案，收在這個專輯裡。</string>
     <string name="local_track_use_album_cover">使用專輯封面</string>
     <string name="local_file_indicator">此手機上的檔案</string>
+    <string name="playback_track_unplayable">無法播放此曲目</string>
+    <string name="playback_file_missing">此檔案已不在您的裝置上</string>
+    <string name="playback_failed">無法播放此曲目</string>
+    <string name="offline_showing_saved_data">您已離線 — 正在顯示已儲存的資料</string>
+    <string name="track_not_downloaded">未下載</string>
+    <string name="track_info_no_credits_offline">製作人員資訊尚未儲存在此裝置上。連線後即可載入。</string>
+    <string name="album_editor_eyedropper_no_cover">沒有可取色的封面</string>
+    <string name="album_editor_cover_import_failed">無法匯入所選封面。已保留之前的封面。</string>
+    <string name="download_not_enough_space">儲存空間不足 — 請釋放 %1$d MB 以下載</string>
+    <string name="download_not_enough_space_no_amount">儲存空間不足，無法完成此下載</string>
+    <string name="download_failed_check_connection">下載失敗 — 請檢查您的連線</string>
+    <string name="download_stopped_retry">下載已停止 — 點按重試</string>
+    <string name="download_waiting_for_connection">正在等待連線</string>
 </resources>

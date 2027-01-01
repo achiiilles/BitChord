@@ -40,6 +40,15 @@ internal data class PendingDownload(
      * journal written before this field still decodes.
      */
     val isExplicit: Boolean? = null,
+    /**
+     * Network failures this job has already survived. Persisted so a queue
+     * that keeps losing its connection across process deaths still gives up
+     * eventually instead of retrying forever; defaulted so an older journal
+     * decodes as a job that has never failed.
+     */
+    val attempts: Int = 0,
+    /** Epoch millis before which the job must not be retried (backoff). */
+    val retryAfterMs: Long = 0L,
 ) {
     fun toSong(): Song = Song(
         videoId = videoId,

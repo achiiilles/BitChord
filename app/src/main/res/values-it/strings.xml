@@ -2001,4 +2001,17 @@
     <string name="cover_choose_video">Scegli video</string>
     <string name="cover_back_to_original">Torna alla copertina originale</string>
     <string name="cover_remove_video">Rimuovi video</string>
+    <string name="playback_track_unplayable">Questo brano non può essere riprodotto</string>
+    <string name="playback_file_missing">Questo file non è più sul tuo dispositivo</string>
+    <string name="playback_failed">Impossibile riprodurre questo brano</string>
+    <string name="offline_showing_saved_data">Sei offline — dati salvati in mostra</string>
+    <string name="track_not_downloaded">Non scaricata</string>
+    <string name="track_info_no_credits_offline">I crediti non sono ancora salvati su questo dispositivo. Connettiti per caricarli.</string>
+    <string name="album_editor_eyedropper_no_cover">Nessuna copertina da cui scegliere un colore</string>
+    <string name="album_editor_cover_import_failed">Impossibile importare la copertina scelta. Quella precedente è stata mantenuta.</string>
+    <string name="download_not_enough_space">Spazio insufficiente — libera %1$d MB per scaricare questo</string>
+    <string name="download_not_enough_space_no_amount">Spazio insufficiente per completare questo download</string>
+    <string name="download_failed_check_connection">Download non riuscito — controlla la connessione</string>
+    <string name="download_stopped_retry">Download interrotto — tocca per riprovare</string>
+    <string name="download_waiting_for_connection">In attesa di connessione</string>
 </resources>

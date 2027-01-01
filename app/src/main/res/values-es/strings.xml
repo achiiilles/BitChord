@@ -2034,4 +2034,17 @@
     <string name="cover_choose_video">Elegir vídeo</string>
     <string name="cover_back_to_original">Volver a la portada original</string>
     <string name="cover_remove_video">Quitar vídeo</string>
+    <string name="playback_track_unplayable">Esta pista no se puede reproducir</string>
+    <string name="playback_file_missing">Este archivo ya no está en tu dispositivo</string>
+    <string name="playback_failed">No se pudo reproducir esta pista</string>
+    <string name="offline_showing_saved_data">Estás sin conexión — mostrando datos guardados</string>
+    <string name="track_not_downloaded">No descargada</string>
+    <string name="track_info_no_credits_offline">Los créditos aún no están guardados en este dispositivo. Conéctate para cargarlos.</string>
+    <string name="album_editor_eyedropper_no_cover">Sin portada para elegir un color</string>
+    <string name="album_editor_cover_import_failed">No se pudo importar la portada elegida. Se mantuvo la anterior.</string>
+    <string name="download_not_enough_space">Almacenamiento insuficiente — libera %1$d MB para descargar esto</string>
+    <string name="download_not_enough_space_no_amount">Almacenamiento insuficiente para terminar esta descarga</string>
+    <string name="download_failed_check_connection">Descarga fallida — revisa tu conexión</string>
+    <string name="download_stopped_retry">Descarga detenida — toca para reintentar</string>
+    <string name="download_waiting_for_connection">Esperando conexión</string>
 </resources>

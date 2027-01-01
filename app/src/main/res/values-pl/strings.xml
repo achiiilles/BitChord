@@ -2109,4 +2109,17 @@
     <string name="cover_choose_video">Wybierz wideo</string>
     <string name="cover_back_to_original">Wróć do oryginalnej okładki</string>
     <string name="cover_remove_video">Usuń wideo</string>
+    <string name="playback_track_unplayable">Nie można odtworzyć tego utworu</string>
+    <string name="playback_file_missing">Tego pliku nie ma już na Twoim urządzeniu</string>
+    <string name="playback_failed">Nie udało się odtworzyć tego utworu</string>
+    <string name="offline_showing_saved_data">Jesteś offline — pokazuję zapisane dane</string>
+    <string name="track_not_downloaded">Niepobrana</string>
+    <string name="track_info_no_credits_offline">Napisy nie są jeszcze zapisane na tym urządzeniu. Połącz się, aby je wczytać.</string>
+    <string name="album_editor_eyedropper_no_cover">Brak okładki, z której można wybrać kolor</string>
+    <string name="album_editor_cover_import_failed">Nie udało się zaimportować wybranej okładki. Poprzednia została zachowana.</string>
+    <string name="download_not_enough_space">Za mało miejsca — zwolnij %1$d MB, aby to pobrać</string>
+    <string name="download_not_enough_space_no_amount">Za mało miejsca, aby ukończyć to pobieranie</string>
+    <string name="download_failed_check_connection">Pobieranie nie powiodło się — sprawdź połączenie</string>
+    <string name="download_stopped_retry">Pobieranie zatrzymane — dotknij, aby spróbować ponownie</string>
+    <string name="download_waiting_for_connection">Oczekiwanie na połączenie</string>
 </resources>

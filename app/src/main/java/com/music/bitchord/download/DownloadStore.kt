@@ -10,6 +10,7 @@ import android.os.StatFs
 import android.provider.MediaStore
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.DownloadQuality
 import androidx.annotation.RequiresApi
 import com.music.bitchord.data.model.Song
 import java.io.File
@@ -115,9 +116,71 @@ object DownloadStore {
         if (availableBytes < minimumBytes) {
             throw InsufficientSpaceException(
                 "Not enough free storage — ${minimumBytes / (1024 * 1024)} MB is required before downloading",
+                neededBytes = minimumBytes,
+                availableBytes = availableBytes,
             )
         }
     }
+
+    /**
+     * The answer to "would this fit?", as numbers a caller can localise.
+     *
+     * [neededBytes] is an estimate when it comes from [estimatedBytes] and
+     * exact when it comes from a transfer already in flight; either way the
+     * UI should present it as the amount to free, not as a promise.
+     */
+    data class SpaceCheck(
+        val neededBytes: Long,
+        val availableBytes: Long,
+    ) {
+        val fits: Boolean get() = availableBytes >= neededBytes
+        val shortfallBytes: Long get() = (neededBytes - availableBytes).coerceAtLeast(0L)
+    }
+
+    /** [SpaceCheck] for [neededBytes] against the volume downloads land on. */
+    fun spaceCheck(context: Context, neededBytes: Long): SpaceCheck =
+        SpaceCheck(neededBytes.coerceAtLeast(0L), availableBytes(context))
+
+    /**
+     * Fail before the first byte when [neededBytes] plainly cannot fit.
+     *
+     * The typed exception carries both numbers so the message can be built
+     * from a string resource instead of the English sentence below, which is
+     * only the fallback for callers with no localised text to hand.
+     */
+    fun requireSpaceFor(context: Context, neededBytes: Long) {
+        val check = spaceCheck(context, neededBytes)
+        if (!check.fits) {
+            throw InsufficientSpaceException(
+                "Not enough free storage — ${check.neededBytes / (1024 * 1024)} MB is required before downloading",
+                neededBytes = check.neededBytes,
+                availableBytes = check.availableBytes,
+            )
+        }
+    }
+
+    /**
+     * Rough bytes for [totalDurationMs] of audio at [quality].
+     *
+     * Deliberately the middle of each rung rather than its ceiling: lossless
+     * FLAC lands near 900 kbps for most material, High's best lossy near
+     * 256, Standard is its own 128 ceiling. An unknown duration counts as a
+     * four-minute track, which is what the settings screen quotes per track.
+     * This is a pre-check, not accounting — refusing a whole album because a
+     * guess overshot by a few percent would be worse than the partial album
+     * the exact mid-transfer check already reports honestly.
+     */
+    fun estimatedBytes(totalDurationMs: Long, quality: DownloadQuality): Long {
+        val kbps = when (quality) {
+            DownloadQuality.STANDARD -> 128L
+            DownloadQuality.HIGH -> 256L
+            DownloadQuality.LOSSLESS -> 900L
+        }
+        val durationMs = if (totalDurationMs > 0L) totalDurationMs else DEFAULT_TRACK_MS
+        return durationMs * kbps / 8L + TRANSFER_HEADROOM_BYTES
+    }
+
+    private const val DEFAULT_TRACK_MS = 4L * 60L * 1000L
 
     /**
      * Extra room a transfer must leave beside the bytes it still has to write.
@@ -161,9 +224,11 @@ object DownloadStore {
     fun requireTransferSpace(context: Context, remainingBytes: Long?) {
         val available = availableBytes(context)
         if (transferFits(available, remainingBytes)) return
-        val needed = ((remainingBytes ?: 0L).coerceAtLeast(0L) + TRANSFER_HEADROOM_BYTES) / (1024 * 1024)
+        val neededBytes = (remainingBytes ?: 0L).coerceAtLeast(0L) + TRANSFER_HEADROOM_BYTES
         throw InsufficientSpaceException(
-            "Not enough free storage to finish this download — $needed MB still to write",
+            "Not enough free storage to finish this download — ${neededBytes / (1024 * 1024)} MB still to write",
+            neededBytes = neededBytes,
+            availableBytes = available,
         )
     }
 
@@ -219,7 +284,19 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
 /** Free space required before starting a new download. */
     private const val MIN_FREE_BYTES = 64L * 1024 * 1024
 
-    class InsufficientSpaceException(message: String) : IllegalStateException(message)
+    /**
+     * A full device, with the numbers attached.
+     *
+     * [neededBytes] and [availableBytes] are what a localised message is
+     * built from; [message] stays as the English fallback the log and any
+     * caller without a string resource can still show. Zero means the throw
+     * site did not measure, not that nothing was needed.
+     */
+    class InsufficientSpaceException(
+        message: String,
+        val neededBytes: Long = 0L,
+        val availableBytes: Long = 0L,
+    ) : IllegalStateException(message)
 
     /** What a file of some codec is called and what the store is told it is. */
     class Storable(val extension: String, val mimeType: String)

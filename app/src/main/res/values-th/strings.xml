@@ -2034,4 +2034,17 @@
     <string name="cover_choose_video">เลือกวิดีโอ</string>
     <string name="cover_back_to_original">กลับไปใช้ปกต้นฉบับ</string>
     <string name="cover_remove_video">ลบวิดีโอ</string>
+    <string name="playback_track_unplayable">เล่นเพลงนี้ไม่ได้</string>
+    <string name="playback_file_missing">ไฟล์นี้ไม่อยู่ในอุปกรณ์ของคุณแล้ว</string>
+    <string name="playback_failed">ไม่สามารถเล่นเพลงนี้ได้</string>
+    <string name="offline_showing_saved_data">คุณออฟไลน์ — กำลังแสดงข้อมูลที่บันทึกไว้</string>
+    <string name="track_not_downloaded">ยังไม่ได้ดาวน์โหลด</string>
+    <string name="track_info_no_credits_offline">เครดิตยังไม่ได้บันทึกในอุปกรณ์นี้ เชื่อมต่อเพื่อโหลด</string>
+    <string name="album_editor_eyedropper_no_cover">ไม่มีปกให้เลือกสี</string>
+    <string name="album_editor_cover_import_failed">ไม่สามารถนำเข้าปกที่เลือกได้ เก็บปกเดิมไว้</string>
+    <string name="download_not_enough_space">พื้นที่ไม่พอ — เพิ่มพื้นที่ว่าง %1$d MB เพื่อดาวน์โหลด</string>
+    <string name="download_not_enough_space_no_amount">พื้นที่ไม่พอสำหรับดาวน์โหลดนี้ให้เสร็จ</string>
+    <string name="download_failed_check_connection">ดาวน์โหลดล้มเหลว — ตรวจสอบการเชื่อมต่อของคุณ</string>
+    <string name="download_stopped_retry">ดาวน์โหลดหยุด — แตะเพื่อลองอีกครั้ง</string>
+    <string name="download_waiting_for_connection">กำลังรอการเชื่อมต่อ</string>
 </resources>

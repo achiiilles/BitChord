@@ -34,6 +34,15 @@ class DownloadRecoveryWorker(
         // This process is already draining (or just asked to): nothing to
         // recover, and no second foreground notification for an ordinary tap.
         if (Downloads.serviceDrainingHere()) return Result.success()
+        // Nothing drainable right now — parked for a usable connection, or
+        // in retry backoff. Starting the service would only watch the
+        // workers find the same shut gate. The work that scheduled this
+        // run is network-constrained, so a connection returning re-runs
+        // it; backoff asks WorkManager to come back later instead of
+        // succeeding into a queue nobody wakes.
+        if (!Downloads.hasDrainableWork(applicationContext)) {
+            return if (Downloads.nextRetryDelayMs() > 0L) Result.retry() else Result.success()
+        }
         return runCatching {
             setForeground(foregroundInfo())
             ContextCompat.startForegroundService(
@@ -52,17 +61,17 @@ class DownloadRecoveryWorker(
         manager?.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Download recovery",
+                applicationContext.getString(R.string.download_channel_name),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Resuming downloads interrupted by a restart"
+                description = applicationContext.getString(R.string.download_channel_description)
                 setShowBadge(false)
             },
         )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_logo)
-            .setContentTitle("Resuming downloads")
-            .setContentText("Checking the interrupted queue")
+            .setContentTitle(applicationContext.getString(R.string.download_notification_title))
+            .setContentText(applicationContext.getString(R.string.download_waiting_for_connection))
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)

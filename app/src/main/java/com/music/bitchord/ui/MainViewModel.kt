@@ -119,6 +119,7 @@ import com.music.bitchord.playback.DirectSourceGate
 import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.StreamChoice
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+import com.music.bitchord.ui.screens.libraryDownloadedSearchSongs
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -2552,7 +2553,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // As linhas locais entram com a identidade editada, mesmo sem
             // permissão de listar o aparelho inteiro: o arquivo delas já
             // foi escolhido e autorizado um a um.
-            val songs = LocalTrackRows.mergedInto(listed)
+            val merged = LocalTrackRows.mergedInto(listed)
+            // Downloads privados do app entram na busca da Biblioteca:
+            // fora do MediaStore, eles sumiam offline pelo nome.
+            val songs = merged + libraryDownloadedSearchSongs(context, merged)
             _librarySongs.value = when {
                 songs.isNotEmpty() -> UiState.Success(songs)
                 !LocalMediaRepository.hasStoragePermission(context) ->

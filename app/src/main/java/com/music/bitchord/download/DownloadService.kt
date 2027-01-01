@@ -55,7 +55,11 @@ class DownloadService : Service() {
         createChannel()
         supervisor = DrainSupervisor(
             scope = scope,
-            hasWork = Downloads::busy,
+            // Drainable, not merely busy: a queue parked offline or in
+            // retry backoff must let the service stop, with the journal
+            // and the network-constrained recovery work holding the ask
+            // until the connection returns.
+            hasWork = { Downloads.hasDrainableWork(this) },
             drainPass = { drainQueue() },
             reporter = { reflectProgress() },
             stopService = { startId -> stopSelfResult(startId) },
@@ -129,12 +133,15 @@ class DownloadService : Service() {
     private suspend fun work() {
         var idleFor = 0L
         while (true) {
-            val song = Downloads.takeNext()
+            val song = Downloads.takeNext(this)
             if (song == null) {
                 // Nothing to take, but something may still be arriving — or
-                // another worker may fail a track back into view. Only a queue
-                // that stays empty, with nothing else in flight, is finished.
-                if (idleFor >= IDLE_GRACE_MS && !Downloads.busy()) return
+                // another worker may fail a track back into view. Only a
+                // queue with nothing drainable, held for the grace period,
+                // is finished; a queue parked offline ends the drain here
+                // and resumes through recovery when the network returns,
+                // rather than burning its jobs against a dead connection.
+                if (idleFor >= IDLE_GRACE_MS && !Downloads.hasDrainableWork(this)) return
                 delay(IDLE_POLL_MS)
                 idleFor += IDLE_POLL_MS
                 continue
@@ -208,14 +215,28 @@ class DownloadService : Service() {
 
         val song = current
         val title = when {
-            runningStates.size > 1 -> "Downloading ${runningStates.size} songs"
-            else -> song?.title ?: "Downloading"
+            runningStates.size > 1 -> resources.getQuantityString(
+                R.plurals.downloading_song_count,
+                runningStates.size,
+                runningStates.size,
+            )
+            else -> song?.title ?: getString(R.string.download_notification_title)
         }
         val text = when {
-            runningStates.size > 1 && waiting > 0 -> "$waiting more queued"
+            runningStates.isEmpty() && Downloads.waitingForNetwork.value ->
+                getString(R.string.download_waiting_for_connection)
+            runningStates.size > 1 && waiting > 0 -> getString(
+                R.string.download_notification_queued,
+                song?.title.orEmpty(),
+                waiting,
+            )
             runningStates.size > 1 -> song?.title.orEmpty()
-            song == null -> "Starting"
-            waiting > 0 -> "${song.artist} · $waiting more queued"
+            song == null -> getString(R.string.download_notification_starting)
+            waiting > 0 -> getString(
+                R.string.download_notification_queued,
+                song.artist,
+                waiting,
+            )
             else -> song.artist
         }
 
@@ -237,7 +258,7 @@ class DownloadService : Service() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(0, "Cancel", cancel)
+            .addAction(0, getString(R.string.cancel), cancel)
             .build()
     }
 
@@ -246,12 +267,12 @@ class DownloadService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Downloads",
+                getString(R.string.download_channel_name),
                 // Progress, not news. It belongs in the shade without a sound
                 // or a heads-up every time a track finishes.
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Songs being saved to your Music folder"
+                description = getString(R.string.download_channel_description)
                 setShowBadge(false)
             },
         )

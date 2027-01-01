@@ -2028,4 +2028,17 @@
     <string name="cover_choose_video">选择视频</string>
     <string name="cover_back_to_original">返回原始封面</string>
     <string name="cover_remove_video">移除视频</string>
+    <string name="playback_track_unplayable">无法播放此曲目</string>
+    <string name="playback_file_missing">此文件已不在您的设备上</string>
+    <string name="playback_failed">无法播放此曲目</string>
+    <string name="offline_showing_saved_data">您已离线 — 正在显示已保存的数据</string>
+    <string name="track_not_downloaded">未下载</string>
+    <string name="track_info_no_credits_offline">制作人员信息尚未保存在此设备上。连接后即可加载。</string>
+    <string name="album_editor_eyedropper_no_cover">没有可取色的封面</string>
+    <string name="album_editor_cover_import_failed">无法导入所选封面。已保留之前的封面。</string>
+    <string name="download_not_enough_space">存储空间不足 — 请释放 %1$d MB 以下载</string>
+    <string name="download_not_enough_space_no_amount">存储空间不足，无法完成此下载</string>
+    <string name="download_failed_check_connection">下载失败 — 请检查您的连接</string>
+    <string name="download_stopped_retry">下载已停止 — 点按重试</string>
+    <string name="download_waiting_for_connection">正在等待连接</string>
 </resources>
