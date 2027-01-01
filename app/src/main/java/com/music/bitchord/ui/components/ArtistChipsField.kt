@@ -202,12 +202,13 @@ fun ArtistChipsField(
      */
     groupedResults: Boolean = false,
     /**
-     * Dentro de um grupo (lista agrupada das tags): sem cápsula do
-     * artista escolhido — quem já está na lista é uma linha do grupo
-     * (foto, nome e o × discreto que remove), e a busca é uma pílula
-     * própria com a lupa dentro, à direita. Resultados como linhas,
-     * como no modo editor. O painel do álbum não usa este modo e
-     * mantém as cápsulas dele.
+     * Dentro de um grupo (lista agrupada das tags): o escolhido vive
+     * só na linha principal do grupo, então aqui dentro não há pilha
+     * de escolhidos repetindo o nome — só a pílula de busca com a
+     * lupa dentro, à direita, e os resultados como linhas, como no
+     * modo editor. Remover é pela linha principal (toque longo /
+     * ação de acessibilidade). O painel do álbum não usa este modo
+     * e mantém as cápsulas dele.
      */
     inlineInGroup: Boolean = false,
 ) {
@@ -235,6 +236,9 @@ fun ArtistChipsField(
     // uma edicao antiga (so com o nome) e buscada uma vez, so para desenhar.
     // #170: o principal nao e buscado, porque a foto dele e a da propria pagina.
     LaunchedEffect(artists.map { it.name }, pinned, leadPhoto) {
+        // Nas tags o escolhido não desenha foto aqui dentro: buscar
+        // seria rede à toa.
+        if (inlineInGroup) return@LaunchedEffect
         extraArtists.forEachIndexed { index, artist ->
             if (artist.photo != null || photos[artist.name] != null) return@forEachIndexed
             // #178: o primeiro ja chega com a foto da pagina (leadPhoto).
@@ -292,44 +296,7 @@ fun ArtistChipsField(
     val enterMs = if (reduceMotion) 0 else ARTIST_FADE_IN_MS
     val exitMs = if (reduceMotion) 0 else ARTIST_FADE_OUT_MS
     Column(modifier.fillMaxWidth()) {
-        if (inlineInGroup && extraArtists.isNotEmpty()) {
-            // Escolhidos como linhas do grupo, sem cápsula: foto, nome
-            // em tinta cheia e o × discreto à direita removendo. Sem
-            // animação de entrada própria — quem anima é a expansão
-            // da linha, e uma segunda animação aqui duplicava linhas.
-            Column(Modifier.fillMaxWidth()) {
-                extraArtists.forEachIndexed { index, artist ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 32.dp),
-                            thickness = 0.5.dp,
-                            color = colors.ink.copy(alpha = 0.14f),
-                        )
-                    }
-                    key(index + pinned, artist.browseId ?: artist.name) {
-                        ArtistSelectedRow(
-                            artist = artist,
-                            photo = artist.photo
-                                ?: if (index == 0 && leadPhoto != null) {
-                                    leadPhoto
-                                } else {
-                                    photos[artist.name]
-                                },
-                            colors = colors,
-                            onRemove = if (enabled && artists.size > minArtists) {
-                                {
-                                    onChange(
-                                        artists.filterIndexed { i, _ -> i != index + pinned },
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-            }
-        } else if (extraArtists.isNotEmpty()) {
+        if (!inlineInGroup && extraArtists.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -421,7 +388,9 @@ fun ArtistChipsField(
                 .fillMaxWidth()
                 .padding(
                     top = when {
-                        inlineInGroup && artists.isNotEmpty() -> 8.dp
+                        // Nas tags a pílula é o primeiro item da
+                        // expansão: respiro fixo sob a divisória.
+                        inlineInGroup -> 6.dp
                         artists.isNotEmpty() -> 6.dp
                         else -> 0.dp
                     },
@@ -804,66 +773,6 @@ private fun ArtistPill(
                             end = if (rtl) 0.dp else 9.5.dp,
                         )
                         .size(11.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Um artista já escolhido como linha do grupo (tags): foto de 24dp, nome
- * em tinta cheia e o × discreto à direita removendo, alvo de 44dp. Sem
- * cápsula — a linha lê como o resto da lista agrupada.
- */
-@Composable
-private fun ArtistSelectedRow(
-    artist: EditArtist,
-    photo: String?,
-    colors: ArtistFieldColors,
-    onRemove: (() -> Unit)?,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = ARTIST_ROW_HEIGHT),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ARTIST_FACE_GAP),
-    ) {
-        ArtistFace(
-            name = artist.name,
-            photo = photo,
-            side = ARTIST_FACE_SIDE,
-            colors = colors,
-            background = colors.ink.copy(alpha = 0.14f),
-        )
-        Text(
-            text = artist.name,
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (onRemove != null) {
-            Box(
-                Modifier
-                    .requiredSize(44.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onRemove,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    SfIcons.Close,
-                    contentDescription = stringResource(
-                        R.string.metadata_artist_remove,
-                        artist.name,
-                    ),
-                    tint = colors.secondary,
-                    modifier = Modifier.size(12.dp),
                 )
             }
         }

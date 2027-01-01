@@ -106,7 +106,11 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
@@ -149,12 +153,14 @@ private fun editorMs(reduceMotion: Boolean, ms: Int): Int = if (reduceMotion) 0 
  * O papel de acessibilidade continua declarado no clique. Com "reduzir
  * animação", a resposta é imediata, sem mola.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.editorPressable(
     scale: Float = 0.96f,
     pressedAlpha: Float = 1f,
     role: Role = Role.Button,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
@@ -181,12 +187,28 @@ private fun Modifier.editorPressable(
             scaleY = pressScale
             alpha = pressAlpha
         }
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            role = role,
-            enabled = enabled,
-            onClick = onClick,
+        .then(
+            // Toque longo só onde ele existe (remover artista): o
+            // combinedClickable segura o clique comum depois do
+            // longo, então abrir o menu não alterna a linha junto.
+            if (onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = role,
+                    enabled = enabled,
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = role,
+                    enabled = enabled,
+                    onClick = onClick,
+                )
+            },
         )
 }
 
@@ -1219,10 +1241,11 @@ private fun TrackField(
 
 /**
  * Os artistas como linha do grupo: recolhida, mostra os nomes e o chevron;
- * tocar expande dentro do grupo os escolhidos como linhas (× discreto
- * removendo, sem cápsula) e a pílula de busca com a lupa dentro,
- * resultados como linhas. O mesmo campo do editor do álbum por baixo,
- * em modo inline.
+ * tocar expande dentro do grupo só a pílula de busca com a lupa dentro,
+ * resultados como linhas — o escolhido vive só nesta linha, sem pilha
+ * repetindo o nome embaixo. Remover é toque longo aqui (menu de linhas
+ * "Remover …" no próprio grupo) ou ação de acessibilidade da linha.
+ * O mesmo campo do editor do álbum por baixo, em modo inline.
  */
 @Composable
 private fun TrackArtistsRow(
@@ -1233,10 +1256,14 @@ private fun TrackArtistsRow(
     enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var removeMenu by remember { mutableStateOf(false) }
     val reduceMotion = rememberReduceMotion()
     val haptics = rememberHaptics()
     val label = stringResource(R.string.metadata_artists)
     val names = artists.joinToString(", ") { it.name }
+    val removeLabels = artists.map {
+        stringResource(R.string.metadata_artist_remove, it.name)
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1244,13 +1271,34 @@ private fun TrackArtistsRow(
                 .heightIn(min = ROW_TOUCH)
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (names.isBlank()) label else "$label: $names"
+                    // Remover sem pilha: cada artista é uma ação da
+                    // própria linha no TalkBack.
+                    if (enabled && artists.isNotEmpty()) {
+                        customActions = artists.indices.map { index ->
+                            CustomAccessibilityAction(removeLabels[index]) {
+                                onChange(
+                                    artists.filterIndexed { i, _ -> i != index },
+                                )
+                                true
+                            }
+                        }
+                    }
                 }
                 .editorPressable(
                     scale = 0.99f,
                     pressedAlpha = 0.85f,
                     enabled = enabled,
+                    onLongClick = if (artists.isNotEmpty()) {
+                        {
+                            haptics.play(Haptic.Tap)
+                            removeMenu = !removeMenu
+                        }
+                    } else {
+                        null
+                    },
                 ) {
                     haptics.play(Haptic.Tap)
+                    removeMenu = false
                     expanded = !expanded
                 }
                 .padding(horizontal = GROUP_PAD_H, vertical = 6.dp),
@@ -1291,6 +1339,63 @@ private fun TrackArtistsRow(
                     .size(14.dp)
                     .graphicsLayer { rotationZ = chevronTurn },
             )
+        }
+        // Menu de remoção do toque longo: linhas do próprio grupo,
+        // na mesma mola elástica da expansão, sem superfície nova.
+        AnimatedVisibility(
+            visible = removeMenu && artists.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    spring(dampingRatio = 0.72f, stiffness = 150f)
+                },
+                expandFrom = Alignment.Top,
+                clip = true,
+            ),
+            exit = shrinkVertically(
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    spring(dampingRatio = 0.72f, stiffness = 150f)
+                },
+                shrinkTowards = Alignment.Top,
+                clip = true,
+            ),
+        ) {
+            Column {
+                artists.forEachIndexed { index, artist ->
+                    TrackGroupDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = ROW_TOUCH)
+                            .editorPressable(
+                                scale = 0.99f,
+                                pressedAlpha = 0.85f,
+                                enabled = enabled,
+                            ) {
+                                haptics.play(Haptic.Tap)
+                                onChange(
+                                    artists.filterIndexed { i, _ -> i != index },
+                                )
+                                if (artists.size <= 1) removeMenu = false
+                            }
+                            .padding(horizontal = GROUP_PAD_H, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = removeLabels.getOrElse(index) { artist.name },
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                            ),
+                            color = AccentRed,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         // Abrir/fechar como elástico (0,72/150, overshoot leve): a de antes
         // (0,92/300) assentava rápido demais e lia como corte seco,
