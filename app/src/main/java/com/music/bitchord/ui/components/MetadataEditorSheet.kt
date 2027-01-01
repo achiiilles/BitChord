@@ -1717,16 +1717,6 @@ fun TrackCoverSheet(
                                 )
                             }
                         }
-                        Text(
-                            text = stringResource(R.string.metadata_cover_resolution_hint),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = colors.secondary,
-                            modifier = Modifier.padding(
-                                start = GROUP_PAD_H,
-                                end = GROUP_PAD_H,
-                                top = 8.dp,
-                            ),
-                        )
                         Spacer(Modifier.height(14.dp))
                         TrackCoverSheetGroup {
                             TrackCoverCancelRow(onClick = onDismiss)

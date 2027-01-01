@@ -1643,7 +1643,6 @@
     <string name="metadata_error_title">Title is required</string>
     <string name="metadata_error_number">Track number must be 1 or more</string>
     <string name="metadata_error_disc">디스크는 1 이상이어야 합니다</string>
-    <string name="metadata_cover_resolution_hint">Sets the longest edge when saved. Enlarging does not add image detail.</string>
     <string name="metadata_pick_cover">Pick cover</string>
     <string name="metadata_release_type">Release type</string>
     <string name="release_type_album">Album</string>

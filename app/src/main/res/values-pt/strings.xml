@@ -1750,7 +1750,6 @@
     <string name="metadata_error_title">Título obrigatório</string>
     <string name="metadata_error_number">O Nº da faixa precisa ser 1 ou mais</string>
     <string name="metadata_error_disc">O disco precisa ser 1 ou mais</string>
-    <string name="metadata_cover_resolution_hint">Define o lado maior ao salvar. Aumentar não devolve detalhe.</string>
     <string name="metadata_pick_cover">Escolher capa</string>
     <string name="metadata_release_type">Tipo de lançamento</string>
     <string name="release_type_album">Álbum</string>
