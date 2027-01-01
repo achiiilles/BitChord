@@ -375,7 +375,7 @@ class AlbumInfoDraft(
         private set
 
     /** O campo do ano escreve por aqui: vazio é apagar, não "sem opinião". */
-    fun setYear(text: String) {
+    fun writeYear(text: String) {
         year = text
         // Apagar só é apagamento quando havia ano (original, salvo ou
         // da sessão): digitar e apagar num álbum sem ano é saldo
@@ -7954,7 +7954,7 @@ private fun PanelYearField(
                         TextRange(minOf(keptBefore, clean.length)),
                     )
                 }
-                draft.setYear(clean)
+                draft.writeYear(clean)
             },
             enabled = enabled,
             singleLine = true,
