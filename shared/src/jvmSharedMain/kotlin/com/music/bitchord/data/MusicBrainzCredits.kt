@@ -1430,6 +1430,33 @@ private class AlbumCredits(
     }
 
     /**
+     * GET cru no MusicBrainz para quem mora fora daqui (os discos do álbum,
+     * no módulo do app) consultar a mesma fonte sem furar o limite de uma
+     * consulta por segundo: passa pela mesma fila, pelo mesmo espaçamento e
+     * pelo mesmo User-Agent dos créditos, na prioridade do álbum aberto.
+     * Devolve o corpo JSON; null é falha de rede/servidor ou interrupção por
+     * pedido mais prioritário — quem chama tenta de novo depois, sem guardar
+     * "não achei" por causa de uma falha passageira.
+     */
+    suspend fun musicBrainzGet(
+        path: String,
+        parameters: Map<String, String>,
+        timeoutMs: Long = TIMEOUT_MS,
+    ): String? =
+        try {
+            val json = mbGet(TIER_ALBUM, path) {
+                parameters.forEach { (name, value) -> parameter(name, value) }
+                timeout {
+                    requestTimeoutMillis = timeoutMs
+                    socketTimeoutMillis = timeoutMs
+                }
+            }
+            if (json == null || json["error"] != null) null else json.toString()
+        } catch (e: Preempted) {
+            null
+        }
+
+    /**
      * Busca a gravação e publica os créditos completos (gravação + selo).
      * true = consultado (publicado no cache, mesmo vazio); false = falha de rede.
      */

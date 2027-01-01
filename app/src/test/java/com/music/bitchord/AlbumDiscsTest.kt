@@ -18,7 +18,7 @@ class AlbumDiscsTest {
     )
 
     private fun row(title: String, disc: Int, track: Int, ms: Long? = null) =
-        AlbumDiscs.ItunesTrack(title, disc, track, ms)
+        AlbumDiscs.SourceTrack(title, disc, track, ms)
 
     @Test
     fun twoDiscs_matchByFullTitleKeepingFeatsApart() {
@@ -147,6 +147,145 @@ class AlbumDiscsTest {
         // The deluxe relaunch is where the second disc lives: it matches by base.
         assertEquals(11L, AlbumDiscs.pickCollection("Fancy That Deluxe", "PinkPantheress", candidates))
         assertNull(AlbumDiscs.pickCollection("Other Album", "PinkPantheress", candidates))
+    }
+
+    private fun mb(
+        id: String,
+        title: String,
+        artist: String,
+        formats: List<String>,
+        counts: List<Int>,
+        official: Boolean = true,
+        primaryType: String = "Album",
+        secondaryTypes: List<String> = emptyList(),
+    ) = AlbumDiscs.MbReleaseCandidate(
+        id, title, artist, official, primaryType, secondaryTypes, formats, counts,
+    )
+
+    @Test
+    fun musicBrainz_anthologyPicksTheCdEdition() {
+        // A Anthology é um medium digital de 31 no MusicBrainz; quem separa
+        // é a edição em CD (16 + 19, com quatro acústicas de bônus). Vinil
+        // e bootleg não contam.
+        val title = "THE TORTURED POETS DEPARTMENT: THE ANTHOLOGY"
+        val candidates = listOf(
+            mb("digital", title, "Taylor Swift", listOf("Digital Media"), listOf(31)),
+            mb("bootleg", title, "Taylor Swift", listOf("Cassette"), listOf(15), official = false),
+            mb(
+                "vinyl", title, "Taylor Swift",
+                listOf("12\" Vinyl", "12\" Vinyl", "12\" Vinyl", "12\" Vinyl"),
+                listOf(8, 9, 10, 8),
+            ),
+            mb("cd", title, "Taylor Swift", listOf("CD", "CD"), listOf(16, 19)),
+        )
+        assertEquals(
+            "cd",
+            AlbumDiscs.pickMusicBrainzRelease(title, "Taylor Swift", 31, candidates),
+        )
+    }
+
+    @Test
+    fun musicBrainz_vinylSplitAloneNeverGroups() {
+        // Divisão de vinil é do lado físico: álbum de um disco no digital
+        // não ganha "Disco 1/2" por causa da edição em vinil.
+        val candidates = listOf(
+            mb("digital", "Some Album", "Some Artist", listOf("Digital Media"), listOf(12)),
+            mb(
+                "vinyl", "Some Album", "Some Artist",
+                listOf("12\" Vinyl", "12\" Vinyl"), listOf(6, 6),
+            ),
+        )
+        assertNull(
+            AlbumDiscs.pickMusicBrainzRelease("Some Album", "Some Artist", 12, candidates),
+        )
+    }
+
+    @Test
+    fun musicBrainz_boxSetAndWrongArtistDoNotServe() {
+        val candidates = listOf(
+            // Caixa comemorativa: total longe demais do da página.
+            mb(
+                "box", "The Beatles", "The Beatles",
+                List(16) { "CD" }, List(16) { 15 },
+            ),
+            mb("other", "The Beatles", "Someone Else", listOf("CD", "CD"), listOf(17, 13)),
+            mb(
+                "digital", "The Beatles", "The Beatles",
+                listOf("Digital Media", "Digital Media"), listOf(17, 13),
+            ),
+        )
+        assertEquals(
+            "digital",
+            AlbumDiscs.pickMusicBrainzRelease("The Beatles", "The Beatles", 30, candidates),
+        )
+    }
+
+    @Test
+    fun musicBrainz_digitalBeatsCdOnTie() {
+        // Fancy Some More? tem a mesma divisão no digital e no CD.
+        val candidates = listOf(
+            mb("cd", "Fancy Some More?", "PinkPantheress", listOf("CD", "CD", "CD"), listOf(12, 10, 9)),
+            mb(
+                "digital", "Fancy Some More?", "PinkPantheress",
+                listOf("Digital Media", "Digital Media", "Digital Media"), listOf(12, 10, 9),
+            ),
+        )
+        assertEquals(
+            "digital",
+            AlbumDiscs.pickMusicBrainzRelease("Fancy Some More?", "PinkPantheress", 31, candidates),
+        )
+    }
+
+    @Test
+    fun musicBrainzRows_matchPageWithBonusTracksLeftOver() {
+        // Página sem as acústicas de bônus da edição em CD; o feat da página
+        // ("(part. Post Malone)") casa com o título limpo pela duração.
+        val songs = listOf(
+            song("a", "Fortnight (part. Post Malone)", "3:49"),
+            song("b", "Clara Bow", "3:37"),
+            song("c", "The Black Dog", "3:59"),
+            song("d", "The Manuscript", "3:45"),
+        )
+        val rows = listOf(
+            row("Fortnight", 1, 1, 229_000),
+            row("Clara Bow", 1, 16, 217_000),
+            row("The Black Dog", 2, 1, 239_000),
+            row("The Manuscript", 2, 15, 225_000),
+            row("Fortnight (acoustic version)", 2, 16, 229_000),
+        )
+        val places = AlbumDiscs.matchPlaces(songs, rows)
+        assertEquals(1, places["a"]?.disc)
+        assertEquals(16, places["b"]?.track)
+        assertEquals(2, places["c"]?.disc)
+        assertEquals(15, places["d"]?.track)
+    }
+
+    @Test
+    fun musicBrainz_liveEditionDoesNotInventSections() {
+        // Ao vivo/coletânea com o mesmo título é outra edição; Remix fica
+        // (o Fancy Some More? é Remix e separa de verdade).
+        val live = listOf(
+            mb(
+                "live", "Some Album", "Some Artist",
+                listOf("CD", "CD"), listOf(6, 6),
+                secondaryTypes = listOf("live"),
+            ),
+        )
+        assertNull(
+            AlbumDiscs.pickMusicBrainzRelease("Some Album", "Some Artist", 12, live),
+        )
+        val remix = listOf(
+            mb(
+                "remix", "Fancy Some More?", "PinkPantheress",
+                listOf("Digital Media", "Digital Media", "Digital Media"),
+                listOf(12, 10, 9),
+                secondaryTypes = listOf("remix"),
+            ),
+        )
+        assertEquals(
+            "remix",
+            AlbumDiscs.pickMusicBrainzRelease("Fancy Some More?", "PinkPantheress", 31, remix),
+        )
     }
 
     @Test
