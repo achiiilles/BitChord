@@ -3606,7 +3606,7 @@ private fun AlbumStyleEditorOverlay(
                                     ),
                                 ) {
                                     Icon(
-                                        SfIcons.AddTrack,
+                                        SfIcons.MusicNote,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),

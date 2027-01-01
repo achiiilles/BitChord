@@ -459,48 +459,6 @@ object SfIcons {
     val Number: ImageVector by lazy { bold(SfSymbols.Monochrome.SFNumber) }
 
     /**
-     * Adicionar faixa: a nota do pacote (music.note) com o badge de plus
-     * no canto inferior direito, como os símbolos badge.plus da Apple
-     * (text.badge.plus, folder.badge.plus) — a nota sozinha lia genérica,
-     * quase de outro pacote, e não dizia "adicionar". O pacote não tem
-     * music.note.badge.plus pronto, então o badge é composto aqui: a
-     * nota encolhe um degrau para o canto superior esquerdo e o plus é
-     * traçado no mesmo peso do bold() dos vizinhos (~2,6 unidades no
-     * canvas de 31), pontas arredondadas.
-     */
-    val AddTrack: ImageVector by lazy {
-        val note = SfSymbols.Monochrome.SFMusicNote
-        // A nota ocupa ~21,5 das 31 unidades, encostada no canto
-        // superior esquerdo; o badge mora no espaço que sobra, sem
-        // cruzar a haste da nota.
-        val scale = 21.5f / maxOf(note.viewportWidth, note.viewportHeight)
-        canvas(
-            name = "music.note.badge.plus",
-            width = CANVAS,
-            height = CANVAS,
-            autoMirror = note.autoMirror,
-        ) {
-            addGroup(
-                translationX = 1f,
-                translationY = 1f,
-                scaleX = scale,
-                scaleY = scale,
-            )
-            // O traço encolhe com a escala; o extra compensa para a
-            // nota manter o peso absoluto do plus e dos vizinhos.
-            copyInto(this, note.root, extraStroke = 2.6f / scale - 1.7f)
-            clearGroup()
-            addPath(
-                pathData = addPathNodes("M19,23.5 L28,23.5 M23.5,19 L23.5,28"),
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2.6f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }
-    /**
      * O E de explícito da Apple (e.square.fill): quadrado cheio com o E
      * vazado. Sem o traço do bold(), que entraria pelo vazado e comeria a
      * letra, como no [CheckmarkCircleFill]; o peso vem do preenchimento.
