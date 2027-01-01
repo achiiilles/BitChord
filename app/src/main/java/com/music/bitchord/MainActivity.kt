@@ -147,6 +147,7 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.EditArtist
@@ -518,6 +519,9 @@ class MainActivity : AppCompatActivity() {
         // #157: o cache do MusicBrainz sobrevive ao app, então gênero e
         // créditos já consultados abrem na hora.
         MusicBrainzCredits.installCacheDir { cacheDir }
+        // Os discos automáticos do iTunes também sobrevivem ao app: álbum
+        // já respondido abre agrupado no primeiro quadro, sem rebuscar.
+        AlbumDiscs.installCacheDir { cacheDir }
         // #163 (itens 2 e 4): o cache em disco da descrição e da paleta da
         // capa, para o texto e a cor já estarem na primeira composição.
         AlbumDescriptionRepository.installCacheDir { cacheDir }

@@ -12,6 +12,7 @@ import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.ReleaseTypes
 import com.music.bitchord.data.metadata.LocalTrackRows
 import com.music.bitchord.data.metadata.LocalTrackStore
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.model.LikeStatus
 import android.os.Build
 import android.text.format.DateFormat
@@ -986,6 +987,22 @@ fun DetailScreen(
         onRefresh = onRefresh,
     )
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    // Os discos automáticos do iTunes: a resposta chega em segundo plano e
+    // esta versão reagrupa a lista quando ela pousa. A busca usa a
+    // identidade de catálogo, como gênero e capa animada — editar título ou
+    // artista não muda a consulta nem a chave do cache.
+    val discsVersion by AlbumDiscs.version.collectAsStateWithLifecycle()
+    LaunchedEffect(page.browseId, page.type, rawSongs) {
+        if (page.type == BrowseType.ALBUM && folder == null && rawSongs.size >= 2) {
+            AlbumDiscs.ensure(
+                albumId = page.browseId,
+                albumTitle = page.catalogueAlbumTitle().ifBlank { page.title },
+                artist = page.catalogueAlbumArtist()
+                    .ifBlank { albumArtistsOf(rawSongs).firstOrNull()?.name.orEmpty() },
+                songs = rawSongs,
+            )
+        }
+    }
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
     val folderSort = folder?.sort
@@ -997,6 +1014,7 @@ fun DetailScreen(
         page.type,
         MetadataOverrides.version,
         LocalTrackStore.version,
+        discsVersion,
     ) {
         val ordered = if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
         val edited = MetadataOverrides.songs(ordered, page.browseId)
@@ -1008,9 +1026,9 @@ fun DetailScreen(
         // discos sem saber que eles existem. Ordenação escolhida à mão
         // (título, data) continua sendo uma lista só, sem seções.
         if (page.type == BrowseType.ALBUM && folder == null &&
-            songSort == SongSort.DEFAULT && edited.isMultiDisc()
+            songSort == SongSort.DEFAULT && edited.isMultiDisc(page.browseId)
         ) {
-            edited.sortedBy { it.effectiveDisc() }
+            edited.sortedBy { it.effectiveDisc(page.browseId) }
         } else {
             edited
         }
@@ -1033,7 +1051,7 @@ fun DetailScreen(
     // acima, para cabeçalho e ordem nunca discordarem. Um disco só não
     // ganha cabeçalho nenhum e a página fica exatamente como era.
     val discSections = page.type == BrowseType.ALBUM && folder == null &&
-        songSort == SongSort.DEFAULT && songs.isMultiDisc()
+        songSort == SongSort.DEFAULT && songs.isMultiDisc(page.browseId)
     // A numeração dentro de cada disco, na ordem exibida e antes do
     // filtro de busca (filtrar não renumera, como sempre): número
     // explícito — o editado, ou o da tag num álbum local — vence; sem
@@ -1044,6 +1062,7 @@ fun DetailScreen(
         discSections,
         MetadataOverrides.version,
         LocalTrackStore.version,
+        discsVersion,
     ) {
         if (!discSections) {
             emptyMap()
@@ -1051,9 +1070,10 @@ fun DetailScreen(
             val byTag = rawSongs.useTrackTags()
             val explicit = rawSongs.associate { s ->
                 s.videoId to (MetadataOverrides.numberFor(s.videoId)
-                    ?: (if (byTag) s.trackNumber else null))
+                    ?: (if (byTag) s.trackNumber else null)
+                    ?: AlbumDiscs.trackFor(s.videoId, page.browseId))
             }
-            songs.discDisplayNumbers(explicit)
+            songs.discDisplayNumbers(explicit, page.browseId)
         }
     }
     // As linhas do celular deste álbum, e quais perderam o arquivo. A
@@ -1823,10 +1843,10 @@ fun DetailScreen(
                         // quem sobrou em vez de sumir com a faixa que o
                         // carregava.
                         if (discSections && (position == 0 ||
-                                matches[position - 1].value.effectiveDisc() != song.effectiveDisc())
+                                matches[position - 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                         ) {
                             AlbumDiscHeader(
-                                disc = song.effectiveDisc(),
+                                disc = song.effectiveDisc(page.browseId),
                                 palette = palette,
                                 first = position == 0,
                             )
@@ -1918,7 +1938,7 @@ fun DetailScreen(
                         // cabeçalho da seção seguinte, com o respiro dele.
                         if (position < matches.lastIndex &&
                             !(discSections &&
-                                matches[position + 1].value.effectiveDisc() != song.effectiveDisc())
+                                matches[position + 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                         ) {
                             val nextSong = matches[position + 1].value
                             // A faixa de 1dp da divisória faz parte do bloco
@@ -4382,22 +4402,22 @@ private fun DetailSearchField(
 
 /**
  * O disco que a página desenha para esta faixa: o editado nas tags vence,
- * depois o que a linha carrega (tag do arquivo local, linha local
- * encaixada no álbum), depois o registro da linha local — e sem nada
- * disso, disco 1, que é onde toda faixa de catálogo mora até alguém
- * dizer o contrário no editor.
+ * depois o automático do iTunes ([AlbumDiscs]), depois o que a linha
+ * carrega (tag do arquivo local), depois o registro da linha local — e sem
+ * nada disso, disco 1, que é onde toda faixa de catálogo mora até alguém
+ * dizer o contrário.
  */
-internal fun Song.effectiveDisc(): Int =
-    (MetadataOverrides.discFor(videoId) ?: discNumber
-        ?: LocalTrackRows.row(videoId)?.disc ?: 1).coerceAtLeast(1)
+internal fun Song.effectiveDisc(albumId: String? = null): Int =
+    (MetadataOverrides.discFor(videoId) ?: AlbumDiscs.discFor(videoId, albumId)
+        ?: discNumber ?: LocalTrackRows.row(videoId)?.disc ?: 1).coerceAtLeast(1)
 
 /**
  * Vários discos de verdade: algum disco além do primeiro, ou discos
  * distintos na mesma lista. Álbum de um disco só — inclusive o que diz
  * "disco 1" em toda faixa — não ganha seção nenhuma.
  */
-internal fun List<Song>.isMultiDisc(): Boolean {
-    val discs = map { it.effectiveDisc() }
+internal fun List<Song>.isMultiDisc(albumId: String? = null): Boolean {
+    val discs = map { it.effectiveDisc(albumId) }
     return discs.any { it > 1 } || discs.distinct().size > 1
 }
 
@@ -4409,10 +4429,11 @@ internal fun List<Song>.isMultiDisc(): Boolean {
  */
 internal fun List<Song>.discDisplayNumbers(
     explicit: Map<String, Int?>,
+    albumId: String? = null,
 ): Map<String, Int> {
     val counters = mutableMapOf<Int, Int>()
     return associate { song ->
-        val disc = song.effectiveDisc()
+        val disc = song.effectiveDisc(albumId)
         val count = (counters[disc] ?: 0) + 1
         counters[disc] = count
         song.videoId to (explicit[song.videoId] ?: count)
@@ -8952,9 +8973,11 @@ internal fun AlbumDescriptionBlock(
 /**
  * O cabeçalho de uma seção de disco ("Disco 1", "Disco 2"), no jeito
  * discreto do Apple Music: texto só, sem caixa, na tinta secundária da
- * página e alinhado à margem editorial das linhas, com respiro generoso
- * em cima separando um disco do outro. O primeiro respira menos, porque
- * acima dele já está o cabeçalho do álbum. TalkBack lê como cabeçalho,
+ * página e alinhado à margem editorial das linhas, colado na tracklist —
+ * respiro moderado em cima separando um disco do outro, curto embaixo,
+ * para o cabeçalho pertencer às faixas dele e não flutuar entre seções.
+ * O primeiro respira menos, porque acima dele já está o cabeçalho do
+ * álbum. TalkBack lê como cabeçalho,
  * para pular de disco em disco pela navegação de títulos.
  */
 @Composable
@@ -8977,8 +9000,8 @@ internal fun AlbumDiscHeader(
             .padding(
                 start = ABOUT_GUTTER,
                 end = ABOUT_GUTTER,
-                top = if (first) 18.dp else 28.dp,
-                bottom = 6.dp,
+                top = if (first) 10.dp else 20.dp,
+                bottom = 2.dp,
             ),
     )
 }

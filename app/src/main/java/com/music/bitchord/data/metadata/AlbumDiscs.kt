@@ -1,0 +1,577 @@
+package com.music.bitchord.data.metadata
+
+import com.music.bitchord.data.Http
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.text.Normalizer
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+/**
+ * Os discos de um álbum vindos do iTunes, a fonte automática das seções
+ * "Disco 1 / Disco 2".
+ *
+ * O YouTube Music não carrega número de disco: sem isto, um relançamento de
+ * dois discos vira uma tracklist corrida até alguém marcar faixa a faixa nas
+ * tags. Como gênero e ℗ já vêm de terceiros (MusicBrainz, com o iTunes de
+ * reserva), o disco vem do iTunes Search API — o mesmo endpoint, as mesmas
+ * lojas (US, depois BR) e o mesmo casamento artista+título da reserva dos
+ * créditos, numa busca de faixas que já traz `discNumber`/`trackNumber`.
+ *
+ * Velocidade: a busca dispara no toque no card, junto com os outros
+ * metadados, numa requisição só (`entity=song` já traz disco e número de
+ * cada faixa); álbum conhecido lê o cache antes do primeiro quadro e nasce
+ * agrupado. Só a primeira abertura de um álbum nunca visto depende da rede,
+ * e mesmo ela desenha a página sem esperar — as seções entram quando a
+ * resposta pousa, sem reordenar nada (disco casado sobe na ordem da lista).
+ *
+ * Casamento é conservador de propósito: seção inventada é pior que seção
+ * nenhuma. Só agrupa quando a coleção tem dois discos de verdade, pelo menos
+ * 70% das faixas do catálogo casam por título (com a duração desempatando) e
+ * os discos casados sobem em ordem na tracklist. Match fraco, ambíguo ou
+ * rede fora: a página fica como era, sem erro visível.
+ *
+ * Precedência na leitura (quem desenha decide, aqui só mora a fonte): o
+ * disco editado nas tags vence este, que vence a tag do arquivo local.
+ *
+ * O resultado — inclusive o "não tem disco" — fica em cache em disco por
+ * álbum, para reabrir não rebuscar. O "não" expira em uma semana (o catálogo
+ * muda); o "sim" vale enquanto a tracklist for a mesma.
+ */
+object AlbumDiscs {
+
+    /** O lugar de uma faixa na edição do iTunes: disco e número dentro dele. */
+    data class Place(val disc: Int, val track: Int?)
+
+    /** Muda quando um álbum ganha (ou perde) discos: a página relê e reagrupa. */
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    private class Entry(
+        /** As faixas do catálogo quando a resposta chegou, para saber se mudou. */
+        val songIds: List<String>,
+        /** videoId -> lugar. Vazio é o "não tem disco" já respondido. */
+        val places: Map<String, Place>,
+        val fetchedAt: Long,
+    )
+
+    private val lock = Any()
+    private val entries = HashMap<String, Entry>()
+    /** Lugares por álbum e faixa: a mesma gravação mora em edições diferentes. */
+    private val byVideoId = HashMap<Pair<String, String>, Place>()
+    /** A busca em andamento por álbum: o toque no card e a página dividem a mesma. */
+    private val inFlight = HashMap<String, CompletableDeferred<FetchOutcome?>>()
+    /** Faixas já buscadas esperando a tracklist chegar para casar. */
+    private val prefetched = HashMap<String, FetchOutcome>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var cacheFile: File? = null
+    private var loaded = false
+
+    private const val NEGATIVE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+    private const val SEARCH_LIMIT = 200
+    private const val TIMEOUT_MS = 6_000L
+    private const val CONNECT_TIMEOUT_MS = 3_000L
+    private val COUNTRIES = listOf("US", "BR")
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
+
+    private val client by lazy {
+        Http.transportClient.newBuilder()
+            .callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    /**
+     * O cache em disco mora no cacheDir, como o do MusicBrainz — mas a
+     * leitura é síncrona, antes da primeira composição: álbum já conhecido
+     * nasce agrupado no primeiro quadro, sem piscar tracklist corrida e
+     * depois seções. O arquivo é pequeno (um mapa por álbum respondido).
+     */
+    fun installCacheDir(directoryOf: () -> File) {
+        synchronized(lock) {
+            if (cacheFile != null) return
+            cacheFile = File(directoryOf(), "album-discs.json")
+        }
+        loadDisk()
+    }
+
+    /**
+     * O disco que o iTunes diz para esta faixa NESTE álbum, ou null sem
+     * resposta/casamento. O álbum faz parte da chave: a mesma gravação na
+     * edição deluxe de dois discos e na padrão de um não pode vazar de uma
+     * página para a outra.
+     */
+    fun discFor(videoId: String?, albumId: String?): Int? =
+        if (videoId == null || albumId == null) {
+            null
+        } else {
+            synchronized(lock) { byVideoId[albumId to videoId]?.disc }
+        }
+
+    /** O número dentro do disco que o iTunes diz, idem. */
+    fun trackFor(videoId: String?, albumId: String?): Int? =
+        if (videoId == null || albumId == null) {
+            null
+        } else {
+            synchronized(lock) { byVideoId[albumId to videoId]?.track }
+        }
+
+    /**
+     * Dispara a busca já no toque no card, junto com gênero/selo/foto —
+     * antes de a página e a tracklist chegarem. As faixas do iTunes ficam
+     * esperando em memória; quando a página chama [ensure], o casamento é
+     * local e instantâneo. Sem tracklist ainda não dá para casar nem para
+     * guardar resposta: quem guarda é o [ensure].
+     */
+    fun prefetch(albumId: String?, albumTitle: String, artist: String) {
+        val id = albumId?.takeIf { it.isNotBlank() } ?: return
+        val title = albumTitle.trim()
+        val lead = artist.trim()
+        if (title.isEmpty() || lead.isEmpty()) return
+        synchronized(lock) {
+            // Já respondido (sim ou não): reabrir não rebusca. Quem decide
+            // se a resposta venceu é o ensure, com a tracklist na mão.
+            if (id in entries) return
+            if (id in prefetched || id in inFlight) return
+        }
+        startFetch(id, title, lead)
+    }
+
+    /**
+     * Garante a resposta para este álbum: do cache quando ela ainda vale,
+     * da busca do toque no card quando ela já pousou, senão uma busca em
+     * segundo plano — a página desenha sem esperar rede nenhuma e as
+     * seções entram quando a resposta chega. Chamar a cada abertura é
+     * barato: álbum respondido e tracklist igual não rebusca, e aberturas
+     * ao mesmo tempo dividem a mesma busca.
+     */
+    fun ensure(albumId: String?, albumTitle: String, artist: String, songs: List<Song>) {
+        val id = albumId?.takeIf { it.isNotBlank() } ?: return
+        val title = albumTitle.trim()
+        val lead = artist.trim()
+        if (title.isEmpty() || lead.isEmpty()) return
+        // Só faixa de catálogo casa: arquivo do aparelho tem a tag e a
+        // edição dele, e um título igual não faz dele a faixa do iTunes.
+        val catalogue = songs.filter { !LocalTrackRows.isDeviceFile(it) }
+        if (catalogue.size < 2) return
+        val ids = catalogue.map { it.videoId }
+        val ready: FetchOutcome?
+        val pending: CompletableDeferred<FetchOutcome?>?
+        synchronized(lock) {
+            val entry = entries[id]
+            if (entry != null && entry.songIds == ids &&
+                (entry.places.isNotEmpty() ||
+                    System.currentTimeMillis() - entry.fetchedAt < NEGATIVE_TTL_MS)
+            ) {
+                return
+            }
+            ready = prefetched[id]
+            pending = inFlight[id]
+        }
+        scope.launch {
+            var outcome = ready ?: pending?.await()
+            // A busca do card usou o título do card; se ela não casou e a
+            // página conhece a identidade de catálogo, uma segunda chance
+            // com ela — senão o "não" do card calaria o álbum por uma semana.
+            if (outcome != null && outcome.rows.isEmpty() &&
+                (outcome.title != title || outcome.artist != lead)
+            ) {
+                outcome = null
+            }
+            if (outcome == null) {
+                outcome = startFetch(id, title, lead).await()
+            }
+            // Null é rede/servidor: nada fica guardado e a próxima abertura
+            // tenta de novo. Resposta (mesmo sem disco) fica em cache.
+            val found = outcome ?: return@launch
+            var places = matchPlaces(catalogue, found.rows)
+            // A busca de faixas pode truncar álbum grande: coleção de dois
+            // discos que não cobriu a página ganha o lookup completo, uma
+            // segunda requisição só neste caso raro.
+            if (places.isEmpty() && found.collectionId != null &&
+                (found.rows.size < catalogue.size ||
+                    (found.trackCount != null && found.rows.size < found.trackCount))
+            ) {
+                val full = try {
+                    lookupTracks(found.collectionId, found.country)
+                } catch (e: Exception) {
+                    null
+                }
+                if (full != null) places = matchPlaces(catalogue, full)
+            }
+            synchronized(lock) {
+                entries[id]?.places?.keys?.forEach { byVideoId.remove(id to it) }
+                entries[id] = Entry(ids, places, System.currentTimeMillis())
+                for ((videoId, place) in places) byVideoId[id to videoId] = place
+                prefetched.remove(id)
+            }
+            _version.value += 1
+            saveDisk()
+        }
+    }
+
+    /** O que uma busca trouxe: as faixas da coleção, ou lista vazia de resposta. */
+    private class FetchOutcome(
+        val title: String,
+        val artist: String,
+        val collectionId: Long?,
+        val country: String,
+        val rows: List<ItunesTrack>,
+        /** O total de faixas que a coleção declara: diz se a busca truncou. */
+        val trackCount: Int? = null,
+    )
+
+    /** Começa (ou devolve) a busca deste álbum; uma por álbum, sem fila. */
+    private fun startFetch(
+        id: String,
+        title: String,
+        artist: String,
+    ): CompletableDeferred<FetchOutcome?> {
+        synchronized(lock) {
+            inFlight[id]?.let { return it }
+            val deferred = CompletableDeferred<FetchOutcome?>()
+            inFlight[id] = deferred
+            scope.launch {
+                val outcome = try {
+                    fetch(title, artist)
+                } catch (e: Exception) {
+                    null
+                }
+                synchronized(lock) {
+                    inFlight.remove(id)
+                    if (outcome != null) prefetched[id] = outcome
+                }
+                deferred.complete(outcome)
+            }
+            return deferred
+        }
+    }
+
+    // ---- a busca -----------------------------------------------------------
+
+    /**
+     * Uma requisição só: a busca por faixas (`entity=song`) já traz cada
+     * faixa com coleção, `discNumber` e `trackNumber` — não precisa achar
+     * o álbum e depois pedir as faixas dele. Loja US, BR só se a primeira
+     * não conhece a coleção. Null é falha de rede/servidor.
+     */
+    private fun fetch(albumTitle: String, artist: String): FetchOutcome? {
+        for (country in COUNTRIES) {
+            val term = "${artist.trim()} ${albumTitle.trim()}".trim()
+            val url = "https://itunes.apple.com/search?term=${URLEncoder.encode(term, "UTF-8")}" +
+                "&entity=song&limit=$SEARCH_LIMIT&country=$country"
+            val results = try {
+                getJson(url)?.optJSONArray("results")
+            } catch (e: Exception) {
+                return null
+            } ?: continue
+            val candidates = ArrayList<CollectionCandidate>()
+            for (i in 0 until results.length()) {
+                val row = results.optJSONObject(i) ?: continue
+                candidates += CollectionCandidate(
+                    id = row.optLong("collectionId", 0L),
+                    name = row.optString("collectionName"),
+                    artist = row.optString("artistName"),
+                    wrapper = row.optString("wrapperType"),
+                    kind = row.optString("collectionType"),
+                )
+            }
+            val collectionId = pickCollection(albumTitle, artist, candidates) ?: continue
+            val rows = ArrayList<ItunesTrack>()
+            var trackCount: Int? = null
+            for (i in 0 until results.length()) {
+                val row = results.optJSONObject(i) ?: continue
+                if (row.optLong("collectionId", 0L) != collectionId) continue
+                trackOf(row)?.let { rows += it }
+                if (trackCount == null) {
+                    trackCount = row.optInt("trackCount", 0).takeIf { it > 0 }
+                }
+            }
+            return FetchOutcome(albumTitle, artist, collectionId, country, rows, trackCount)
+        }
+        return FetchOutcome(albumTitle, artist, null, COUNTRIES[0], emptyList())
+    }
+
+    /** As faixas completas da coleção; só para quando a busca truncou. */
+    private fun lookupTracks(collectionId: Long, country: String): List<ItunesTrack> {
+        val url = "https://itunes.apple.com/lookup?id=$collectionId&entity=song&limit=200&country=$country"
+        val results = getJson(url)?.optJSONArray("results") ?: return emptyList()
+        val tracks = ArrayList<ItunesTrack>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            trackOf(row)?.let { tracks += it }
+        }
+        return tracks
+    }
+
+    /** Uma linha do iTunes como faixa, ou null se ela não é faixa com nome. */
+    private fun trackOf(row: JSONObject): ItunesTrack? {
+        if (!row.optString("wrapperType").equals("track", ignoreCase = true)) return null
+        val name = row.optString("trackName").trim()
+        if (name.isEmpty()) return null
+        return ItunesTrack(
+            title = name,
+            disc = row.optInt("discNumber", 1).coerceAtLeast(1),
+            track = row.optInt("trackNumber", 0).takeIf { it in 1..999 },
+            durationMs = row.optLong("trackTimeMillis", 0L).takeIf { it > 0 },
+        )
+    }
+
+    private fun getJson(url: String): JSONObject? {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        val body = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("iTunes HTTP ${response.code}")
+            response.body?.string() ?: throw java.io.IOException("iTunes: empty body")
+        }
+        return runCatching { JSONObject(body) }.getOrNull()
+    }
+
+    // ---- o casamento -------------------------------------------------------
+
+    internal class ItunesTrack(
+        val title: String,
+        val disc: Int,
+        val track: Int?,
+        val durationMs: Long?,
+    )
+
+    /**
+     * A coleção certa entre os resultados: artista bate e título bate —
+     * exato primeiro, depois o mesmo título com sufixo de edição (deluxe,
+     * remaster, expanded...), que é onde o relançamento de dois discos mora.
+     */
+    /** Uma coleção candidata da busca, já fora do JSON. */
+    internal class CollectionCandidate(
+        val id: Long,
+        val name: String,
+        val artist: String,
+        val wrapper: String = "track",
+        val kind: String = "",
+    )
+
+    internal fun pickCollection(
+        albumTitle: String,
+        artist: String,
+        candidates: List<CollectionCandidate>,
+    ): Long? {
+        val want = fold(albumTitle)
+        val wantBase = baseTitle(albumTitle)
+        var exact: Long? = null
+        var edition: Long? = null
+        for (row in candidates) {
+            if (row.wrapper.isNotEmpty() &&
+                !row.wrapper.equals("collection", ignoreCase = true) &&
+                !row.wrapper.equals("track", ignoreCase = true)
+            ) {
+                continue
+            }
+            if (row.kind.isNotEmpty() && !row.kind.equals("Album", ignoreCase = true)) continue
+            if (!artistMatches(artist, row.artist)) continue
+            val id = row.id.takeIf { it > 0 } ?: continue
+            when {
+                fold(row.name) == want -> if (exact == null) exact = id
+                wantBase.isNotEmpty() && baseTitle(row.name) == wantBase ->
+                    if (edition == null) edition = id
+            }
+        }
+        return exact ?: edition
+    }
+
+    /**
+     * Casa as faixas da página com as da coleção e devolve os lugares — ou
+     * mapa vazio quando não há dois discos de verdade ou o casamento não é
+     * forte o bastante para desenhar seção nenhuma.
+     */
+    internal fun matchPlaces(songs: List<Song>, rows: List<ItunesTrack>): Map<String, Place> {
+        if (rows.map { it.disc }.distinct().size < 2) return emptyMap()
+        val used = BooleanArray(rows.size)
+        val places = LinkedHashMap<String, Place>()
+        for (song in songs) {
+            val index = matchRow(song, rows, used) ?: continue
+            used[index] = true
+            val row = rows[index]
+            places[song.videoId] = Place(row.disc, row.track)
+        }
+        // Cobertura: a maioria da página precisa ter casado, senão as que
+        // sobraram cairiam no disco 1 por falta de resposta, não por serem
+        // dele — e a seção desenharia uma mentira arrumada.
+        if (places.size * 10 < songs.size * 7) return emptyMap()
+        if (places.values.map { it.disc }.distinct().size < 2) return emptyMap()
+        // Ordem: na tracklist da página os discos só sobem. Casamento que
+        // desce é casamento errado (versões trocadas), não edição exótica.
+        var highest = 1
+        for (song in songs) {
+            val disc = places[song.videoId]?.disc ?: continue
+            if (disc < highest) return emptyMap()
+            highest = disc
+        }
+        return places
+    }
+
+    /**
+     * A linha da coleção que é esta faixa: título inteiro normalizado
+     * primeiro ("Illegal (with Anitta)" não casa com a do SEVENTEEN), o
+     * título sem o parêntese só com a duração confirmando, e a duração
+     * desempatando homônimas. Ambíguo de verdade não casa.
+     */
+    private fun matchRow(song: Song, rows: List<ItunesTrack>, used: BooleanArray): Int? {
+        val full = titleKey(song.title)
+        val base = baseTitle(song.title)
+        val duration = song.durationMillis().takeIf { it > 0 }
+        fun candidates(key: (ItunesTrack) -> String, want: String): List<Int> =
+            rows.indices.filter { !used[it] && key(rows[it]) == want }
+        fun pick(candidates: List<Int>, needDuration: Boolean): Int? {
+            if (candidates.isEmpty()) return null
+            if (candidates.size == 1 && !needDuration) return candidates[0]
+            if (duration == null) return null
+            val close = candidates.filter { index ->
+                val theirs = rows[index].durationMs ?: return@filter false
+                abs(theirs - duration) <= DURATION_TOLERANCE_MS
+            }
+            return close.minByOrNull { abs((rows[it].durationMs ?: 0L) - duration) }
+                ?.takeIf { best ->
+                    // Empate de duração entre homônimas continua ambíguo.
+                    close.count {
+                        abs((rows[it].durationMs ?: 0L) - duration) ==
+                            abs((rows[best].durationMs ?: 0L) - duration)
+                    } == 1
+                }
+        }
+        pick(candidates({ titleKey(it.title) }, full), needDuration = false)?.let { return it }
+        if (base.isNotEmpty() && base != full) {
+            pick(candidates({ baseTitle(it.title) }, base), needDuration = true)?.let { return it }
+        }
+        return null
+    }
+
+    private const val DURATION_TOLERANCE_MS = 3_000L
+
+    // ---- normalização ------------------------------------------------------
+
+    private val DIACRITICS = Regex("\\p{M}+")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val BRACKET_TAG = Regex("\\([^)]*\\)|\\[[^]]*]")
+    private val DASH_SUFFIX = Regex("\\s+[-\\u2013\\u2014]\\s+.*$")
+
+    /** Minúsculas, sem acento, só palavras: a base do casamento tolerante. */
+    internal fun fold(text: String): String {
+        val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        return decomposed.replace(DIACRITICS, "").replace(NON_WORD, " ").trim()
+    }
+
+    /**
+     * O título inteiro comparável: "feat./featuring/with" são a mesma
+     * palavra nos dois catálogos, e é o nome depois dela que distingue as
+     * versões — ele fica.
+     */
+    internal fun titleKey(title: String): String =
+        fold(title).split(' ')
+            .filter { it.isNotEmpty() && it !in FEAT_WORDS }
+            .joinToString(" ")
+
+    private val FEAT_WORDS = setOf("feat", "featuring", "ft", "with")
+
+    /**
+     * O título sem o enfeite de edição/versão: parênteses, sufixo depois do
+     * travessão e as palavras que só dizem a edição (deluxe, remaster...).
+     * Curto demais não prova nada e volta vazio.
+     */
+    internal fun baseTitle(title: String): String {
+        val stripped = title.replace(BRACKET_TAG, " ").replace(DASH_SUFFIX, " ")
+        val words = fold(stripped).split(' ')
+            .filter { it.isNotEmpty() && it !in EDITION_WORDS }
+        return words.joinToString(" ").takeIf { it.length >= 4 }.orEmpty()
+    }
+
+    private val EDITION_WORDS = setOf(
+        "deluxe", "remaster", "remastered", "expanded", "anniversary", "edition",
+        "version", "explicit", "clean", "bonus", "special", "complete",
+    )
+
+    private fun artistMatches(ours: String, theirs: String): Boolean {
+        val a = fold(ours)
+        val b = fold(theirs)
+        return a.isNotEmpty() && b.isNotEmpty() && (a == b || b.contains(a) || a.contains(b))
+    }
+
+    // ---- o cache em disco --------------------------------------------------
+
+    private fun loadDisk() {
+        val file = synchronized(lock) { cacheFile } ?: return
+        val root = runCatching {
+            if (file.exists()) JSONObject(file.readText()) else null
+        }.getOrNull()
+        synchronized(lock) {
+            if (loaded) return
+            loaded = true
+            val albums = root?.optJSONObject("albums") ?: return
+            val keys = albums.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val album = albums.optJSONObject(id) ?: continue
+                val ids = ArrayList<String>()
+                val idArray = album.optJSONArray("songs") ?: JSONArray()
+                for (i in 0 until idArray.length()) {
+                    idArray.optString(i).takeIf { it.isNotEmpty() }?.let { ids += it }
+                }
+                val places = HashMap<String, Place>()
+                val placeObject = album.optJSONObject("places") ?: JSONObject()
+                val placeKeys = placeObject.keys()
+                while (placeKeys.hasNext()) {
+                    val videoId = placeKeys.next()
+                    val pair = placeObject.optJSONArray(videoId) ?: continue
+                    val disc = pair.optInt(0, 0).takeIf { it in 1..99 } ?: continue
+                    places[videoId] = Place(disc, pair.optInt(1, 0).takeIf { it in 1..999 })
+                }
+                // O que a sessão já respondeu vence o disco.
+                if (id !in entries) {
+                    entries[id] = Entry(ids, places, album.optLong("at", 0L))
+                    for ((videoId, place) in places) byVideoId[id to videoId] = place
+                }
+            }
+        }
+        _version.value += 1
+    }
+
+    private fun saveDisk() {
+        val file = synchronized(lock) { cacheFile } ?: return
+        val snapshot = synchronized(lock) { HashMap(entries) }
+        scope.launch {
+            runCatching {
+                val albums = JSONObject()
+                for ((id, entry) in snapshot) {
+                    val places = JSONObject()
+                    for ((videoId, place) in entry.places) {
+                        places.put(videoId, JSONArray().put(place.disc).put(place.track ?: 0))
+                    }
+                    albums.put(
+                        id,
+                        JSONObject()
+                            .put("songs", JSONArray(entry.songIds))
+                            .put("places", places)
+                            .put("at", entry.fetchedAt),
+                    )
+                }
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                tmp.writeText(JSONObject().put("albums", albums).toString())
+                tmp.renameTo(file)
+            }
+        }
+    }
+}

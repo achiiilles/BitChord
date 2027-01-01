@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.music.bitchord.R
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.metadata.CoverStore
 import com.music.bitchord.data.metadata.TrackEdit
 import com.music.bitchord.ui.icons.SfIcons
@@ -547,9 +548,13 @@ fun trackEditDraftOf(
         // Preencher volta a ele. Apagar continua possível: vazio é
         // "a posição vale", como sempre.
         originalNumber = initial?.originalNumber ?: song.trackNumber ?: trackPosition,
-        // O disco pré-preenche do mesmo jeito, sem posição de reserva:
-        // faixa do catálogo sem edição abre vazio, que é sem disco.
-        originalDisc = initial?.originalDisc ?: song.discNumber,
+        // O disco pré-preenche do mesmo jeito, sem posição de reserva: o
+        // efetivo da página — o automático do iTunes quando ele casou,
+        // senão a tag. Igual ao original não suja; apagar grava o sem-disco
+        // por cima do automático, e o Preencher volta a ele.
+        originalDisc = initial?.originalDisc
+            ?: AlbumDiscs.discFor(song.videoId, song.albumId ?: albumId)
+            ?: song.discNumber,
         originalCover = initial?.originalCover?.takeIf { it.isNotBlank() } ?: inheritedCover,
         originalExplicit = song.isExplicit,
         currentAlbum = song.albumName ?: albumTitle ?: album?.title,

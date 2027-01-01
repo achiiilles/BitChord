@@ -16,6 +16,7 @@ import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.MusicBrainzCredits
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.SavedAlbumHints
 import com.music.bitchord.data.metadata.LocalTrackRows
@@ -3071,6 +3072,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // nao tem pagina no MusicBrainz e fica de fora.
             val prefetchEdit = MetadataOverrides.albumEdit(browseId)
             MusicBrainzCredits.prefetchAlbum(
+                prefetchEdit?.originalTitle ?: title,
+                prefetchEdit?.originalArtist ?: subtitle,
+            )
+            // Os discos do iTunes no mesmo toque: uma requisição só, em
+            // paralelo com os créditos, e quando a tracklist chegar o
+            // casamento já é local — a página nasce agrupada ou agrupa no
+            // instante em que a resposta pousa, sem esperar rede na tela.
+            AlbumDiscs.prefetch(
+                browseId,
                 prefetchEdit?.originalTitle ?: title,
                 prefetchEdit?.originalArtist ?: subtitle,
             )

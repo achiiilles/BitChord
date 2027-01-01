@@ -196,6 +196,7 @@ import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.metadata.AlbumEdit
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.LocalTrackRows
@@ -1502,20 +1503,28 @@ fun AlbumInfoScreen(
     // O preview espelha a página: álbum de vários discos mostra as
     // mesmas seções e a mesma numeração que reinicia por disco, na
     // mesma ordem agrupada. Um disco só, a lista de sempre.
-    val discSections = songs.isMultiDisc()
-    val shownSongs = remember(songs, MetadataOverrides.version) {
-        if (songs.isMultiDisc()) songs.sortedBy { it.effectiveDisc() } else songs
+    val discsVersion by AlbumDiscs.version.collectAsStateWithLifecycle()
+    val discSections = remember(songs, discsVersion, MetadataOverrides.version) {
+        songs.isMultiDisc(page.browseId)
     }
-    val discNumbers = remember(shownSongs, MetadataOverrides.version) {
-        if (!shownSongs.isMultiDisc()) {
+    val shownSongs = remember(songs, MetadataOverrides.version, discsVersion) {
+        if (songs.isMultiDisc(page.browseId)) {
+            songs.sortedBy { it.effectiveDisc(page.browseId) }
+        } else {
+            songs
+        }
+    }
+    val discNumbers = remember(shownSongs, MetadataOverrides.version, discsVersion) {
+        if (!shownSongs.isMultiDisc(page.browseId)) {
             emptyMap()
         } else {
             val byTag = songs.useTrackTags()
             val explicit = songs.associate { s ->
                 s.videoId to (MetadataOverrides.numberFor(s.videoId)
-                    ?: (if (byTag) s.trackNumber else null))
+                    ?: (if (byTag) s.trackNumber else null)
+                    ?: AlbumDiscs.trackFor(s.videoId, page.browseId))
             }
-            shownSongs.discDisplayNumbers(explicit)
+            shownSongs.discDisplayNumbers(explicit, page.browseId)
         }
     }
     var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
@@ -1784,10 +1793,10 @@ fun AlbumInfoScreen(
 
             itemsIndexed(shownSongs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
                 if (discSections && (index == 0 ||
-                        shownSongs[index - 1].effectiveDisc() != song.effectiveDisc())
+                        shownSongs[index - 1].effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                 ) {
                     AlbumDiscHeader(
-                        disc = song.effectiveDisc(),
+                        disc = song.effectiveDisc(page.browseId),
                         palette = palette,
                         first = index == 0,
                         modifier = Modifier
@@ -1828,7 +1837,7 @@ fun AlbumInfoScreen(
                 )
                 if (index < shownSongs.lastIndex &&
                     !(discSections &&
-                        shownSongs[index + 1].effectiveDisc() != song.effectiveDisc())
+                        shownSongs[index + 1].effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                 ) {
                     AlbumRowDivider(palette)
                 }
