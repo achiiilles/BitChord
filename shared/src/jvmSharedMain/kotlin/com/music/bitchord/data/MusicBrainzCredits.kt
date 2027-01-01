@@ -609,6 +609,10 @@ object MusicBrainzCredits {
     private const val ALBUM_CACHE_LIMIT = 24
     private const val MAX_QUEUE = 80
     private const val MAX_BACKGROUND_ALBUMS = 12
+    /** "Álbum não está no MusicBrainz" vale por uma semana, como nos discos. */
+    private const val MISSING_ALBUM_TTL_MS = 7L * 24 * 60 * 60 * 1000
+    /** Créditos vazios expiram: single novo ganha relações dias depois. */
+    private const val EMPTY_CREDITS_TTL_MS = 3L * 24 * 60 * 60 * 1000
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
@@ -669,6 +673,8 @@ private class AlbumCredits(
     /** #193: o detentor dos direitos fonográficos (ex. "RECORDS Label, LLC") e o ano do ℗. */
     val copyright: String? = null,
     val copyrightYear: String? = null,
+    /** MBID da release: com ele a re-busca é um lookup direto, sem a busca. */
+    val releaseId: String? = null,
 ) {
     /**
      * #270: o album só vale como definitivo quando tem as faixas e os campos
@@ -699,6 +705,12 @@ private class AlbumCredits(
         var force: Boolean = false
         /** #247: quem espera o resultado (fetchAlbumForOffline). */
         val waiters = ArrayList<CompletableDeferred<Boolean>>()
+        /** MBID já conhecido (cache ou busca já feita): pula a busca da release. */
+        var releaseId: String? = null
+        /** Faixas que o Sobre/menu pediu com urgência enquanto o álbum buscava. */
+        val urgentSongs = ArrayList<Song>()
+        /** Lookup direto pelo MBID já falhou e a busca já foi o plano B. */
+        var searchedAfterKnownId = false
     }
 
     /** Os créditos de álbum já consultados (pela chave = título normalizado). */
@@ -706,6 +718,15 @@ private class AlbumCredits(
 
     /** #247: chaves de albuns baixados; nao saem do cache em memoria. */
     private val pinned = HashSet<String>()
+
+    /** Álbuns que o MusicBrainz não tem (chave -> quando soube): sem re-buscar a cada abertura. */
+    private val missingAlbums = HashMap<String, Long>()
+
+    /** Completude já re-buscada nesta sessão: não repetir a cada abertura. */
+    private val refreshedAlbums = HashSet<String>()
+
+    /** Quando cada faixa consultada voltou sem créditos (videoId -> instante). */
+    private val emptyCreditsAt = HashMap<String, Long>()
 
     private val _updates = MutableStateFlow(0L)
 
@@ -751,7 +772,23 @@ private class AlbumCredits(
     }
 
     /** Os créditos já consultados desta faixa; null = ainda não consultado. */
-    fun cached(videoId: String): List<SongCredit>? = synchronized(cache) { cache[videoId] }
+    fun cached(videoId: String): List<SongCredit>? {
+        val credits = synchronized(cache) { cache[videoId] } ?: return null
+        if (credits.isNotEmpty()) return credits
+        val at = synchronized(lock) { emptyCreditsAt[videoId] } ?: return credits
+        if (System.currentTimeMillis() - at < EMPTY_CREDITS_TTL_MS) return credits
+        // Revalida sob o lock: uma publicação fresca no meio do caminho
+        // não pode ser apagada pela expiração do vazio velho.
+        synchronized(lock) {
+            if (emptyCreditsAt[videoId] == at) {
+                emptyCreditsAt.remove(videoId)
+                synchronized(cache) {
+                    if (cache[videoId]?.isEmpty() == true) cache.remove(videoId)
+                }
+            }
+        }
+        return cached(videoId)
+    }
 
     /**
      * #163 (item 21): o álbum do cache pela chave nova (título + artista) e,
@@ -900,8 +937,13 @@ private class AlbumCredits(
         // versão conhecida, e o casamento dentro dele já respeita a versão.
         if (version == DISK_VERSION) {
             (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
-                if (value is JsonArray && !cachedContains(videoId)) {
-                    synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+                // Vazio não entra do disco: a gravação pode ter ganhado
+                // créditos desde a última sessão; re-consulta uma vez.
+                if (value is JsonArray && value.isNotEmpty() && !cachedContains(videoId)) {
+                    val credits = songCreditsOf(value)
+                    if (credits.isNotEmpty()) {
+                        synchronized(cache) { cache[videoId] = credits }
+                    }
                 }
             }
         }
@@ -920,16 +962,39 @@ private class AlbumCredits(
             // casamento dentro do álbum pode entregar a variante como padrão
             // e o álbum completo nunca seria rebuscado.
             val parsed = albumCreditsOf(album)
-            if (version == DISK_VERSION && !parsed.isComplete()) return@forEach
+            // Álbum incompleto (sem gênero/data/℗) fica: as faixas dele já
+            // dão os créditos na abertura, e a completude é re-buscada em
+            // segundo plano pelo MBID guardado. Jogar fora aqui fazia toda
+            // abertura pagar busca + lookup de novo atrás da fila.
             val loaded = if (version == DISK_VERSION) parsed else parsed.withoutTracks()
             synchronized(albumCache) {
                 val current = albumCache[migrated]
                 if (!(migrated in pinned && current != null) &&
                     (current == null || current.tracks.isEmpty())
                 ) {
-                    albumCache[migrated] = loaded
+                    // Esqueleto do iTunes que chegou antes da carga não
+                    // perde gênero/data/℗ para o registro do disco.
+                    albumCache[migrated] = if (current != null && loaded.tracks.isNotEmpty()) {
+                        mergedWithItunes(
+                            loaded,
+                            ItunesAlbum(
+                                current.genre,
+                                current.date,
+                                current.copyright,
+                                current.copyrightYear,
+                            ),
+                        ) ?: loaded
+                    } else {
+                        loaded
+                    }
                     trimAlbumCacheLocked()
                 }
+            }
+        }
+        (root["missingAlbums"] as? JsonObject)?.forEach { (key, value) ->
+            val at = (value as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return@forEach
+            if (System.currentTimeMillis() - at < MISSING_ALBUM_TTL_MS) {
+                synchronized(lock) { missingAlbums[key] = at }
             }
         }
         // Avisa quem já está na tela sem agendar outra gravação do mesmo arquivo.
@@ -952,6 +1017,7 @@ private class AlbumCredits(
     private fun albumJson(album: AlbumCredits): JsonObject = buildJsonObject {
         put("version", DISK_VERSION)
         put("artist", album.artist)
+        album.releaseId?.let { put("releaseId", it) }
         album.genre?.let { put("genre", it) }
         album.year?.let { put("year", it) }
         album.date?.let { put("date", it) }
@@ -994,6 +1060,7 @@ private class AlbumCredits(
             copyrightYear = album.str("copyrightYear"),
             year = album.str("year"),
             date = album.str("date"),
+            releaseId = album.str("releaseId"),
         )
     }
 
@@ -1007,6 +1074,7 @@ private class AlbumCredits(
         copyrightYear = copyrightYear,
         year = year,
         date = date,
+        releaseId = releaseId,
     )
 
     private fun saveDisk() {
@@ -1018,15 +1086,25 @@ private class AlbumCredits(
         val tracks = synchronized(cache) { cache.toMap() }
         val albums = synchronized(albumCache) { albumCache.toMap() }
         val pinnedKeys = synchronized(albumCache) { pinned.toList() }
+        val missing = synchronized(lock) {
+            val now = System.currentTimeMillis()
+            missingAlbums.entries.removeAll { now - it.value >= MISSING_ALBUM_TTL_MS }
+            missingAlbums.toMap()
+        }
         runCatching {
             val root = buildJsonObject {
                 put("version", DISK_VERSION)
                 putJsonArray("pinned") { pinnedKeys.forEach { add(it) } }
                 putJsonObject("tracks") {
-                    tracks.forEach { (videoId, credits) -> put(videoId, songCreditsJson(credits)) }
+                    tracks.forEach { (videoId, credits) ->
+                        if (credits.isNotEmpty()) put(videoId, songCreditsJson(credits))
+                    }
                 }
                 putJsonObject("albums") {
                     albums.forEach { (key, album) -> put(key, albumJson(album)) }
+                }
+                putJsonObject("missingAlbums") {
+                    missing.forEach { (key, at) -> put(key, at) }
                 }
             }
             file.parentFile?.mkdirs()
@@ -1091,6 +1169,7 @@ private class AlbumCredits(
                     date = completedReleaseDate(album.date, current.date) ?: current.date,
                     copyright = album.copyright?.takeIf { it.isNotBlank() } ?: current.copyright,
                     copyrightYear = album.copyrightYear ?: current.copyrightYear,
+                    releaseId = album.releaseId ?: current.releaseId,
                 )
             }
             pinned.add(key)
@@ -1123,7 +1202,7 @@ private class AlbumCredits(
             SongCredit(role, names)
         }.orEmpty()
 
-    private fun cachedContains(videoId: String): Boolean = synchronized(cache) { cache.containsKey(videoId) }
+    private fun cachedContains(videoId: String): Boolean = cached(videoId) != null
 
     private fun albumCacheHas(key: String): Boolean =
         synchronized(albumCache) { albumCache[key]?.isComplete() == true }
@@ -1170,6 +1249,22 @@ private class AlbumCredits(
         queue.addLast(song)
     }
 
+    /** O álbum foi procurado e não está lá, e o "não" ainda vale. */
+    private fun albumMissing(key: String): Boolean = synchronized(lock) {
+        val at = missingAlbums[key] ?: return@synchronized false
+        if (System.currentTimeMillis() - at < MISSING_ALBUM_TTL_MS) {
+            true
+        } else {
+            missingAlbums.remove(key)
+            false
+        }
+    }
+
+    private fun markAlbumMissing(key: String) {
+        synchronized(lock) { missingAlbums[key] = System.currentTimeMillis() }
+        scheduleDiskSave()
+    }
+
     /**
      * #150: pede o álbum inteiro pelo título e artista — uma release, todas as
      * faixas, com o selo, em duas consultas. [songs] pode vir vazio (o álbum
@@ -1184,10 +1279,22 @@ private class AlbumCredits(
             return
         }
         val key = albumKey(title, lead)
-        val album = albumFor(title, lead)?.takeIf { it.isComplete() }
-        if (album != null) {
+        val album = albumFor(title, lead)
+        if (album != null && album.tracks.isNotEmpty()) {
+            // Créditos já na mão (memória ou disco): distribui agora, sem
+            // rede. Se faltar gênero/data/℗, a completude é re-buscada em
+            // segundo plano — pelo MBID guardado, um lookup só — sem segurar
+            // a página nem o Sobre atrás dela.
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
             if (unmatched.isNotEmpty()) prefetch(unmatched)
+            scheduleItunesFallback(key, title, lead)
+            if (!album.isComplete()) enqueueAlbumRefresh(key, title, lead, album.releaseId)
+            return
+        }
+        if (albumMissing(key)) {
+            // O MusicBrainz já disse que não tem este álbum: nada de repetir
+            // a busca a cada abertura; as faixas vão pela busca individual.
+            if (songs.isNotEmpty()) prefetch(songs)
             scheduleItunesFallback(key, title, lead)
             return
         }
@@ -1198,6 +1305,7 @@ private class AlbumCredits(
                 for (song in want) {
                     if (existing.songs.none { it.videoId == song.videoId }) existing.songs.add(song)
                 }
+                if (existing.releaseId == null) existing.releaseId = album?.releaseId
                 if (activeAlbumKey != key && !existing.fast) {
                     // A pagina sabe o artista certo melhor que o card: corrige antes de rodar.
                     if (want.isNotEmpty()) existing.artist = lead
@@ -1208,6 +1316,7 @@ private class AlbumCredits(
             } else {
                 val request = AlbumRequest(key, title, lead)
                 request.songs.addAll(want)
+                request.releaseId = album?.releaseId
                 albumRequests[key] = request
                 backgroundAlbums.remove(key)
                 foregroundAlbums.remove(key)
@@ -1215,6 +1324,25 @@ private class AlbumCredits(
             }
         }
         wake.trySend(Unit)
+    }
+
+    /** Re-busca de completude em segundo plano: atrás de tudo que é da tela. */
+    private fun enqueueAlbumRefresh(key: String, title: String, lead: String, releaseId: String?) {
+        var added = false
+        synchronized(lock) {
+            if (!refreshedAlbums.add(key)) return
+            val existing = albumRequests[key]
+            if (existing != null) {
+                if (existing.releaseId == null) existing.releaseId = releaseId
+            } else if (activeAlbumKey != key) {
+                val request = AlbumRequest(key, title, lead)
+                request.releaseId = releaseId
+                albumRequests[key] = request
+                backgroundAlbums.addLast(key)
+                added = true
+            }
+        }
+        if (added) wake.trySend(Unit)
     }
 
     /**
@@ -1231,11 +1359,22 @@ private class AlbumCredits(
                 if (title.isEmpty() || lead.isEmpty()) continue
                 val key = albumKey(title, lead)
                 if (albumRequests.containsKey(key)) continue
-                if (albumFor(title, lead)?.isComplete() == true) continue
+                if (albumMissing(key)) continue
+                val cachedAlbum = albumFor(title, lead)
+                if (cachedAlbum?.isComplete() == true) continue
+                // Incompleto com faixas: completude uma vez por sessão,
+                // igual ao refresh da página aberta.
+                if (cachedAlbum != null && cachedAlbum.tracks.isNotEmpty() &&
+                    !refreshedAlbums.add(key)
+                ) {
+                    continue
+                }
                 if (activeAlbumKey == key) continue
                 if (backgroundAlbums.contains(key) || foregroundAlbums.contains(key)) continue
                 if (albumRequests.size >= MAX_BACKGROUND_ALBUMS) break
-                albumRequests[key] = AlbumRequest(key, title, lead)
+                val request = AlbumRequest(key, title, lead)
+                request.releaseId = cachedAlbum?.releaseId
+                albumRequests[key] = request
                 backgroundAlbums.addLast(key)
                 added = true
             }
@@ -1250,9 +1389,11 @@ private class AlbumCredits(
         // #150: se o álbum desta faixa já foi pré-carregado, ela fica pronta agora,
         // sem nenhuma consulta.
         val albumTitle = song.albumName?.trim().orEmpty()
+        var albumTracksCached = false
         if (albumTitle.isNotEmpty()) {
             val album = albumFor(albumTitle, song.artist)?.takeIf { it.tracks.isNotEmpty() }
             if (album != null) {
+                albumTracksCached = true
                 val track = matchAlbumTrack(song, album)
                 if (track != null && track.credits.isNotEmpty()) {
                     publish(song.videoId, track.credits)
@@ -1264,41 +1405,90 @@ private class AlbumCredits(
             if (cachedContains(song.videoId)) return
             if (urgent?.videoId == song.videoId) return
             if (activeId == song.videoId) return
-            if (queued.remove(song.videoId)) queue.removeAll { it.videoId == song.videoId }
-            urgent = song
+            // O álbum desta faixa já está sendo buscado (toque no card): a
+            // faixa entra nesse pedido e ele sobe para a frente, em vez de
+            // uma segunda busca da mesma gravação disputar a fila de
+            // 1 consulta/s com o lookup do álbum. Se o álbum não casar a
+            // faixa, ela volta como urgente ao terminar (finishAlbum).
+            val albumRequest = if (albumTitle.isNotEmpty() && !albumTracksCached) {
+                val prefix = fold(albumTitle) + "|"
+                albumRequests.entries.firstOrNull {
+                    it.key.startsWith(prefix) &&
+                        artistMatches(songArtists(song), it.value.artist)
+                }?.value
+            } else {
+                null
+            }
+            if (albumRequest != null) {
+                if (albumRequest.songs.none { it.videoId == song.videoId }) {
+                    albumRequest.songs.add(song)
+                }
+                if (albumRequest.urgentSongs.none { it.videoId == song.videoId }) {
+                    albumRequest.urgentSongs.add(song)
+                }
+                if (activeAlbumKey != albumRequest.key && !albumRequest.fast) {
+                    backgroundAlbums.remove(albumRequest.key)
+                    foregroundAlbums.remove(albumRequest.key)
+                    foregroundAlbums.addFirst(albumRequest.key)
+                }
+            } else {
+                if (queued.remove(song.videoId)) queue.removeAll { it.videoId == song.videoId }
+                urgent = song
+            }
         }
         wake.trySend(Unit)
     }
 
     private fun publish(videoId: String, credits: List<SongCredit>) {
         synchronized(cache) { cache[videoId] = credits }
+        synchronized(lock) {
+            if (credits.isEmpty()) {
+                emptyCreditsAt[videoId] = System.currentTimeMillis()
+            } else {
+                emptyCreditsAt.remove(videoId)
+            }
+        }
         bump()
     }
 
     private fun hasHigherPriority(tier: Int): Boolean = synchronized(lock) {
         when (tier) {
             TIER_DOWNLOAD -> false
-            TIER_ALBUM -> downloadAlbums.isNotEmpty()
-            TIER_URGENT -> downloadAlbums.isNotEmpty() || foregroundAlbums.isNotEmpty()
+            // A faixa do Sobre/menu é o que está na tela: o álbum cede entre
+            // um pedido e outro (e retoma pelo MBID, sem repetir a busca).
+            TIER_ALBUM -> downloadAlbums.isNotEmpty() || urgent != null
+            TIER_URGENT -> downloadAlbums.isNotEmpty()
             TIER_TRACK -> downloadAlbums.isNotEmpty() || foregroundAlbums.isNotEmpty() || urgent != null
             else -> downloadAlbums.isNotEmpty() || foregroundAlbums.isNotEmpty() || urgent != null || queue.isNotEmpty()
         }
     }
 
+    /** Pedido de álbum descartado sem rodar: a faixa urgente dele não pode sumir junto. */
+    private fun rescueUrgentLocked(request: AlbumRequest) {
+        val pending = request.urgentSongs.filter { !cachedContains(it.videoId) }
+        if (pending.isEmpty()) return
+        val first = pending.first()
+        if (urgent == null && activeId != first.videoId) {
+            urgent = first
+            pending.drop(1).forEach { enqueueTrackLocked(it) }
+        } else {
+            pending.forEach { enqueueTrackLocked(it) }
+        }
+    }
+
     private fun nextJob(): Job? = synchronized(lock) {
-        val downloadKey = if (downloadAlbums.isNotEmpty()) downloadAlbums.removeFirst() else null
-        if (downloadKey != null) {
-            val request = albumRequests[downloadKey]
-            if (request != null) {
-                if (albumCacheHas(downloadKey) && !request.force) {
-                    albumRequests.remove(downloadKey)
-                    request.waiters.forEach { it.complete(true) }
-                    request.waiters.clear()
-                } else {
-                    activeAlbumKey = downloadKey
-                    return@synchronized Job(TIER_DOWNLOAD, null, request)
-                }
+        while (downloadAlbums.isNotEmpty()) {
+            val downloadKey = downloadAlbums.removeFirst()
+            val request = albumRequests[downloadKey] ?: continue
+            if (albumCacheHas(downloadKey) && !request.force) {
+                albumRequests.remove(downloadKey)
+                request.waiters.forEach { it.complete(true) }
+                request.waiters.clear()
+                rescueUrgentLocked(request)
+                continue
             }
+            activeAlbumKey = downloadKey
+            return@synchronized Job(TIER_DOWNLOAD, null, request)
         }
         val pendingUrgent = urgent
         if (pendingUrgent != null) {
@@ -1317,6 +1507,7 @@ private class AlbumCredits(
                     albumRequests.remove(key)
                     request.waiters.forEach { it.complete(true) }
                     request.waiters.clear()
+                    rescueUrgentLocked(request)
                 }
             }
             if (job == null) {
@@ -1338,6 +1529,7 @@ private class AlbumCredits(
                         albumRequests.remove(key)
                         request.waiters.forEach { it.complete(true) }
                         request.waiters.clear()
+                        rescueUrgentLocked(request)
                     }
                 }
             }
@@ -1389,14 +1581,27 @@ private class AlbumCredits(
         val song = job.song
         val album = job.album
         if (song != null) {
-            if (!cachedContains(song.videoId) && !queued.contains(song.videoId) &&
+            if (job.tier == TIER_URGENT && urgent == null && activeId != song.videoId &&
+                !cachedContains(song.videoId)
+            ) {
+                // Interrompida por download, a faixa do Sobre volta urgente,
+                // não para o fim da fila comum.
+                urgent = song
+            } else if (!cachedContains(song.videoId) && !queued.contains(song.videoId) &&
                 urgent?.videoId != song.videoId
             ) {
                 queued.add(song.videoId)
                 queue.addFirst(song)
             }
         } else if (album != null) {
-            if ((!albumCacheHas(album.key) || album.force) && albumRequests.containsKey(album.key)) {
+            if (albumCacheHas(album.key) && !album.force) {
+                // Completou durante a interrupção: o pedido sai de vez, sem
+                // ficar órfão contando para os tetos da fila.
+                albumRequests.remove(album.key)
+                album.waiters.forEach { it.complete(true) }
+                album.waiters.clear()
+                rescueUrgentLocked(album)
+            } else if (albumRequests.containsKey(album.key)) {
                 val deque = when (job.tier) {
                     TIER_DOWNLOAD -> downloadAlbums
                     TIER_ALBUM -> foregroundAlbums
@@ -1430,16 +1635,32 @@ private class AlbumCredits(
         }
         val answered = outcome != AlbumOutcome.FAILED
         waiters.forEach { it.complete(answered) }
+        if (outcome == AlbumOutcome.NOT_FOUND && request.releaseId == null) {
+            markAlbumMissing(request.key)
+        }
+        if (outcome == AlbumOutcome.DONE) {
+            synchronized(lock) { missingAlbums.remove(request.key) }
+        }
         if (outcome != AlbumOutcome.DONE) {
             scheduleItunesFallback(request.key, request.title, request.artist)
         }
+        // Faixa que o Sobre pediu durante a busca do álbum não volta para o
+        // fim da fila: sem casamento no álbum, ela é a próxima urgente.
+        val urgentIds = request.urgentSongs.map { it.videoId }.toSet()
+        fun dispatch(list: List<Song>) {
+            val (urgentSongs, rest) = list.partition { it.videoId in urgentIds }
+            if (rest.isNotEmpty()) prefetch(rest)
+            // Uma vaga urgente só: a primeira fura a fila, as outras entram nela.
+            urgentSongs.drop(1).takeIf { it.isNotEmpty() }?.let { prefetch(it) }
+            urgentSongs.firstOrNull()?.let { prefetchFirst(it) }
+        }
         if (album != null) {
             val unmatched = assignFromAlbum(album, songs.filter { eligible(it) })
-            if (unmatched.isNotEmpty()) prefetch(unmatched)
+            if (unmatched.isNotEmpty()) dispatch(unmatched)
             return
         }
         when (outcome) {
-            AlbumOutcome.NOT_FOUND, AlbumOutcome.DONE -> if (songs.isNotEmpty()) prefetch(songs)
+            AlbumOutcome.NOT_FOUND, AlbumOutcome.DONE -> if (songs.isNotEmpty()) dispatch(songs)
             AlbumOutcome.FAILED -> retryAlbumLater(request, tier)
         }
     }
@@ -1447,8 +1668,14 @@ private class AlbumCredits(
     /** O servidor/rede falhou: o pedido volta para a frente da fila, com teto de tentativas. */
     private fun retryAlbumLater(request: AlbumRequest, tier: Int) {
         synchronized(lock) {
-            if (albumCacheHas(request.key) && !request.force) return
-            if (request.attempts >= MAX_ALBUM_ATTEMPTS) return
+            if (albumCacheHas(request.key) && !request.force) {
+                rescueUrgentLocked(request)
+                return
+            }
+            if (request.attempts >= MAX_ALBUM_ATTEMPTS) {
+                rescueUrgentLocked(request)
+                return
+            }
             request.attempts++
             albumRequests[request.key] = request
             val deque = when (tier) {
@@ -1477,6 +1704,7 @@ private class AlbumCredits(
         }
         if (matched.isNotEmpty()) {
             synchronized(cache) { for ((videoId, credits) in matched) cache[videoId] = credits }
+            synchronized(lock) { matched.forEach { emptyCreditsAt.remove(it.first) } }
             bump()
         }
         return unmatched
@@ -1574,7 +1802,7 @@ private class AlbumCredits(
      * GET cru no MusicBrainz para quem mora fora daqui (os discos do álbum,
      * no módulo do app) consultar a mesma fonte sem furar o limite de uma
      * consulta por segundo: passa pela mesma fila, pelo mesmo espaçamento e
-     * pelo mesmo User-Agent dos créditos, na prioridade do álbum aberto.
+     * pelo mesmo User-Agent dos créditos, atrás do álbum aberto e da faixa urgente.
      * Devolve o corpo JSON; null é falha de rede/servidor ou interrupção por
      * pedido mais prioritário — quem chama tenta de novo depois, sem guardar
      * "não achei" por causa de uma falha passageira.
@@ -1585,7 +1813,7 @@ private class AlbumCredits(
         timeoutMs: Long = TIMEOUT_MS,
     ): String? =
         try {
-            val json = mbGet(TIER_ALBUM, path) {
+            val json = mbGet(TIER_TRACK, path) {
                 parameters.forEach { (name, value) -> parameter(name, value) }
                 timeout {
                     requestTimeoutMillis = timeoutMs
@@ -1650,11 +1878,22 @@ private class AlbumCredits(
             )
             parameter("fmt", "json")
         } ?: return false
-        val labels = if (releaseId != null) {
-            releaseLabelsFor(releaseId, tier)
-        } else {
-            val fallbackId = releaseIdOf(lookup, song.albumName)
-            if (fallbackId != null) releaseLabelsFor(fallbackId, tier) else emptyList()
+        // Os créditos da gravação já estão na mão: publica agora e o selo
+        // (mais um pedido espaçado de 1 s) completa depois, sem segurar a
+        // folha do Sobre atrás dele.
+        val early = creditsFromRecording(lookup, emptyList())
+        if (early.isNotEmpty()) publish(song.videoId, early)
+        val labels = try {
+            if (releaseId != null) {
+                releaseLabelsFor(releaseId, tier)
+            } else {
+                val fallbackId = releaseIdOf(lookup, song.albumName)
+                if (fallbackId != null) releaseLabelsFor(fallbackId, tier) else emptyList()
+            }
+        } catch (e: Preempted) {
+            // Créditos já publicados: o selo não vale segurar a faixa nem
+            // repetir a busca inteira por causa dele.
+            emptyList()
         }
         val credits = creditsFromRecording(lookup, labels)
         return publishResult(song, credits)
@@ -1682,6 +1921,13 @@ private class AlbumCredits(
      * pedido tenta de novo mais tarde, sem espalhar buscas condenadas).
      */
     private suspend fun fetchAlbum(request: AlbumRequest, tier: Int): AlbumOutcome {
+        // MBID conhecido (cache em disco, ou busca já feita antes de uma
+        // interrupção por prioridade): um lookup direto, sem pagar a busca
+        // — que é o endpoint que o servidor ocupado derruba primeiro.
+        val knownId = request.releaseId
+        if (knownId != null) {
+            return fetchAlbumDetail(request, tier, knownId)
+        }
         val search = mbGet(tier, "/release") {
             parameter("query", releaseQuery(request.title, request.artist))
             parameter("fmt", "json")
@@ -1709,6 +1955,19 @@ private class AlbumCredits(
         }
         if (release == null) return AlbumOutcome.NOT_FOUND
         val releaseId = release.str("id") ?: return AlbumOutcome.NOT_FOUND
+        // Guarda antes do lookup: se uma faixa urgente interromper entre a
+        // busca e o lookup, a retomada vai direto ao lookup.
+        request.releaseId = releaseId
+        request.searchedAfterKnownId = true
+        return fetchAlbumDetail(request, tier, releaseId)
+    }
+
+    /** O lookup da release inteira e a publicação dela no cache do álbum. */
+    private suspend fun fetchAlbumDetail(
+        request: AlbumRequest,
+        tier: Int,
+        releaseId: String,
+    ): AlbumOutcome {
         val detail = mbGet(tier, "/release/$releaseId") {
             parameter(
                 "inc",
@@ -1721,8 +1980,17 @@ private class AlbumCredits(
                 requestTimeoutMillis = limit
                 socketTimeoutMillis = limit
             }
-        } ?: return AlbumOutcome.FAILED
-        if (detail["error"] != null) return AlbumOutcome.FAILED
+        }
+        if (detail == null || detail["error"] != null) {
+            // MBID velho (release fundida/apagada) não pode prender o álbum:
+            // limpa e tenta a busca uma vez como plano B.
+            if (!request.searchedAfterKnownId) {
+                request.searchedAfterKnownId = true
+                request.releaseId = null
+                return fetchAlbum(request, tier)
+            }
+            return AlbumOutcome.FAILED
+        }
         val labels = labelsOf(detail)
         val phonographic = phonographicCopyrightOf(detail, labels)
         val albumYear = detail.str("date")?.take(4)?.takeIf {
@@ -1763,7 +2031,14 @@ private class AlbumCredits(
                 )
             }
         }
-        if (tracks.isEmpty()) return AlbumOutcome.NOT_FOUND
+        if (tracks.isEmpty()) {
+            if (!request.searchedAfterKnownId) {
+                request.searchedAfterKnownId = true
+                request.releaseId = null
+                return fetchAlbum(request, tier)
+            }
+            return AlbumOutcome.NOT_FOUND
+        }
         val trackPhono = tracks.asSequence()
             .flatMap { it.credits.asSequence() }
             .filter { it.role == "editora" }
@@ -1782,6 +2057,7 @@ private class AlbumCredits(
             copyrightYear = phonographic?.year,
             year = albumYear ?: existing?.year,
             date = albumDate,
+            releaseId = releaseId,
         )
         val merged = if (existing != null) {
             mergedWithItunes(
@@ -1991,7 +2267,7 @@ private class AlbumCredits(
         scope.launch {
             val ok = itunesMutex.withLock {
                 val current = synchronized(albumCache) { albumCache[key] }
-                if (current != null) fillFromItunes(key, title, lead) else fillAlbumFromItunesFast(title, lead)
+                if (current != null) fillFromItunes(key, title, lead) else fillAlbumFromItunesFast(title, lead, alreadyLocked = true)
             }
             if (!ok) synchronized(itunesLock) { itunesTried.remove(key) }
         }
@@ -2026,7 +2302,11 @@ private class AlbumCredits(
      * completa depois) e devolve true quando o iTunes respondeu, false quando a
      * rede/servidor falhou (para tentar de novo).
      */
-    private suspend fun fillAlbumFromItunesFast(albumTitle: String, artist: String): Boolean =
+    private suspend fun fillAlbumFromItunesFast(
+        albumTitle: String,
+        artist: String,
+        alreadyLocked: Boolean = false,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val title = albumTitle.trim()
             val lead = primaryArtist(artist)
@@ -2034,7 +2314,13 @@ private class AlbumCredits(
             val key = albumKey(title, lead)
             val existing = synchronized(albumCache) { albumCache[key] }
             if (existing != null && !needsItunesFallback(existing)) return@withContext true
-            val lookup = itunesMutex.withLock { itunesAlbum(title, lead) }
+            // Mutex de corrotina não é reentrante: quem já segura (o
+            // scheduleItunesFallback) entra sem tentar pegar de novo.
+            val lookup = if (alreadyLocked) {
+                itunesAlbum(title, lead)
+            } else {
+                itunesMutex.withLock { itunesAlbum(title, lead) }
+            }
             val answer = lookup as? ItunesLookup.Answer ?: return@withContext false
             val itunes = answer.album ?: return@withContext true
             var changed = false
@@ -2098,6 +2384,7 @@ private class AlbumCredits(
             date = date,
             copyright = copyright,
             copyrightYear = copyrightYear,
+            releaseId = album.releaseId,
         )
     }
 
@@ -2227,6 +2514,9 @@ private class AlbumCredits(
             synchronized(lock) {
                 val existingRequest = albumRequests[key]
                 if (existingRequest != null) {
+                    if (existingRequest.releaseId == null) {
+                        existingRequest.releaseId = albumFor(title, lead)?.releaseId
+                    }
                     existingRequest.fast = true
                     existingRequest.force = existingRequest.force || force
                     existingRequest.waiters.add(waiter)
@@ -2245,6 +2535,7 @@ private class AlbumCredits(
                     }
                 } else {
                     val request = AlbumRequest(key, title, lead)
+                    request.releaseId = albumFor(title, lead)?.releaseId
                     request.fast = true
                     request.force = force
                     request.waiters.add(waiter)
