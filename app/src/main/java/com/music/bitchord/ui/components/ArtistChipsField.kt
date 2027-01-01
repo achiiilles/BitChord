@@ -269,17 +269,21 @@ fun ArtistChipsField(
     // já faz o movimento); só a recém-adicionada nasce com escala.
     val initialArtistNames = remember { artists.map { it.name }.toSet() }
     val searchFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(autoFocus) {
         // Foco junto com a abertura do painel: teclado e painel sobem como um só.
-        // Nas tags o campo nasce dentro da expansão da linha: pedir o
-        // foco no mesmo quadro fazia o teclado subir e a página rolar
-        // (bringIntoView) brigando com a altura ainda abrindo — as
-        // linhas de baixo apareciam duplicadas/sobrepostas durante a
-        // animação. Esperar a expansão assentar deixa um movimento só:
-        // abre o espaço, depois o teclado sobe.
+        // Nas tags o campo nasce dentro da expansão da linha: o foco
+        // espera a mola assentar (500ms) antes de subir o teclado —
+        // aos 260ms de antes o teclado e a rolagem brigavam com a
+        // altura ainda animando e as linhas de baixo duplicavam.
+        // Fechar antes disso cancela o pedido (o efeito relança com
+        // autoFocus=false) e solta o foco: teclado desce junto com
+        // o recolhimento, sem estado preso em toques repetidos.
         if (enabled && autoFocus) {
-            if (inlineInGroup && !reduceMotion) delay(260)
+            if (inlineInGroup && !reduceMotion) delay(500)
             runCatching { searchFocus.requestFocus() }
+        } else if (inlineInGroup && !autoFocus) {
+            focusManager.clearFocus()
         }
     }
     val bringIntoView = remember { BringIntoViewRequester() }
@@ -398,7 +402,6 @@ fun ArtistChipsField(
             animationSpec = tween(if (reduceMotion) 0 else ARTIST_FIELD_LINE_MS),
             label = "artistFieldFocus",
         )
-        val focusManager = LocalFocusManager.current
         BasicTextField(
             value = queryValue,
             onValueChange = { queryValue = it },
@@ -455,11 +458,13 @@ fun ArtistChipsField(
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
                     if (bringIntoViewOnFocus && state.isFocused) {
+                        // Uma rolagem só, depois que o teclado assenta:
+                        // duas chamadas durante a subida do IME mudavam
+                        // o deslocamento no meio da animação e as linhas
+                        // de baixo apareciam duplicadas.
                         bringScope.launch {
-                            delay(80)
-                            bringIntoView.bringIntoView()
-                            delay(240)
-                            bringIntoView.bringIntoView()
+                            if (!reduceMotion) delay(320)
+                            if (fieldFocused) bringIntoView.bringIntoView()
                         }
                     }
                 }

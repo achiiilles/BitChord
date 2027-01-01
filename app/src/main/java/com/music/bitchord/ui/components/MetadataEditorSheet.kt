@@ -1275,9 +1275,11 @@ private fun TrackArtistsRow(
             Spacer(Modifier.width(8.dp))
             val chevronTurn by animateFloatAsState(
                 targetValue = if (expanded) 90f else 0f,
-                animationSpec = if (reduceMotion) snap() else tween(
-                    editorMs(reduceMotion, 220),
-                    easing = EDITOR_EASE,
+                // A mesma mola da altura: chevron e espaço assentam
+                // juntos, num movimento só.
+                animationSpec = if (reduceMotion) snap() else spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 150f,
                 ),
                 label = "artistsChevron",
             )
@@ -1290,31 +1292,33 @@ private fun TrackArtistsRow(
                     .graphicsLayer { rotationZ = chevronTurn },
             )
         }
-        // Abrir/fechar com leve mola subamortecida (0,92/300, a do
-        // editor): o espaço abre assentando, sem pulo seco nem
-        // exagero. Clip explícito: o conteúdo nunca desenha por cima
-        // das linhas de baixo enquanto a altura anima — era o
-        // fantasma duplicando Álbum/Número/Disco no vídeo.
+        // Abrir/fechar como elástico (0,72/150, overshoot leve): a de antes
+        // (0,92/300) assentava rápido demais e lia como corte seco,
+        // sem balanço nenhum. Sem fade junto: altura recortada
+        // revelando o conteúdo é o movimento; o fade por cima
+        // borrava as linhas e lia como fantasma. Clip explícito: o
+        // conteúdo nunca desenha por cima das linhas de baixo
+        // enquanto a altura anima.
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(
                 animationSpec = if (reduceMotion) {
                     snap()
                 } else {
-                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                    spring(dampingRatio = 0.72f, stiffness = 150f)
                 },
                 expandFrom = Alignment.Top,
                 clip = true,
-            ) + fadeIn(tween(editorMs(reduceMotion, 180))),
+            ),
             exit = shrinkVertically(
                 animationSpec = if (reduceMotion) {
                     snap()
                 } else {
-                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                    spring(dampingRatio = 0.72f, stiffness = 150f)
                 },
                 shrinkTowards = Alignment.Top,
                 clip = true,
-            ) + fadeOut(tween(editorMs(reduceMotion, 160))),
+            ),
         ) {
             Column {
                 TrackGroupDivider()
@@ -1339,7 +1343,10 @@ private fun TrackArtistsRow(
                         ),
                         minArtists = 0,
                         enabled = enabled,
-                        autoFocus = true,
+                        // Foco segue a expansão: abre, foca depois que
+                        // a mola assenta; fecha, solta o foco e o
+                        // teclado desce junto, sem brigar com a altura.
+                        autoFocus = expanded,
                         bringIntoViewOnFocus = true,
                         groupedResults = true,
                         inlineInGroup = true,
