@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,6 +108,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -137,6 +140,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -144,6 +148,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
@@ -171,6 +176,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -348,9 +354,37 @@ class AlbumInfoDraft(
     val artistId: String?
         get() = artists.firstOrNull()?.browseId
 
+    /** O ano salvo: >0 valor, 0 apagado de propósito, null sem edição. */
+    private var savedYear: Int? = initial?.year
+
+    /** A descrição salva: "" é apagada de propósito, null sem edição. */
+    private var savedDescription: String? = initial?.description
+
     var year by mutableStateOf(
-        (initial?.year?.takeIf { it > 0 } ?: originalYear)?.toString().orEmpty(),
+        when {
+            savedYear == 0 -> ""
+            savedYear != null -> savedYear.toString()
+            else -> originalYear?.toString().orEmpty()
+        },
     )
+
+    /**
+     * O ano foi apagado (campo vazio por escolha, ou já salvo assim):
+     * é o que impede o original de ressuscitar no cartão e no disco.
+     * Campo vazio sem nunca ter tido ano não é apagamento, é ausência.
+     */
+    var yearCleared by mutableStateOf(savedYear == 0)
+        private set
+
+    /** O campo do ano escreve por aqui: vazio é apagar, não "sem opinião". */
+    fun setYear(text: String) {
+        year = text
+        yearCleared = text.isBlank()
+    }
+
+    /** Ano parcial (1-3 dígitos): não grava nem acende o Pronto. */
+    val yearPartial: Boolean
+        get() = year.trim().length in 1..3
     var type by mutableStateOf(initial?.releaseType ?: originalType)
     var explicit by mutableStateOf(initial?.explicit ?: originalExplicit)
     var description by mutableStateOf(initial?.description ?: originalDescription)
@@ -367,6 +401,7 @@ class AlbumInfoDraft(
      */
     private var sessionTitle = title
     private var sessionYear = year
+    private var sessionYearCleared = yearCleared
     private var sessionType = type
     private var sessionExplicit = explicit
     private var sessionDescription = description
@@ -403,7 +438,11 @@ class AlbumInfoDraft(
                 // gravar o id novo.
                 artists.map { it.name to it.browseId } !=
                     sessionArtistsList.map { it.name to it.browseId } ||
-                year.trim() != sessionYear.trim() ||
+                // Parcial não é edição que grava: não acende o Pronto
+                // nem pede confirmação ao cancelar, como se gravasse.
+                (!yearPartial &&
+                    (year.trim() != sessionYear.trim() ||
+                        yearCleared != sessionYearCleared)) ||
                 type != sessionType ||
                 explicit != sessionExplicit ||
                 description.trim() != sessionDescription.trim()
@@ -588,8 +627,17 @@ class AlbumInfoDraft(
 
     var saving by mutableStateOf(false)
 
-    /** O ano que a linha mostra enquanto o campo está intocado. */
-    val shownYear: String get() = year.ifBlank { originalYear?.toString().orEmpty() }
+    /**
+     * O ano que o cartão mostra: o do campo, inclusive vazio quando
+     * apagado — o original só aparece enquanto o campo nunca foi
+     * tocado e o ano original chegou depois da abertura.
+     */
+    val shownYear: String
+        get() = when {
+            year.isNotBlank() -> year
+            yearCleared -> ""
+            else -> originalYear?.toString().orEmpty()
+        }
 
     val dirty: Boolean
         get() =
@@ -606,7 +654,8 @@ class AlbumInfoDraft(
                 coverFocusY != sessionFocusY ||
                 title.trim() != originalTitle.trim() ||
                 artists.map { it.name } != originalArtists.map { it.name } ||
-                year.trim() != (originalYear?.toString() ?: "") ||
+                (!yearPartial &&
+                    year.trim() != (originalYear?.toString() ?: "")) ||
                 type != originalType ||
                 explicit != originalExplicit ||
                 description.trim() != originalDescription.trim()
@@ -626,9 +675,9 @@ class AlbumInfoDraft(
     fun toEdit(importedCover: String?, importedVideo: String? = null): AlbumEdit {
         val credit = artist
         val artistChanged = credit != originalArtist
-        // "0000" (o marcador do campo vazio) não é um ano: sem isto ele virava
-        // 0 e a página ficava sem ano.
-        val yearInt = year.trim().takeIf { it.length == 4 }?.toIntOrNull()?.takeIf { it > 0 }
+        val trimmedYear = year.trim()
+        val yearInt = trimmedYear.takeIf { it.length == 4 }
+            ?.toIntOrNull()?.takeIf { it > 0 }
         return AlbumEdit(
             title = title.trim().takeIf { it.isNotEmpty() && it != originalTitle },
             artist = credit.takeIf { artistChanged },
@@ -649,17 +698,37 @@ class AlbumInfoDraft(
             originalTitle = originalTitle,
             originalArtist = originalArtist,
             originalCover = originalCover,
-            // Com o artista reescrito o subtítulo inteiro muda e o ano que
-            // estava nele se perderia: grava o do campo ou, vazio, o original.
-            year = if (artistChanged || yearInt != originalYear) {
-                yearInt ?: originalYear
-            } else {
-                null
+            // Ano apagado grava 0, o marcador de "sem ano por escolha"
+            // que a página lê como ausência (DetailScreen.headerLines);
+            // null continua sendo "sem edição, vale o original". Parcial
+            // não grava: fica o que já estava salvo (ou o original, se o
+            // artista reescrito levaria o ano do subtítulo junto).
+            year = when {
+                yearInt != null ->
+                    if (artistChanged || yearInt != originalYear) yearInt else null
+                trimmedYear.isEmpty() ->
+                    if (originalYear != null || savedYear == 0) 0 else null
+                artistChanged -> savedYear ?: originalYear
+                else -> savedYear
             },
             releaseType = if (artistChanged || type != originalType) type else null,
             explicit = explicit.takeIf { it != originalExplicit },
-            description = description.trim()
-                .takeIf { it.isNotEmpty() && it != originalDescription.trim() },
+            // Descrição apagada grava "" — vence as fontes na leitura e
+            // a página fica sem descrição; null é "sem edição".
+            description = description.trim().let { text ->
+                when {
+                    text.isEmpty() ->
+                        if (originalDescription.isNotBlank() ||
+                            savedDescription != null
+                        ) {
+                            ""
+                        } else {
+                            null
+                        }
+                    text != originalDescription.trim() -> text
+                    else -> null
+                }
+            },
             extras = extras,
         )
     }
@@ -673,7 +742,8 @@ class AlbumInfoDraft(
     /** #280: o ano/tipo originais que chegam depois entram sem apagar o que ele editou. */
     fun syncOriginals(year: Int?, type: String) {
         if (year == originalYear && type == originalType) return
-        val yearTouched = this.year.trim() != (originalYear?.toString() ?: "")
+        val yearTouched = yearCleared ||
+            this.year.trim() != (originalYear?.toString() ?: "")
         val typeTouched = this.type != originalType
         originalYear = year
         originalType = type
@@ -682,6 +752,7 @@ class AlbumInfoDraft(
         if (!yearTouched) {
             this.year = year?.toString().orEmpty()
             sessionYear = this.year
+            sessionYearCleared = yearCleared
         }
         if (!typeTouched) {
             this.type = type
@@ -733,6 +804,11 @@ class AlbumInfoDraft(
         title = originalTitle
         artists = originalArtists
         year = originalYear?.toString().orEmpty()
+        yearCleared = false
+        // Restaurar também esquece o apagamento salvo: sem isto o
+        // próximo salvar regravava o 0/"" por cima do original.
+        savedYear = null
+        savedDescription = null
         type = originalType
         explicit = originalExplicit
         description = originalDescription
@@ -759,6 +835,7 @@ class AlbumInfoDraft(
         sessionTitle = title
         sessionArtistsList = artists
         sessionYear = year
+        sessionYearCleared = yearCleared
         sessionType = type
         sessionExplicit = explicit
         sessionDescription = description
@@ -785,6 +862,7 @@ class AlbumInfoDraft(
         title = sessionTitle
         artists = sessionArtistsList
         year = sessionYear
+        yearCleared = sessionYearCleared
         type = sessionType
         explicit = sessionExplicit
         description = sessionDescription
@@ -1940,6 +2018,8 @@ fun AlbumInfoScreen(
  */
 @Composable
 internal fun CoverActionsSheet(
+    /** Aberta ou saindo: a saída reverte a mesma mola da entrada. */
+    visible: Boolean,
     palette: ArtworkPalette,
     /** A fonte de borrão do cartão, para o painel no BlurTint. */
     hazeState: HazeState?,
@@ -1957,19 +2037,28 @@ internal fun CoverActionsSheet(
     val shape = IosMenuShape
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // No sólido (Android 11) a folha é sólida tingida como todo o
+    // editor: sem foto borrada — era a única superfície desfocada do
+    // editor sólido — e sem esperar captura nenhuma, resposta na
+    // hora do toque. A foto só existe onde o resto desfoca (12+).
+    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
+    val captureBackdrop = !solidPaint && !reduceDynamicBlur
 
-    // #290: o mesmo fundo dos menus do ⋮ da página do álbum (AlbumMenuBackdrop):
-    // foto da janela pelo PixelCopy, reduzida, borrada pelo RenderScript e com
-    // véu de 50% por cima. Desfoca em qualquer versão, inclusive Android 11,
-    // onde o Haze não desfoca. Sem foto, fica só o véu.
     val view = LocalView.current
     val backdrop = rememberAlbumMenuBackdrop()
     var captureToken by remember { mutableStateOf<Int?>(null) }
-    var ready by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(!captureBackdrop) }
     val enter = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    // Arrasto para fechar: o deslocamento soma ao translationY da
+    // entrada; soltar longe fecha pela mesma mola, perto volta.
+    val dragY = remember { Animatable(0f) }
+    var panelHeightPx by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        if (!reduceDynamicBlur) {
-            // Dois quadros com a folha ainda invisível para ela não entrar na foto.
+        if (captureBackdrop) {
+            // Dois quadros com a folha ainda invisível para ela não
+            // entrar na foto. O véu tingido já anima desde o toque
+            // (abaixo), então a resposta não espera a captura.
             withFrameNanos { }
             withFrameNanos { }
             captureToken = backdrop.begin(view)
@@ -1980,13 +2069,36 @@ internal fun CoverActionsSheet(
             }
         }
         ready = true
-        enter.animateTo(
-            1f,
-            if (reduceMotion) {
-                tween(0)
-            } else {
-                spring(dampingRatio = 0.92f, stiffness = 300f)
-            },
+    }
+    LaunchedEffect(visible, ready) {
+        if (visible && ready) {
+            enter.animateTo(
+                1f,
+                if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+            )
+        } else if (!visible) {
+            // Saída simétrica: desliza de volta para baixo com a
+            // mesma mola, em vez de só dissolver no lugar.
+            enter.animateTo(
+                0f,
+                if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+            )
+        }
+    }
+    // O véu responde desde o toque, mesmo enquanto a captura corre.
+    val veil = remember { Animatable(0f) }
+    LaunchedEffect(visible) {
+        veil.animateTo(
+            if (visible) 1f else 0f,
+            if (reduceMotion) tween(0) else tween(200, easing = INFO_SWAP_EASING),
         )
     }
     DisposableEffect(Unit) {
@@ -1995,31 +2107,29 @@ internal fun CoverActionsSheet(
             captureToken = null
         }
     }
-    // Sem foto (captura falhou ou desfoque reduzido), o chão é o fundo
-    // tingido do editor com o véu por cima — nunca preto puro. Só entra
-    // depois da captura: antes, ele mesmo seria fotografado no lugar do
-    // editor.
+    // Sem foto (captura falhou), o chão é o fundo tingido do editor
+    // com o véu por cima — nunca preto puro. Só entra depois da
+    // captura: antes, ele mesmo seria fotografado no lugar do editor.
     val editorTint = lerp(palette.background, Color.Black, 0.55f)
+    val cancelLabel = stringResource(R.string.cancel)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                // Só na falha de captura: com desfoque reduzido o editor
-                // continua visível sob o véu, como nos menus do álbum.
-                if (!reduceDynamicBlur && ready && backdrop.image == null) {
+                if (captureBackdrop && ready && backdrop.image == null) {
                     Modifier.background(editorTint)
                 } else {
                     Modifier
                 },
             )
-            // Reduzir desfoque: véu tingido do ambiente, não preto.
-            .then(
-                if (reduceDynamicBlur) {
-                    Modifier.background(editorTint.copy(alpha = 0.45f))
-                } else {
-                    Modifier
-                },
-            )
+            // Véu tingido desde o toque nos três modos (no sólido e
+            // com desfoque reduzido ele é o chão inteiro; no 12+ a
+            // foto borrada cruza por cima quando chega).
+            .background(editorTint.copy(alpha = 0.45f * veil.value))
+            .semantics {
+                contentDescription = cancelLabel
+                role = Role.Button
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2027,11 +2137,10 @@ internal fun CoverActionsSheet(
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        if (!reduceDynamicBlur) {
-            // Véu tingido, nunca preto puro: o chão do editor já é a cor
-            // do álbum escurecida, e véu preto por cima lia como fundo
-            // preto num quadro do menu, em qualquer caminho de abertura
-            // (toque na capa, Trocar ou capa animada: é a mesma folha).
+        if (captureBackdrop) {
+            // Véu tingido, nunca preto puro: o chão do editor já é a
+            // cor do álbum escurecida, e véu preto por cima lia como
+            // fundo preto num quadro do menu.
             AlbumMenuBackdropSurface(
                 state = backdrop,
                 fade = { enter.value },
@@ -2048,30 +2157,103 @@ internal fun CoverActionsSheet(
             ) {
                 Column(
                     modifier = Modifier
-                        // A mesma largura das barras de baixo (mini player e
-                        // navegação), para a folha ler como o mesmo objeto.
+                        // A mesma largura das barras de baixo (mini
+                        // player e navegação), para a folha ler como
+                        // o mesmo objeto.
                         .padding(horizontal = 16.dp)
                         .navigationBarsPadding()
                         .padding(bottom = 8.dp)
                         .fillMaxWidth()
+                        .onSizeChanged { panelHeightPx = it.height }
                         .graphicsLayer {
                             val p = enter.value
                             val scale = 0.98f + 0.02f * p
                             scaleX = scale
                             scaleY = scale
-                            translationY = (1f - p) * 16.dp.toPx()
-                            alpha = p
+                            // Desliza a altura inteira: entra de baixo
+                            // da tela e sai pelo mesmo caminho.
+                            translationY = (1f - p) *
+                                (panelHeightPx + 16.dp.toPx()) + dragY.value
+                            alpha = p.coerceIn(0f, 1f)
                         }
-                        // O painel do alerta, nos três modos: antes o
-                        // BlurTint era surface cinza do tema com o tom
-                        // por cima, sem frost nenhum.
+                        // O painel do alerta, nos três modos.
                         .albumAlertPanel(shape, colors, hazeState)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { })
+                        }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    scope.launch {
+                                        val next = dragY.value + dragAmount
+                                        dragY.snapTo(
+                                            // Para cima só um respiro
+                                            // elástico; para baixo, livre.
+                                            if (next < 0f) {
+                                                next.coerceAtLeast(
+                                                    -24.dp.toPx(),
+                                                )
+                                            } else {
+                                                next
+                                            },
+                                        )
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (dragY.value > 80.dp.toPx()) {
+                                        onDismiss()
+                                    } else {
+                                        scope.launch {
+                                            dragY.animateTo(
+                                                0f,
+                                                if (reduceMotion) {
+                                                    tween(0)
+                                                } else {
+                                                    spring(
+                                                        dampingRatio = 0.92f,
+                                                        stiffness = 300f,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        dragY.animateTo(
+                                            0f,
+                                            if (reduceMotion) {
+                                                tween(0)
+                                            } else {
+                                                spring(
+                                                    dampingRatio = 0.92f,
+                                                    stiffness = 300f,
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        },
                 ) {
+                    // Alça: diz que arrasta, sem virar nó no TalkBack.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clearAndSetSemantics { },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 36.dp, height = 5.dp)
+                                .background(
+                                    colors.title.copy(alpha = 0.30f),
+                                    RoundedCornerShape(999.dp),
+                                ),
+                        )
+                    }
                     AlertAction(
                         label = stringResource(R.string.cover_choose_photo),
                         emphasised = false,
@@ -2493,6 +2675,12 @@ private fun AlbumStyleEditorOverlay(
     // ou o resultado caía num rascunho já descartado. Trocar de aba no
     // meio também cancelava o escopo da aba e perdia o resultado.
     var fontImporting by remember(draft.browseId) { mutableStateOf(false) }
+    // O job da importação, para o chip de espera e o voltar cancelarem
+    // de verdade em vez de só abandonar o resultado.
+    var fontImportJob by remember(draft.browseId) { mutableStateOf<Job?>(null) }
+    // Voltar salvando força o chip de espera a aparecer na hora: o
+    // gesto tem resposta visível sem cancelar a gravação no meio.
+    var savingChipForced by remember(draft.browseId) { mutableStateOf(false) }
     val overlayScope = rememberCoroutineScope()
     LaunchedEffect(draft.browseId) {
         if (reduceMotion) {
@@ -2513,8 +2701,11 @@ private fun AlbumStyleEditorOverlay(
     val pastChromeThreshold by remember(progress) {
         derivedStateOf { editorMorph(progress.value) > 0.35f }
     }
-    val controlsEnabled = !draft.saving && exitAction == null && !askDiscard &&
-        !askRestore && !fontImportFailed && fontToRemove == null &&
+    // Alerta ou folha abertos são modais: controles travados e o
+    // conteúdo atrás fora da árvore do TalkBack (ver BoxWithConstraints).
+    val modalOpen = askDiscard || askRestore || fontImportFailed ||
+        fontToRemove != null || coverMenuOpen
+    val controlsEnabled = !draft.saving && exitAction == null && !modalOpen &&
         !fontImporting && !localTrackPending && pastChromeThreshold
     val exiting = exitAction != null
     // No modo conta-gotas os controles recolhem com a mola do editor e o
@@ -2607,8 +2798,14 @@ private fun AlbumStyleEditorOverlay(
     // cancela de verdade, mesmo com um campo aberto.
     val requestCancel: (Boolean) -> Unit = { fromBack ->
         when {
-            draft.saving || exitAction != null || fontImporting ||
-                localTrackPending -> Unit
+            // Voltar importando cancela a importação e fica no editor.
+            fontImporting -> fontImportJob?.cancel()
+            // Voltar salvando não cancela a gravação (importação e
+            // commit não são atômicos), mas responde: o chip de
+            // espera aparece na hora, visível e anunciado.
+            draft.saving && exitAction == EditorExit.DONE ->
+                savingChipForced = true
+            draft.saving || exitAction != null || localTrackPending -> Unit
             // Voltar com o alerta aberto só fecha o alerta, de volta ao editor.
             askDiscard -> askDiscard = false
             askRestore -> askRestore = false
@@ -2635,20 +2832,22 @@ private fun AlbumStyleEditorOverlay(
         // Título apagado volta ao original, como ao fechar o painel:
         // normalizar antes de testar a sessão evita salvar à toa.
         if (draft.title.isBlank()) draft.title = draft.originalTitle
-        if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
-            !fontImportFailed && fontToRemove == null && !fontImporting &&
-            !localTrackPending && !draft.sessionDirty
+        if (!draft.saving && exitAction == null && !modalOpen &&
+            !fontImporting && !localTrackPending && !draft.sessionDirty
         ) {
             // Pronto limpo só sai, como nas tags: presente e tocável,
             // apagado, sem gravar nada à toa.
             startExit(EditorExit.DONE)
-        } else if (!draft.saving && exitAction == null && !askDiscard && !askRestore &&
-            !fontImportFailed && fontToRemove == null && !fontImporting &&
-            !localTrackPending
+        } else if (!draft.saving && exitAction == null && !modalOpen &&
+            !fontImporting && !localTrackPending
         ) {
             exitAction = EditorExit.DONE
+            savingChipForced = false
             freezeCardGeometry()
-            onClosePanel()
+            // O painel NÃO fecha aqui: se salvar falhar, ele continua
+            // composto onde estava, sem cair nas abas. A geometria
+            // congelada já impede o cartão de se mover; só o teclado
+            // desce.
             overlayFocus.clearFocus()
             if (draft.title.isBlank()) draft.title = draft.originalTitle
             saveResult = null
@@ -2692,8 +2891,15 @@ private fun AlbumStyleEditorOverlay(
                     // intacto. O latch e o congelamento só soltam com o
                     // cartão de volta, para nenhum toque cair no meio.
                     if (!reduceMotion) {
-                        progress.animateTo(1f, editorSpring)
+                        // Criticamente amortecida, como a descida: a
+                        // mola subamortecida passava de 1 e o cartão
+                        // encolhia além do repouso — o salto da falha.
+                        progress.animateTo(
+                            1f,
+                            spring(dampingRatio = 1f, stiffness = 300f),
+                        )
                     }
+                    savingChipForced = false
                     exitAction = null
                     frozenCardScale = null
                     frozenCardTop = null
@@ -2731,7 +2937,9 @@ private fun AlbumStyleEditorOverlay(
     // Tinta dos rótulos dos seletores: eles flutuam sobre o pé do cartão,
     // então quem manda é o fundo da página, não o ambiente escurecido —
     // em álbum claro, branco sobre o cartão sumiria.
-    val editorInk = if (palette.background.luminance() < 0.35f) {
+    // Limiar no cruzamento real branco/preto (~0,18), não 0,35: álbum
+    // médio-claro punha tinta branca sobre fundo claro demais.
+    val editorInk = if (palette.background.luminance() < 0.18f) {
         Color.White
     } else {
         palette.onBackground
@@ -2884,7 +3092,25 @@ private fun AlbumStyleEditorOverlay(
             // só — o que já anima painel, teclado e resultados — move os
             // dois juntos, com o topo ancorado, sem perseguição em dois
             // tempos até virar um selo.
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        // Modal aberto, salvando, importando ou ainda no
+                        // zoom de entrada: o conteúdo atrás sai da
+                        // árvore do TalkBack e a travessia fica presa
+                        // no alerta/folha/chip, que são irmãos depois
+                        // desta caixa. Sem isto dava para ativar
+                        // Pronto/Restaurar/campos por trás da folha.
+                        if (modalOpen || draft.saving || fontImporting ||
+                            exitAction != null || !pastChromeThreshold
+                        ) {
+                            Modifier.clearAndSetSemantics { }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 val density = LocalDensity.current
                 val configuration = LocalConfiguration.current
                 val screenWidth = configuration.screenWidthDp.dp
@@ -3139,8 +3365,8 @@ private fun AlbumStyleEditorOverlay(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 0.dp
                         // Referência já medida na FONTES: sem excedente.
-                        tabControlsHeight > 200.dp -> 0.dp
-                        else -> 56.dp
+                        tabControlsHeight > 224.dp -> 0.dp
+                        else -> 80.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3325,7 +3551,7 @@ private fun AlbumStyleEditorOverlay(
                 maxHeight - topBarHeight - controlsBottomInset - 84.dp,
             ).coerceAtLeast(120.dp)
             val panelColor = lerp(editorBackground, pageBar.container, 0.55f)
-            val panelInk = if (panelColor.luminance() < 0.35f) {
+            val panelInk = if (panelColor.luminance() < 0.18f) {
                 Color.White
             } else {
                 palette.onBackground
@@ -3418,7 +3644,7 @@ private fun AlbumStyleEditorOverlay(
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 88.dp
-                        else -> 144.dp
+                        else -> 168.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3427,24 +3653,23 @@ private fun AlbumStyleEditorOverlay(
                     },
                     label = "editorTabHeight",
                 )
-                // A troca de aba: um conjunto sai, o outro entra, no mesmo
-                // lugar. Cruzar os dois deslizando duplicava os rótulos no
+                // A troca de aba: um conjunto cruza com o outro no mesmo
+                // lugar, sem deslize — deslizar duplicava os rótulos no
                 // meio do movimento (fantasma de Texto/Artista/Ano sobre a
-                // fileira anterior); em sequência, sem deslize, a fileira
-                // final já nasce alinhada.
+                // fileira anterior) e em sequência sobrava um buraco
+                // vazio entre a saída e a entrada.
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        val enterMs = if (reduceMotion || exiting) 0 else 160
-                        val exitMs = if (reduceMotion || exiting) 0 else 100
+                        // Crossfade de verdade, como o segmentado do
+                        // SwiftUI: entra e sai no mesmo tempo, sem o
+                        // buraco vazio entre um e outro. Sem deslize,
+                        // que duplicava os rótulos no meio do caminho.
+                        val swapMs = if (reduceMotion || exiting) 0 else 160
                         fadeIn(
-                            tween(
-                                enterMs,
-                                delayMillis = exitMs,
-                                easing = INFO_SWAP_EASING,
-                            ),
+                            tween(swapMs, easing = INFO_SWAP_EASING),
                         ) togetherWith fadeOut(
-                            tween(exitMs, easing = INFO_SWAP_EASING),
+                            tween(swapMs, easing = INFO_SWAP_EASING),
                         ) using SizeTransform(clip = true) { _, _ -> tween(0) }
                     },
                     modifier = Modifier
@@ -3460,6 +3685,7 @@ private fun AlbumStyleEditorOverlay(
                             ink = pageBar.title,
                             importing = fontImporting,
                             onImportingChange = { fontImporting = it },
+                            onImportJob = { fontImportJob = it },
                             onImportFailed = { fontImportFailed = true },
                             onRemoveFont = { fontToRemove = it },
                         )
@@ -3468,27 +3694,37 @@ private fun AlbumStyleEditorOverlay(
                     // A aba DETALHES cabe inteira sem rolagem (seis círculos
                     // menores, distribuídos); as outras rolam como antes.
                     val detailsTab = currentTab == AlbumEditorTab.DETAILS
-                    // Seis células na margem da casa: em tela estreita o
-                    // círculo encolhe com a célula em vez de virar
-                    // elipse coagido só na largura.
-                    val detailsCircleSize = minOf(
-                        50.dp,
-                        (LocalConfiguration.current.screenWidthDp.dp - 40.dp) / 6,
-                    )
+                    // Seis células na margem da casa. Em tela estreita
+                    // o círculo não encolhe abaixo do alvo de 44: a
+                    // fileira rola como as outras, com fade de borda.
+                    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+                    val detailsFits = (screenWidthDp - 40) / 6 >= 44
+                    val detailsCircleSize = if (detailsFits) {
+                        minOf(50.dp, (screenWidthDp.dp - 40.dp) / 6)
+                    } else {
+                        50.dp
+                    }
+                    val rowScrollState = rememberScrollState()
                     Row(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (detailsTab) {
+                                if (detailsTab && detailsFits) {
                                     Modifier.padding(horizontal = 20.dp)
                                 } else {
                                     Modifier
-                                        .horizontalScroll(rememberScrollState())
+                                        .horizontalEdgeFade(
+                                            canScrollBackward =
+                                                rowScrollState.canScrollBackward,
+                                            canScrollForward =
+                                                rowScrollState.canScrollForward,
+                                        )
+                                        .horizontalScroll(rowScrollState)
                                         .padding(horizontal = 20.dp)
                                 },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (detailsTab) {
+                        horizontalArrangement = if (detailsTab && detailsFits) {
                             Arrangement.Start
                         } else {
                             Arrangement.spacedBy(14.dp)
@@ -3634,7 +3870,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TITLE) },
@@ -3651,7 +3887,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.ARTIST) },
@@ -3668,7 +3904,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.YEAR) },
@@ -3691,7 +3927,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = draft.explicit,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     haptic = if (draft.explicit) {
@@ -3713,7 +3949,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.DESCRIPTION) },
@@ -3733,7 +3969,7 @@ private fun AlbumStyleEditorOverlay(
                                     selected = null,
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = if (detailsFits) Modifier.weight(1f) else Modifier,
                                     circleSize = detailsCircleSize,
                                     labelFillsCell = true,
                                     onClick = { onPanel(EditorPanel.TYPE) },
@@ -3787,10 +4023,13 @@ private fun AlbumStyleEditorOverlay(
                                     // o Hex: antes nenhum círculo de
                                     // CORES ficava marcado nesse caso.
                                     selected = draft.backgroundColor != null &&
-                                        colorSuggestions.isNotEmpty() &&
-                                        colorSuggestions.none {
-                                            it.seedColor == draft.backgroundColor
-                                        },
+                                        (
+                                            colorSuggestions.isEmpty() ||
+                                                colorSuggestions.none {
+                                                    it.seedColor ==
+                                                        draft.backgroundColor
+                                                }
+                                            ),
                                     enabled = chromeEnabled,
                                     dimmed = draft.saving,
                                     onClick = { onPanel(EditorPanel.HEX) },
@@ -3912,6 +4151,20 @@ private fun AlbumStyleEditorOverlay(
             // A pílula discreta do modo no lugar dos controles recolhidos.
             // Reaproveita o rótulo que já existe traduzido e tocar nela
             // cancela o modo restaurando a cor.
+            // A cor amostrada, anunciada ao assentar: quem usa TalkBack
+            // não vê a lupa, e o hex é a única leitura do gesto.
+            if (eyedropperSample?.settling == true) {
+                Box(
+                    Modifier
+                        .size(1.dp)
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = "#%06X".format(
+                                eyedropperSample.color and 0xFFFFFF,
+                            )
+                        },
+                )
+            }
             AnimatedVisibility(
                 visible = eyedropperActive,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
@@ -3928,8 +4181,12 @@ private fun AlbumStyleEditorOverlay(
                     .padding(bottom = 26.dp)
                     .zIndex(4f),
             ) {
+                val eyedropperCancelLabel = stringResource(
+                    R.string.album_editor_eyedropper,
+                ) + ", " + stringResource(R.string.cancel)
                 Row(
                     Modifier
+                        .heightIn(min = 44.dp)
                         .editorMaterial(
                             shape = RoundedCornerShape(999.dp),
                             solidColor = pageBar.container,
@@ -3937,6 +4194,10 @@ private fun AlbumStyleEditorOverlay(
                             edgeWidth = 1.dp,
                             hazeState = cardHazeState,
                         )
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = eyedropperCancelLabel
+                            role = Role.Button
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -3972,19 +4233,79 @@ private fun AlbumStyleEditorOverlay(
                 )
             }
 
-            // Saindo ou gravando, nada responde: nem abrir painel, menu da
-            // capa, duplo toque ou arrasto do foco pelo cartão no meio da
-            // animação de saída ou do salvamento.
-            if (exitAction != null || draft.saving) {
+            // Saindo, gravando ou importando fonte, nada responde: nem
+            // abrir painel, menu da capa, duplo toque ou arrasto do
+            // foco pelo cartão no meio da animação de saída, do
+            // salvamento ou da importação (abrir painel desmontava a
+            // aba FONTES e perdia o resultado). Sem clique semântico:
+            // o bloqueador não vira nó mudo na árvore.
+            if (exitAction != null || draft.saving || fontImporting ||
+                !pastChromeThreshold
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .zIndex(3f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { })
+                        },
+                )
+            }
+
+            // Chip de espera do salvar/importar: salvar lento não é
+            // mais página congelada sem sinal, e importar fonte não
+            // trava o editor mudo. Atraso curto para o rápido não
+            // piscar; voltar salvando força na hora.
+            val busySaving = exitAction == EditorExit.DONE && draft.saving
+            val busy = busySaving || fontImporting
+            var busyDelayed by remember(draft.browseId) {
+                mutableStateOf(false)
+            }
+            LaunchedEffect(busy) {
+                if (busy) {
+                    delay(400)
+                    busyDelayed = true
+                } else {
+                    busyDelayed = false
+                }
+            }
+            AnimatedVisibility(
+                visible = busy && (busyDelayed || savingChipForced),
+                enter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
+                    slideInVertically(
+                        tween(
+                            if (reduceMotion) 0 else 220,
+                            easing = INFO_SWAP_EASING,
                         ),
+                    ) { it / 2 },
+                exit = fadeOut(tween(if (reduceMotion) 0 else 160)) +
+                    slideOutVertically(
+                        tween(
+                            if (reduceMotion) 0 else 180,
+                            easing = INFO_SWAP_EASING,
+                        ),
+                    ) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (fontImporting) 118.dp else 26.dp)
+                    .zIndex(4f),
+            ) {
+                EditorBusyChip(
+                    text = stringResource(
+                        if (fontImporting) {
+                            R.string.album_editor_font_importing
+                        } else {
+                            R.string.album_editor_saving
+                        },
+                    ),
+                    palette = palette,
+                    hazeState = cardHazeState,
+                    onCancel = if (fontImporting) {
+                        { fontImportJob?.cancel() }
+                    } else {
+                        null
+                    },
                 )
             }
 
@@ -4095,10 +4416,13 @@ private fun AlbumStyleEditorOverlay(
             // folha desenhada no host ficaria atrás dele.
             AnimatedVisibility(
                 visible = coverMenuOpen,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                enter = fadeIn(tween(0)),
+                // A folha reverte a própria mola; o fade é só o teto
+                // de segurança para ela desmontar depois de deslizar.
+                exit = fadeOut(tween(if (reduceMotion) 0 else 420)),
             ) {
                 CoverActionsSheet(
+                    visible = coverMenuOpen,
                     palette = palette,
                     hazeState = cardHazeState,
                     hasCover = draft.picked != null || draft.savedCover != null,
@@ -4221,7 +4545,7 @@ private fun EyedropperLoupe(
     val settleScale by animateFloatAsState(
         targetValue = if (sample.settling && !reduceMotion) 0.92f else 1f,
         animationSpec = tween(
-            durationMillis = if (reduceMotion) 60 else 180,
+            durationMillis = if (reduceMotion) 0 else 180,
             easing = INFO_SWAP_EASING,
         ),
         label = "eyedropperLoupeSettleScale",
@@ -4229,7 +4553,7 @@ private fun EyedropperLoupe(
     val loupeAlpha by animateFloatAsState(
         targetValue = if (sample.settling) 0f else 1f,
         animationSpec = tween(
-            durationMillis = if (reduceMotion) 60 else 180,
+            durationMillis = if (reduceMotion) 0 else 180,
             easing = INFO_SWAP_EASING,
         ),
         label = "eyedropperLoupeAlpha",
@@ -4526,6 +4850,8 @@ private fun FontsTabControls(
     /** Importação em voo, do overlay: ela trava o editor inteiro. */
     importing: Boolean,
     onImportingChange: (Boolean) -> Unit,
+    /** Registra o job no overlay, dono do cancelar (chip/voltar). */
+    onImportJob: (Job?) -> Unit,
     onImportFailed: () -> Unit,
     onRemoveFont: (ImportedTitleFont) -> Unit,
 ) {
@@ -4538,7 +4864,7 @@ private fun FontsTabControls(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         onImportingChange(true)
-        scope.launch {
+        val job = scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     TitleFontStore.importFont(context, uri)
@@ -4549,13 +4875,20 @@ private fun FontsTabControls(
                 }.onFailure {
                     onImportFailed()
                 }
+            } catch (cancelled: CancellationException) {
+                // Cancelar pelo chip/voltar não é arquivo inválido:
+                // nada de alerta, e a fonte não fica registrada
+                // (o store checa o cancelamento antes de gravar).
+                throw cancelled
             } finally {
                 // Falha, sucesso ou cancelamento: o editor destrava
                 // sempre, nunca fica preso esperando uma importação que
                 // já acabou.
                 onImportingChange(false)
+                onImportJob(null)
             }
         }
+        onImportJob(job)
     }
     val choices = ALBUM_TITLE_FONTS + imported.map { importedTitleFontChoice(it) }
     // Id que não existe mais (importada removida, legado) desenha como a
@@ -4605,7 +4938,7 @@ private fun FontsTabControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .compactRowHeight(reportedDp = 32f)
+                .compactRowHeight(reportedDp = 44f)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4619,7 +4952,7 @@ private fun FontsTabControls(
                 maxLines = 1,
                 softWrap = false,
                 autoSize = TextAutoSize.StepBased(
-                    minFontSize = 9.sp,
+                    minFontSize = 10.sp,
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
@@ -4674,7 +5007,7 @@ private fun FontsTabControls(
                 maxLines = 1,
                 softWrap = false,
                 autoSize = TextAutoSize.StepBased(
-                    minFontSize = 9.sp,
+                    minFontSize = 10.sp,
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
@@ -4690,45 +5023,62 @@ private fun FontsTabControls(
                         },
                     ),
             )
-            if (selectedImported != null) {
-                Spacer(Modifier.width(2.dp))
-                // Alvo de 44dp com o círculo visual de 28dp no meio: a
-                // lixeira era o único toque abaixo do piso do editor.
+            // A lixeira tem largura reservada sempre: antes ela entrava
+            // ao selecionar uma importada e o trilho encolhia sob o
+            // dedo. Sem importada selecionada o espaço fica, vazio e
+            // fora da árvore; o círculo cruza em fade quando aparece.
+            Spacer(Modifier.width(2.dp))
+            val trashAlpha by animateFloatAsState(
+                targetValue = if (selectedImported != null) {
+                    if (dimmed) INERT_ALPHA else 1f
+                } else {
+                    0f
+                },
+                animationSpec = tween(if (reduceMotion) 0 else 160),
+                label = "fontTrashAlpha",
+            )
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { alpha = trashAlpha }
+                    .size(44.dp)
+                    .then(
+                        if (selectedImported != null) {
+                            Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = removeLabel
+                                role = Role.Button
+                                if (!enabled) disabled()
+                            }
+                        } else {
+                            Modifier.clearAndSetSemantics { }
+                        },
+                    )
+                    .editorPress(
+                        enabled = enabled && selectedImported != null,
+                        haptic = Haptic.Tap,
+                        onClick = {
+                            selectedImported?.let(onRemoveFont)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
-                    modifier = Modifier
-                        .alpha(if (dimmed) INERT_ALPHA else 1f)
-                        .size(44.dp)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = removeLabel
-                            role = Role.Button
-                            if (!enabled) disabled()
-                        }
-                        .editorPress(
-                            enabled = enabled,
-                            haptic = Haptic.Tap,
-                            onClick = { onRemoveFont(selectedImported) },
+                    Modifier
+                        .size(28.dp)
+                        .editorMaterial(
+                            shape = CircleShape,
+                            solidColor = chrome.container,
+                            edgeColor = chrome.edge,
+                            edgeWidth = 1.dp,
+                            hazeState = chrome.hazeState,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .editorMaterial(
-                                shape = CircleShape,
-                                solidColor = chrome.container,
-                                edgeColor = chrome.edge,
-                                edgeWidth = 1.dp,
-                                hazeState = chrome.hazeState,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            SfIcons.Trash,
-                            contentDescription = null,
-                            tint = ink,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
+                    Icon(
+                        SfIcons.Trash,
+                        contentDescription = null,
+                        tint = ink,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }
@@ -4748,7 +5098,7 @@ private fun FontsTabControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .compactRowHeight(reportedDp = 32f)
+                .compactRowHeight(reportedDp = 44f)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4765,7 +5115,7 @@ private fun FontsTabControls(
                 maxLines = 1,
                 softWrap = false,
                 autoSize = TextAutoSize.StepBased(
-                    minFontSize = 9.sp,
+                    minFontSize = 10.sp,
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
@@ -4806,7 +5156,7 @@ private fun FontsTabControls(
                 maxLines = 1,
                 softWrap = false,
                 autoSize = TextAutoSize.StepBased(
-                    minFontSize = 9.sp,
+                    minFontSize = 10.sp,
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
@@ -4827,16 +5177,26 @@ private fun FontsTabControls(
         LaunchedEffect(effectiveId) {
             val visible = rowState.layoutInfo.visibleItemsInfo
             if (visible.isNotEmpty() && visible.none { it.index == selectedIndex }) {
-                rowState.animateScrollToItem(
-                    (selectedIndex - 1).coerceAtLeast(0),
-                )
+                if (reduceMotion) {
+                    rowState.scrollToItem(
+                        (selectedIndex - 1).coerceAtLeast(0),
+                    )
+                } else {
+                    rowState.animateScrollToItem(
+                        (selectedIndex - 1).coerceAtLeast(0),
+                    )
+                }
             }
         }
         LazyRow(
             state = rowState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .horizontalEdgeFade(
+                    canScrollBackward = rowState.canScrollBackward,
+                    canScrollForward = rowState.canScrollForward,
+                ),
             contentPadding = PaddingValues(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -4859,6 +5219,13 @@ private fun FontsTabControls(
                         stringResource(R.string.font_default)
                     } else {
                         choice.label
+                    },
+                    // O rótulo curto é desenho; o TalkBack ouve o nome
+                    // inteiro da família (Space Grotesk, não "Space").
+                    accessibilityLabel = if (choice.id == null) {
+                        stringResource(R.string.font_default)
+                    } else {
+                        choice.fullLabel
                     },
                     selected = isSelected,
                     dot = isSelected,
@@ -4884,12 +5251,20 @@ private fun FontsTabControls(
                     dimmed = dimmed || importing,
                     onClick = { fontPicker.launch(arrayOf("*/*")) },
                 ) {
-                    Icon(
-                        SfIcons.PlusCircle,
-                        contentDescription = null,
-                        tint = ink,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    if (importing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = ink,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            SfIcons.PlusCircle,
+                            contentDescription = null,
+                            tint = ink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
@@ -5300,13 +5675,35 @@ private fun EditorBlueSlider(
     val capsule = RoundedCornerShape(999.dp)
     // Em RTL o mínimo mora na direita, como nos sliders do sistema.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) INERT_ALPHA else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+        label = "editorSliderDim",
+    )
+    val resetLabel = stringResource(R.string.reset_to_default)
+    val defaultLabel = stringResource(R.string.font_default)
     BoxWithConstraints(
         modifier = modifier
             .height(44.dp)
-            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            .graphicsLayer { alpha = dimAlpha }
             .semantics {
                 contentDescription = label
-                stateDescription = stateText
+                // No padrão, diz que é o padrão; fora dele, a ação
+                // customizada volta para ele.
+                stateDescription = if (value == defaultValue) {
+                    "$stateText, $defaultLabel"
+                } else {
+                    stateText
+                }
+                if (enabled && max > min && value != defaultValue) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(resetLabel) {
+                            haptics.play(Haptic.Tick)
+                            currentOnValue(defaultValue)
+                            true
+                        },
+                    )
+                }
                 if (!enabled || max <= min) disabled()
                 if (max > min) {
                     progressBarRangeInfo = ProgressBarRangeInfo(
@@ -5344,6 +5741,9 @@ private fun EditorBlueSlider(
                 // deslocamento da pegada acompanha o arrasto inteiro.
                 // Toque fora da alça é salto para o ponto, como no iOS.
                 var grabOffset = 0f
+                // Duplo toque volta ao padrão (a marquinha no trilho).
+                var lastTapAt = 0L
+                var lastTapX = 0f
                 // Este gesto chegou a puxar além da borda? Só ele
                 // merece o balanço ao soltar; toque que só pegou um
                 // balanço em voo assenta sem inventar outro.
@@ -5456,7 +5856,19 @@ private fun EditorBlueSlider(
                             grabOffset =
                                 downX - (inset + travel * tappedFraction)
                         }
-                        apply(down.position.x)
+                        val now = down.uptimeMillis
+                        val doubleTap = now - lastTapAt in 1..350 &&
+                            kotlin.math.abs(down.position.x - lastTapX) <=
+                            48.dp.toPx()
+                        if (doubleTap) {
+                            lastTapAt = 0L
+                            if (currentValue != defaultValue) {
+                                haptics.play(Haptic.Tick)
+                                currentOnValue(defaultValue)
+                            }
+                        } else {
+                            apply(down.position.x)
+                        }
                         var finished = false
                         while (!finished) {
                             val event = awaitPointerEvent()
@@ -5467,7 +5879,7 @@ private fun EditorBlueSlider(
                                 finished = true
                             } else if (change.changedToUp()) {
                                 change.consume()
-                                apply(change.position.x)
+                                if (!doubleTap) apply(change.position.x)
                                 finished = true
                             } else if (!change.pressed) {
                                 finished = true
@@ -5480,8 +5892,13 @@ private fun EditorBlueSlider(
                                 ) {
                                     dragging = true
                                 }
-                                apply(change.position.x)
+                                if (!doubleTap) apply(change.position.x)
                             }
+                        }
+                        // Só toque (sem arrasto) arma o duplo toque.
+                        if (!dragging && !doubleTap) {
+                            lastTapAt = now
+                            lastTapX = down.position.x
                         }
                         pressed = false
                         dragging = false
@@ -5543,6 +5960,22 @@ private fun EditorBlueSlider(
                 .clip(capsule)
                 .background(SELECTED_TAB_BLUE),
         )
+        // A marquinha do padrão: um fio atravessando o trilho onde o
+        // valor de fábrica mora — duplo toque volta para ele.
+        if (max > min) {
+            val defaultAt = (defaultValue - min).toFloat() / (max - min)
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = 22.dp + travel * defaultAt, y = (-2).dp)
+                    .size(width = 2.dp, height = 12.dp)
+                    .background(
+                        chrome.backdropInk.copy(alpha = 0.65f),
+                        RoundedCornerShape(999.dp),
+                    )
+                    .clearAndSetSemantics { },
+            )
+        }
         // As paradas dos cortes discretos, abaixo do trilho como no
         // Stepped da referência: azuis até o valor, apagadas depois.
         stops?.forEach { stop ->
@@ -5668,6 +6101,81 @@ private fun EditorBlueSlider(
 }
 
 /**
+ * O chip de espera do editor (salvando/importando fonte): spinner e
+ * texto na mesma pílula de material do conta-gotas, anunciado como
+ * região viva. Importar ganha Cancelar de verdade; salvar, não — a
+ * gravação termina e o chip some com ela.
+ */
+@Composable
+private fun EditorBusyChip(
+    text: String,
+    palette: ArtworkPalette,
+    hazeState: HazeState,
+    onCancel: (() -> Unit)?,
+) {
+    val pageBar = rememberPageBarColors(palette)
+    Row(
+        Modifier
+            .heightIn(min = 44.dp)
+            .editorMaterial(
+                shape = RoundedCornerShape(999.dp),
+                solidColor = pageBar.container,
+                edgeColor = pageBar.edge,
+                edgeWidth = 1.dp,
+                hazeState = hazeState,
+            )
+            // Sem fundir: o Cancelar precisa continuar focável.
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = text
+            }
+            .padding(start = 16.dp, end = if (onCancel != null) 6.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = pageBar.title,
+            strokeWidth = 2.dp,
+        )
+        Text(
+            text = text,
+            color = pageBar.title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.W600,
+            maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
+        if (onCancel != null) {
+            val cancelLabel = stringResource(R.string.cancel)
+            Box(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = cancelLabel
+                        role = Role.Button
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCancel,
+                    )
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = cancelLabel,
+                    color = pageBar.title.copy(alpha = 0.72f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.W600,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
  * O alerta do editor (Restaurar, arquivo inválido, remover importada),
  * no mesmo material e desenho do alerta de descartar, com mensagem e
  * ação próprias. Sem [onKeep], só a ação.
@@ -5690,6 +6198,11 @@ private fun EditorAlert(
         }
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
+    val scrimLabel = if (onKeep != null) {
+        stringResource(R.string.cancel)
+    } else {
+        actionLabel
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -5698,6 +6211,10 @@ private fun EditorAlert(
                 lerp(palette.background, Color.Black, 0.55f)
                     .copy(alpha = 0.45f),
             )
+            .semantics {
+                contentDescription = scrimLabel
+                role = Role.Button
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -5720,11 +6237,9 @@ private fun EditorAlert(
                         scaleY = cardScale.value
                     }
                     .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { })
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -5735,7 +6250,11 @@ private fun EditorAlert(
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 19.dp)
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                 )
                 AlertRule()
                 AlertAction(
@@ -5769,16 +6288,92 @@ private fun EditorAlert(
 private fun EditorDot(
     size: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
+    /** Cor do anel de separação: a do fundo onde o ponto mora. */
+    ringColor: Color? = null,
 ) {
     val chrome = LocalEditorChrome.current
-    Canvas(modifier.size(size)) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Nasce crescendo com a mola da casa, em vez de aparecer seco.
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            appear.animateTo(
+                1f,
+                spring(dampingRatio = 0.82f, stiffness = 500f),
+            )
+        }
+    }
+    Canvas(
+        modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = appear.value
+                scaleY = appear.value
+            },
+    ) {
         val outer = this.size.minDimension / 2f
-        drawCircle(color = chrome.container, radius = outer)
+        drawCircle(color = ringColor ?: chrome.container, radius = outer)
         drawCircle(
             color = chrome.ink,
             radius = (outer - 2.dp.toPx()).coerceAtLeast(0f),
         )
     }
+}
+
+/**
+ * Fade de borda das fileiras que rolam: a ponta que ainda tem
+ * conteúdo dissolve em vez de cortar o círculo no seco, e o fade
+ * some ao chegar no fim da rolagem. Máscara DstIn sobre camada
+ * offscreen — o conteúdo da fileira não transborda da caixa.
+ */
+@Composable
+private fun Modifier.horizontalEdgeFade(
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+): Modifier {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val startAlpha by animateFloatAsState(
+        targetValue = if (canScrollBackward) 0f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180),
+        label = "edgeFadeStart",
+    )
+    val endAlpha by animateFloatAsState(
+        targetValue = if (canScrollForward) 0f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180),
+        label = "edgeFadeEnd",
+    )
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val fade = 28.dp.toPx()
+            if (startAlpha < 1f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = startAlpha),
+                            Color.Black,
+                        ),
+                        startX = 0f,
+                        endX = fade,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (endAlpha < 1f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Black,
+                            Color.Black.copy(alpha = endAlpha),
+                        ),
+                        startX = size.width - fade,
+                        endX = size.width,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 }
 
 /** Um seletor circular do editor, com o rótulo embaixo e o ponto quando marcado. */
@@ -5880,16 +6475,34 @@ private fun EditorCircle(
     // `selected` sombreia a propriedade do receptor, então a escrita
     // precisa do `this.` para cair na propriedade.
     val isSelected = selected
+    // Apagar/acender cruza, não corta: o dimmed era alfa direto.
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) INERT_ALPHA else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+        label = "editorCircleDim",
+    )
     Column(
         modifier = modifier
+            // Nome de fonte importada comprido não estica a célula:
+            // teto de largura e quem cede é a letra (autoSize).
+            .then(
+                if (prominentLabel) {
+                    Modifier.widthIn(max = 92.dp)
+                } else {
+                    Modifier
+                },
+            )
             // ModulateAlpha pelo mesmo motivo do conteúdo: camada
             // offscreen recortaria o "Aa" e o pontinho que mora
             // metade fora do círculo quando a fileira apaga.
             .graphicsLayer {
-                alpha = if (dimmed) INERT_ALPHA else 1f
+                alpha = dimAlpha
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
             }
+            // A célula inteira toca, rótulo inclusive: antes o nome
+            // embaixo era área morta e o alvo era só o disco.
+            .editorPress(enabled = enabled, haptic = haptic, onClick = onClick)
             // Um nó só para o TalkBack: rótulo, papel de botão e estado
             // selecionado (Animada, Explícito, cor/fonte escolhidas).
             // Sem isto a fileira era uma sequência de botões mudos, com
@@ -5911,10 +6524,7 @@ private fun EditorCircle(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.editorPress(enabled = enabled, haptic = haptic, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Box(
                 Modifier
                     .size(circleSize)
@@ -6023,7 +6633,7 @@ private fun EditorCircle(
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = if (prominentLabel) 9.sp else 7.5.sp,
+                minFontSize = if (prominentLabel) 10.sp else 8.5.sp,
                 maxFontSize = if (prominentLabel) 12.5.sp else 11.sp,
                 stepSize = 0.5.sp,
             ),
@@ -6141,17 +6751,28 @@ private fun EditorSegmentedTabs(
     // rótulos deformam junto sem perder leitura.
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     val stretch = if (reduceMotion) 0f else jelly
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) INERT_ALPHA else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180, easing = INFO_SWAP_EASING),
+        label = "editorTabsDim",
+    )
+    // Pegar a pílula cresce com mola, não num quadro só.
+    val pillGrow by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduceMotion) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 500f),
+        label = "editorPillGrow",
+    )
     Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp)
-            .alpha(if (dimmed) INERT_ALPHA else 1f),
+            .graphicsLayer { alpha = dimAlpha },
     ) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(44.dp)
                 .onSizeChanged { barWidthPx = it.width.toFloat() }
                 .graphicsLayer {
                     // A barra toda é a gelatina: estica na direção
@@ -6178,7 +6799,9 @@ private fun EditorSegmentedTabs(
                 }
                 .editorMaterial(
                     shape = RoundedCornerShape(999.dp),
-                    solidColor = chrome.container.copy(alpha = 0.68f),
+                    // Opaco como os vizinhos: translúcido no sólido lia
+                    // como material de outra família.
+                    solidColor = chrome.container,
                     tintColor = chrome.container,
                     edgeColor = chrome.edge,
                     edgeWidth = 1.dp,
@@ -6388,15 +7011,8 @@ private fun EditorSegmentedTabs(
                     .graphicsLayer {
                         // Pegar a pílula cresce um degrau, como o
                         // vidro do iOS 26 sob o dedo; soltar assenta.
-                        val grow = if (pressed && enabled &&
-                            !reduceMotion
-                        ) {
-                            1.04f
-                        } else {
-                            1f
-                        }
-                        scaleX = grow
-                        scaleY = grow
+                        scaleX = pillGrow
+                        scaleY = pillGrow
                     }
                     .then(
                         if (rememberPageBarPaint() == PageBarPaint.Solid) {
@@ -6468,11 +7084,14 @@ private fun EditorTabSegment(
         .lowercase(labelLocale)
         .replaceFirstChar { it.uppercase(labelLocale) }
     val isSelected = semanticsSelected
+    val changedLabel = stringResource(R.string.album_editor_tab_changed)
     Box(
         modifier
             .fillMaxHeight()
             .semantics(mergeDescendants = true) {
                 contentDescription = shownLabel
+                // O pontinho de aba alterada, dito: antes era mudo.
+                if (changed) stateDescription = changedLabel
                 this.selected = isSelected
                 role = Role.Tab
                 if (!enabled) disabled()
@@ -6501,7 +7120,7 @@ private fun EditorTabSegment(
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 8.5.sp,
+                minFontSize = 9.5.sp,
                 maxFontSize = 13.sp,
                 stepSize = 0.5.sp,
             ),
@@ -6512,6 +7131,13 @@ private fun EditorTabSegment(
         if (changed) {
             EditorDot(
                 size = 10.dp,
+                // Anel na cor do fundo onde o ponto mora: pílula
+                // selecionada ou container, não um tom terceiro.
+                ringColor = if (selected) {
+                    lerp(chrome.container, chrome.ink, 0.20f)
+                } else {
+                    chrome.container
+                },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-6).dp, y = 4.dp)
@@ -6939,6 +7565,9 @@ private fun PanelHexField(
         val next = "%06X".format(argb and 0xFFFFFF)
         hexDraft = TextFieldValue(next, TextRange(next.length))
     }
+    val hueLabel = stringResource(R.string.album_editor_color_hue)
+    val saturationLabel = stringResource(R.string.album_editor_color_saturation)
+    val brightnessLabel = stringResource(R.string.album_editor_color_brightness)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Saturação e brilho. Branco à esquerda e matiz puro à direita
         // com preto dissolvendo de cima para baixo por cima dos dois.
@@ -6946,6 +7575,40 @@ private fun PanelHexField(
             Modifier
                 .fillMaxWidth()
                 .height(144.dp)
+                // TalkBack: o quadrado é o slider de saturação, e o
+                // brilho anda pelas ações customizadas — antes os
+                // dois seletores eram mudos.
+                .semantics {
+                    contentDescription = saturationLabel
+                    stateDescription = "${(saturation * 100).roundToInt()}%, " +
+                        "$brightnessLabel ${(value * 100).roundToInt()}%"
+                    if (!enabled) disabled()
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = saturation,
+                        range = 0f..1f,
+                        steps = 0,
+                    )
+                    if (enabled) {
+                        setProgress { target ->
+                            applyHsv(hue, target, value)
+                            true
+                        }
+                        customActions = listOf(
+                            CustomAccessibilityAction(
+                                "$brightnessLabel +",
+                            ) {
+                                applyHsv(hue, saturation, value + 0.05f)
+                                true
+                            },
+                            CustomAccessibilityAction(
+                                "$brightnessLabel −",
+                            ) {
+                                applyHsv(hue, saturation, value - 0.05f)
+                                true
+                            },
+                        )
+                    }
+                }
                 .colorPickerDrag(
                     enabled = enabled,
                     onPosition = { offset, boxSize ->
@@ -6988,10 +7651,27 @@ private fun PanelHexField(
             )
         }
         // A faixa do matiz com o arco-íris inteiro de ponta a ponta.
+        // Alvo de 44dp com a faixa visual de 28 no meio.
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(44.dp)
+                .semantics {
+                    contentDescription = hueLabel
+                    stateDescription = "${hue.roundToInt()}°"
+                    if (!enabled) disabled()
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = hue / 360f,
+                        range = 0f..1f,
+                        steps = 0,
+                    )
+                    if (enabled) {
+                        setProgress { target ->
+                            applyHsv(target * 360f, saturation, value)
+                            true
+                        }
+                    }
+                }
                 .colorPickerDrag(
                     enabled = enabled,
                     onPosition = { offset, boxSize ->
@@ -7008,7 +7688,9 @@ private fun PanelHexField(
         ) {
             Box(
                 Modifier
-                    .matchParentSize()
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .align(Alignment.Center)
                     .clip(RoundedCornerShape(15.dp))
                     .background(
                         Brush.horizontalGradient(
@@ -7030,7 +7712,7 @@ private fun PanelHexField(
                 active = hueActive,
                 modifier = Modifier.offset(
                     x = maxWidth * (hue / 360f) - 14.dp,
-                    y = 0.dp,
+                    y = 8.dp,
                 ),
             )
         }
@@ -7271,7 +7953,7 @@ private fun PanelYearField(
                         TextRange(minOf(keptBefore, clean.length)),
                     )
                 }
-                draft.year = clean
+                draft.setYear(clean)
             },
             enabled = enabled,
             singleLine = true,
@@ -7497,11 +8179,20 @@ fun DiscardEditsAlert(
     onDiscard: () -> Unit,
     onKeep: () -> Unit,
 ) {
-    val cardScale = remember { Animatable(0.92f) }
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val cardScale = remember {
+        Animatable(if (reduceMotion) 1f else 0.92f)
+    }
     LaunchedEffect(Unit) {
-        cardScale.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
+        if (!reduceMotion) {
+            cardScale.animateTo(
+                1f,
+                spring(dampingRatio = 0.92f, stiffness = 300f),
+            )
+        }
     }
     val colors = rememberPageBarColors(palette = palette, active = true)
+    val cancelLabel = stringResource(R.string.cancel)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -7510,6 +8201,10 @@ fun DiscardEditsAlert(
                 lerp(palette.background, Color.Black, 0.55f)
                     .copy(alpha = 0.45f),
             )
+            .semantics {
+                contentDescription = cancelLabel
+                role = Role.Button
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -7535,11 +8230,9 @@ fun DiscardEditsAlert(
                         scaleY = cardScale.value
                     }
                     .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { })
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -7550,7 +8243,11 @@ fun DiscardEditsAlert(
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 19.dp)
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                 )
                 AlertRule()
                 AlertAction(

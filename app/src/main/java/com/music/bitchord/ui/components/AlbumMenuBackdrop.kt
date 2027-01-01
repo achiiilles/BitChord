@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -258,9 +259,14 @@ fun AlbumMenuBackdropSurface(
     // por cima da página ainda nítida em vez de cortar para o borrão.
     // Foto herdada de uma abertura de pé já nasce inteira, sem fade.
     val imageAlpha = remember { Animatable(if (image != null) 1f else 0f) }
-    LaunchedEffect(image != null) {
+    val reduceMotion by com.music.bitchord.data.settings.AppSettings
+        .reduceAnimation.collectAsStateWithLifecycle()
+    LaunchedEffect(image != null, reduceMotion) {
         if (image != null) {
-            imageAlpha.animateTo(1f, tween(durationMillis = 160))
+            imageAlpha.animateTo(
+                1f,
+                tween(durationMillis = if (reduceMotion) 0 else 160),
+            )
         } else {
             imageAlpha.snapTo(0f)
         }

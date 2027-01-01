@@ -1722,6 +1722,11 @@
     <string name="album_editor_font_import">インポート</string>
     <string name="album_editor_font_invalid">そのファイルは使用できるフォントではありません。TTF、OTFまたはTTCのフォントファイルを選んでください。</string>
     <string name="album_editor_font_remove_message">「%1$s」を削除しますか？使用しているアルバムはデフォルトのフォントに戻ります。</string>
+    <string name="album_editor_font_importing">フォントを読み込み中…</string>
+    <string name="album_editor_tab_changed">変更済み</string>
+    <string name="album_editor_color_hue">色相</string>
+    <string name="album_editor_color_saturation">彩度</string>
+    <string name="album_editor_color_brightness">明度</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

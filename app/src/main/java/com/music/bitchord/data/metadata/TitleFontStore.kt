@@ -6,6 +6,9 @@ import android.net.Uri
 import android.util.Base64
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -147,10 +150,28 @@ object TitleFontStore {
      * fonte sfnt utilizável (TTF, OTF ou TTC) devolve falha sem tocar no
      * que já existe. WOFF/WOFF2 o Android não carrega como Typeface, então
      * caem no mesmo erro claro.
+     *
+     * Importa cooperando com o cancelamento: cancelar pelo chip do
+     * editor não deixa arquivo nem registro para trás, e o
+     * [CancellationException] sobe como cancelamento — nunca vira
+     * "arquivo inválido" no alerta.
      */
-    fun importFont(context: Context, uri: Uri): Result<ImportedTitleFont> {
+    suspend fun importFont(context: Context, uri: Uri): Result<ImportedTitleFont> {
         init(context)
-        return runCatching {
+        return try {
+            Result.success(importFontChecked(context, uri))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+    }
+
+    private suspend fun importFontChecked(
+        context: Context,
+        uri: Uri,
+    ): ImportedTitleFont {
+        run {
             val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                 val buffer = ByteArray(MAX_FONT_BYTES + 1)
                 var total = 0
@@ -162,17 +183,25 @@ object TitleFontStore {
                 if (total > MAX_FONT_BYTES) error("font file too large")
                 buffer.copyOf(total)
             } ?: error("font file unreadable")
+            currentCoroutineContext().ensureActive()
             val parsed = parseFont(bytes) ?: error("not a usable font")
+            currentCoroutineContext().ensureActive()
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { "%02x".format(it) }
                 .take(24)
             val id = "imported:$hash"
             importedFont(id)?.let { existing ->
-                if (importedFile(id) != null) return@runCatching existing
+                if (importedFile(id) != null) return existing
             }
             val fileName = "$hash.${parsed.extension}"
             val target = File(dir(), fileName)
             target.writeBytes(bytes)
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (cancelled: CancellationException) {
+                target.delete()
+                throw cancelled
+            }
             // O parser garante a estrutura; quem garante que o Android
             // desenha com ela é o próprio Typeface.
             val typeface = runCatching { Typeface.createFromFile(target) }.getOrNull()
@@ -189,6 +218,7 @@ object TitleFontStore {
                 defaultWeight = parsed.defaultWeight,
                 variable = parsed.variable,
             )
+            currentCoroutineContext().ensureActive()
             val next = importedState.value.filter { it.id != id } + font
             importedState.value = next
             saveRegistry(next)

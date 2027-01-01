@@ -1750,6 +1750,11 @@
     <string name="album_editor_font_import">Importieren</string>
     <string name="album_editor_font_invalid">Diese Datei ist keine verwendbare Schrift. Wähle eine TTF-, OTF- oder TTC-Schriftdatei.</string>
     <string name="album_editor_font_remove_message">„%1$s“ entfernen? Alben, die sie verwenden, kehren zur Standardschrift zurück.</string>
+    <string name="album_editor_font_importing">Schrift wird importiert…</string>
+    <string name="album_editor_tab_changed">Geändert</string>
+    <string name="album_editor_color_hue">Farbton</string>
+    <string name="album_editor_color_saturation">Sättigung</string>
+    <string name="album_editor_color_brightness">Helligkeit</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

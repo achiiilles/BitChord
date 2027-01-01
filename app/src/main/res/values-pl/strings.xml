@@ -1802,6 +1802,11 @@
     <string name="album_editor_font_import">Importuj</string>
     <string name="album_editor_font_invalid">Ten plik nie jest użyteczną czcionką. Wybierz plik czcionki TTF, OTF lub TTC.</string>
     <string name="album_editor_font_remove_message">Usunąć „%1$s”? Albumy, które jej używają, wrócą do czcionki domyślnej.</string>
+    <string name="album_editor_font_importing">Importowanie czcionki…</string>
+    <string name="album_editor_tab_changed">Zmieniono</string>
+    <string name="album_editor_color_hue">Odcień</string>
+    <string name="album_editor_color_saturation">Nasycenie</string>
+    <string name="album_editor_color_brightness">Jasność</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

@@ -1729,6 +1729,11 @@
     <string name="album_editor_font_import">นำเข้า</string>
     <string name="album_editor_font_invalid">ไฟล์นั้นไม่ใช่ฟอนต์ที่ใช้งานได้ เลือกไฟล์ฟอนต์ TTF, OTF หรือ TTC</string>
     <string name="album_editor_font_remove_message">ลบ “%1$s” ไหม? อัลบั้มที่ใช้จะกลับไปใช้ฟอนต์เริ่มต้น</string>
+    <string name="album_editor_font_importing">กำลังนำเข้าฟอนต์…</string>
+    <string name="album_editor_tab_changed">เปลี่ยนแปลงแล้ว</string>
+    <string name="album_editor_color_hue">เฉดสี</string>
+    <string name="album_editor_color_saturation">ความอิ่มตัวของสี</string>
+    <string name="album_editor_color_brightness">ความสว่าง</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

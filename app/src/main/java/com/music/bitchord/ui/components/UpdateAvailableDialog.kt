@@ -296,6 +296,7 @@ internal fun AlertAction(
                 enabled = enabled,
                 indication = null,
                 interactionSource = interactionSource,
+                role = androidx.compose.ui.semantics.Role.Button,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,

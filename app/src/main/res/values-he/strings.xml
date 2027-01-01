@@ -1762,6 +1762,11 @@
     <string name="album_editor_font_import">ייבוא</string>
     <string name="album_editor_font_invalid">הקובץ הזה אינו גופן שמיש. בחר קובץ גופן TTF, OTF או TTC.</string>
     <string name="album_editor_font_remove_message">להסיר את „%1$s“? אלבומים שמשתמשים בו יחזרו לגופן ברירת המחדל.</string>
+    <string name="album_editor_font_importing">מייבא גופן…</string>
+    <string name="album_editor_tab_changed">שונה</string>
+    <string name="album_editor_color_hue">גוון</string>
+    <string name="album_editor_color_saturation">רוויה</string>
+    <string name="album_editor_color_brightness">בהירות</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

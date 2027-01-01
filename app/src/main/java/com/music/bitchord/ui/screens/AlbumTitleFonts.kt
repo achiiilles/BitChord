@@ -39,6 +39,8 @@ internal class AlbumTitleFontChoice(
     /** O id guardado em AlbumEdit.fontFamily; null é a fonte do app. */
     val id: String?,
     val label: String,
+    /** Nome inteiro da família, para o TalkBack; [label] é o curto. */
+    val fullLabel: String = label,
     val weightMin: Int,
     val weightMax: Int,
     val defaultWeight: Int,
@@ -68,6 +70,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "space-grotesk",
         label = "Space",
+        fullLabel = "Space Grotesk",
         weightMin = 300,
         weightMax = 700,
         defaultWeight = 600,
@@ -100,6 +103,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "archivo-condensed",
         label = "Archivo",
+        fullLabel = "Archivo Condensed",
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 700,
@@ -116,6 +120,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "permanent-marker",
         label = "Marker",
+        fullLabel = "Permanent Marker",
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -126,6 +131,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "jetbrains-mono",
         label = "Mono",
+        fullLabel = "JetBrains Mono",
         weightMin = 100,
         weightMax = 800,
         defaultWeight = 700,
@@ -134,6 +140,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "bodoni-moda",
         label = "Bodoni",
+        fullLabel = "Bodoni Moda",
         weightMin = 400,
         weightMax = 900,
         defaultWeight = 700,
@@ -190,6 +197,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "alfa-slab",
         label = "Alfa Slab",
+        fullLabel = "Alfa Slab One",
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -266,6 +274,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "pirata-one",
         label = "Pirata",
+        fullLabel = "Pirata One",
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -314,6 +323,7 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "stardos",
         label = "Stardos",
+        fullLabel = "Stardos Stencil",
         weightMin = 700,
         weightMax = 700,
         defaultWeight = 700,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -93,10 +94,17 @@ internal fun Modifier.editorPress(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
         label = "editorPress",
     )
+    // Reduzir animação tira a escala, não o retorno do toque: o
+    // highlight de alfa fica, seco, como o iOS faz.
+    val highlightAlpha = if (pressed && enabled && reduceMotion) 0.72f else 1f
     return this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            alpha = highlightAlpha
+            compositingStrategy =
+                androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            clip = false
         }
         .clickable(
             interactionSource = interaction,
@@ -319,9 +327,16 @@ internal fun EditorTopButton(
     // punha branco sobre vidro claro em álbum claro de tema escuro.
     val ink = if (emphasised) pageBar.title else pageBar.secondary
     val shape = RoundedCornerShape(999.dp)
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) EDITOR_INERT_ALPHA else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 180),
+        label = "editorTopButtonDim",
+    )
     Box(
         Modifier
-            .alpha(if (dimmed) EDITOR_INERT_ALPHA else 1f)
+            .heightIn(min = 44.dp)
+            .graphicsLayer { alpha = dimAlpha }
             .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -354,7 +369,7 @@ internal fun EditorTopButton(
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 12.sp,
+                minFontSize = 13.sp,
                 maxFontSize = 15.sp,
                 stepSize = 0.5.sp,
             ),

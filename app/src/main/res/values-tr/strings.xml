@@ -1709,6 +1709,11 @@
     <string name="album_editor_font_import">İçe aktar</string>
     <string name="album_editor_font_invalid">Bu dosya kullanılabilir bir yazı tipi değil. TTF, OTF veya TTC yazı tipi dosyası seç.</string>
     <string name="album_editor_font_remove_message">“%1$s” kaldırılsın mı? Onu kullanan albümler varsayılan yazı tipine döner.</string>
+    <string name="album_editor_font_importing">Yazı tipi içe aktarılıyor…</string>
+    <string name="album_editor_tab_changed">Değiştirildi</string>
+    <string name="album_editor_color_hue">Ton</string>
+    <string name="album_editor_color_saturation">Doygunluk</string>
+    <string name="album_editor_color_brightness">Parlaklık</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

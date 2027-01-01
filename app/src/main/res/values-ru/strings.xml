@@ -1794,6 +1794,11 @@
     <string name="album_editor_font_import">Импорт</string>
     <string name="album_editor_font_invalid">Этот файл не является пригодным шрифтом. Выберите файл шрифта TTF, OTF или TTC.</string>
     <string name="album_editor_font_remove_message">Удалить «%1$s»? Альбомы, использующие его, вернутся к шрифту по умолчанию.</string>
+    <string name="album_editor_font_importing">Импорт шрифта…</string>
+    <string name="album_editor_tab_changed">Изменено</string>
+    <string name="album_editor_color_hue">Оттенок</string>
+    <string name="album_editor_color_saturation">Насыщенность</string>
+    <string name="album_editor_color_brightness">Яркость</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

@@ -1727,6 +1727,11 @@
     <string name="album_editor_font_import">Importar</string>
     <string name="album_editor_font_invalid">Ese archivo no es una fuente utilizable. Elige un archivo de fuente TTF, OTF o TTC.</string>
     <string name="album_editor_font_remove_message">¿Eliminar “%1$s”? Los álbumes que la usan vuelven a la fuente predeterminada.</string>
+    <string name="album_editor_font_importing">Importando fuente…</string>
+    <string name="album_editor_tab_changed">Modificada</string>
+    <string name="album_editor_color_hue">Tono</string>
+    <string name="album_editor_color_saturation">Saturación</string>
+    <string name="album_editor_color_brightness">Brillo</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

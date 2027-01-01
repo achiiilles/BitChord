@@ -1721,6 +1721,11 @@
     <string name="album_editor_font_import">Impor</string>
     <string name="album_editor_font_invalid">File itu bukan font yang dapat digunakan. Pilih file font TTF, OTF atau TTC.</string>
     <string name="album_editor_font_remove_message">Hapus “%1$s”? Album yang menggunakannya kembali ke font bawaan.</string>
+    <string name="album_editor_font_importing">Mengimpor font…</string>
+    <string name="album_editor_tab_changed">Diubah</string>
+    <string name="album_editor_color_hue">Rona</string>
+    <string name="album_editor_color_saturation">Saturasi</string>
+    <string name="album_editor_color_brightness">Kecerahan</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

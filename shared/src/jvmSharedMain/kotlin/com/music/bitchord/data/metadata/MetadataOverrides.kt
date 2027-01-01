@@ -107,7 +107,10 @@ data class AlbumEdit(
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalCover: String? = null,
-    /** O ano que a linha de informações mostra. */
+    /**
+     * O ano que a linha de informações mostra. Null deixa o original
+     * valendo; 0 é o ano apagado no editor, e a linha fica sem ano.
+     */
     val year: Int? = null,
     /** "album", "single", "ep" ou "compilation"; null deixa o que o subtítulo diz. */
     val releaseType: String? = null,
@@ -147,7 +150,8 @@ data class AlbumEdit(
     val fontScale: Int? = null,
     /**
      * A descrição editada. Vence a do YouTube e a da Wikipédia na leitura da
-     * página do álbum; null deixa as duas valendo.
+     * página do álbum; null deixa as duas valendo e "" é a descrição
+     * apagada no editor — a página fica sem descrição.
      */
     val description: String? = null,
     /** O id do artista escolhido na busca, para o crédito abrir a página certa. */

@@ -1721,6 +1721,11 @@
     <string name="album_editor_font_import">匯入</string>
     <string name="album_editor_font_invalid">該檔案不是可用的字體。請選擇 TTF、OTF 或 TTC 字體檔案。</string>
     <string name="album_editor_font_remove_message">要移除「%1$s」嗎？使用它的專輯將恢復為預設字體。</string>
+    <string name="album_editor_font_importing">正在匯入字體…</string>
+    <string name="album_editor_tab_changed">已變更</string>
+    <string name="album_editor_color_hue">色相</string>
+    <string name="album_editor_color_saturation">飽和度</string>
+    <string name="album_editor_color_brightness">亮度</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

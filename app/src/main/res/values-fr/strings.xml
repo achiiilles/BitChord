@@ -1756,6 +1756,11 @@
     <string name="album_editor_font_import">Importer</string>
     <string name="album_editor_font_invalid">Ce fichier n’est pas une police utilisable. Choisissez un fichier de police TTF, OTF ou TTC.</string>
     <string name="album_editor_font_remove_message">Supprimer « %1$s » ? Les albums qui l’utilisent reviennent à la police par défaut.</string>
+    <string name="album_editor_font_importing">Importation de la police…</string>
+    <string name="album_editor_tab_changed">Modifié</string>
+    <string name="album_editor_color_hue">Teinte</string>
+    <string name="album_editor_color_saturation">Saturation</string>
+    <string name="album_editor_color_brightness">Luminosité</string>
     <string name="metadata_artist_search">Search artists</string>
     <string name="metadata_artist_searching">Searching…</string>
     <string name="metadata_artist_none">No artist with that name</string>

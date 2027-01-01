@@ -8209,17 +8209,25 @@ internal fun DetailPage.headerLines(
     val edit = MetadataOverrides.albumEdit(browseId)
     val rawParts = subtitleParts()
     // O ano da edição vence o do subtítulo, e o do registro baixado fecha a fila.
-    // Um ano 0 (de uma edição antiga com o campo vazio) não é ano.
-    val year = edit?.year?.takeIf { it > 0 }?.toString() ?: releaseYear(storedYear)
+    // Ano 0 é o marcador de "apagado no editor": a linha fica sem ano, e o
+    // original do subtítulo não ressuscita nem como crédito.
+    val yearCleared = edit?.year == 0
+    val rawYear = releaseYear(storedYear)
+    val year = when {
+        yearCleared -> null
+        edit?.year != null && edit.year > 0 -> edit.year.toString()
+        else -> rawYear
+    }
     // O ano pode vir colado no texto ("Album1980", sem separador entre as runs):
-    // sai do pedaço para não virar crédito.
+    // sai do pedaço para não virar crédito. Apagado, sai o ano cru inteiro.
+    val stripYear = if (yearCleared) rawYear else year
     val parts = rawParts.map { part ->
-        if (year != null && part != year && part.contains(year)) {
-            part.replace(year, "").trim(' ', ',', '•', '·')
+        if (stripYear != null && part != stripYear && part.contains(stripYear)) {
+            part.replace(stripYear, "").trim(' ', ',', '•', '·')
         } else {
             part
         }
-    }.filter { it.isNotEmpty() }
+    }.filter { it.isNotEmpty() && !(yearCleared && it == rawYear) }
     val kind = edit?.releaseType?.let { releaseTypeLabel(it) }
         ?: parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
