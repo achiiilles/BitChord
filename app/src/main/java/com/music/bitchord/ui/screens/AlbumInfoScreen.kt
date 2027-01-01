@@ -6472,8 +6472,10 @@ private fun EditorFieldPanel(
             EditorPanel.YEAR -> PanelYearField(draft, palette, enabled, onClose)
             EditorPanel.DESCRIPTION -> PanelDescriptionField(draft, palette, enabled)
             // Sem caixa dentro da caixa: o painel é a superfície e as
-            // opções são linhas direto nele, divisórias recuadas e a
-            // selecionada com lavado sutil e check.
+            // opções são linhas direto nele, divisórias recuadas. A
+            // selecionada lê só pelo check e pela tinta cheia — sem
+            // retângulo arredondado atrás, que brigava com a divisória
+            // logo abaixo (o jeito da lista do iOS).
             EditorPanel.TYPE -> Column {
                 ReleaseTypes.all.forEachIndexed { index, option ->
                     val selected = option == draft.type
@@ -6493,14 +6495,6 @@ private fun EditorFieldPanel(
                                 onClick = {
                                     draft.type = option
                                     onClose()
-                                },
-                            )
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) {
-                                    chrome.panelInk.copy(alpha = 0.08f)
-                                } else {
-                                    Color.Transparent
                                 },
                             )
                             .heightIn(min = EDITOR_CAPSULE_HEIGHT)
@@ -6560,7 +6554,11 @@ private fun Modifier.panelFieldSurface(multiline: Boolean = false): Modifier {
         .border(1.dp, chrome.edge, shape)
         .padding(
             horizontal = if (multiline) 16.dp else EDITOR_CAPSULE_PAD_H,
-            vertical = if (multiline) 12.dp else 8.dp,
+            // Uma linha não leva respiro vertical no modificador: quem
+            // centra o texto é a caixa de decoração, na altura inteira
+            // da cápsula. Com padding aqui o texto colava no topo e
+            // sobrava espaço embaixo (o Ano descentralizado).
+            vertical = if (multiline) 12.dp else 0.dp,
         )
 }
 
@@ -6713,8 +6711,10 @@ private fun PanelHexField(
     var hue by remember { mutableStateOf(startHsv[0]) }
     var saturation by remember { mutableStateOf(startHsv[1]) }
     var value by remember { mutableStateOf(startHsv[2]) }
+    // Cursor nasce no fim, como nos outros campos do editor.
     var hexDraft by remember {
-        mutableStateOf("%06X".format(startArgb and 0xFFFFFF))
+        val start = "%06X".format(startArgb and 0xFFFFFF)
+        mutableStateOf(TextFieldValue(start, TextRange(start.length)))
     }
     var squareActive by remember { mutableStateOf(false) }
     var hueActive by remember { mutableStateOf(false) }
@@ -6732,7 +6732,8 @@ private fun PanelHexField(
             floatArrayOf(hue, saturation, value),
         )
         draft.backgroundColor = argb
-        hexDraft = "%06X".format(argb and 0xFFFFFF)
+        val next = "%06X".format(argb and 0xFFFFFF)
+        hexDraft = TextFieldValue(next, TextRange(next.length))
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Saturação e brilho. Branco à esquerda e matiz puro à direita
@@ -6835,10 +6836,25 @@ private fun PanelHexField(
             BasicTextField(
                 value = hexDraft,
                 onValueChange = { next ->
-                    val clean = next.uppercase()
+                    val upper = next.text.uppercase()
+                    val clean = upper
                         .filter { it in "0123456789ABCDEF" }
                         .take(6)
-                    hexDraft = clean
+                    // Seleção de intervalo sobrevive (selecionar tudo e
+                    // substituir, maiusculizar não a colapsa); só o
+                    // offset remapeia quando a filtragem tirou
+                    // caractere antes do cursor.
+                    hexDraft = if (clean == upper) {
+                        next.copy(text = clean)
+                    } else {
+                        val keptBefore = next.text
+                            .take(next.selection.start)
+                            .count { it.uppercaseChar() in "0123456789ABCDEF" }
+                        TextFieldValue(
+                            clean,
+                            TextRange(minOf(keptBefore, clean.length)),
+                        )
+                    }
                     if (clean.length == 6) {
                         clean.toIntOrNull(16)?.let { rgb ->
                             val argb = 0xFF000000.toInt() or rgb
@@ -6879,7 +6895,12 @@ private fun PanelHexField(
                     .fillMaxWidth()
                     .panelFieldSurface(),
                 decorationBox = { inner ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = EDITOR_CAPSULE_HEIGHT),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text = "#",
                             color = chrome.panelSecondaryInk,
@@ -6888,7 +6909,7 @@ private fun PanelHexField(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Box(Modifier.weight(1f)) {
-                            if (hexDraft.isEmpty()) {
+                            if (hexDraft.text.isEmpty()) {
                                 Text(
                                     text = "RRGGBB",
                                     color = chrome.panelSecondaryInk,
@@ -6934,10 +6955,10 @@ private fun PanelTitleField(
         }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    // O campo escreve no corte escolhido na aba FONTES, família e peso
-    // juntos: só a família com o SemiBold fixo de antes fazia o campo
-    // desenhar sempre o mesmo corte, fosse qual fosse a escolha.
-    val titleFont = albumTitleFont(draft.fontFamily, draft.fontWeight)
+    // O campo escreve na fonte padrão do app, em tamanho de
+    // formulário: a fonte do álbum mora no cartão e na página. No
+    // campo ela lia pequena e mexida, difícil de conferir a palavra
+    // enquanto edita.
     val overflow = rememberCapsuleTextOverflow()
     InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
@@ -6962,8 +6983,7 @@ private fun PanelTitleField(
                 color = chrome.panelInk,
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
-                fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
-                fontFamily = titleFont?.family,
+                fontWeight = FontWeight.SemiBold,
             ),
             cursorBrush = SolidColor(chrome.panelInk),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -6979,6 +6999,7 @@ private fun PanelTitleField(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = EDITOR_CAPSULE_HEIGHT)
                         .capsuleTextInnerWidth(overflow)
                         .capsuleTextEdgeFade(
                             startFade = overflow.overflows &&
@@ -6996,8 +7017,7 @@ private fun PanelTitleField(
                             color = chrome.panelSecondaryInk,
                             fontSize = 17.sp,
                             lineHeight = 22.sp,
-                            fontWeight = titleFont?.weight ?: FontWeight.SemiBold,
-                            fontFamily = titleFont?.family,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -7018,11 +7038,37 @@ private fun PanelYearField(
 ) {
     val chrome = LocalEditorChrome.current
     val focus = remember { FocusRequester() }
+    // Cursor nasce no fim do ano, não no começo: campo de String
+    // crua sempre abria com a seleção zerada.
+    var value by remember {
+        mutableStateOf(TextFieldValue(draft.year, TextRange(draft.year.length)))
+    }
+    LaunchedEffect(draft.year) {
+        if (draft.year != value.text) {
+            value = TextFieldValue(draft.year, TextRange(draft.year.length))
+        }
+    }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     InfoFieldTheme(chrome.panelInk) {
         BasicTextField(
-            value = draft.year,
-            onValueChange = { raw -> draft.year = raw.filter(Char::isDigit).take(4) },
+            value = value,
+            onValueChange = { next ->
+                val clean = next.text.filter(Char::isDigit).take(4)
+                // Seleção de intervalo sobrevive; o offset só remapeia
+                // quando a filtragem tirou caractere antes do cursor.
+                value = if (clean == next.text) {
+                    next
+                } else {
+                    val keptBefore = next.text
+                        .take(next.selection.start)
+                        .count(Char::isDigit)
+                    TextFieldValue(
+                        clean,
+                        TextRange(minOf(keptBefore, clean.length)),
+                    )
+                }
+                draft.year = clean
+            },
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(
@@ -7042,16 +7088,23 @@ private fun PanelYearField(
                 .focusRequester(focus)
                 .panelFieldSurface(),
             decorationBox = { inner ->
-                if (draft.year.isEmpty()) {
-                    Text(
-                        text = "0000",
-                        color = chrome.panelSecondaryInk,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = EDITOR_CAPSULE_HEIGHT),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.text.isEmpty()) {
+                        Text(
+                            text = "0000",
+                            color = chrome.panelSecondaryInk,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
     }

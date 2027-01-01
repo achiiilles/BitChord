@@ -60,7 +60,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -379,9 +378,6 @@ fun ArtistChipsField(
                 .focusRequester(searchFocus)
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
-                    if (!state.isFocused) {
-                        queryValue = queryValue.copy(selection = TextRange(0))
-                    }
                     if (bringIntoViewOnFocus && state.isFocused) {
                         bringScope.launch {
                             delay(80)
@@ -392,29 +388,35 @@ fun ArtistChipsField(
                     }
                 }
                 .padding(
-                    horizontal = searchFieldPadH,
-                    vertical = searchFieldPadV,
+                    // Nos editores o texto começa um respiro mais à
+                    // frente e a lupa mora no fim do campo; o respiro
+                    // vertical some porque a fileira de decoração centra
+                    // na altura da cápsula.
+                    start = if (groupedResults) 20.dp else searchFieldPadH,
+                    end = searchFieldPadH,
+                    top = if (groupedResults) 0.dp else searchFieldPadV,
+                    bottom = if (groupedResults) 0.dp else searchFieldPadV,
                 ),
             decorationBox = { inner ->
                 // Nome maior que a cápsula dissolve na ponta que esconde
                 // texto, em vez de cortar reto na curva. A ponta do
                 // cursor nunca dissolve.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (groupedResults) {
-                        Icon(
-                            BitChordIcons.Search,
-                            contentDescription = null,
-                            tint = colors.secondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
+                Row(
+                    Modifier.heightIn(
+                        min = if (groupedResults) {
+                            EDITOR_CAPSULE_HEIGHT
+                        } else {
+                            0.dp
+                        },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(
                         Modifier
                             .weight(1f)
                             .capsuleTextInnerWidth(searchOverflow)
                             .capsuleTextEdgeFade(
-                                startFade = fieldFocused && searchOverflow.overflows &&
+                                startFade = searchOverflow.overflows &&
                                     queryValue.selection.start > 0,
                                 endFade = searchOverflow.overflows &&
                                     queryValue.selection.end < queryValue.text.length,
@@ -435,6 +437,15 @@ fun ArtistChipsField(
                             )
                         }
                         inner()
+                    }
+                    if (groupedResults) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            BitChordIcons.Search,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             },

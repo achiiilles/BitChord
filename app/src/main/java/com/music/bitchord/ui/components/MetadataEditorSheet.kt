@@ -1047,18 +1047,17 @@ private fun TrackField(
     // O campo guarda a própria seleção: é ela que diz qual ponta esconde
     // texto (dissolve) e qual guarda o cursor (nunca dissolve). Valor
     // trocado por fora (Preencher com o original) recoloca o cursor no fim.
+    // Cursor nasce no fim: abrir a edição continua de onde o texto
+    // acaba, e texto longo já abre mostrando o fim.
     var fieldValue by remember {
-        mutableStateOf(TextFieldValue(value, TextRange(0)))
+        mutableStateOf(TextFieldValue(value, TextRange(value.length)))
     }
     // Valor trocado por fora (Preencher com o original) ou recusado pelo
     // pai (letra no Número, que só aceita dígitos) volta para o campo:
     // sem isso a letra recusada ficava desenhada sem estar salva.
     LaunchedEffect(value, fieldValue.text) {
         if (value != fieldValue.text) {
-            fieldValue = TextFieldValue(
-                value,
-                TextRange(if (focused) value.length else 0),
-            )
+            fieldValue = TextFieldValue(value, TextRange(value.length))
         }
     }
     val overflow = rememberCapsuleTextOverflow()
@@ -1093,14 +1092,7 @@ private fun TrackField(
                     },
                 )
                 .editorBringIntoViewOnFocus()
-                .onFocusChanged { state ->
-                    focused = state.isFocused
-                    // Sem foco o campo mostra o começo do texto: o cursor
-                    // volta para lá para a dissolução cair na ponta certa.
-                    if (!state.isFocused) {
-                        fieldValue = fieldValue.copy(selection = TextRange(0))
-                    }
-                }
+                .onFocusChanged { state -> focused = state.isFocused }
                 .clip(CircleShape)
                 .background(
                     MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
@@ -1110,7 +1102,9 @@ private fun TrackField(
                     lerp(edge, accent.copy(alpha = 0.30f), focusGlow),
                     CircleShape,
                 )
-                .padding(horizontal = EDITOR_CAPSULE_PAD_H, vertical = 9.dp),
+                // Sem respiro vertical no modificador: a caixa de
+                // decoração centra o texto na altura da cápsula.
+                .padding(horizontal = EDITOR_CAPSULE_PAD_H),
             decorationBox = { inner ->
                 // Texto maior que a cápsula dissolve na ponta que esconde
                 // texto, em vez de cortar reto encostando na curva. A
@@ -1118,11 +1112,13 @@ private fun TrackField(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = ROW_TOUCH)
                         .capsuleTextInnerWidth(overflow)
                         .capsuleTextEdgeFade(
-                            // Sem foco o campo mostra o começo: só a
-                            // ponta do fim dissolve, nunca a do início.
-                            startFade = focused && overflow.overflows &&
+                            // A ponta que esconde texto dissolve; a do
+                            // cursor, nunca. Com o cursor no fim, quem
+                            // dissolve é o começo escondido.
+                            startFade = overflow.overflows &&
                                 fieldValue.selection.start > 0,
                             endFade = overflow.overflows &&
                                 fieldValue.selection.end < fieldValue.text.length,
