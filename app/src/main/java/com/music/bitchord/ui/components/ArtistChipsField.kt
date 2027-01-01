@@ -203,12 +203,11 @@ fun ArtistChipsField(
     groupedResults: Boolean = false,
     /**
      * Dentro de um grupo (lista agrupada das tags): o escolhido vive
-     * só na linha principal do grupo, então aqui dentro não há pilha
-     * de escolhidos repetindo o nome — só a pílula de busca com a
-     * lupa dentro, à direita, e os resultados como linhas, como no
-     * modo editor. Remover é pela linha principal (toque longo /
-     * ação de acessibilidade). O painel do álbum não usa este modo
-     * e mantém as cápsulas dele.
+     * na linha principal do grupo; aqui dentro, só chips compactos
+     * nome + × para remover ao toque (sem foto, sem pilha de linhas
+     * repetindo o nome), a pílula de busca com a lupa dentro, à
+     * direita, e os resultados como linhas, como no modo editor.
+     * O painel do álbum não usa este modo e mantém as cápsulas dele.
      */
     inlineInGroup: Boolean = false,
 ) {
@@ -356,6 +355,37 @@ fun ArtistChipsField(
                                 },
                             )
                         }
+                    }
+                }
+            }
+        }
+        if (inlineInGroup && artists.isNotEmpty()) {
+            // Remover ao toque, descobrível: chips compactos nome + ×
+            // dentro da expansão, sem foto e sem pilha de linhas —
+            // o nome continua morando na linha principal do grupo.
+            // O toque longo de antes ninguém achava.
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                artists.forEachIndexed { index, artist ->
+                    key(index, artist.browseId ?: artist.name) {
+                        ArtistRemoveChip(
+                            artist = artist,
+                            colors = colors,
+                            onRemove = if (enabled && artists.size > minArtists) {
+                                {
+                                    onChange(
+                                        artists.filterIndexed { i, _ -> i != index },
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
@@ -766,6 +796,78 @@ private fun ArtistPill(
                     tint = colors.secondary,
                     // Centro do x a 15dp da ponta direita da cápsula:
                     // 6dp de respiro + metade da reserva de 18dp.
+                    modifier = Modifier
+                        .align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(
+                            start = if (rtl) 9.5.dp else 0.dp,
+                            end = if (rtl) 0.dp else 9.5.dp,
+                        )
+                        .size(11.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * O chip de remoção das tags: só nome e ×, sem foto — a versão
+ * compacta da cápsula, para a expansão do grupo não virar pilha.
+ * Mesma altura (30dp), mesmo alvo de 44dp no × e mesmo rótulo
+ * "Remover <nome>" no TalkBack.
+ */
+@Composable
+private fun ArtistRemoveChip(
+    artist: EditArtist,
+    colors: ArtistFieldColors,
+    onRemove: (() -> Unit)?,
+) {
+    Box(
+        Modifier
+            .widthIn(max = 220.dp)
+            .height(30.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .artistSurface(CircleShape, colors)
+                .height(30.dp)
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    lineHeight = 18.sp,
+                ),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
+            if (onRemove != null) {
+                Box(Modifier.size(18.dp))
+            }
+        }
+        if (onRemove != null) {
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            Box(
+                Modifier
+                    .align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd)
+                    .requiredSize(44.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onRemove,
+                    ),
+            ) {
+                Icon(
+                    SfIcons.Close,
+                    contentDescription = stringResource(
+                        R.string.metadata_artist_remove,
+                        artist.name,
+                    ),
+                    tint = colors.secondary,
                     modifier = Modifier
                         .align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd)
                         .padding(

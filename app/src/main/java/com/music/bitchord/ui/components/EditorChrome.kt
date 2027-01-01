@@ -32,7 +32,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -332,11 +334,24 @@ internal fun EditorTopButton(
         animationSpec = tween(if (reduceMotion) 0 else 180),
         label = "editorTopButtonDim",
     )
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     Box(
         Modifier
             .heightIn(min = 44.dp)
             .graphicsLayer { alpha = dimAlpha }
-            .editorPress(enabled = enabled, haptic = Haptic.Tap, onClick = onClick),
+            .editorPress(
+                enabled = enabled,
+                haptic = Haptic.Tap,
+                onClick = {
+                    // Cancelar/Pronto encerram a digitação: o teclado
+                    // desce antes da ação, para a folha de descartar
+                    // (ou a página) nunca nascer atrás do IME.
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(

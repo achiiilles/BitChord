@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
@@ -1268,10 +1269,9 @@ private fun TrackField(
 
 /**
  * Os artistas como linha do grupo: recolhida, mostra os nomes e o chevron;
- * tocar expande dentro do grupo só a pílula de busca com a lupa dentro,
- * resultados como linhas — o escolhido vive só nesta linha, sem pilha
- * repetindo o nome embaixo. Remover é toque longo aqui (menu de linhas
- * "Remover …" no próprio grupo) ou ação de acessibilidade da linha.
+ * tocar expande dentro do grupo chips compactos nome + × para remover,
+ * a pílula de busca com a lupa dentro e resultados como linhas — o
+ * escolhido vive nesta linha, sem pilha repetindo o nome embaixo.
  * O mesmo campo do editor do álbum por baixo, em modo inline.
  */
 @Composable
@@ -1283,7 +1283,6 @@ private fun TrackArtistsRow(
     enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var removeMenu by remember { mutableStateOf(false) }
     val reduceMotion = rememberReduceMotion()
     val haptics = rememberHaptics()
     val label = stringResource(R.string.metadata_artists)
@@ -1298,8 +1297,8 @@ private fun TrackArtistsRow(
                 .heightIn(min = ROW_TOUCH)
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (names.isBlank()) label else "$label: $names"
-                    // Remover sem pilha: cada artista é uma ação da
-                    // própria linha no TalkBack.
+                    // Remover também é ação da própria linha no
+                    // TalkBack, além do × do chip na expansão.
                     if (enabled && artists.isNotEmpty()) {
                         customActions = artists.indices.map { index ->
                             CustomAccessibilityAction(removeLabels[index]) {
@@ -1315,17 +1314,8 @@ private fun TrackArtistsRow(
                     scale = 0.99f,
                     pressedAlpha = 0.85f,
                     enabled = enabled,
-                    onLongClick = if (artists.isNotEmpty()) {
-                        {
-                            haptics.play(Haptic.Tap)
-                            removeMenu = !removeMenu
-                        }
-                    } else {
-                        null
-                    },
                 ) {
                     haptics.play(Haptic.Tap)
-                    removeMenu = false
                     expanded = !expanded
                 }
                 .padding(horizontal = GROUP_PAD_H, vertical = 6.dp),
@@ -1366,63 +1356,6 @@ private fun TrackArtistsRow(
                     .size(14.dp)
                     .graphicsLayer { rotationZ = chevronTurn },
             )
-        }
-        // Menu de remoção do toque longo: linhas do próprio grupo,
-        // na mesma mola elástica da expansão, sem superfície nova.
-        AnimatedVisibility(
-            visible = removeMenu && artists.isNotEmpty(),
-            enter = expandVertically(
-                animationSpec = if (reduceMotion) {
-                    snap()
-                } else {
-                    spring(dampingRatio = 0.72f, stiffness = 150f)
-                },
-                expandFrom = Alignment.Top,
-                clip = true,
-            ),
-            exit = shrinkVertically(
-                animationSpec = if (reduceMotion) {
-                    snap()
-                } else {
-                    spring(dampingRatio = 0.72f, stiffness = 150f)
-                },
-                shrinkTowards = Alignment.Top,
-                clip = true,
-            ),
-        ) {
-            Column {
-                artists.forEachIndexed { index, artist ->
-                    TrackGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = ROW_TOUCH)
-                            .editorPressable(
-                                scale = 0.99f,
-                                pressedAlpha = 0.85f,
-                                enabled = enabled,
-                            ) {
-                                haptics.play(Haptic.Tap)
-                                onChange(
-                                    artists.filterIndexed { i, _ -> i != index },
-                                )
-                                if (artists.size <= 1) removeMenu = false
-                            }
-                            .padding(horizontal = GROUP_PAD_H, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = removeLabels.getOrElse(index) { artist.name },
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 16.sp,
-                            ),
-                            color = AccentRed,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
         }
         // Abrir/fechar como elástico (0,72/150, overshoot leve): a de antes
         // (0,92/300) assentava rápido demais e lia como corte seco,
@@ -1700,6 +1633,7 @@ fun TrackCoverSheet(
     val captureBackdrop = !reduceDynamicBlur
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val backdrop = rememberAlbumMenuBackdrop()
     var captureToken by remember { mutableStateOf<Int?>(null) }
     var ready by remember { mutableStateOf(!captureBackdrop) }
@@ -1709,10 +1643,17 @@ fun TrackCoverSheet(
     // soltar longe fecha pela mesma mola, perto volta.
     val dragY = remember { Animatable(0f) }
     var panelHeightPx by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(visible) {
         // A folha abre sobre a pagina: o campo que tinha o foco o perde e o
         // teclado desce, em vez de ficar cobrindo as opções da capa.
-        focusManager.clearFocus()
+        // clearFocus sozinho nem sempre desce o IME (o campo pode
+        // nem ser o dono do foco): esconder explicitamente também.
+        if (visible) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+    LaunchedEffect(Unit) {
         if (captureBackdrop) {
             // Captura já, em paralelo, como nos menus da página: emitir
             // o begin e segurar a folha invisível por UM quadro para a
@@ -2411,9 +2352,22 @@ internal fun ConfirmationSheet(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val captureBackdrop = !reduceDynamicBlur
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val backdrop = rememberAlbumMenuBackdrop()
     var captureToken by remember { mutableStateOf<Int?>(null) }
     var ready by remember { mutableStateOf(!captureBackdrop) }
+    LaunchedEffect(visible) {
+        // Folha nunca atrás do teclado: abrir a confirmação encerra
+        // a digitação — foco solto e IME descendo — e o imePadding
+        // do véu segura a folha acima dele enquanto ele desce.
+        // Era o Cancelar com teclado aberto abrindo o "Descartar
+        // alterações?" invisível embaixo do IME.
+        if (visible) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
     LaunchedEffect(Unit) {
         if (captureBackdrop) {
             // Como nos menus: begin já e um quadro com a folha
@@ -2466,6 +2420,7 @@ internal fun ConfirmationSheet(
                 contentDescription = cancelLabel ?: message
                 role = Role.Button
             }
+            .imePadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

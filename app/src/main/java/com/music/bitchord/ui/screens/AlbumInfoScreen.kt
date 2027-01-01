@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -138,6 +139,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -2046,6 +2048,8 @@ internal fun CoverActionsSheet(
     val captureBackdrop = !reduceDynamicBlur
 
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val backdrop = rememberAlbumMenuBackdrop()
     var captureToken by remember { mutableStateOf<Int?>(null) }
     var ready by remember { mutableStateOf(!captureBackdrop) }
@@ -2055,6 +2059,15 @@ internal fun CoverActionsSheet(
     // entrada; soltar longe fecha pela mesma mola, perto volta.
     val dragY = remember { Animatable(0f) }
     var panelHeightPx by remember { mutableStateOf(0) }
+    LaunchedEffect(visible) {
+        // Folha nunca atrás do teclado, como nas confirmações:
+        // abrir encerra a digitação e o imePadding do véu segura
+        // a folha acima do IME enquanto ele desce.
+        if (visible) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
     LaunchedEffect(Unit) {
         if (captureBackdrop) {
             // Captura já, em paralelo, como nos menus da página:
@@ -2133,6 +2146,7 @@ internal fun CoverActionsSheet(
                 contentDescription = cancelLabel
                 role = Role.Button
             }
+            .imePadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
