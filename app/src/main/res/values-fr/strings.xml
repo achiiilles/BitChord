@@ -1484,9 +1484,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">Aucune version audio trouvée pour cette vidéo</string>
+    <string name="no_video_version">Aucune version vidéo trouvée pour cette chanson</string>
+    <string name="version_switch_in_party">Dans Écoute ensemble, tout le monde entend la même version</string>
     <string name="opened_file">Fichier ouvert</string>
     <string name="folders">Dossiers</string>
     <string name="folder">Dossier</string>

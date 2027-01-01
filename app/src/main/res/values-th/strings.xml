@@ -1122,9 +1122,9 @@
 
     <string name="shared_link">Shared link</string>
 
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">เพลงจะเล่นเป็นเพลงถัดไป</string>
 
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">เพิ่มเพลงลงในคิวแล้ว</string>
     <string name="song_added_to_playlist">เพิ่มลงในเพลย์ลิสต์แล้ว</string>
     <string name="song_already_in_playlist">อยู่ในเพลย์ลิสต์แล้ว</string>
     <plurals name="add_to_playlists_count">
@@ -1466,9 +1466,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">ไม่พบเวอร์ชันเสียงสำหรับวิดีโอนี้</string>
+    <string name="no_video_version">ไม่พบเวอร์ชันวิดีโอสำหรับเพลงนี้</string>
+    <string name="version_switch_in_party">ในฟังด้วยกัน ทุกคนจะได้ยินเวอร์ชันเดียวกัน</string>
     <string name="opened_file">ไฟล์ที่เปิด</string>
     <string name="folders">โฟลเดอร์</string>
     <string name="folder">โฟลเดอร์</string>

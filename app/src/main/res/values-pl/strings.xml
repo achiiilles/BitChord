@@ -1365,9 +1365,9 @@
 
     <string name="shared_link">Shared link</string>
 
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">Utwór zostanie odtworzony jako następny</string>
 
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">Dodano utwór do kolejki</string>
     <string name="song_added_to_playlist">Dodano do playlisty</string>
     <string name="song_already_in_playlist">Już jest na playliście</string>
     <plurals name="add_to_playlists_count">
@@ -1523,9 +1523,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">Nie znaleziono wersji audio tego filmu</string>
+    <string name="no_video_version">Nie znaleziono wersji wideo tego utworu</string>
+    <string name="version_switch_in_party">We Wspólnym słuchaniu wszyscy słyszą tę samą wersję</string>
     <string name="opened_file">Otwarty plik</string>
     <string name="folders">Foldery</string>
     <string name="folder">Folder</string>

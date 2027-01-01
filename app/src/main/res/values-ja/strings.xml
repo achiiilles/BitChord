@@ -1305,9 +1305,9 @@
 
     <string name="shared_link">Shared link</string>
 
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">次に再生される曲</string>
 
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">曲をキューに追加しました</string>
     <string name="song_added_to_playlist">プレイリストに追加しました</string>
     <string name="song_already_in_playlist">すでにプレイリストにあります</string>
     <plurals name="add_to_playlists_count">
@@ -1461,9 +1461,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">この動画の音声バージョンが見つかりません</string>
+    <string name="no_video_version">この曲の動画バージョンが見つかりません</string>
+    <string name="version_switch_in_party">一緒に聴くでは全員が同じバージョンを聴きます</string>
     <string name="opened_file">開いたファイル</string>
     <string name="folders">フォルダ</string>
     <string name="folder">フォルダ</string>

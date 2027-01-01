@@ -108,6 +108,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -1440,13 +1441,15 @@ private fun BitChordApp(
             QueueActionNotice(queueNoticeId, notice.message)
         }
     }
-    val showQueueNotice: (String) -> Unit = { message ->
+    var queueNoticeDurationMs by remember { mutableLongStateOf(3_000L) }
+    fun showQueueNotice(message: String, durationMs: Long = 3_000L) {
         queueNoticeId += 1
+        queueNoticeDurationMs = durationMs
         queueNotice = QueueActionNotice(queueNoticeId, message)
     }
     LaunchedEffect(queueNotice?.id) {
         val shown = queueNotice ?: return@LaunchedEffect
-        delay(3_000)
+        delay(queueNoticeDurationMs)
         if (queueNotice?.id == shown.id) queueNotice = null
     }
     // Why a control did nothing, on the same strip above the mini player that
@@ -2862,13 +2865,13 @@ private fun BitChordApp(
         when {
             target.songs.isNotEmpty() -> stamp(target.songs)
             target.browseId == null ->
-                Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
+                showQueueNotice(context.getString(R.string.no_tracks_here))
             else -> viewModel.collectSongs(target.browseId, target.thumbnailUrl) { result ->
                 result.fold(
                     onSuccess = stamp,
                     onFailure = {
                         val message = it.message ?: context.getString(R.string.couldnt_load_tracks)
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        showQueueNotice(message)
                     },
                 )
             }
@@ -3090,11 +3093,10 @@ private fun BitChordApp(
             // normally needs no toast — but a refused one leaves the row exactly
             // as it was, and a button that visibly does nothing is worse than a
             // long message. So this one is said whatever the count.
-            blocked -> Toast.makeText(
-                context,
+            blocked -> showQueueNotice(
                 context.getString(R.string.wifi_only_download_refusal),
-                Toast.LENGTH_LONG,
-            ).show()
+                durationMs = 5_000L,
+            )
             requested.size > 1 -> {
                 val message = if (songs.isEmpty()) {
                     context.getString(R.string.already_downloaded)
@@ -3105,7 +3107,7 @@ private fun BitChordApp(
                         songs.size,
                     )
                 }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                showQueueNotice(message)
             }
         }
     }
@@ -3168,7 +3170,7 @@ private fun BitChordApp(
                 QueueBulkAction.DOWNLOAD -> {
                     val requested = songs.filter { it.localUri == null }.distinctBy { it.videoId }
                     if (requested.isEmpty()) {
-                        Toast.makeText(context, R.string.already_downloaded, Toast.LENGTH_SHORT).show()
+                        showQueueNotice(context.getString(R.string.already_downloaded))
                     } else startDownload(requested, null)
                     true
                 }
@@ -3176,7 +3178,7 @@ private fun BitChordApp(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            Toast.makeText(context, R.string.failed, Toast.LENGTH_SHORT).show()
+            showQueueNotice(context.getString(R.string.failed))
             false
         }
     }
@@ -6502,7 +6504,11 @@ private fun BitChordApp(
                         .fillMaxWidth()
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                 ) {
-                    QueueActionNoticeHost(queueNotice)
+                    QueueActionNoticeHost(
+                        queueNotice,
+                        hazeState = hazeState,
+                        pageBar = pageBarColors,
+                    )
                     // Liquid glass replaces the two stacked bars with the single
                     // component they are stacked to imitate: the now playing
                     // controls dock into the tab bar rather than riding above it,
@@ -6548,7 +6554,11 @@ private fun BitChordApp(
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    QueueActionNoticeHost(queueNotice)
+                    QueueActionNoticeHost(
+                        queueNotice,
+                        hazeState = hazeState,
+                        pageBar = pageBarColors,
+                    )
                     // #163 (item 19): as trocas do mini player e a entrada/saída
                     // animadas só na família do álbum; nas outras abas o
                     // MiniPlayer continua com o albumMotion falso, idêntico.

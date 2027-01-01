@@ -1334,9 +1334,9 @@
 
     <string name="shared_link">Shared link</string>
 
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">השיר יתנגן הבא</string>
 
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">השיר נוסף לתור</string>
     <string name="song_added_to_playlist">נוסף לרשימת ההשמעה</string>
     <string name="song_already_in_playlist">כבר ברשימת ההשמעה</string>
     <plurals name="add_to_playlists_count">
@@ -1492,9 +1492,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">לא נמצאה גרסת שמע לסרטון הזה</string>
+    <string name="no_video_version">לא נמצאה גרסת וידאו לשיר הזה</string>
+    <string name="version_switch_in_party">בהאזנה משותפת כולם שומעים את אותה גרסה</string>
     <string name="opened_file">קובץ שנפתח</string>
     <string name="folders">תיקיות</string>
     <string name="folder">תיקייה</string>

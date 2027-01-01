@@ -1091,9 +1091,9 @@
 
     <string name="shared_link">Shared link</string>
 
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">Bài hát sẽ phát tiếp theo</string>
 
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">Đã thêm bài hát vào hàng đợi</string>
 
 
 
@@ -1400,9 +1400,9 @@
     <string name="song_info_format">Format</string>
     <string name="song_info_size">Size</string>
     <string name="song_info_file_name">File name</string>
-    <string name="no_audio_version">No audio version found for this video</string>
-    <string name="no_video_version">No video version found for this song</string>
-    <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <string name="no_audio_version">Không tìm thấy phiên bản âm thanh cho video này</string>
+    <string name="no_video_version">Không tìm thấy phiên bản video cho bài hát này</string>
+    <string name="version_switch_in_party">Trong Nghe cùng nhau, mọi người nghe cùng một phiên bản</string>
     <string name="opened_file">Tệp đã mở</string>
     <string name="folders">Thư mục</string>
     <string name="folder">Thư mục</string>
