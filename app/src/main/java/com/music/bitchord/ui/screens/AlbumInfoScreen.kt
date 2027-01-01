@@ -4842,6 +4842,7 @@ private fun FontsTabControls(
                     },
                     selected = isSelected,
                     dot = isSelected,
+                    prominentLabel = true,
                     enabled = enabled,
                     dimmed = dimmed,
                     onClick = {
@@ -4858,6 +4859,7 @@ private fun FontsTabControls(
                 EditorCircle(
                     label = stringResource(R.string.album_editor_font_import),
                     selected = null,
+                    prominentLabel = true,
                     enabled = enabled && !importing,
                     dimmed = dimmed || importing,
                     onClick = { fontPicker.launch(arrayOf("*/*")) },
@@ -5772,6 +5774,14 @@ private fun EditorCircle(
      * Nas abas que rolam, a célula abraça o rótulo e ele nunca corta.
      */
     labelFillsCell: Boolean = false,
+    /**
+     * Rótulo protagonista (nome da fonte na aba Fontes): maior, mais
+     * grosso e em tinta quase cheia — é ele que diz qual fonte é qual
+     * sem precisar tocar. A selecionada ainda manda (tinta cheia e
+     * SemiBold); as outras leem de verdade, sem recuar a ponto de
+     * sumir sobre o véu.
+     */
+    prominentLabel: Boolean = false,
     haptic: Haptic = Haptic.Select,
     onPositioned: ((Rect) -> Unit)? = null,
     content: @Composable () -> Unit = {},
@@ -5817,6 +5827,11 @@ private fun EditorCircle(
     val labelColor by animateColorAsState(
         targetValue = if (selected == true) {
             chrome.backdropInk
+        } else if (prominentLabel) {
+            // Nome da fonte não recua: 0,92 lê sobre o véu em
+            // qualquer cor de página, e quem distingue a escolhida
+            // é a tinta cheia com SemiBold.
+            chrome.backdropInk.copy(alpha = 0.92f)
         } else {
             // 0,78: o rótulo flutua sobre o véu assentado; atenuado
             // o bastante para o selecionado mandar, sem sumir numa
@@ -5926,7 +5941,10 @@ private fun EditorCircle(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        // Rótulo protagonista é mais alto: o respiro cede 2dp para a
+        // fileira caber na altura fixa da aba mesmo com fonte do
+        // sistema grande, sem o nome encostar no círculo.
+        Spacer(Modifier.height(if (prominentLabel) 4.dp else 6.dp))
         // Uma linha sempre, na mesma altura em toda a fileira (círculos
         // alinhados): quem cede é o tamanho da letra, até 7,5sp — é o
         // piso que faz o pior rótulo (Description, em inglês) caber na
@@ -5937,15 +5955,20 @@ private fun EditorCircle(
             text = label,
             style = TextStyle(
                 color = labelColor,
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
+                fontSize = if (prominentLabel) 12.5.sp else 11.sp,
+                lineHeight = if (prominentLabel) 14.sp else 13.sp,
+                fontWeight = when {
+                    !prominentLabel -> FontWeight.Normal
+                    selected == true -> FontWeight.SemiBold
+                    else -> FontWeight.Medium
+                },
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 7.5.sp,
-                maxFontSize = 11.sp,
+                minFontSize = if (prominentLabel) 9.sp else 7.5.sp,
+                maxFontSize = if (prominentLabel) 12.5.sp else 11.sp,
                 stepSize = 0.5.sp,
             ),
             modifier = (if (labelFillsCell) {
