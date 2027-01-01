@@ -9176,10 +9176,11 @@ internal fun discNumberAlpha(reveal: Float): Float {
  * O cabeçalho de uma seção de disco ("Disco 1", "Disco 2"), no jeito
  * discreto do Apple Music: texto só, sem caixa, na tinta secundária da
  * página e alinhado à margem editorial das linhas, colado na tracklist —
- * respiro moderado em cima separando um disco do outro, curto embaixo,
- * para o cabeçalho pertencer às faixas dele e não flutuar entre seções.
- * O primeiro respira menos, porque acima dele já está o cabeçalho do
- * álbum. TalkBack lê como cabeçalho,
+ * respiro curto em cima, só o bastante para o disco seguinte ler como
+ * seção da mesma lista e não bloco separado, e curto embaixo, para o
+ * cabeçalho pertencer às faixas dele e não flutuar entre seções.
+ * O primeiro respira um fio menos, porque acima dele já está o cabeçalho
+ * do álbum. TalkBack lê como cabeçalho,
  * para pular de disco em disco pela navegação de títulos.
  */
 @Composable
@@ -9228,7 +9229,7 @@ internal fun AlbumDiscHeader(
                 .padding(
                     start = ABOUT_GUTTER,
                     end = ABOUT_GUTTER,
-                    top = if (first) 10.dp else 20.dp,
+                    top = if (first) 10.dp else 12.dp,
                     bottom = 2.dp,
                 ),
         )
