@@ -2971,7 +2971,7 @@ internal fun AlbumHeaderBlock(
                         val breaksWell = result.lineCount == 1 ||
                             (
                                 result.lineCount == 2 &&
-                                    result.getLineWidth(1) >=
+                                    result.lineWidth(1) >=
                                     availableWidthPx * 0.35f
                                 )
                         if (size >= presenceFloorSp) {
@@ -3019,7 +3019,7 @@ internal fun AlbumHeaderBlock(
                     // cheia.
                     val base = measureAt(chosenSize)
                     if (base.lineCount != 2) return chosenSize
-                    val baseFill = base.getLineWidth(0) / availableWidthPx
+                    val baseFill = base.lineWidth(0) / availableWidthPx
                     if (baseFill >= 0.90f) return chosenSize
                     var candidate = chosenSize - 0.5f
                     val floor = maxOf(presenceFloorSp, chosenSize * 0.85f)
@@ -3027,9 +3027,9 @@ internal fun AlbumHeaderBlock(
                         val result = measureAt(candidate)
                         if (result.lineCount == 1) return candidate
                         if (result.lineCount == 2) {
-                            val fill = result.getLineWidth(0) /
+                            val fill = result.lineWidth(0) /
                                 availableWidthPx
-                            val lastFill = result.getLineWidth(1) /
+                            val lastFill = result.lineWidth(1) /
                                 availableWidthPx
                             if (
                                 fill >= 0.88f &&
@@ -9646,3 +9646,11 @@ private fun existingLocalCover(uri: String?): String? {
         else -> null
     }
 }
+
+/**
+ * Largura de uma linha do layout. O TextLayoutResult não tem
+ * getLineWidth; a largura é a diferença entre as bordas — em RTL a
+ * linha encosta na direita, então coordenada sozinha enganaria.
+ */
+private fun TextLayoutResult.lineWidth(line: Int): Float =
+    getLineRight(line) - getLineLeft(line)

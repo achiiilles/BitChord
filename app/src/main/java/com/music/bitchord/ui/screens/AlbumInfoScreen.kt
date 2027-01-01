@@ -4626,7 +4626,7 @@ private fun FontsTabControls(
             // espaço fica, a aba não muda de altura entre fontes e
             // os círculos não pulam ao trocar.
             Box(Modifier.weight(1f)) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = !singleWeight,
                     enter = fadeIn(tween(if (reduceMotion) 0 else 160)),
                     exit = fadeOut(tween(if (reduceMotion) 0 else 100)),
