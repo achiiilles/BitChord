@@ -78,6 +78,7 @@ import com.composables.sfsymbols.monochrome.SFMusicNote
 import com.composables.sfsymbols.monochrome.SFMusicNoteHouse
 import com.composables.sfsymbols.monochrome.SFMusicNoteList
 import com.composables.sfsymbols.monochrome.SFMusicNoteSlash
+import com.composables.sfsymbols.monochrome.SFMusicQuarternote3
 import com.composables.sfsymbols.monochrome.SFNumber
 import com.composables.sfsymbols.monochrome.SFOpticaldisc
 import com.composables.sfsymbols.monochrome.SFPaintbrushPointed
@@ -361,6 +362,7 @@ object SfIcons {
     val Miscellaneous: ImageVector by lazy { bold(SfSymbols.Monochrome.SFEllipsisCircle) }
     val MotionPhotosOff: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLivephotoSlash) }
     val MusicNote: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNote) }
+    val MusicQuarternote: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicQuarternote3) }
     val MusicOff: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNoteSlash) }
     val Notes: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextAlignleft) }
     val Performance: ImageVector by lazy { bold(SfSymbols.Monochrome.SFGaugeWithDotsNeedle67percent) }
