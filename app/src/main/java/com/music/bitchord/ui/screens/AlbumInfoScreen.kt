@@ -6180,7 +6180,9 @@ private fun EditorSegmentedTabs(
                                                         tabs.lastIndex
                                                             .toFloat(),
                                                     )
-                                                pillPos.snapTo(clamped)
+                                                jellyScope.launch {
+                                                    pillPos.snapTo(clamped)
+                                                }
                                                 val overDp = (
                                                     (rawPos - clamped) *
                                                         segmentPx
