@@ -5992,13 +5992,14 @@ private fun EditorCircle(
  * corta. O pontinho de aba alterada mora no canto do segmento.
  *
  * O gesto é o da Apple, não só o clique: segurar e arrastar leva a
- * pílula com o dedo 1:1, trocando de aba (e de conteúdo) ao cruzar
- * cada segmento, com o toque de seleção a cada cruzamento. Continuar
- * arrastando além da primeira/última aba estica a pílula como
- * gelatina, com resistência e teto — ancorada na borda de dentro,
- * como a alça dos sliders — e soltar assenta na aba com a mola
- * subamortecida balançando uma vez. Toque simples continua trocando
- * com a pílula deslizando; arrasto cancelado volta sem trocar errado.
+ * pílula com o dedo 1:1 como prévia — o toque de seleção marca cada
+ * cruzamento, mas aba e conteúdo só mudam quando o dedo solta, de
+ * uma vez, na aba onde a pílula parou. Continuar arrastando além da
+ * primeira/última aba estica a barra inteira como gelatina, com
+ * resistência e teto — ancorada na borda oposta ao puxão, afinando
+ * ao alongar — e soltar assenta na aba com a mola subamortecida
+ * balançando uma vez. Toque simples continua trocando na hora, com
+ * a pílula deslizando; arrasto cancelado volta sem trocar.
  * "Reduzir animação" é borda seca: sem gelatina nem balanço.
  */
 @Composable
@@ -6024,6 +6025,9 @@ private fun EditorSegmentedTabs(
     val pillPos = remember { Animatable(selectedIndex.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
+    // Aba sob a pílula durante o arrasto: só prévia (tinta do rótulo
+    // e háptico). Quem troca aba e conteúdo é o soltar do dedo.
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
     // Soltar de um arrasto assenta balançando uma vez; toque e troca
     // programática usam a mola da casa.
     var settleBouncy by remember { mutableStateOf(false) }
@@ -6073,6 +6077,11 @@ private fun EditorSegmentedTabs(
         }
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Largura viva da barra, para a gelatina virar escala do
+    // contêiner inteiro: alongar 16dp numa barra de ~330 é ~5%,
+    // rótulos deformam junto sem perder leitura.
+    var barWidthPx by remember { mutableFloatStateOf(0f) }
+    val stretch = if (reduceMotion) 0f else jelly
     Box(
         Modifier
             .fillMaxWidth()
@@ -6084,6 +6093,30 @@ private fun EditorSegmentedTabs(
             Modifier
                 .fillMaxWidth()
                 .height(42.dp)
+                .onSizeChanged { barWidthPx = it.width.toFloat() }
+                .graphicsLayer {
+                    // A barra toda é a gelatina: estica na direção
+                    // do puxão ancorada na borda oposta e afina ao
+                    // alongar, volume preservado. Escrito sempre —
+                    // camada não escrita guarda o valor anterior. A
+                    // origem troca de lado quando o sinal cruza o
+                    // zero, onde a escala é 1 e nada salta. Em RTL a
+                    // última aba mora à esquerda, então o sinal
+                    // lógico espelha a âncora.
+                    val stretchAbs = kotlin.math.abs(stretch)
+                    val scale = if (barWidthPx > 0f) {
+                        1f + stretchAbs.dp.toPx() / barWidthPx
+                    } else {
+                        1f
+                    }
+                    val anchorStart = (stretch >= 0f) != rtl
+                    transformOrigin = TransformOrigin(
+                        if (anchorStart) 0f else 1f,
+                        0.5f,
+                    )
+                    scaleX = scale
+                    scaleY = 1f / kotlin.math.sqrt(scale)
+                }
                 .editorMaterial(
                     shape = RoundedCornerShape(999.dp),
                     solidColor = chrome.container.copy(alpha = 0.68f),
@@ -6160,6 +6193,7 @@ private fun EditorSegmentedTabs(
                                                         0,
                                                         tabs.lastIndex,
                                                     )
+                                                previewIndex = lastIndex
                                             }
                                             if (dragging) {
                                                 // Relativo à pegada: a
@@ -6216,11 +6250,14 @@ private fun EditorSegmentedTabs(
                                                     )
                                                 if (index != lastIndex) {
                                                     lastIndex = index
+                                                    // Prévia tátil e
+                                                    // visual, sem trocar
+                                                    // aba nem conteúdo:
+                                                    // quem confirma é o
+                                                    // soltar do dedo.
+                                                    previewIndex = index
                                                     haptics.play(
                                                         Haptic.Select,
-                                                    )
-                                                    currentOnTab(
-                                                        tabs[index],
                                                     )
                                                 }
                                             }
@@ -6246,13 +6283,23 @@ private fun EditorSegmentedTabs(
                                         currentOnTab(tabs[index])
                                     }
                                 }
-                                settleBouncy = dragging && !cancelled
+                                if (dragging && !cancelled &&
+                                    tabs[lastIndex] != currentTab
+                                ) {
+                                    // Soltou: agora sim, aba e
+                                    // conteúdo mudam de uma vez para
+                                    // onde a pílula parou.
+                                    currentOnTab(tabs[lastIndex])
+                                }
+                                settleBouncy = dragging
+                                previewIndex = null
                                 pressed = false
                                 dragging = false
                                 settleJelly(bouncy = pulledBeyond)
                             }
                         }
                     } finally {
+                        previewIndex = null
                         pressed = false
                         dragging = false
                         if (jellyJob?.isActive != true) {
@@ -6269,19 +6316,14 @@ private fun EditorSegmentedTabs(
             // o reforço de tinta sobre o material do container (vidro
             // dentro de vidro ganharia rim e sombra próprios). O
             // offset já é ciente de direção: acompanha a fileira em
-            // RTL sem fórmula manual. A gelatina alonga a pílula
-            // ancorada na borda de dentro e afina a altura, volume
-            // preservado, como a alça dos sliders.
+            // RTL sem fórmula manual. A gelatina é da barra inteira
+            // (escala do contêiner, acima); a pílula deforma junto
+            // com ela, sem esticar sozinha por cima.
             val pillShape = RoundedCornerShape(999.dp)
-            val stretch = if (reduceMotion) 0f else jelly
-            val stretchAbs = kotlin.math.abs(stretch)
             Box(
                 Modifier
-                    .offset(
-                        x = segmentWidth * pillPos.value +
-                            minOf(stretch, 0f).dp,
-                    )
-                    .width(segmentWidth + stretchAbs.dp)
+                    .offset(x = segmentWidth * pillPos.value)
+                    .width(segmentWidth)
                     .fillMaxHeight()
                     .padding(3.dp)
                     .graphicsLayer {
@@ -6295,11 +6337,7 @@ private fun EditorSegmentedTabs(
                             1f
                         }
                         scaleX = grow
-                        scaleY = grow *
-                            kotlin.math.sqrt(
-                                segmentWidth.value /
-                                    (segmentWidth.value + stretchAbs),
-                            )
+                        scaleY = grow
                     }
                     .then(
                         if (rememberPageBarPaint() == PageBarPaint.Solid) {
@@ -6322,10 +6360,15 @@ private fun EditorSegmentedTabs(
                     ),
             )
             Row(Modifier.fillMaxSize()) {
-                tabs.forEach { t ->
+                tabs.forEachIndexed { index, t ->
                     EditorTabSegment(
                         label = stringResource(t.labelRes),
-                        selected = t == tab,
+                        // No arrasto a tinta cheia segue a prévia da
+                        // pílula; o TalkBack continua ouvindo a aba
+                        // de verdade até o dedo soltar.
+                        selected = index ==
+                            (previewIndex ?: selectedIndex),
+                        semanticsSelected = t == tab,
                         changed = changed(t),
                         enabled = enabled,
                         modifier = Modifier.weight(1f),
@@ -6342,6 +6385,7 @@ private fun EditorSegmentedTabs(
 private fun EditorTabSegment(
     label: String,
     selected: Boolean,
+    semanticsSelected: Boolean,
     changed: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -6364,7 +6408,7 @@ private fun EditorTabSegment(
     val shownLabel = label
         .lowercase(labelLocale)
         .replaceFirstChar { it.uppercase(labelLocale) }
-    val isSelected = selected
+    val isSelected = semanticsSelected
     Box(
         modifier
             .fillMaxHeight()
