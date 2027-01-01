@@ -183,7 +183,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
 import androidx.compose.ui.window.Dialog
@@ -223,7 +222,6 @@ import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.toImageBitmap
-import com.music.bitchord.ui.components.ALBUM_MENU_CAPTURE_WAIT_MS
 import com.music.bitchord.ui.components.AlbumMenuBackdropSurface
 import com.music.bitchord.ui.components.AlertAction
 import com.music.bitchord.ui.components.ConfirmationAction
@@ -2042,12 +2040,10 @@ internal fun CoverActionsSheet(
     val shape = IosMenuShape
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // No sólido (Android 11) a folha é sólida tingida como todo o
-    // editor: sem foto borrada — era a única superfície desfocada do
-    // editor sólido — e sem esperar captura nenhuma, resposta na
-    // hora do toque. A foto só existe onde o resto desfoca (12+).
-    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
-    val captureBackdrop = !solidPaint && !reduceDynamicBlur
+    // O mesmo fundo dos menus da página, como em toda folha do app:
+    // 12+ desfoque de verdade, 11- o desfoque simulado da foto
+    // capturada e borrada. Só reduzir desfoque fica no véu tingido.
+    val captureBackdrop = !reduceDynamicBlur
 
     val view = LocalView.current
     val backdrop = rememberAlbumMenuBackdrop()
@@ -2061,17 +2057,13 @@ internal fun CoverActionsSheet(
     var panelHeightPx by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         if (captureBackdrop) {
-            // Dois quadros com a folha ainda invisível para ela não
-            // entrar na foto. O véu tingido já anima desde o toque
-            // (abaixo), então a resposta não espera a captura.
-            withFrameNanos { }
-            withFrameNanos { }
+            // Captura já, em paralelo, como nos menus da página:
+            // emitir o begin e segurar a folha invisível por UM
+            // quadro para a foto sair do editor limpo, sem véu nem
+            // painel nela. A folha sobe logo em seguida, sem
+            // esperar a foto — ela cruza em fade quando fica pronta.
             captureToken = backdrop.begin(view)
-            withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
-                while (!backdrop.settled) {
-                    withFrameNanos { }
-                }
-            }
+            withFrameNanos { }
         }
         ready = true
     }
@@ -2102,9 +2094,11 @@ internal fun CoverActionsSheet(
     LaunchedEffect(visible) {
         if (visible) dragY.snapTo(0f)
     }
-    // O véu responde desde o toque, mesmo enquanto a captura corre.
+    // O véu responde desde o toque; só espera o quadro da captura
+    // para não entrar na foto e escurecer duas vezes.
     val veil = remember { Animatable(0f) }
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, ready) {
+        if (visible && !ready) return@LaunchedEffect
         veil.animateTo(
             if (visible) 1f else 0f,
             if (reduceMotion) tween(0) else tween(200, easing = INFO_SWAP_EASING),
@@ -2125,15 +2119,15 @@ internal fun CoverActionsSheet(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                if (captureBackdrop && ready && backdrop.image == null) {
+                if (captureBackdrop && ready && backdrop.settled && backdrop.image == null) {
                     Modifier.background(editorTint)
                 } else {
                     Modifier
                 },
             )
-            // Véu tingido desde o toque nos três modos (no sólido e
-            // com desfoque reduzido ele é o chão inteiro; no 12+ a
-            // foto borrada cruza por cima quando chega).
+            // Véu tingido desde o toque nos três modos (com desfoque
+            // reduzido ele é o chão inteiro; senão a foto borrada
+            // cruza por cima quando chega).
             .background(editorTint.copy(alpha = 0.45f * veil.value))
             .semantics {
                 contentDescription = cancelLabel

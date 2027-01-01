@@ -133,7 +133,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import kotlinx.coroutines.withTimeoutOrNull
 
 // A TELA ---------------------------------------------------------------------
 
@@ -1693,11 +1692,11 @@ fun TrackCoverSheet(
     val coverMaxSide by AppSettings.coverMaxSide.collectAsStateWithLifecycle()
 
     // A mesma família das confirmações e da folha Trocar do editor do
-    // álbum: no sólido (Android 11) véu tingido e painel sólido, sem
-    // foto borrada nem espera de captura; a foto desfocada só existe
-    // onde o resto desfoca (12+), e reduzir desfoque fica no véu.
-    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
-    val captureBackdrop = !solidPaint && !reduceDynamicBlur
+    // álbum, e o mesmo fundo dos menus da página: 12+ desfoque de
+    // verdade, 11- o desfoque simulado da foto capturada e borrada —
+    // todos os menus desfocam, em qualquer Android. Só reduzir
+    // desfoque nas opções fica no véu tingido, sem captura.
+    val captureBackdrop = !reduceDynamicBlur
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
     val backdrop = rememberAlbumMenuBackdrop()
@@ -1714,15 +1713,13 @@ fun TrackCoverSheet(
         // teclado desce, em vez de ficar cobrindo as opções da capa.
         focusManager.clearFocus()
         if (captureBackdrop) {
-            // Dois quadros com a folha ainda invisível para ela não entrar na foto.
-            withFrameNanos { }
-            withFrameNanos { }
+            // Captura já, em paralelo, como nos menus da página: emitir
+            // o begin e segurar a folha invisível por UM quadro para a
+            // foto sair da página limpa, sem véu nem painel nela. A
+            // folha sobe logo em seguida, sem esperar a foto — ela
+            // cruza em fade por cima do véu quando fica pronta.
             captureToken = backdrop.begin(view)
-            withTimeoutOrNull(ALBUM_MENU_CAPTURE_WAIT_MS) {
-                while (!backdrop.settled) {
-                    withFrameNanos { }
-                }
-            }
+            withFrameNanos { }
         }
         ready = true
     }
@@ -1751,9 +1748,11 @@ fun TrackCoverSheet(
     LaunchedEffect(visible) {
         if (visible) dragY.snapTo(0f)
     }
-    // O véu responde desde o toque, mesmo enquanto a captura corre.
+    // O véu responde desde o toque; só espera o quadro da captura
+    // para não entrar na foto e escurecer duas vezes.
     val veil = remember { Animatable(0f) }
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, ready) {
+        if (visible && !ready) return@LaunchedEffect
         veil.animateTo(
             if (visible) 1f else 0f,
             if (reduceMotion) tween(0) else tween(200, easing = EDITOR_EASE),
@@ -1774,7 +1773,7 @@ fun TrackCoverSheet(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                if (captureBackdrop && ready && backdrop.image == null) {
+                if (captureBackdrop && ready && backdrop.settled && backdrop.image == null) {
                     Modifier.background(pageTint)
                 } else {
                     Modifier
@@ -2380,8 +2379,10 @@ internal data class ConfirmationAction(
  * iOS): folha embaixo da tela, não cartão no meio — grupo com a
  * pergunta e as ações em linhas com divisórias, Cancelar isolado em
  * pílula 100% separada do grupo (o padrão do elemento solitário). O
- * mesmo véu tingido, material nos três modos, mola de entrada/saída,
- * alça e arrasto para fechar da folha da capa; véu, voltar (no host) e
+ * mesmo fundo desfocado dos menus (12+ de verdade, 11- a foto
+ * borrada simulada) sobre o véu tingido, material nos três modos,
+ * mola de entrada/saída, alça e arrasto para fechar da folha da
+ * capa; véu, voltar (no host) e
  * arrastar são o Cancelar. Sem [cancelLabel], a ação única vira a
  * pílula isolada e o grupo guarda só a mensagem.
  */
@@ -2404,7 +2405,32 @@ internal fun ConfirmationSheet(
     val dragY = remember { Animatable(0f) }
     var sheetHeightPx by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(visible) {
+    // O fundo dos menus da página: foto capturada e borrada no 11-,
+    // desfoque de verdade no 12+; só reduzir desfoque fica no véu.
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val captureBackdrop = !reduceDynamicBlur
+    val view = LocalView.current
+    val backdrop = rememberAlbumMenuBackdrop()
+    var captureToken by remember { mutableStateOf<Int?>(null) }
+    var ready by remember { mutableStateOf(!captureBackdrop) }
+    LaunchedEffect(Unit) {
+        if (captureBackdrop) {
+            // Como nos menus: begin já e um quadro com a folha
+            // invisível para a foto sair limpa; a folha sobe sem
+            // esperar a foto, que cruza em fade quando chega.
+            captureToken = backdrop.begin(view)
+            withFrameNanos { }
+        }
+        ready = true
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            captureToken?.let { token -> backdrop.end(token) }
+            captureToken = null
+        }
+    }
+    LaunchedEffect(visible, ready) {
+        if (visible && !ready) return@LaunchedEffect
         if (visible) dragY.snapTo(0f)
         launch {
             veil.animateTo(
@@ -2425,6 +2451,15 @@ internal fun ConfirmationSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (captureBackdrop && ready && backdrop.settled &&
+                    backdrop.image == null
+                ) {
+                    Modifier.background(pageTint)
+                } else {
+                    Modifier
+                },
+            )
             .background(pageTint.copy(alpha = 0.45f * veil.value))
             .semantics {
                 contentDescription = cancelLabel ?: message
@@ -2439,6 +2474,13 @@ internal fun ConfirmationSheet(
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        if (captureBackdrop) {
+            AlbumMenuBackdropSurface(
+                state = backdrop,
+                fade = { veil.value },
+                veilColor = pageTint,
+            )
+        }
         MaterialTheme(
             colorScheme = MaterialTheme.colorScheme.copy(
                 primary = colors.title,
