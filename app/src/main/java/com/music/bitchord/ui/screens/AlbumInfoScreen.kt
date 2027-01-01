@@ -3130,7 +3130,7 @@ private fun AlbumStyleEditorOverlay(
                 // mais escura que a página. Com painel aberto o véu
                 // apaga no fade e a faixa volta ao ambiente, na mesma
                 // transição — sem corte nos dois estados.
-                // A aba FONTES é mais alta que a referência (138dp de
+                // A aba FONTES é mais alta que a referência (144dp de
                 // círculos contra 88): sem o
                 // excedente, as linhas dela moravam dentro
                 // da dissolução, brigando com o cartão. O excedente
@@ -3140,7 +3140,7 @@ private fun AlbumStyleEditorOverlay(
                         tab != AlbumEditorTab.FONTS -> 0.dp
                         // Referência já medida na FONTES: sem excedente.
                         tabControlsHeight > 200.dp -> 0.dp
-                        else -> 50.dp
+                        else -> 56.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3418,7 +3418,7 @@ private fun AlbumStyleEditorOverlay(
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 88.dp
-                        else -> 138.dp
+                        else -> 144.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -4732,6 +4732,12 @@ private fun FontsTabControls(
                 }
             }
         }
+        // Respiro entre as duas linhas: os pontinhos do Stepped
+        // moram abaixo do trilho do Peso e quase encostavam no
+        // trilho do Tamanho. O espaço é fixo (vale também no peso
+        // único, com a barra escondida) e a altura da aba cresceu
+        // junto, então nada pula ao trocar de fonte.
+        Spacer(Modifier.height(6.dp))
         // O tamanho do título, logo abaixo do peso: controles de
         // tipografia moram juntos. Fonte de glifo pequeno no corpo
         // (a manuscrita importada) lia sumida mesmo com a escala
