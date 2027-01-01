@@ -2063,4 +2063,17 @@
     <string name="cover_choose_video">Choisir une vidéo</string>
     <string name="cover_back_to_original">Revenir à la pochette d\'origine</string>
     <string name="cover_remove_video">Supprimer la vidéo</string>
+    <string name="playback_track_unplayable">Cette piste ne peut pas être lue</string>
+    <string name="playback_file_missing">Ce fichier n\'est plus sur votre appareil</string>
+    <string name="playback_failed">Impossible de lire cette piste</string>
+    <string name="offline_showing_saved_data">Vous êtes hors ligne — données enregistrées affichées</string>
+    <string name="track_not_downloaded">Non téléchargée</string>
+    <string name="track_info_no_credits_offline">Les crédits ne sont pas encore enregistrés sur cet appareil. Connectez-vous pour les charger.</string>
+    <string name="album_editor_eyedropper_no_cover">Aucune pochette pour choisir une couleur</string>
+    <string name="album_editor_cover_import_failed">Impossible d\'importer la pochette choisie. La précédente a été conservée.</string>
+    <string name="download_not_enough_space">Stockage insuffisant — libérez %1$d Mo pour télécharger ceci</string>
+    <string name="download_not_enough_space_no_amount">Stockage insuffisant pour terminer ce téléchargement</string>
+    <string name="download_failed_check_connection">Échec du téléchargement — vérifiez votre connexion</string>
+    <string name="download_stopped_retry">Téléchargement arrêté — touchez pour réessayer</string>
+    <string name="download_waiting_for_connection">En attente de connexion</string>
 </resources>

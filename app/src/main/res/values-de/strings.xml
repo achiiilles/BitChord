@@ -2057,4 +2057,17 @@
     <string name="cover_choose_video">Video auswählen</string>
     <string name="cover_back_to_original">Zurück zum Original-Cover</string>
     <string name="cover_remove_video">Video entfernen</string>
+    <string name="playback_track_unplayable">Dieser Titel kann nicht abgespielt werden</string>
+    <string name="playback_file_missing">Diese Datei ist nicht mehr auf deinem Gerät</string>
+    <string name="playback_failed">Dieser Titel konnte nicht abgespielt werden</string>
+    <string name="offline_showing_saved_data">Du bist offline — gespeicherte Daten werden angezeigt</string>
+    <string name="track_not_downloaded">Nicht heruntergeladen</string>
+    <string name="track_info_no_credits_offline">Die Credits sind noch nicht auf diesem Gerät gespeichert. Verbinde dich, um sie zu laden.</string>
+    <string name="album_editor_eyedropper_no_cover">Kein Cover, um eine Farbe zu wählen</string>
+    <string name="album_editor_cover_import_failed">Das gewählte Cover konnte nicht importiert werden. Das vorherige wurde behalten.</string>
+    <string name="download_not_enough_space">Nicht genug Speicher — gib %1$d MB frei, um dies herunterzuladen</string>
+    <string name="download_not_enough_space_no_amount">Nicht genug Speicher, um diesen Download abzuschließen</string>
+    <string name="download_failed_check_connection">Download fehlgeschlagen — prüfe deine Verbindung</string>
+    <string name="download_stopped_retry">Download gestoppt — tippen, um es erneut zu versuchen</string>
+    <string name="download_waiting_for_connection">Warten auf eine Verbindung</string>
 </resources>

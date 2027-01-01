@@ -1904,4 +1904,17 @@
     <string name="cover_choose_video">동영상 선택</string>
     <string name="cover_back_to_original">원래 커버로 돌아가기</string>
     <string name="cover_remove_video">동영상 삭제</string>
+    <string name="playback_track_unplayable">이 트랙을 재생할 수 없습니다</string>
+    <string name="playback_file_missing">이 파일이 더 이상 기기에 없습니다</string>
+    <string name="playback_failed">이 트랙을 재생할 수 없었습니다</string>
+    <string name="offline_showing_saved_data">오프라인 상태입니다 — 저장된 데이터를 표시합니다</string>
+    <string name="track_not_downloaded">다운로드되지 않음</string>
+    <string name="track_info_no_credits_offline">크레딧이 아직 이 기기에 저장되지 않았습니다. 연결하여 불러오세요.</string>
+    <string name="album_editor_eyedropper_no_cover">색상을 선택할 커버가 없습니다</string>
+    <string name="album_editor_cover_import_failed">선택한 커버를 가져올 수 없었습니다. 이전 커버가 유지되었습니다.</string>
+    <string name="download_not_enough_space">저장 공간이 부족합니다 — 다운로드하려면 %1$d MB를 비우세요</string>
+    <string name="download_not_enough_space_no_amount">이 다운로드를 완료할 저장 공간이 부족합니다</string>
+    <string name="download_failed_check_connection">다운로드 실패 — 연결을 확인하세요</string>
+    <string name="download_stopped_retry">다운로드가 중단되었습니다 — 다시 시도하려면 탭하세요</string>
+    <string name="download_waiting_for_connection">연결 대기 중</string>
 </resources>

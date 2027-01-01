@@ -5,18 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import com.music.bitchord.R
 import com.music.bitchord.data.DebugLog as Log
 import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.sources.SourceRegistry
@@ -35,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +55,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.io.OutputStream
 import java.io.File
 import java.util.Locale
@@ -90,6 +98,8 @@ object Downloads {
     private const val KEY_SAVED_METADATA = "downloaded_tracks_metadata"
     private const val KEY_SAVED_COLLECTIONS = "downloaded_collections"
     private const val KEY_PENDING_JOBS = "pending_download_jobs_v1"
+    private const val KEY_FAILED_DOWNLOADS = "failed_downloads_v1"
+    private const val KEY_SPACE_REFUSED = "space_refused_downloads_v1"
     private const val RECOVERY_WORK = "download-recovery"
     private const val RECOVERY_PERIODIC_WORK = "download-recovery-periodic"
 
@@ -126,6 +136,45 @@ object Downloads {
     }
 
     private val pendingJobs = LinkedHashMap<String, PendingDownload>()
+
+    private val _failures = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /**
+     * Why each track that failed, last time it failed — persisted, unlike
+     * [active].
+     *
+     * A partial album has to still read as partial after the process dies:
+     * which tracks are missing and why is exactly what the album page needs
+     * to offer a retry instead of a fresh download. Cleared when the track
+     * is asked for again or lands on disk. Network failures never land here
+     * any more — those stay queued (see [run]) — so an entry here is a
+     * failure a retry has to be a deliberate act for: no space, no source,
+     * a refusal.
+     */
+    val failures: StateFlow<Map<String, String>> = _failures.asStateFlow()
+
+    private val _waitingForNetwork = MutableStateFlow(false)
+
+    /**
+     * Whether queued work is parked for want of a usable connection (none,
+     * or metered under Wi-Fi-only). The rows themselves stay
+     * [DownloadState.Queued]; this is what lets a surface say *why* they are
+     * not moving instead of leaving a queue that looks stuck.
+     */
+    val waitingForNetwork: StateFlow<Boolean> = _waitingForNetwork.asStateFlow()
+
+    /**
+     * Tracks a whole-album space pre-check refused, to the bytes that album
+     * needed. Guarded by [lock], persisted beside [failures].
+     *
+     * The latch exists because an album tap reaches the queue as forty
+     * separate [enqueue] calls racing the [rememberCollection] that knows
+     * they were one album: without it, the tracks that lost the race would
+     * queue after the refusal and download a partial album the pre-check
+     * had just said would not fit. It clears itself once the device
+     * actually has the room, so freeing space and tapping again just works.
+     */
+    private val spaceRefused = HashMap<String, Long>()
 
     private val _saved = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -199,6 +248,21 @@ object Downloads {
             collection.copy(thumbnailUrl = null, localArtwork = collection.localArtwork ?: legacy)
         }
 
+        // A failure for a track that is on disk is stale — it landed after
+        // the failure was written, by a route that did not clear it.
+        _failures.value = runCatching {
+            json.decodeFromString(serializer, prefs.getString(KEY_FAILED_DOWNLOADS, null) ?: "{}")
+        }.getOrDefault(emptyMap()).filterKeys { it !in _saved.value }
+        synchronized(lock) {
+            spaceRefused.clear()
+            runCatching {
+                json.decodeFromString(serializer, prefs.getString(KEY_SPACE_REFUSED, null) ?: "{}")
+            }.getOrDefault(emptyMap()).forEach { (id, needed) ->
+                needed.toLongOrNull()?.takeIf { it > 0L }?.let { spaceRefused[id] = it }
+            }
+        }
+        watchForUsableConnection(context.applicationContext)
+
         val restored = DownloadJobCodec.decode(prefs.getString(KEY_PENDING_JOBS, null))
         if (restored.isNotEmpty()) {
             synchronized(lock) {
@@ -217,6 +281,220 @@ object Downloads {
     }
 
     internal fun hasPersistedJobs(): Boolean = synchronized(lock) { pendingJobs.isNotEmpty() }
+
+    // ---- Connectivity -------------------------------------------------------
+    //
+    // The queue's oldest lie was that no connection is a download failure.
+    // It is not: it is a download that has not happened yet. Everything
+    // below exists so a job asked for offline, or interrupted by the
+    // connection dropping, stays in the journal until a usable connection
+    // returns — the workers never burn it, and the recovery work is
+    // constrained so WorkManager itself holds it while there is nothing to
+    // download over.
+
+    /** Whether the device has a network that claims internet access. */
+    internal fun hasUsableNetwork(context: Context): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
+            ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * Whether [videoId] may be fetched right now: a complete copy already in
+     * the song cache spends no data and needs no connection, anything else
+     * needs a network the Wi-Fi-only setting allows.
+     *
+     * The cache probe reads the cache index and a file head, so it is only
+     * asked when the network answer is already no.
+     */
+    internal fun canDownloadNow(context: Context, videoId: String): Boolean {
+        if (hasUsableNetwork(context) && AppSettings.downloadsAllowedNow) return true
+        return servableFromCache(videoId) ||
+            AudioCache.completeCopyOf(videoId)?.let(::cachedRoute) != null
+    }
+
+    private var watchingConnection = false
+
+    /**
+     * Resume a parked queue the moment the connection becomes usable again.
+     *
+     * [AppSettings] already watches the active network for its metered
+     * answer, so this rides that signal (null is offline) plus the
+     * Wi-Fi-only switch itself — turning the switch off on mobile data is
+     * the same event, from the queue's point of view, as Wi-Fi arriving.
+     * Recovery work is what actually restarts the service: an expedited
+     * worker may start a foreground service from the background, and this
+     * collector may not.
+     */
+    private fun watchForUsableConnection(app: Context) {
+        synchronized(lock) {
+            if (watchingConnection) return
+            watchingConnection = true
+        }
+        enqueueScope.launch {
+            AppSettings.meteredConnection.collect {
+                if (hasPersistedJobs() && hasDrainableWork(app)) scheduleRecovery(app)
+            }
+        }
+        enqueueScope.launch {
+            AppSettings.wifiOnlyDownloads.collect {
+                if (hasPersistedJobs() && hasDrainableWork(app)) scheduleRecovery(app)
+            }
+        }
+    }
+
+    /**
+     * Recompute [waitingForNetwork] from the queue as it stands.
+     *
+     * Network-only, no cache probe: this is called from [cancel], which
+     * arrives on the main thread, and the probe reads files. A cache copy
+     * draining offline may leave this true until it lands — the row itself
+     * shows running, which is the truer signal anyway.
+     */
+    private fun refreshWaiting(context: Context?) {
+        val app = context ?: appContext
+        _waitingForNetwork.value = app != null &&
+            synchronized(lock) { pending.isNotEmpty() } &&
+            !hasDrainableWork(app, probeCache = false)
+    }
+
+    // ---- Persisted failure / suppression marks ------------------------------
+
+    private fun persistFailuresLocked() {
+        if (!::prefs.isInitialized) return
+        prefs.edit()
+            .putString(KEY_FAILED_DOWNLOADS, json.encodeToString(serializer, _failures.value))
+            .apply()
+    }
+
+    private fun persistSpaceRefusedLocked() {
+        if (!::prefs.isInitialized) return
+        prefs.edit()
+            .putString(
+                KEY_SPACE_REFUSED,
+                json.encodeToString(serializer, spaceRefused.mapValues { it.value.toString() }),
+            )
+            .apply()
+    }
+
+    /** Record [reason] as why [videoId] failed, in the flow and its releases. */
+    private fun markFailed(videoId: String, reason: String) {
+        synchronized(lock) {
+            _failures.value = _failures.value + (videoId to reason)
+            persistFailuresLocked()
+        }
+        recordCollections { current ->
+            current.mapValues { (_, collection) ->
+                if (videoId in collection.videoIds && videoId !in collection.failedVideoIds) {
+                    collection.copy(failedVideoIds = collection.failedVideoIds + videoId)
+                } else {
+                    collection
+                }
+            }
+        }
+    }
+
+    /** The track is being asked for again, or has landed: no failure stands. */
+    private fun clearFailure(videoId: String) {
+        // Guarded: an album enqueue calls this per track, and rewriting
+        // every collection record to clear a mark that is not there is
+        // forty JSON encodes for nothing.
+        if (videoId !in _failures.value &&
+            _collections.value.values.none { videoId in it.failedVideoIds }
+        ) {
+            return
+        }
+        synchronized(lock) {
+            if (videoId in _failures.value) {
+                _failures.value = _failures.value - videoId
+                persistFailuresLocked()
+            }
+        }
+        recordCollections { current ->
+            current.mapValues { (_, collection) ->
+                if (videoId in collection.failedVideoIds) {
+                    collection.copy(failedVideoIds = collection.failedVideoIds - videoId)
+                } else {
+                    collection
+                }
+            }
+        }
+    }
+
+    /**
+     * The listener called this track off or took it off the device: the
+     * album backfill must not quietly fetch it back. Cleared by asking for
+     * the track, or its album, again.
+     */
+    private fun markRemoved(videoId: String) {
+        if (_collections.value.values.none {
+                videoId in it.videoIds && videoId !in it.removedVideoIds
+            }
+        ) {
+            return
+        }
+        recordCollections { current ->
+            current.mapValues { (_, collection) ->
+                if (videoId in collection.videoIds && videoId !in collection.removedVideoIds) {
+                    collection.copy(removedVideoIds = collection.removedVideoIds + videoId)
+                } else {
+                    collection
+                }
+            }
+        }
+    }
+
+    private fun markRemovedIn(videoId: String, collectionId: String) {
+        recordCollections { current ->
+            val collection = current[collectionId] ?: return@recordCollections current
+            if (videoId !in collection.videoIds || videoId in collection.removedVideoIds) {
+                current
+            } else {
+                current + (collectionId to collection.copy(
+                    removedVideoIds = collection.removedVideoIds + videoId,
+                ))
+            }
+        }
+    }
+
+    private fun clearRemoved(videoId: String) {
+        if (_collections.value.values.none { videoId in it.removedVideoIds }) return
+        recordCollections { current ->
+            current.mapValues { (_, collection) ->
+                if (videoId in collection.removedVideoIds) {
+                    collection.copy(removedVideoIds = collection.removedVideoIds - videoId)
+                } else {
+                    collection
+                }
+            }
+        }
+    }
+
+    /**
+     * An explicit album tap: whatever failure or removal stood against these
+     * tracks is superseded by being asked for again.
+     */
+    internal fun clearAlbumSuppression(albumId: String, videoIds: Collection<String>) {
+        if (videoIds.isEmpty()) return
+        val ids = videoIds.toSet()
+        synchronized(lock) {
+            val kept = _failures.value.filterKeys { it !in ids }
+            if (kept.size != _failures.value.size) {
+                _failures.value = kept
+                persistFailuresLocked()
+            }
+        }
+        recordCollections { current ->
+            val collection = current[albumId] ?: return@recordCollections current
+            val next = collection.copy(
+                failedVideoIds = collection.failedVideoIds.filterNot { it in ids },
+                removedVideoIds = collection.removedVideoIds.filterNot { it in ids },
+            )
+            if (next == collection) current else current + (albumId to next)
+        }
+    }
 
     /** Set by [DownloadService] for its lifetime. */
     @Volatile
@@ -259,9 +537,32 @@ object Downloads {
         }
     }
 
-    private fun scheduleRecovery(context: Context) {
+    /**
+     * Hold the queue's wake-up until a connection a download may use exists.
+     *
+     * The network constraint is the point: unconstrained, the 15-minute
+     * safety net used to start the service offline, watch every worker fail
+     * its track, and empty the journal — the queue burned itself on a
+     * schedule. Constrained, WorkManager simply does not run it until the
+     * network returns, and UNMETERED under Wi-Fi-only means mobile data
+     * returning does not count as the network returning.
+     *
+     * @param delayMs how long the one-time wake-up should also wait, for a
+     *   queue whose only work is in retry backoff; waking sooner would just
+     *   start and stop the service against a gate that has not opened.
+     */
+    private fun scheduleRecovery(context: Context, delayMs: Long = 0L) {
         runCatching {
             val work = WorkManager.getInstance(context)
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (AppSettings.wifiOnlyDownloads.value) {
+                        NetworkType.UNMETERED
+                    } else {
+                        NetworkType.CONNECTED
+                    },
+                )
+                .build()
             work.enqueueUniqueWork(
                 RECOVERY_WORK,
                 // REPLACE resets a stale backoff left by a previous process.
@@ -270,21 +571,45 @@ object Downloads {
                 // the download service again.
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<DownloadRecoveryWorker>()
-                    // Recovery starts a foreground service. Expedited work is
-                    // allowed to do that on Android 12+; ordinary background
-                    // work is not. If the expedited quota is exhausted, the
-                    // OS falls back rather than dropping the job.
-                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .apply {
+                        // Recovery starts a foreground service. Expedited work
+                        // is allowed to do that on Android 12+; ordinary
+                        // background work is not. If the expedited quota is
+                        // exhausted, the OS falls back rather than dropping
+                        // the job. Expedited work may not carry an initial
+                        // delay, so a backoff wake-up goes unexpedited — by
+                        // then the network constraint is what gates it.
+                        if (delayMs > 0L) {
+                            setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                        } else {
+                            setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        }
+                    }
+                    .setConstraints(constraints)
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
                     .build(),
             )
             work.enqueueUniquePeriodicWork(
                 RECOVERY_PERIODIC_WORK,
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<DownloadRecoveryWorker>(15, TimeUnit.MINUTES).build(),
+                // UPDATE, not KEEP: the constraint above depends on the
+                // Wi-Fi-only switch, and a periodic request kept from before
+                // the switch flipped would hold the queue to the old rule.
+                ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<DownloadRecoveryWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(constraints)
+                    .build(),
             )
         }.onFailure { Log.w(TAG, "could not schedule download recovery: ${it.message}") }
     }
+
+    /** Millis until the soonest parked job leaves retry backoff; 0 if none is in it. */
+    internal fun nextRetryDelayMs(nowMs: Long = System.currentTimeMillis()): Long =
+        synchronized(lock) {
+            pendingJobs.values
+                .map { it.retryAfterMs - nowMs }
+                .filter { it > 0L }
+                .minOrNull() ?: 0L
+        }
 
     // ---- Asking -------------------------------------------------------------
 
@@ -295,12 +620,12 @@ object Downloads {
      * doubled — the menu row shows which of those it is, but a second tap
      * before the sheet updates should still be a no-op.
      *
-     * The Wi-Fi-only check is here rather than only at the tap because this is
-     * the one door into the queue, and a setting that can be bypassed by a
-     * caller that forgot about it is not a setting. Callers that can say
-     * something better than a failed row — a single toast for a whole album, say
-     * — check [AppSettings.downloadsAllowedNow] themselves first; this is what
-     * catches the rest.
+     * No connection, or only a metered one under Wi-Fi-only, is not a
+     * refusal: the track is queued and journalled exactly as it would be
+     * online, and the drain waits for a usable connection (see
+     * [canDownloadNow] and [waitingForNetwork]). Failing it here used to
+     * make an offline tap — or an album tapped as the train entered a
+     * tunnel — a row of failures to retry by hand.
      *
      * @param from what release this track was asked for as part of, when it was
      *   one of many. Carried no further than [DownloadSession], which is the
@@ -319,21 +644,35 @@ object Downloads {
         val id = song.videoId
         // A track already on disk is never re-queued: re-tapping Download is a
         // no-op, not a second file with a second format or a second row.
-        if (alreadyDownloaded(_saved.value, id) { DownloadStore.exists(app, it.toUri()) }) return
-        // A copy straight out of the song cache spends no data, so the Wi-Fi
-        // rule has nothing to say about it.
-        if (!AppSettings.downloadsAllowedNow && !servableFromCache(id)) {
-            // Distinct from the duplicate-tap no-op below: nothing is in flight
-            // here to leave alone, and a refusal nobody is told about reads as a
-            // dead button. A download already queued or running started on a
-            // connection that allowed it and is none of this check's business.
-            val inFlight = _active.value[id]
-            if (inFlight !is DownloadState.Queued && inFlight !is DownloadState.Running) {
-                DownloadSession.queued(song, from)
-                fail(id, WIFI_ONLY_REFUSAL)
-            }
+        if (alreadyDownloaded(_saved.value, id) { DownloadStore.exists(app, it.toUri()) }) {
+            clearFailure(id)
             return
         }
+        // A whole-album space refusal stands until the room exists; see
+        // [spaceRefused]. Checked against the album's need, not this
+        // track's, or the album would still arrive in pieces.
+        val refusedFor = synchronized(lock) { spaceRefused[id] }
+        if (refusedFor != null) {
+            if (DownloadStore.availableBytes(app) >= refusedFor) {
+                synchronized(lock) {
+                    spaceRefused.remove(id)
+                    persistSpaceRefusedLocked()
+                }
+            } else {
+                val inFlight = _active.value[id]
+                if (inFlight !is DownloadState.Queued && inFlight !is DownloadState.Running) {
+                    DownloadSession.queued(song, from)
+                    fail(id, spaceMessage(app, refusedFor))
+                }
+                return
+            }
+        }
+        // Asked for again is asked for again: a standing failure or removal
+        // mark does not survive an explicit enqueue. The backfill filters
+        // both out before it ever gets here, so this cannot resurrect a
+        // track the listener took off on its own.
+        clearFailure(id)
+        clearRemoved(id)
         synchronized(lock) {
             if (id in pending || id in running) return
             pending[id] = song
@@ -344,27 +683,168 @@ object Downloads {
         }
         _active.update { it + (id to DownloadState.Queued) }
         DownloadSession.queued(song, from)
-        // Marked before the recovery work is enqueued, so the worker it starts
-        // sees this process already starting the service (see
-        // [serviceDrainingHere]) instead of racing onCreate with a second,
-        // "Resuming downloads" foreground notification on every tap.
-        serviceStartRequestedAtMs = SystemClock.elapsedRealtime()
         scheduleRecovery(app)
+        if (!canDownloadNow(app, id)) {
+            // Parked, not failed: the journal and the constrained recovery
+            // work are what bring this back when the connection does.
+            _waitingForNetwork.value = true
+            Log.d(TAG, "queued $id until a usable connection returns")
+            return
+        }
+        startService(app)
+    }
 
+    /**
+     * Ask for the drain, keeping the journal whatever Android answers.
+     *
+     * A refused foreground-service start (no window, no exemption) used to
+     * delete the job and fail the row. The job is the listener's ask; the
+     * refusal is about this moment. Recovery work — expedited, and allowed
+     * to start the service from the background — is already scheduled by
+     * the caller, so the queue drains through it instead.
+     */
+    private fun startService(app: Context) {
+        // Marked before the start so a recovery worker racing it sees this
+        // process already starting the service (see [serviceDrainingHere])
+        // instead of promoting a second "Resuming downloads" notification.
+        serviceStartRequestedAtMs = SystemClock.elapsedRealtime()
         runCatching {
             ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
         }.onFailure {
             serviceStartRequestedAtMs = 0L
-            // Refused only when the app has no window and no exemption, which
-            // means the queue has nothing to drain it and would sit there
-            // looking accepted forever.
-            Log.w(TAG, "could not start the download service: ${it.message}")
-            synchronized(lock) {
-                pending.remove(id)
-                pendingJobs.remove(id)
-                persistPendingLocked()
+            Log.w(TAG, "could not start the download service yet: ${it.message}")
+            scheduleRecovery(app)
+        }
+    }
+
+    /** The localised space refusal for [neededBytes], for a failed row. */
+    private fun spaceMessage(context: Context, neededBytes: Long): String =
+        context.getString(
+            R.string.download_not_enough_space,
+            (neededBytes / (1024 * 1024)).coerceAtLeast(1L),
+        )
+
+    /**
+     * Would [songs] fit, at the current download quality?
+     *
+     * Only tracks not already on disk count, and durations stand in for
+     * bytes (see [DownloadStore.estimatedBytes]). Touches the filesystem,
+     * so call it off the main thread. This is the check a surface should
+     * run before queueing a whole album, so the refusal is one message
+     * about the album rather than a partial album and a row of failures.
+     */
+    fun spacePrecheck(context: Context, songs: List<Song>): DownloadStore.SpaceCheck {
+        val app = context.applicationContext
+        val missing = songs.distinctBy { it.videoId }.filter { song ->
+            !alreadyDownloaded(_saved.value, song.videoId) {
+                DownloadStore.exists(app, it.toUri())
             }
-            fail(id, "Downloads can't start right now")
+        }
+        if (missing.isEmpty()) return DownloadStore.SpaceCheck(0L, DownloadStore.availableBytes(app))
+        // An unknown duration counts as a four-minute track, the same
+        // stand-in estimatedBytes uses for a single unknown total.
+        val durationMs = missing.sumOf { song ->
+            song.durationMillis().takeIf { it > 0L } ?: (4L * 60L * 1000L)
+        }
+        val needed = DownloadStore.estimatedBytes(durationMs, AppSettings.downloadQuality.value)
+        return DownloadStore.spaceCheck(app, needed)
+    }
+
+    /**
+     * Queue a whole batch behind one space pre-check.
+     *
+     * When the batch plainly cannot fit, nothing is queued: every missing
+     * track gets the persisted space failure and the latch that keeps a
+     * racing per-track [enqueue] from downloading the album in pieces.
+     * Returns the check either way so the caller can say so once, in its
+     * own words, instead of leaving forty failed rows to explain it.
+     */
+    suspend fun enqueueAll(
+        context: Context,
+        songs: List<Song>,
+        from: String? = null,
+    ): DownloadStore.SpaceCheck = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val check = spacePrecheck(app, songs)
+        if (!check.fits && songs.size > 1) {
+            refuseForSpace(app, songs, check.neededBytes, from)
+        } else {
+            songs.forEach { enqueueNow(app, it, from) }
+        }
+        check
+    }
+
+    /**
+     * Refuse [songs] as one batch for want of [neededBytes] of room.
+     *
+     * Pending jobs for them are dropped, running ones are left to the exact
+     * mid-transfer check, and the latch in [spaceRefused] catches enqueues
+     * still in flight behind this call.
+     */
+    internal fun refuseForSpace(
+        context: Context,
+        songs: List<Song>,
+        neededBytes: Long,
+        from: String? = null,
+    ) {
+        val app = context.applicationContext
+        val missing = songs.distinctBy { it.videoId }.filter { song ->
+            !alreadyDownloaded(_saved.value, song.videoId) {
+                DownloadStore.exists(app, it.toUri())
+            }
+        }
+        if (missing.isEmpty()) return
+        synchronized(lock) {
+            missing.forEach { spaceRefused[it.videoId] = neededBytes }
+            persistSpaceRefusedLocked()
+            missing.forEach { song ->
+                if (song.videoId !in running) {
+                    pending.remove(song.videoId)
+                    pendingJobs.remove(song.videoId)
+                }
+            }
+            persistPendingLocked()
+        }
+        missing.forEach { song ->
+            if (synchronized(lock) { song.videoId in running }) return@forEach
+            DownloadSession.queued(song, from)
+            fail(song.videoId, spaceMessage(app, neededBytes))
+        }
+        refreshWaiting(app)
+        Log.w(TAG, "refused ${missing.size} track(s): need $neededBytes bytes of free storage")
+    }
+
+    /**
+     * Re-queue the tracks of album [albumId] that are not on the device.
+     *
+     * The self-heal for a partial album: jobs lost to a process death, a
+     * network drop under the old behaviour, or a file deleted from under
+     * the record. What it must never do is undo the listener — a track
+     * with a standing failure waits for a deliberate retry, and a track
+     * they removed or called off ([SavedCollection.removedVideoIds]) stays
+     * off until they ask for the album again. Offline is fine: the jobs
+     * park in the journal like any other ask.
+     */
+    internal fun backfillAlbum(context: Context, albumId: String, songs: List<Song>, from: String?) {
+        if (songs.isEmpty()) return
+        val app = context.applicationContext
+        enqueueScope.launch {
+            val collection = _collections.value[albumId] ?: return@launch
+            val suppressed = collection.failedVideoIds.toSet() +
+                collection.removedVideoIds.toSet() +
+                _failures.value.keys
+            val missing = songs.distinctBy { it.videoId }.filter { song ->
+                song.videoId !in suppressed &&
+                    _active.value[song.videoId] !is DownloadState.Queued &&
+                    _active.value[song.videoId] !is DownloadState.Running &&
+                    !alreadyDownloaded(_saved.value, song.videoId) {
+                        DownloadStore.exists(app, it.toUri())
+                    }
+            }
+            if (missing.isEmpty()) return@launch
+            Log.d(TAG, "backfilling ${missing.size} missing track(s) of $albumId")
+            markRequested(albumId, missing.map { it.videoId })
+            missing.forEach { enqueueNow(app, it, from) }
         }
     }
 
@@ -404,17 +884,42 @@ object Downloads {
      * told to run is no longer wanted, and stops it on arrival.
      */
     fun cancel(videoId: String) {
+        cancel(videoId, markRemovedIn = null, markEverywhere = true)
+    }
+
+    /**
+     * [cancel] for one release being removed: the job stops, but a track
+     * another downloaded release also lists is not marked removed there —
+     * that release's backfill is entitled to fetch its missing piece.
+     */
+    private fun cancelForCollection(videoId: String, collectionId: String) {
+        cancel(videoId, markRemovedIn = collectionId, markEverywhere = false)
+    }
+
+    /** @return the running job that was stopped, for a caller that must wait it out. */
+    private fun cancel(videoId: String, markRemovedIn: String?, markEverywhere: Boolean): Job? {
         val job = synchronized(lock) {
             pending.remove(videoId)
             if (videoId !in running) return@synchronized null
             running.remove(videoId)
         }
         job?.cancel()
+        fromCache.remove(videoId)
         clear(videoId)
+        // Called off is a decision, and the album backfill has to respect
+        // it: without the mark, the next refresh would re-queue the track
+        // as a missing piece of its album.
+        if (markEverywhere) {
+            markRemoved(videoId)
+        } else if (markRemovedIn != null) {
+            markRemovedIn(videoId, markRemovedIn)
+        }
         // A download the user called off is not something they need reminding to
         // check on, so it leaves the manager rather than sitting in it as a
         // permanent "cancelled" row.
         DownloadSession.forget(videoId)
+        refreshWaiting(null)
+        return job
     }
 
     /**
@@ -435,8 +940,17 @@ object Downloads {
      */
     internal suspend fun downloadNow(context: Context, songs: List<Song>, from: String?): Set<String> {
         val handled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        // No usable connection: these become ordinary journalled jobs for
+        // the recovery drain instead of work this caller silently drops.
+        // Not handled — the caller still has to come back to them, and the
+        // queue claiming them first is what stops the two racing.
+        val (parked, reachable) = songs.partition { song ->
+            synchronized(lock) { song.videoId !in pending && song.videoId !in running } &&
+                !canDownloadNow(context, song.videoId)
+        }
+        parked.forEach { enqueueNow(context.applicationContext, it, from) }
         val claimed = synchronized(lock) {
-            songs.filter { song ->
+            reachable.filter { song ->
                 val id = song.videoId
                 if (id in pending || id in running) {
                     handled += id
@@ -462,7 +976,15 @@ object Downloads {
                                 handled += id
                                 return@withPermit
                             }
-                            if (!AppSettings.downloadsAllowedNow) return@withPermit
+                            // The connection went away while this waited for
+                            // a slot: park it in the journal rather than
+                            // burning it. run() re-checks too, for the
+                            // tracks already past this gate.
+                            if (!canDownloadNow(context, id)) {
+                                synchronized(lock) { running.remove(id) }
+                                enqueueNow(context.applicationContext, song, from)
+                                return@withPermit
+                            }
                             val job = launch { run(context, song) }
                             onRunning(id, job)
                             job.join()
@@ -476,6 +998,9 @@ object Downloads {
             claimed.forEach { song ->
                 val id = song.videoId
                 onIdle(id)
+                // A track parked back into the journal by a network drop is
+                // still queued work, not a leftover to tidy away.
+                if (synchronized(lock) { id in pending }) return@forEach
                 // A failure stays up to be read; a track this batch never got
                 // to the end of has nothing to report.
                 val state = _active.value[id]
@@ -553,12 +1078,50 @@ object Downloads {
         return null
     }
 
-    /** Delete the file saved for [videoId] and forget it. */
+    /**
+     * Take [videoId] off the device, completely.
+     *
+     * The file is only one of the places a track can come back from. A
+     * queued or running job for it would simply download it again — as a
+     * loose track, with no album around it — and a complete copy in the
+     * song cache would keep it playable and listed as cached. So removal
+     * cancels the job, deletes the file, drops the cache copy, and marks
+     * the track removed in its releases so the album backfill leaves the
+     * hole alone. One file can answer to two ids (see [remember]); both go.
+     *
+     * @return whether anything was actually removed.
+     */
     suspend fun delete(context: Context, videoId: String): Boolean = withContext(Dispatchers.IO) {
-        val uri = _saved.value[videoId]?.toUri() ?: return@withContext false
-        val deleted = DownloadStore.delete(context, uri)
-        forget(videoId)
-        deleted
+        val uriString = _saved.value[videoId]
+        val aliases = if (uriString == null) {
+            listOf(videoId)
+        } else {
+            _saved.value.filterValues { it == uriString }.keys.toList()
+        }
+        var any = false
+        val stopped = aliases.mapNotNull { alias ->
+            if (synchronized(lock) { alias in pending || alias in running }) any = true
+            cancel(alias, markRemovedIn = null, markEverywhere = true)
+        }
+        // Wait the transfers actually out: a job still unwinding can hold
+        // the cache entry this delete is about to drop, or commit the file
+        // after it was deleted under it.
+        stopped.forEach { it.join() }
+        if (uriString != null) {
+            if (DownloadStore.delete(context, uriString.toUri())) any = true
+        }
+        aliases.forEach { alias ->
+            forget(alias)
+            clearFailure(alias)
+            synchronized(lock) {
+                if (spaceRefused.remove(alias) != null) persistSpaceRefusedLocked()
+            }
+            // The cache copy is the resurrection path that needs no job at
+            // all: left behind, the track stays in Cached songs and a
+            // later save-from-cache brings the file back.
+            if (AudioCache.remove(alias) > 0) any = true
+        }
+        any
     }
 
     private fun forget(videoId: String) {
@@ -620,6 +1183,14 @@ object Downloads {
         val ids = downloadable.map { it.videoId }.distinct()
         recordCollections { current ->
             val existing = current[target.id]
+            val videoIds = (ids + (existing?.videoIds ?: emptyList()))
+                .filterNot { it.startsWith("lt_") }
+                .distinct()
+            // An album tap is an explicit ask: failure and removal marks
+            // against the tracks just asked for are superseded. A playlist
+            // record is rewritten by sync, which is not the listener
+            // asking again, so its marks carry over.
+            val explicit = !target.playlist
             val record = SavedCollection(
                 id = target.id,
                 title = target.title,
@@ -632,11 +1203,28 @@ object Downloads {
                 // different depths of the same page, so the two asks are merged
                 // rather than the second replacing the first — but the new order
                 // leads, since it is the one just seen on screen.
-                videoIds = (ids + (existing?.videoIds ?: emptyList()))
-                    .filterNot { it.startsWith("lt_") }
-                    .distinct(),
+                videoIds = videoIds,
+                failedVideoIds = existing?.failedVideoIds.orEmpty()
+                    .filter { it in videoIds && !(explicit && it in ids) },
+                removedVideoIds = existing?.removedVideoIds.orEmpty()
+                    .filter { it in videoIds && !(explicit && it in ids) },
             )
             current + (target.id to record)
+        }
+        if (!target.playlist) {
+            // Whole-album space pre-check, off the caller's thread. The
+            // per-track enqueues race this on the same scope; the refusal
+            // latch and pending-drop in refuseForSpace close both orders.
+            appContext?.let { app ->
+                if (downloadable.size > 1) {
+                    enqueueScope.launch {
+                        val check = spacePrecheck(app, downloadable)
+                        if (!check.fits) {
+                            refuseForSpace(app, downloadable, check.neededBytes, target.title)
+                        }
+                    }
+                }
+            }
         }
         // Corrida do clique em baixar: o OfflineAlbums.start pode ter
         // terminado a capa antes de a coleção existir, e o
@@ -685,6 +1273,56 @@ object Downloads {
     }
 
     /**
+     * How much of a downloaded release is actually here, and what is not.
+     *
+     * The persisted answer to "is this album partial, and which tracks are
+     * missing?" — [failedIds] and [removedIds] survive process death (see
+     * [SavedCollection]), [missingIds] is everything asked for that is
+     * neither on disk, in flight, failed, nor removed, which is exactly
+     * what the backfill re-queues.
+     */
+    data class CollectionDownloadState(
+        val total: Int,
+        val downloaded: Int,
+        val inFlight: Int,
+        val failedIds: List<String>,
+        val missingIds: List<String>,
+        val removedIds: List<String>,
+    ) {
+        val partial: Boolean get() = downloaded in 1 until total
+        val complete: Boolean get() = total > 0 && downloaded == total
+    }
+
+    fun collectionState(id: String): CollectionDownloadState? {
+        val record = _collections.value[id] ?: return null
+        val saved = _saved.value
+        val active = _active.value
+        val failed = record.videoIds.filter {
+            it in record.failedVideoIds || it in _failures.value
+        }
+        val removed = record.videoIds.filter { it in record.removedVideoIds }
+        val downloaded = record.videoIds.count { it in saved }
+        val inFlight = record.videoIds.count {
+            active[it] is DownloadState.Queued || active[it] is DownloadState.Running
+        }
+        val missing = record.videoIds.filter { videoId ->
+            videoId !in saved &&
+                videoId !in failed &&
+                videoId !in removed &&
+                active[videoId] !is DownloadState.Queued &&
+                active[videoId] !is DownloadState.Running
+        }
+        return CollectionDownloadState(
+            total = record.videoIds.size,
+            downloaded = downloaded,
+            inFlight = inFlight,
+            failedIds = failed,
+            missingIds = missing,
+            removedIds = removed,
+        )
+    }
+
+    /**
      * Delete every file downloaded for release [id] and drop the record of it.
      *
      * The counterpart to [forgetCollection]: that one is for a record whose
@@ -701,8 +1339,21 @@ object Downloads {
         // device says the listener no longer wants that, so it ends here.
         if (id == com.music.bitchord.data.YtMusicRepository.LIKED_MUSIC) AppSettings.setDownloadLikedSongs(false)
         var any = false
+        // Every job this release asked for stops first, shared tracks
+        // included: a pending track left running would land after the
+        // deletion as a loose song with no album around it. Shared tracks
+        // are not marked removed in the releases that still list them, so
+        // those releases' backfill may fetch their piece again.
+        val record = _collections.value[id]
+        record?.videoIds?.forEach { videoId ->
+            if (synchronized(lock) { videoId in pending || videoId in running }) any = true
+            cancelForCollection(videoId, id)
+        }
+        // delete() also drops each track's song-cache copy, so a removed
+        // album does not live on in Cached songs.
         tracksOnlyIn(id, _collections.value, _saved.value)
             .forEach { videoId -> if (delete(context, videoId)) any = true }
+        _requested.update { it - id }
         forgetCollection(id)
         // O registro offline do álbum vai junto: sem a coleção ele só
         // ressuscitaria capa/créditos de um download que não existe mais.
@@ -1135,17 +1786,73 @@ object Downloads {
     // ---- Driven by DownloadService -----------------------------------------
 
     /**
-     * The next track to fetch, or null when the queue is empty.
+     * The next track a worker may fetch now, or null when there is none.
+     *
+     * Null covers three different queues: empty, parked for want of a
+     * usable connection, and in retry backoff. The parked and backing-off
+     * tracks stay in [pending] and in the journal — a worker finding
+     * nothing to take is how the drain ends and the service stops, not how
+     * a job fails. A track the song cache can serve whole is takeable
+     * offline, ahead of parked tracks that need the network.
      *
      * Claims it as running under the same lock that removed it, so there is no
      * instant where a track is in neither the queue nor the running slot and a
      * [cancel] for it would quietly do nothing.
      */
-    internal fun takeNext(): Song? = synchronized(lock) {
-        val entry = pending.entries.firstOrNull() ?: return null
-        pending.remove(entry.key)
-        running[entry.key] = null
-        entry.value
+    internal fun takeNext(context: Context): Song? {
+        val now = System.currentTimeMillis()
+        val candidates = synchronized(lock) {
+            pending.entries
+                .filter { (pendingJobs[it.key]?.retryAfterMs ?: 0L) <= now }
+                .map { it.key to it.value }
+        }
+        if (candidates.isEmpty()) {
+            refreshWaiting(context)
+            return null
+        }
+        // The network answer is the same for every candidate and cheap; the
+        // per-track cache probe behind canDownloadNow is only paid when it
+        // is no.
+        val networkUsable = hasUsableNetwork(context) && AppSettings.downloadsAllowedNow
+        val next = if (networkUsable) {
+            candidates.first()
+        } else {
+            candidates.firstOrNull { canDownloadNow(context, it.first) }
+        }
+        if (next == null) {
+            _waitingForNetwork.value = true
+            return null
+        }
+        val claimed = synchronized(lock) {
+            // Cancelled or taken by another worker while the gate was read.
+            if (pending.remove(next.first) == null) {
+                null
+            } else {
+                running[next.first] = null
+                next.second
+            }
+        }
+        if (claimed != null) refreshWaiting(context)
+        return claimed
+    }
+
+    /**
+     * Whether the drain has anything it may fetch right now.
+     *
+     * This, not [busy], is what decides whether the service stays alive: a
+     * queue parked offline is busy in every sense except the one that
+     * justifies a foreground service and a notification. It stops, the
+     * journal keeps the work, and the constrained recovery work restarts
+     * it when the connection returns.
+     */
+    internal fun hasDrainableWork(context: Context, probeCache: Boolean = true): Boolean {
+        val now = System.currentTimeMillis()
+        val candidates = synchronized(lock) {
+            pending.keys.filter { (pendingJobs[it]?.retryAfterMs ?: 0L) <= now }
+        }
+        if (candidates.isEmpty()) return false
+        if (hasUsableNetwork(context) && AppSettings.downloadsAllowedNow) return true
+        return probeCache && candidates.any { canDownloadNow(context, it) }
     }
 
     /** Attach the job fetching [videoId], unless it has been cancelled meanwhile. */
@@ -1202,10 +1909,18 @@ object Downloads {
                 _active.update { it + (job.videoId to DownloadState.Queued) }
                 DownloadSession.queued(job.toSong(), job.from)
             }
-            scheduleRecovery(context.applicationContext)
+            // Delayed past any retry backoff, and network-constrained
+            // either way: waking into a gate that is still shut would just
+            // start and stop the service against it.
+            scheduleRecovery(context.applicationContext, nextRetryDelayMs())
+            refreshWaiting(context)
             Log.d(TAG, "kept ${recoverable.size} interrupted download(s) for recovery")
+        } else {
+            _waitingForNetwork.value = false
         }
-        abandoned.forEach { fail(it, "Download stopped — tap to retry") }
+        abandoned.forEach {
+            fail(it, context.getString(R.string.download_stopped_retry))
+        }
     }
 
     /**
@@ -1234,6 +1949,13 @@ object Downloads {
      */
     internal suspend fun run(context: Context, song: Song) = withContext(Dispatchers.IO) {
         val id = song.videoId
+        // The gate is read again here, not only in takeNext: the connection
+        // can drop between a worker claiming the track and the lookup
+        // starting, and a lookup started offline is how jobs used to burn.
+        if (!canDownloadNow(context, id)) {
+            requeueForNetwork(context, song, countAttempt = false)
+            return@withContext
+        }
         // Set before the lookup, not after it. Resolving where a lossless track
         // comes from is the long part of a download, and leaving the row on
         // "Queued" for all of it reads as a queue that has stopped rather than
@@ -1250,13 +1972,120 @@ object Downloads {
             DownloadSession.retitle(id, plan.track)
             transfer(context, song, plan)
         } catch (e: CancellationException) {
-            clear(id)
+            // Two cancellations wear the same exception. The listener
+            // calling the track off has already removed it from running
+            // and from the journal (see cancel); the service being torn
+            // down has not, and its job must survive for recovery instead
+            // of being cleared here in a race with onStopped.
+            val stillWanted = synchronized(lock) {
+                (id in running || id in pending) && id in pendingJobs
+            }
+            if (stillWanted) {
+                _active.update { it + (id to DownloadState.Queued) }
+                DownloadSession.queued(song, synchronized(lock) { pendingJobs[id]?.from })
+            } else {
+                clear(id)
+            }
             throw e
         } catch (e: Exception) {
+            // A connection that dropped mid-lookup or mid-transfer is not
+            // this track failing. It goes back in the journal with a
+            // backoff, and the drain parks until the network returns —
+            // the album resumes instead of arriving with holes where the
+            // tunnel was.
+            // Storage first: ENOSPC arrives as an IOException too, and a
+            // full device retried five times is five wasted transfers.
+            if (!isSpaceFailure(e) && (isNetworkFailure(e) || !canDownloadNow(context, id))) {
+                if (requeueForNetwork(context, song, countAttempt = true)) {
+                    Log.w(TAG, "download of $id parked until the connection returns: ${e.message}")
+                    return@withContext
+                }
+            }
             Log.w(TAG, "download failed for $id: ${e.message}", e)
-            fail(id, e.friendly())
+            fail(id, e.friendly(context))
         }
     }
+
+    /** Whether [failure] is the destination being full, typed or by errno text. */
+    private fun isSpaceFailure(failure: Throwable): Boolean {
+        var cause: Throwable? = failure
+        val seen = HashSet<Throwable>()
+        while (cause != null && seen.add(cause)) {
+            if (cause is DownloadStore.InsufficientSpaceException) return true
+            cause = cause.cause
+        }
+        return failure.isOutOfSpace()
+    }
+
+    /** Whether [failure], or anything that caused it, is the network giving out. */
+    private fun isNetworkFailure(failure: Throwable): Boolean {
+        var cause: Throwable? = failure
+        val seen = HashSet<Throwable>()
+        while (cause != null && seen.add(cause)) {
+            if (cause is IOException) return true
+            cause = cause.cause
+        }
+        return false
+    }
+
+    /**
+     * Put [song] back in the queue to wait for a usable connection.
+     *
+     * The journal entry is rewritten with its attempt count and backoff
+     * rather than deleted, which is the whole difference between a queue
+     * that survives a network drop and one that reports it as forty
+     * failures. A job with no journal entry (a [downloadNow] track) gains
+     * one: it was asked for, and the recovery drain is now its owner.
+     *
+     * @return false when the attempt budget is spent and the caller should
+     *   fail the track for real — a connection that keeps dying mid-track
+     *   across [MAX_NETWORK_ATTEMPTS] tries is a failure worth reporting,
+     *   persisted, rather than a queue that retries forever.
+     */
+    private fun requeueForNetwork(context: Context, song: Song, countAttempt: Boolean): Boolean {
+        val id = song.videoId
+        val app = context.applicationContext
+        // Called off while it was running: cancel() has already taken it
+        // out of running and the journal, and re-queueing would undo the
+        // listener. A downloadNow track is in running with no journal yet,
+        // which is wanted work, not a cancellation.
+        val job = synchronized(lock) {
+            if (id !in running && id !in pending) return false
+            val existing = pendingJobs[id]
+            val attempts = (existing?.attempts ?: 0) + if (countAttempt) 1 else 0
+            if (countAttempt && attempts > MAX_NETWORK_ATTEMPTS) return false
+            val backoffMs = if (countAttempt) {
+                NETWORK_BACKOFF_MS * attempts
+            } else {
+                0L
+            }
+            val next = (existing ?: PendingDownload.from(song, null)).copy(
+                attempts = attempts,
+                retryAfterMs = System.currentTimeMillis() + backoffMs,
+            )
+            pendingJobs[id] = next
+            // Back at the front: it was ahead of everything still queued
+            // when the connection dropped, and an album resuming in order
+            // is the difference between a pause and a shuffle.
+            val rest = pending.filterKeys { it != id }
+            pending.clear()
+            pending[id] = song
+            rest.forEach { (key, value) -> pending[key] = value }
+            persistPendingLocked()
+            next
+        }
+        _active.update { it + (id to DownloadState.Queued) }
+        DownloadSession.queued(song, job.from)
+        _waitingForNetwork.value = !hasDrainableWork(app)
+        scheduleRecovery(app, nextRetryDelayMs())
+        return true
+    }
+
+    /** Network drops one job survives before it is reported as failed. */
+    private const val MAX_NETWORK_ATTEMPTS = 5
+
+    /** Backoff unit between network retries, multiplied by the attempt. */
+    private const val NETWORK_BACKOFF_MS = 15_000L
 
     /**
      * Everything that has to be known before a byte can be asked for, and
@@ -1321,6 +2150,15 @@ object Downloads {
         DownloadTestRoute.routeFor(context, track)?.let { route ->
             return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
         }
+        // Space fail-fast, before the lookup that can take the better part
+        // of a minute: if even the smallest rung this track could arrive
+        // as does not fit, no route will change that, and the failure
+        // should say so now rather than after the search. The exact check
+        // against the chosen route's size happens in transfer.
+        DownloadStore.requireSpaceFor(
+            context,
+            DownloadStore.estimatedBytes(track.durationMillis(), DownloadQuality.STANDARD),
+        )
         val route = try {
             routeFor(context, track, quality)
         } catch (e: CancellationException) {
@@ -1405,7 +2243,7 @@ object Downloads {
                 // HLS has no tag container, but its private offline package has
                 // sidecars for exactly the same lyrics and full-resolution cover.
                 if (route.taggable && (route.offlineHls != null || MediaTagger.carriesTags(route.extension))) {
-                    lyrics = async { LyricsTag.forTrack(track) }
+                    lyrics = async { lyricsWithRetry(context, track) }
                     artwork = async { MediaTagger.artworkFor(context, track) }
                 }
 
@@ -1419,6 +2257,17 @@ object Downloads {
                     DownloadSession.done(id)
                     clear(id)
                     return@coroutineScope
+                }
+
+                // Exact space pre-check against the chosen route, before a
+                // destination is reserved or a segment fetched: a transfer
+                // that cannot finish should fail here, typed, not at
+                // ENOSPC with most of the bytes already spent.
+                route.totalBytes?.let { total ->
+                    DownloadStore.requireSpaceFor(
+                        context,
+                        total + DownloadStore.TRANSFER_HEADROOM_BYTES,
+                    )
                 }
 
                 val manifest = route.offlineHls
@@ -1506,6 +2355,47 @@ object Downloads {
     }
 
     /**
+     * The lyrics for the package being written, with one retry.
+     *
+     * [LyricsTag.forTrack] answers null for "no lyrics anywhere" and for
+     * "the lookup failed" alike, and the file is written either way — so a
+     * transient failure used to become a track with no words forever, the
+     * one outcome nobody chose. The retry runs while the transfer is still
+     * in flight beside it, so a genuine miss costs a second parallel lookup
+     * rather than wall-clock after the last byte, and it is bounded tighter
+     * than the first attempt so a dead lyrics service cannot hold a
+     * finished download hostage twice.
+     *
+     * Not retried when the feature is off (the first null was the setting
+     * answering) or when there is no network to retry over (a cache copy
+     * being saved offline, where holding the commit for a lookup that
+     * cannot succeed helps nobody). Never throws but for cancellation, the
+     * same contract [LyricsTag.forTrack] keeps, for the same reason: this
+     * decorates a download, it must not be able to cancel one.
+     */
+    private suspend fun lyricsWithRetry(
+        context: Context,
+        track: Song,
+    ): LyricsTag.Embeddable? {
+        LyricsTag.forTrack(track)?.let { return it }
+        if (!AppSettings.syncedLyrics.value || AppSettings.lyricsSources.value.isEmpty()) {
+            return null
+        }
+        if (!hasUsableNetwork(context)) return null
+        delay(LYRICS_RETRY_DELAY_MS)
+        val retried = withTimeoutOrNull(LYRICS_RETRY_TIMEOUT_MS) {
+            LyricsTag.forTrack(track)
+        }
+        if (retried != null) {
+            Log.d(TAG, "lyrics for ${track.videoId} arrived on the retry")
+        }
+        return retried
+    }
+
+    private const val LYRICS_RETRY_DELAY_MS = 1_500L
+    private const val LYRICS_RETRY_TIMEOUT_MS = 20_000L
+
+    /**
      * One resolved download: what to call the file, what to tell the store it
      * is, and how to fill it.
      *
@@ -1524,6 +2414,12 @@ object Downloads {
         val downloadFormat: String? = null,
         val taggable: Boolean = true,
         val offlineHls: Manifest? = null,
+        /**
+         * Bytes this route will write, when known before the transfer —
+         * a probe's stated length, a cache copy's length, or a duration
+         * estimate for YouTube. What the exact space pre-check measures.
+         */
+        val totalBytes: Long? = null,
         val write: suspend (OutputStream, (written: Long, total: Long) -> Unit) -> Unit,
     )
 
@@ -1581,6 +2477,8 @@ object Downloads {
             mimeType = stream.downloadMimeType,
             describe = "${stream.kbps}kbps ${stream.mimeType}",
             downloadFormat = youtubeDownloadBadge(stream.downloadExtension, stream.kbps),
+            totalBytes = track.durationMillis().takeIf { it > 0L }
+                ?.let { it * stream.kbps / 8L },
             write = { sink, onProgress ->
                 Downloader.fetch(track.videoId, stream, quality.maxKbps, requireM4a, sink, onProgress)
             },
@@ -1606,6 +2504,7 @@ object Downloads {
                 mimeType = probe.container.mimeType,
                 describe = stream.format.summary,
                 downloadFormat = stream.format.downloadBadge(),
+                totalBytes = probe.totalBytes,
                 write = { sink, onProgress ->
                     Downloader.fetchDirect(stream.url, stream.headers, sink, onProgress)
                 },
@@ -1670,6 +2569,7 @@ object Downloads {
             mimeType = copy.mimeType,
             describe = "song cache, ${copy.length} bytes",
             downloadFormat = if (copy.extension == "flac") "FLAC" else null,
+            totalBytes = copy.length,
             write = { sink, onProgress -> AudioCache.copyOut(copy, sink, onProgress) },
         )
     }
@@ -1828,8 +2728,13 @@ object Downloads {
         synchronized(lock) {
             pendingJobs.remove(videoId)
             persistPendingLocked()
+            // Landed or called off: an album space latch against this track
+            // has done its work and must not block a later single ask.
+            if (spaceRefused.remove(videoId) != null) persistSpaceRefusedLocked()
         }
         _active.update { it - videoId }
+        clearFailure(videoId)
+        refreshWaiting(null)
     }
 
     private fun fail(videoId: String, reason: String) {
@@ -1839,6 +2744,10 @@ object Downloads {
         }
         _active.update { it + (videoId to DownloadState.Failed(reason)) }
         DownloadSession.failed(videoId, reason)
+        // Persisted, so a partial album still reads as partial — and which
+        // tracks are missing — after the process that failed them is gone.
+        markFailed(videoId, reason)
+        refreshWaiting(null)
     }
 
     /**
@@ -1853,10 +2762,35 @@ object Downloads {
      * `Unsupported MIME type audio/webm` at least sends someone looking in the
      * right direction.
      */
-    private fun Exception.friendly(): String = storageFailureMessage(this) ?: when {
-        (this is IllegalStateException || this is IllegalArgumentException) &&
-            !message.isNullOrBlank() -> message!!
-        else -> "Download failed — check your connection"
+    private fun Exception.friendly(context: Context): String {
+        // A typed space failure carries its numbers, so its message comes
+        // from a string resource rather than the English sentence the
+        // exception was built with.
+        var space: DownloadStore.InsufficientSpaceException? = null
+        var cause: Throwable? = this
+        val seen = HashSet<Throwable>()
+        while (cause != null && seen.add(cause)) {
+            if (cause is DownloadStore.InsufficientSpaceException) {
+                space = cause
+                break
+            }
+            cause = cause.cause
+        }
+        if (space != null) {
+            return if (space.neededBytes > 0L) {
+                spaceMessage(context, space.neededBytes)
+            } else {
+                context.getString(R.string.download_not_enough_space_no_amount)
+            }
+        }
+        if (isOutOfSpace()) {
+            return context.getString(R.string.download_not_enough_space_no_amount)
+        }
+        return when {
+            (this is IllegalStateException || this is IllegalArgumentException) &&
+                !message.isNullOrBlank() -> message!!
+            else -> context.getString(R.string.download_failed_check_connection)
+        }
     }
 
     /**
@@ -1917,21 +2851,26 @@ object Downloads {
     private val LOSSLESS_EXTENSIONS = listOf("flac", "wav")
 
     /**
-     * Why a download didn't start, when the reason is a setting rather than a
-     * fault.
-     *
-     * Names the switch, because a refusal that only says no leaves the user
-     * looking for a network problem that isn't there. Shared with the callers
-     * that show it as a toast so the two cannot drift apart.
+     * Why a download is waiting, when the reason is a setting rather than a
+     * fault. Kept for callers that still name the switch in a toast; the
+     * queue itself no longer refuses on it — it parks until Wi-Fi returns.
      */
     internal const val WIFI_ONLY_REFUSAL = "Downloads are set to Wi-Fi only"
 
     /** As `DownloadService.WORKERS`, whose reasoning is the same here. */
     private const val BATCH_WORKERS = 4
 
-    /** Dropped when the sheet is reopened; a failure is worth showing once. */
+    /**
+     * The failed row has been seen; drop it from [active] only.
+     *
+     * The persisted failure ([failures], [SavedCollection.failedVideoIds])
+     * deliberately stands: dismissing a row is not retrying the track, and
+     * a partial album must keep reading as partial until it is.
+     */
     fun dismissFailure(videoId: String) {
-        if (_active.value[videoId] is DownloadState.Failed) clear(videoId)
+        if (_active.value[videoId] is DownloadState.Failed) {
+            _active.update { it - videoId }
+        }
     }
 
     private const val KEY_SAVED = "downloaded_tracks"
@@ -2086,6 +3025,18 @@ data class SavedCollection(
     val playlist: Boolean = false,
     /** In the order the page listed them, which is the order to play them in. */
     val videoIds: List<String> = emptyList(),
+    /**
+     * Tracks of this release whose download failed and has not been
+     * retried since. Persisted with the record (defaulted, so an older
+     * record decodes) so a partial album reads as partial after a restart;
+     * the reason for each is in [Downloads.failures].
+     */
+    val failedVideoIds: List<String> = emptyList(),
+    /**
+     * Tracks the listener took off the device or called off. The backfill
+     * leaves these holes alone; asking for the release again clears them.
+     */
+    val removedVideoIds: List<String> = emptyList(),
 )
 
 /** A [SavedCollection] with its surviving tracks attached, ready to draw. */

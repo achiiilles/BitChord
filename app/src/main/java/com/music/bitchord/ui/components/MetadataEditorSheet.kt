@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -57,6 +58,9 @@ import coil3.compose.AsyncImagePainter
 import com.music.bitchord.R
 import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.metadata.CoverStore
+import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
+import java.io.File
 import com.music.bitchord.data.metadata.TrackEdit
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +139,255 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+
+// IMPORTAÇÃO SEGURA DA CAPA MANUAL -------------------------------------------
+//
+// Importar direto no destino apagava a capa anterior antes de a nova
+// pousar: o CoverStore limpa os formatos antigos e só depois renomeia o
+// temporário dele, então uma falha no meio (arquivo ilegível, disco
+// cheio, rename recusado) deixava o álbum/faixa sem capa nenhuma e o
+// salvar seguia como se nada tivesse acontecido. Aqui a foto/vídeo novo
+// importa para uma chave temporária, é conferido no disco, e só então
+// troca com o destino — a anterior fica intacta até a nova estar pronta,
+// e falha devolve null para quem chamou avisar e manter o rascunho.
+
+/** Importa a foto para uma chave temporária; null sem tocar na capa atual. */
+internal suspend fun importCoverToTemp(
+    context: Context,
+    key: String,
+    uri: Uri,
+    maxSide: Int = 2000,
+    preserveOriginal: Boolean = false,
+): File? {
+    val tempKey = "$key#pending-${System.nanoTime()}"
+    val imported = CoverStore.import(
+        context,
+        tempKey,
+        uri,
+        maxSide = maxSide,
+        preserveOriginal = preserveOriginal,
+    ) ?: return null
+    val file = Uri.parse(imported).path?.let { File(it) }
+    return file?.takeIf { it.isFile && it.length() > 0L }
+        ?: run {
+            file?.delete()
+            null
+        }
+}
+
+/** Importa o vídeo para uma chave temporária; null sem tocar no atual. */
+internal suspend fun importVideoToTemp(
+    context: Context,
+    albumId: String,
+    uri: Uri,
+): File? {
+    val tempKey = "$albumId#pending-${System.nanoTime()}"
+    val imported = CoverStore.importVideo(context, tempKey, uri) ?: return null
+    val file = Uri.parse(imported).path?.let { File(it) }
+    return file?.takeIf { it.isFile && it.length() > 0L }
+        ?: run {
+            file?.delete()
+            null
+        }
+}
+
+/**
+ * Troca o arquivo temporário já importado com o destino da capa de
+ * [key], no formato dele, e limpa os outros formatos antigos só depois
+ * de a nova pousar. Devolve o `file://` final ou null (a anterior fica).
+ */
+internal suspend fun swapImportedCover(
+    context: Context,
+    key: String,
+    temporary: File,
+): String? = withContext(Dispatchers.IO) {
+    val base = CoverStore.fileFor(context, key)
+    val extension = temporary.extension.ifBlank { "jpg" }
+    val dest = File(
+        base.parentFile,
+        base.nameWithoutExtension + "." + extension,
+    )
+    if (!swapIntoPlace(temporary, dest)) return@withContext null
+    base.parentFile?.listFiles()?.forEach { file ->
+        if (file.name.startsWith(base.nameWithoutExtension + ".") &&
+            file != dest &&
+            ".backup-" !in file.name &&
+            ".part-" !in file.name &&
+            ".old-" !in file.name
+        ) {
+            file.delete()
+        }
+    }
+    "file://${dest.absolutePath}"
+}
+
+/** O mesmo para o vídeo da capa animada manual do álbum. */
+internal suspend fun swapImportedVideo(
+    context: Context,
+    albumId: String,
+    temporary: File,
+): String? = withContext(Dispatchers.IO) {
+    val dest = CoverStore.videoFileFor(context, albumId)
+    if (!swapIntoPlace(temporary, dest)) return@withContext null
+    "file://${dest.absolutePath}"
+}
+
+/** Temporário + troca numa chamada só, para quem só tem a foto. */
+internal suspend fun importCoverSafely(
+    context: Context,
+    key: String,
+    uri: Uri,
+    maxSide: Int = 2000,
+    preserveOriginal: Boolean = false,
+): String? {
+    val temporary = importCoverToTemp(
+        context,
+        key,
+        uri,
+        maxSide = maxSide,
+        preserveOriginal = preserveOriginal,
+    ) ?: return null
+    val swapped = swapImportedCover(context, key, temporary)
+    if (swapped == null) temporary.delete()
+    return swapped
+}
+
+/**
+ * Põe [temporary] em [dest] sem deixar o destino vazio no meio: copia
+ * para um irmão temporário completo, guarda o anterior ao lado, renomeia
+ * o novo para o lugar e só então apaga o anterior. Qualquer falha antes
+ * da troca deixa [dest] como estava.
+ */
+private fun swapIntoPlace(temporary: File, dest: File): Boolean {
+    val directory = dest.parentFile ?: return false
+    directory.mkdirs()
+    val part = File(directory, dest.name + ".part-" + System.nanoTime())
+    val copied = runCatching {
+        temporary.inputStream().use { input ->
+            part.outputStream().use { output -> input.copyTo(output) }
+        }
+    }.getOrDefault(-1L)
+    if (copied <= 0L || part.length() != temporary.length()) {
+        part.delete()
+        return false
+    }
+    val previous = if (dest.isFile) {
+        File(directory, dest.name + ".old-" + System.nanoTime())
+    } else {
+        null
+    }
+    if (previous != null && !dest.renameTo(previous)) {
+        part.delete()
+        return false
+    }
+    val landed = part.renameTo(dest) || runCatching {
+        part.copyTo(dest, overwrite = true)
+        part.delete()
+        dest.isFile && dest.length() == temporary.length()
+    }.getOrDefault(false)
+    if (!landed) {
+        dest.delete()
+        previous?.renameTo(dest)
+        part.delete()
+        return false
+    }
+    previous?.delete()
+    temporary.delete()
+    return true
+}
+
+/**
+ * Retrato dos arquivos de capa/vídeo do álbum antes da troca, para o
+ * salvar do editor desfazer a troca se a gravação da edição falhar
+ * depois: sem isto, cancelar depois de um Pronto que falhou mostrava a
+ * capa nova numa edição que nunca foi salva.
+ */
+internal class AlbumCoverBackup internal constructor(
+    private val copies: List<Pair<File, File>>,
+    private val directory: File?,
+    private val coverPrefix: String,
+    private val videoFile: File,
+) {
+    /** Volta cada arquivo ao que era, apagando o que a troca pôs no lugar. */
+    suspend fun restore() = withContext(Dispatchers.IO) {
+        val backups = copies.map { it.first }.toSet()
+        // O que a troca criou (inclusive onde não havia nada) sai primeiro;
+        // as cópias de segurança ficam para voltar ao lugar delas.
+        directory?.listFiles()?.forEach { file ->
+            val isCover = file.name.startsWith(coverPrefix) || file == videoFile
+            if (isCover && file !in backups) file.delete()
+        }
+        copies.forEach { (backup, original) ->
+            if (backup.isFile) {
+                original.delete()
+                if (!backup.renameTo(original)) {
+                    runCatching { backup.copyTo(original, overwrite = true) }
+                    backup.delete()
+                }
+            }
+        }
+    }
+
+    /** Salvar deu certo: as cópias de segurança não ficam no aparelho. */
+    suspend fun discard() = withContext(Dispatchers.IO) {
+        copies.forEach { (backup, _) -> backup.delete() }
+    }
+}
+
+/** Copia capa (todos os formatos) e vídeo atuais do álbum para o lado. */
+internal suspend fun backupAlbumCoverFiles(
+    context: Context,
+    albumId: String,
+): AlbumCoverBackup = withContext(Dispatchers.IO) {
+    val base = CoverStore.fileFor(context, albumId)
+    val video = CoverStore.videoFileFor(context, albumId)
+    val directory = base.parentFile
+    val current = buildList {
+        directory?.listFiles()?.forEach { file ->
+            if (file.name.startsWith(base.nameWithoutExtension + ".") &&
+                ".part-" !in file.name && ".old-" !in file.name
+            ) {
+                add(file)
+            }
+        }
+        if (video.isFile) add(video)
+    }
+    val stamp = System.nanoTime()
+    AlbumCoverBackup(
+        copies = current.mapNotNull { original ->
+            val backup = File(
+                original.parentFile,
+                original.name + ".backup-" + stamp,
+            )
+            runCatching {
+                original.copyTo(backup, overwrite = true)
+                backup to original
+            }.getOrNull()
+        },
+        directory = directory,
+        coverPrefix = base.nameWithoutExtension + ".",
+        videoFile = video,
+    )
+}
+
+/**
+ * A cópia local da capa do álbum baixado, conferida no disco: é ela que
+ * as tags leem primeiro, sem rede nem cache de imagens. Null sem cópia.
+ */
+internal fun localAlbumCover(albumId: String?): String? {
+    val id = albumId?.takeIf { it.isNotBlank() } ?: return null
+    OfflineAlbums.localCoverFor(id)?.let { return it }
+    val artwork = Downloads.collections.value[id]?.localArtwork ?: return null
+    return when {
+        artwork.startsWith("content:") -> artwork
+        artwork.startsWith("file:") -> artwork.takeIf {
+            File(
+                it.removePrefix("file://").removePrefix("file:"),
+            ).isFile
+        }
+        else -> null
+    }
+}
 
 // A TELA ---------------------------------------------------------------------
 
@@ -562,7 +815,12 @@ fun trackEditDraftOf(
     // como reserva para quando a escolhida não carregar.
     val album = MetadataOverrides.albumEdit(song.albumId ?: albumId)
     val effectiveAlbumCover = albumCover?.takeIf { it.isNotBlank() }
+    // A cópia local do álbum baixado antes da miniatura remota: as tags
+    // abrem com capa sem rede e sem depender do cache de imagens. A capa
+    // editada do álbum continua vencendo, como na página.
+    val offlineCover = localAlbumCover(song.albumId ?: albumId)
     val inheritedCover = album?.cover?.takeIf { it.isNotBlank() }
+        ?: offlineCover
         ?: song.thumbnailUrl?.takeIf { it.isNotBlank() }
         ?: effectiveAlbumCover
     TrackEditDraft(
@@ -591,9 +849,11 @@ fun trackEditDraftOf(
         currentAlbumId = song.albumId ?: albumId,
         durationMs = song.durationMillis(),
         // #229: a herança do álbum em ordem, sem vazio e sem repetir:
-        // capa editada do álbum -> miniatura da faixa -> capa do cabeçalho.
+        // capa editada do álbum -> cópia local do download -> miniatura
+        // da faixa -> capa do cabeçalho.
         albumCoverChain = listOfNotNull(
             album?.cover?.takeIf { it.isNotBlank() },
+            offlineCover,
             song.thumbnailUrl?.takeIf { it.isNotBlank() },
             effectiveAlbumCover,
         ).distinct(),
@@ -2784,8 +3044,22 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
      */
     var useAlbumCover by mutableStateOf(initialUseAlbumCover)
 
-    /** A capa atual do álbum, para a folha oferecer a referência. */
-    val albumCover: String? get() = request.albumCover?.takeIf { it.isNotBlank() }
+    /**
+     * A capa atual do álbum, para a folha oferecer a referência. Capa que
+     * o host já traz local (escolhida/salva no editor) manda; remota cai
+     * para a cópia local do download, que abre sem rede.
+     */
+    val albumCover: String?
+        get() {
+            val offered = request.albumCover?.takeIf { it.isNotBlank() }
+            val offeredLocal = offered?.startsWith("file:") == true ||
+                offered?.startsWith("content:") == true
+            return if (offeredLocal) {
+                offered
+            } else {
+                localAlbumCover(request.albumId) ?: offered
+            }
+        }
 
     /**
      * Uma linha de resolução da folha da capa foi tocada: a preferência já
@@ -2958,8 +3232,10 @@ fun LocalTrackEditorPage(
                 // capa salva como está, sem reimportar.
                 val maxSide = AppSettings.coverMaxSide.value
                 val picked = draft.picked
+                // Temporário primeiro, troca só no sucesso: falha não
+                // apaga a capa que a linha já tinha.
                 suspend fun importCover(source: String): String? =
-                    CoverStore.import(
+                    importCoverSafely(
                         context,
                         "local:" + draft.id,
                         Uri.parse(source),
@@ -2982,6 +3258,12 @@ fun LocalTrackEditorPage(
                             maxOf(bounds.outWidth, bounds.outHeight) > maxSide
                         }.getOrDefault(false)
                     }
+                var importAttempted = picked != null ||
+                    (
+                        !(draft.useAlbumCover && !draft.resolutionChanged) &&
+                            draft.cover != null &&
+                            (draft.coverChanged || draft.isNew)
+                        )
                 val imported = when {
                     picked != null -> importCover(picked.toString())
                     // Referência viva à capa do álbum: nada importa, nada
@@ -2992,19 +3274,35 @@ fun LocalTrackEditorPage(
                     draft.resolutionChanged ->
                         draft.cover
                             ?.takeIf { coverExceeds(it) }
+                            ?.also { importAttempted = true }
                             ?.let { importCover(it) }
                     else -> null
                 }
-                if (picked != null && imported == null) {
-                    // A foto escolhida não importou: erro, não um salvar
-                    // sem capa. O editor continua aberto com o rascunho.
+                if (importAttempted && imported == null &&
+                    (picked != null || (draft.coverChanged && !draft.isNew))
+                ) {
+                    // A foto escolhida (ou a capa que o Preencher trouxe)
+                    // não importou: erro avisado, não um salvar sem capa
+                    // nem com a anterior apagada. O editor continua
+                    // aberto com o rascunho para tentar de novo.
                     android.widget.Toast.makeText(
                         context,
-                        R.string.something_went_wrong,
+                        R.string.album_editor_cover_import_failed,
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
                     draft.saving = false
                     return@launch
+                }
+                if (importAttempted && imported == null) {
+                    // Faixa nova com capa embutida ilegível, ou encolher
+                    // para a resolução nova falhou: avisa e segue — sem
+                    // capa própria no primeiro caso (herda a do álbum),
+                    // com a capa de antes intacta no segundo.
+                    android.widget.Toast.makeText(
+                        context,
+                        R.string.album_editor_cover_import_failed,
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
                 }
                 // Capa nova/embutida que não importou não vira URI morta
                 // gravada na linha: sem capa, o cabeçalho herda a do álbum.

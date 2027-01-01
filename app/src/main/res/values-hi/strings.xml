@@ -2057,4 +2057,17 @@
     <string name="cover_choose_video">वीडियो चुनें</string>
     <string name="cover_back_to_original">मूल कवर पर वापस जाएँ</string>
     <string name="cover_remove_video">वीडियो हटाएँ</string>
+    <string name="playback_track_unplayable">यह ट्रैक चलाया नहीं जा सकता</string>
+    <string name="playback_file_missing">यह फ़ाइल अब आपके डिवाइस पर नहीं है</string>
+    <string name="playback_failed">यह ट्रैक चलाया नहीं जा सका</string>
+    <string name="offline_showing_saved_data">आप ऑफ़लाइन हैं — सहेजा गया डेटा दिखाया जा रहा है</string>
+    <string name="track_not_downloaded">डाउनलोड नहीं हुआ</string>
+    <string name="track_info_no_credits_offline">क्रेडिट अभी इस डिवाइस पर सहेजे नहीं गए हैं। उन्हें लोड करने के लिए कनेक्ट करें।</string>
+    <string name="album_editor_eyedropper_no_cover">रंग चुनने के लिए कोई कवर नहीं</string>
+    <string name="album_editor_cover_import_failed">चुना गया कवर आयात नहीं हो सका। पिछला कवर रखा गया।</string>
+    <string name="download_not_enough_space">पर्याप्त स्टोरेज नहीं — इसे डाउनलोड करने के लिए %1$d MB खाली करें</string>
+    <string name="download_not_enough_space_no_amount">इस डाउनलोड को पूरा करने के लिए पर्याप्त स्टोरेज नहीं</string>
+    <string name="download_failed_check_connection">डाउनलोड विफल — अपना कनेक्शन जांचें</string>
+    <string name="download_stopped_retry">डाउनलोड रुक गया — फिर से प्रयास करने के लिए टैप करें</string>
+    <string name="download_waiting_for_connection">कनेक्शन की प्रतीक्षा है</string>
 </resources>

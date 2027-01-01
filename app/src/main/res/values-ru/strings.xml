@@ -2101,4 +2101,17 @@
     <string name="cover_choose_video">Выбрать видео</string>
     <string name="cover_back_to_original">Вернуться к оригинальной обложке</string>
     <string name="cover_remove_video">Удалить видео</string>
+    <string name="playback_track_unplayable">Этот трек нельзя воспроизвести</string>
+    <string name="playback_file_missing">Этого файла больше нет на вашем устройстве</string>
+    <string name="playback_failed">Не удалось воспроизвести этот трек</string>
+    <string name="offline_showing_saved_data">Вы офлайн — показаны сохранённые данные</string>
+    <string name="track_not_downloaded">Не загружено</string>
+    <string name="track_info_no_credits_offline">Титры ещё не сохранены на этом устройстве. Подключитесь, чтобы загрузить их.</string>
+    <string name="album_editor_eyedropper_no_cover">Нет обложки, чтобы выбрать цвет</string>
+    <string name="album_editor_cover_import_failed">Не удалось импортировать выбранную обложку. Предыдущая сохранена.</string>
+    <string name="download_not_enough_space">Недостаточно места — освободите %1$d МБ, чтобы скачать это</string>
+    <string name="download_not_enough_space_no_amount">Недостаточно места, чтобы завершить загрузку</string>
+    <string name="download_failed_check_connection">Загрузка не удалась — проверьте подключение</string>
+    <string name="download_stopped_retry">Загрузка остановлена — нажмите, чтобы повторить</string>
+    <string name="download_waiting_for_connection">Ожидание подключения</string>
 </resources>

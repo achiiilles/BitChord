@@ -1968,4 +1968,17 @@
     <string name="cover_choose_video">Chọn video</string>
     <string name="cover_back_to_original">Quay lại bìa gốc</string>
     <string name="cover_remove_video">Xóa video</string>
+    <string name="playback_track_unplayable">Không thể phát bản nhạc này</string>
+    <string name="playback_file_missing">Tệp này không còn trên thiết bị của bạn</string>
+    <string name="playback_failed">Không thể phát bản nhạc này</string>
+    <string name="offline_showing_saved_data">Bạn đang ngoại tuyến — đang hiển thị dữ liệu đã lưu</string>
+    <string name="track_not_downloaded">Chưa tải xuống</string>
+    <string name="track_info_no_credits_offline">Phần ghi công chưa được lưu trên thiết bị này. Kết nối để tải.</string>
+    <string name="album_editor_eyedropper_no_cover">Không có bìa để chọn màu</string>
+    <string name="album_editor_cover_import_failed">Không thể nhập bìa đã chọn. Bìa trước đó được giữ lại.</string>
+    <string name="download_not_enough_space">Không đủ dung lượng — giải phóng %1$d MB để tải xuống</string>
+    <string name="download_not_enough_space_no_amount">Không đủ dung lượng để hoàn tất tải xuống này</string>
+    <string name="download_failed_check_connection">Tải xuống thất bại — kiểm tra kết nối của bạn</string>
+    <string name="download_stopped_retry">Tải xuống đã dừng — chạm để thử lại</string>
+    <string name="download_waiting_for_connection">Đang chờ kết nối</string>
 </resources>

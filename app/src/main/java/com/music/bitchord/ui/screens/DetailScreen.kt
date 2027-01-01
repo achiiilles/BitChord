@@ -249,6 +249,9 @@ import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.OfflineAlbums
+import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.ui.components.QueueActionNotice
+import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.data.matchesSearch
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
@@ -979,21 +982,57 @@ fun DetailScreen(
     coverMotionPaused: Boolean = false,
 ) {
     val localPull = rememberPullToRefreshState()
+    // Puxar para atualizar sem rede não recarrega nada: a página continua
+    // sendo o dado guardado, e a pílula diz isso em vez de o gesto morrer
+    // em silêncio (ou numa falha crua). O mesmo aviso cobre o toque no
+    // artista sem rede, que não tem página guardada para abrir.
+    var offlineNotice by remember(page.browseId) { mutableStateOf<QueueActionNotice?>(null) }
+    var offlineNoticeId by remember(page.browseId) { mutableStateOf(0) }
+    val offlineNoticeText = stringResource(R.string.offline_showing_saved_data)
+    val showOfflineNotice = {
+        offlineNoticeId += 1
+        offlineNotice = QueueActionNotice(offlineNoticeId, offlineNoticeText)
+    }
+    LaunchedEffect(offlineNotice) {
+        if (offlineNotice != null) {
+            delay(2_600L)
+            offlineNotice = null
+        }
+    }
+    val guardedRefresh = {
+        if (AudioCache.isOffline()) showOfflineNotice() else onRefresh()
+    }
+    val guardedArtistClick: (String, String) -> Unit = { id, name ->
+        if (AudioCache.isOffline()) showOfflineNotice() else onArtistClick(id, name)
+    }
     // O recarregar da pagina de album, lido do proprio gesto da mola: a caixa
     // do PullToRefresh sai do caminho dela (ver o `enabled` abaixo).
     val albumPullRefresh = rememberAlbumPullRefresh(
         listState = listState,
         refreshing = refreshing,
-        onRefresh = onRefresh,
+        onRefresh = guardedRefresh,
     )
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    // O registro do download, lido cedo: discos, canvas, descrição e as
+    // faixas que faltam num álbum parcial decidem a partir dele o que já
+    // está guardado — e o que não se rebusca sem rede.
+    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+    val offlineRecord = remember(page.browseId, offlineVersion) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
+    val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
     // Os discos automáticos do iTunes: a resposta chega em segundo plano e
     // esta versão reagrupa a lista quando ela pousa. A busca usa a
     // identidade de catálogo, como gênero e capa animada — editar título ou
     // artista não muda a consulta nem a chave do cache.
     val discsVersion by AlbumDiscs.version.collectAsStateWithLifecycle()
-    LaunchedEffect(page.browseId, page.type, rawSongs) {
-        if (page.type == BrowseType.ALBUM && folder == null && rawSongs.size >= 2) {
+    LaunchedEffect(page.browseId, page.type, rawSongs, offlineRecord?.discsDone) {
+        // Pacote completo (ou sem rede): os discos guardados no registro
+        // já agrupam a lista; rebuscar no iTunes era rede à toa a cada
+        // abertura da página baixada.
+        if (page.type == BrowseType.ALBUM && folder == null && rawSongs.size >= 2 &&
+            offlineRecord?.discsDone != true && !AudioCache.isOffline()
+        ) {
             AlbumDiscs.ensure(
                 albumId = page.browseId,
                 albumTitle = page.catalogueAlbumTitle().ifBlank { page.title },
@@ -1033,16 +1072,66 @@ fun DetailScreen(
             edited
         }
     }
+    // Álbum parcial sem rede: a página só traz o que pousou no disco, e o
+    // registro do download guarda a lista inteira pedida. O que falta
+    // volta para a tracklist como linha marcada (não tocável), na posição
+    // dela — sem isso o álbum parecia menor e a numeração renumerava por
+    // cima do buraco. Com rede a página já traz todas; aí quem marca a
+    // que não baixou é a própria linha (ver notDownloaded na tracklist).
+    val missingOfflineSongs = remember(
+        page.browseId, page.type, folder, songs, offlineRecord, savedDownloads,
+    ) {
+        val record = offlineRecord
+        if (page.type != BrowseType.ALBUM || folder != null || record == null ||
+            record.songs.isEmpty() || !AudioCache.isOffline()
+        ) {
+            emptyList()
+        } else {
+            val present = songs.mapTo(HashSet()) { it.videoId }
+            record.songs.withIndex()
+                .filter { (_, ref) -> ref.videoId !in present && ref.videoId !in savedDownloads }
+                .map { (index, ref) ->
+                    IndexedValue(
+                        index,
+                        Song(
+                            videoId = ref.videoId,
+                            title = ref.title,
+                            artist = ref.artist,
+                            thumbnailUrl = record.coverLocal ?: record.coverUrl,
+                            durationText = ref.durationText.takeIf { it.isNotBlank() },
+                            isExplicit = ref.isExplicit,
+                            albumId = page.browseId,
+                            albumName = record.title.takeIf { it.isNotBlank() },
+                            trackNumber = ref.trackNumber,
+                            discNumber = ref.discNumber ?: record.discs[ref.videoId],
+                        ),
+                    )
+                }
+        }
+    }
+    val missingOfflineIds = remember(missingOfflineSongs) {
+        missingOfflineSongs.mapTo(HashSet()) { it.value.videoId }
+    }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
     // wherever a sort put the row. An album grouped off a device's files
     // numbers from its tags where they say, since a release with a track
     // missing must not renumber the rest.
-    val originalTrackNumbers = remember(rawSongs, MetadataOverrides.version) {
+    val originalTrackNumbers = remember(rawSongs, MetadataOverrides.version, offlineRecord, missingOfflineSongs) {
         val byTag = rawSongs.useTrackTags()
+        // Álbum parcial: o número é a posição na lista inteira do
+        // registro, não a posição entre as que pousaram — 1, 3, 4 com a
+        // 2 marcada como faltante, em vez de renumerar 1, 2, 3.
+        val recordPositions = if (missingOfflineSongs.isEmpty()) {
+            emptyMap()
+        } else {
+            offlineRecord?.songs.orEmpty().withIndex()
+                .associate { (i, ref) -> ref.videoId to (ref.trackNumber ?: (i + 1)) }
+        }
         rawSongs.withIndex().associate { (i, s) ->
             s.videoId to (MetadataOverrides.numberFor(s.videoId)
                 ?: (if (byTag) s.trackNumber else null)
+                ?: recordPositions[s.videoId]
                 ?: (i + 1))
         }
     }
@@ -1051,7 +1140,9 @@ fun DetailScreen(
     // acima, para cabeçalho e ordem nunca discordarem. Um disco só não
     // ganha cabeçalho nenhum e a página fica exatamente como era.
     val discSections = page.type == BrowseType.ALBUM && folder == null &&
-        songSort == SongSort.DEFAULT && songs.isMultiDisc(page.browseId)
+        songSort == SongSort.DEFAULT &&
+        (songs.isMultiDisc(page.browseId) ||
+            missingOfflineSongs.any { it.value.effectiveDisc(page.browseId) > 1 })
     // A chegada tardia dos discos (busca em segundo plano) anima: os
     // cabeçalhos abrem espaço com mola em vez de aparecer do nada. Álbum
     // conhecido, do cache, nasce agrupado e o reveal já é 1.
@@ -1117,7 +1208,7 @@ fun DetailScreen(
     }
     val songsLoading = page.songs is UiState.Loading
     LaunchedEffect(page.browseId, page.title, songsLoading) {
-        if (isArtist && !songsLoading) {
+        if (isArtist && !songsLoading && !AudioCache.isOffline()) {
             appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title) { page.appleCatalogue() } ?: appleArt
         }
     }
@@ -1150,9 +1241,14 @@ fun DetailScreen(
         val backoff = listOf(0L, 5_000L, 15_000L, 30_000L)
         for (wait in backoff) {
             if (wait > 0) delay(wait)
+            // Sem rede, só o cache: as tentativas com espera não acordam
+            // API nenhuma e seguravam a página buscando o que não vem.
             signature = ArtistSignatureRepository.cached(page.title, base)
-                ?: ArtistSignatureRepository.signatureFor(page.title, base)
-                ?: signature
+                ?: if (AudioCache.isOffline()) {
+                    signature
+                } else {
+                    ArtistSignatureRepository.signatureFor(page.title, base) ?: signature
+                }
             if (signature != null) return@LaunchedEffect
         }
     }
@@ -1203,6 +1299,39 @@ fun DetailScreen(
     // list. When no filter is active, matches contains the full running order
     // and plays the complete release/playlist from the tapped position.
     val queue = remember(matches) { matches.map { it.value } }
+    // A lista desenhada: as presentes mais as faltantes do álbum parcial,
+    // cada uma na posição do registro. A fila continua sendo só as
+    // presentes ([queue]) — faltante não entra no play nem na seleção.
+    val displayMatches = remember(
+        page.browseId, matches, missingOfflineSongs, missingOfflineIds,
+        query, songSort, originalTrackNumbers,
+    ) {
+        if (missingOfflineSongs.isEmpty() || songSort != SongSort.DEFAULT) {
+            matches
+        } else {
+            val missingShown = if (query.isBlank()) {
+                missingOfflineSongs
+            } else {
+                missingOfflineSongs.filter { it.value.matchesSearch(query) }
+            }
+            if (missingShown.isEmpty()) {
+                matches
+            } else {
+                (matches + missingShown).sortedWith(
+                    compareBy<IndexedValue<Song>>(
+                        { it.value.effectiveDisc(page.browseId) },
+                        { entry ->
+                            if (entry.value.videoId in missingOfflineIds) {
+                                entry.value.trackNumber ?: (entry.index + 1)
+                            } else {
+                                originalTrackNumbers[entry.value.videoId] ?: (entry.index + 1)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+    }
     val suggested = remember(page.suggestedSongs, query) {
         page.suggestedSongs.matching(query).map { it.value }
     }
@@ -1255,10 +1384,6 @@ fun DetailScreen(
     // #163 (item 22): a linha de selo do pé ("℗ 2024 Selo"), lida do mesmo
     // pedido do álbum que já traz o selo para Fontes. Só quando existe.
     val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
-    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
-    val offlineRecord = remember(page.browseId, offlineVersion) {
-        OfflineAlbums.recordFor(page.browseId)
-    }
     val labelAlbumTitle = if (page.type == BrowseType.ALBUM) {
         page.catalogueAlbumTitle().ifBlank { offlineRecord?.title.orEmpty() }
     } else {
@@ -1345,9 +1470,13 @@ fun DetailScreen(
                     }
                     url.takeIf { it.isNotBlank() }?.let {
                         CanvasArtwork(
-                            url = it,
+                            url = CanvasRepository.localAnimatedCover(localContext, it) ?: it,
                             portraitUrl = record.animatedCoverPortraitUrl
-                                .takeIf { portrait -> portrait.isNotBlank() },
+                                .takeIf { portrait -> portrait.isNotBlank() }
+                                ?.let { portrait ->
+                                    CanvasRepository.localAnimatedCover(localContext, portrait)
+                                        ?: portrait
+                                },
                             source = runCatching {
                                 CanvasSource.valueOf(record.animatedCoverSource)
                             }.getOrDefault(CanvasSource.OTHER),
@@ -1365,6 +1494,26 @@ fun DetailScreen(
     var failedPortraitCanvasUrl by remember(page.browseId) {
         mutableStateOf<String?>(null)
     }
+    // A animada guardada pode pousar no registro depois de a página abrir
+    // (pacote ainda andando): entra daí, sem busca nova.
+    LaunchedEffect(offlineRecord?.animatedCoverUrl, offlineRecord?.animatedCoverPortraitUrl) {
+        val record = offlineRecord ?: return@LaunchedEffect
+        if (canvas != null || !canvasEnabled || page.type != BrowseType.ALBUM) {
+            return@LaunchedEffect
+        }
+        val url = record.animatedCoverUrl.ifBlank { record.animatedCoverPortraitUrl }
+        if (url.isNotBlank()) {
+            canvas = CanvasArtwork(
+                url = CanvasRepository.localAnimatedCover(localContext, url) ?: url,
+                portraitUrl = record.animatedCoverPortraitUrl.takeIf { it.isNotBlank() }
+                    ?.let { CanvasRepository.localAnimatedCover(localContext, it) ?: it },
+                source = runCatching {
+                    CanvasSource.valueOf(record.animatedCoverSource)
+                }.getOrDefault(CanvasSource.OTHER),
+            )
+            canvasLookupFinished = true
+        }
+    }
     LaunchedEffect(
         page.browseId, catalogueTitle, catalogueArtist, canvasEnabled,
         prioritizeSpotifyCanvas, disableSpotifyCanvas, albumPortraitHeightRange,
@@ -1375,6 +1524,13 @@ fun DetailScreen(
             canvas = null
             canvasLookupFinished = true
             failedPortraitCanvasUrl = null
+            return@LaunchedEffect
+        }
+        // Pacote completo (ou sem rede): a animada guardada no registro já
+        // é a canvas da página — inclusive a ausência confirmada. Rebuscar
+        // a cada abertura era a rebusca residual do álbum baixado.
+        if (offlineRecord?.animatedDone == true || AudioCache.isOffline()) {
+            canvasLookupFinished = true
             return@LaunchedEffect
         }
         canvasLookupFinished = false
@@ -1455,7 +1611,7 @@ fun DetailScreen(
             val pageOverscroll = rememberOverscrollEffect()
             PullToRefresh(
                 refreshing = refreshing,
-                onRefresh = onRefresh,
+                onRefresh = guardedRefresh,
                 state = pullState ?: localPull,
                 // O album nao monta a caixa: quem pega o dedo ali e a mola da
                 // lista, e o recarregar e lido dela (rememberAlbumPullRefresh).
@@ -1677,7 +1833,7 @@ fun DetailScreen(
                         },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
-                        onArtistClick = onArtistClick.takeIf { folder == null },
+                        onArtistClick = guardedArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAlbum = onDownloadAlbum,
                         onCancelAlbumDownload = onCancelAlbumDownload,
@@ -1800,7 +1956,7 @@ fun DetailScreen(
                     MessageState(
                         message = state.message,
                         actionLabel = stringResource(R.string.retry),
-                        onAction = onRefresh,
+                        onAction = guardedRefresh,
                     )
                 }
                 is UiState.Success -> if (folder != null && folderState != null) {
@@ -1868,19 +2024,32 @@ fun DetailScreen(
                             MessageState(stringResource(R.string.album_empty))
                         }
                     }
-                    if (matches.isEmpty() && state.data.isNotEmpty()) {
+                    if (displayMatches.isEmpty() && state.data.isNotEmpty()) {
                         item(key = "no-matches") {
                             MessageState(stringResource(R.string.nothing_matches, query))
                         }
                     }
+                    // Álbum baixado pela metade: quem não pousou se marca
+                    // na linha, com rede ou sem — a ausência da setinha de
+                    // baixado sozinha não dizia o que falta.
+                    val partialDownload = numbered && offlineRecord?.let { record ->
+                        record.songs.any { it.videoId in savedDownloads } &&
+                            record.songs.any { it.videoId !in savedDownloads }
+                    } == true
                     itemsIndexed(
-                        items = matches,
+                        items = displayMatches,
                         key = { _, entry -> "${entry.index}_${entry.value.videoId}" },
                     ) { position, entry ->
                         val song = entry.value
                         val isCurrent = isCurrentRow(song)
                         val localRow = LocalTrackRows.row(song.videoId)
                         val missing = localRow != null && song.videoId in missingLocal
+                        val missingOffline = song.videoId in missingOfflineIds
+                        val notDownloaded = missingOffline ||
+                            (partialDownload && localRow == null && song.localUri == null &&
+                                song.videoId !in savedDownloads)
+                        // A posição na fila das presentes; faltante não tem.
+                        val queuePosition = matches.indexOfFirst { it.index == entry.index }
                         val hidden = numbered && song.videoId in hiddenHere
                         // Numa linha do celular o destaque é só identidade: o
                         // mesmo nome e o mesmo artista do YouTube acenderiam a
@@ -1896,7 +2065,7 @@ fun DetailScreen(
                         // quem sobrou em vez de sumir com a faixa que o
                         // carregava.
                         if (discSections && (position == 0 ||
-                                matches[position - 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
+                                displayMatches[position - 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                         ) {
                             AlbumDiscHeader(
                                 disc = song.effectiveDisc(page.browseId),
@@ -1915,13 +2084,16 @@ fun DetailScreen(
                             // Na chegada tardia o número antigo fica até a
                             // metade da mola e troca no mergulho de alfa,
                             // junto com o cabeçalho abrindo espaço.
-                            trackNumber = if (discSections && discReveal >= 0.5f) {
-                                discNumbers[song.videoId] ?: (position + 1)
+                            trackNumber = if (missingOffline) {
+                                song.trackNumber ?: (entry.index + 1)
+                            } else if (discSections && discReveal >= 0.5f) {
+                                discNumbers[song.videoId] ?: (queuePosition + 1)
                             } else {
-                                originalTrackNumbers[song.videoId] ?: (position + 1)
+                                originalTrackNumbers[song.videoId] ?: (queuePosition + 1)
                             },
                             trackNumberAlpha = discNumberAlpha(discReveal),
-                            downloadedTint = downloadedTint,
+                            downloadedTint = if (notDownloaded) null else downloadedTint,
+                            notDownloaded = notDownloaded,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
                             downloadFailedIcon = SfIcons.ErrorOutline,
                             onRetryDownload = onRetryTrackDownload?.let { retry ->
@@ -1941,13 +2113,17 @@ fun DetailScreen(
                             missing = missing,
                             hidden = hidden,
                             onClick = {
-                                if (inSelection) {
+                                if (missingOffline) {
+                                    showOfflineNotice()
+                                } else if (inSelection) {
                                     albumSelection?.toggle(song.videoId)
-                                } else if (!hidden) {
-                                    onSongClick(queue, position)
+                                } else if (!hidden && queuePosition >= 0) {
+                                    onSongClick(queue, queuePosition)
                                 }
                             },
-                            onLongPress = if (selectionEnabled) {
+                            onLongPress = if (missingOffline) {
+                                { showOfflineNotice() }
+                            } else if (selectionEnabled) {
                                 {
                                     // Toque longo na tracklist do álbum entra em
                                     // seleção, sem levantar a linha nem abrir o
@@ -1959,13 +2135,13 @@ fun DetailScreen(
                                 {
                                     // Só a tracklist de álbum entrega a ação de tocar:
                                     // o card levantado toca a faixa pelo caminho da linha.
-                                    if (numbered && !hidden) {
-                                        onSongPlayReady?.invoke { onSongClick(queue, position) }
+                                    if (numbered && !hidden && queuePosition >= 0) {
+                                        onSongPlayReady?.invoke { onSongClick(queue, queuePosition) }
                                     }
                                     onSongLongPress(song)
                                 }
                             },
-                            onMore = if (selectionEnabled) {
+                            onMore = if (selectionEnabled && !missingOffline) {
                                 { onSongLongPress(song) }
                             } else {
                                 null
@@ -1978,9 +2154,9 @@ fun DetailScreen(
                             // lugar, o estado da linha atravessa a entrada
                             // e a saída e tudo anima junto.
                             onSwipe = { onSongSwipe(song) },
-                            swipeEnabled = !inSelection && !hidden,
-                            longPressSelects = selectionEnabled,
-                            selectionChecked = if (inSelection) {
+                            swipeEnabled = !inSelection && !hidden && !missingOffline,
+                            longPressSelects = selectionEnabled && !missingOffline,
+                            selectionChecked = if (inSelection && !missingOffline) {
                                 albumSelection?.isSelected(song.videoId) == true
                             } else {
                                 null
@@ -1994,11 +2170,11 @@ fun DetailScreen(
                         )
                         // Entre discos não há divisória: quem separa é o
                         // cabeçalho da seção seguinte, com o respiro dele.
-                        if (position < matches.lastIndex &&
+                        if (position < displayMatches.lastIndex &&
                             !(discSections &&
-                                matches[position + 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
+                                displayMatches[position + 1].value.effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                         ) {
-                            val nextSong = matches[position + 1].value
+                            val nextSong = displayMatches[position + 1].value
                             // A faixa de 1dp da divisória faz parte do bloco
                             // marcado: ela recebe o lavado quando qualquer
                             // uma das vizinhas está marcada, para a cor não
@@ -2017,9 +2193,9 @@ fun DetailScreen(
 
                         }
                     }
-                    if (numbered && matches.isNotEmpty()) {
+                    if (numbered && displayMatches.isNotEmpty()) {
                         item(key = "album-tracklist-end") {
-                            val lastSong = matches.last().value
+                            val lastSong = displayMatches.last().value
                             AlbumTracklistEnd(
                                 palette = albumDividerPalette(palette),
                                 selectionAbove = albumSelection?.active == true &&
@@ -2033,12 +2209,15 @@ fun DetailScreen(
                     // Music: data de lançamento, contagem e duração, e a linha
                     // "℗ ano Selo". Vem antes das sugestões e das prateleiras; o
                     // respiro depois dele é o de cada seção, que já o traz.
-                    if (numbered && matches.isNotEmpty()) {
+                    if (numbered && displayMatches.isNotEmpty()) {
                         item(key = "album-footer") {
                             AlbumTracklistFooter(
                                 releaseDate = albumReleaseDate,
-                                trackCount = songs.size,
-                                totalMillis = albumTotalMillis,
+                                // Álbum parcial conta o álbum inteiro, não
+                                // só o que pousou no disco.
+                                trackCount = songs.size + missingOfflineSongs.size,
+                                totalMillis = albumTotalMillis +
+                                    missingOfflineSongs.sumOf { it.value.durationMillis() },
                                 copyrightLine = albumCopyright,
                                 palette = palette,
                             )
@@ -2220,6 +2399,16 @@ fun DetailScreen(
                             .padding(top = topBarContentPadding(), start = PAGE_GUTTER, end = PAGE_GUTTER),
                     )
                 }
+
+                // A pílula do "sem rede, dado guardado": sobre a lista,
+                // acima das barras de baixo, na cor da página.
+                QueueActionNoticeHost(
+                    notice = offlineNotice,
+                    pageBar = pageBar.takeIf { page.type == BrowseType.ALBUM },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+                )
 
     }
     }
@@ -2447,7 +2636,11 @@ internal fun AlbumHeaderBlock(
         if (artistPhotoNames.isNotEmpty() && photoStartedFor != artistPhotoNames) {
             photoStartedFor = artistPhotoNames
             artistPhotoNames.forEach { name ->
-                if (artistPhotoUrls[name] == null) {
+                // Sem rede, ou ausência já confirmada no pacote: a foto
+                // local/cache é o que há; buscar era rebusca residual.
+                if (artistPhotoUrls[name] == null && !AudioCache.isOffline() &&
+                    name !in offlineRecord?.photoNone.orEmpty()
+                ) {
                     photoScope.launch {
                         AppleArtistPhotos.photoFor(name, catalogue = { listOf(page.title) })
                             ?.let { url ->
@@ -2470,7 +2663,9 @@ internal fun AlbumHeaderBlock(
         ) {
             photoRetriedFor = artistPhotoNames
             artistPhotoNames.forEach { name ->
-                if (artistPhotoUrls[name] == null) {
+                if (artistPhotoUrls[name] == null && !AudioCache.isOffline() &&
+                    name !in offlineRecord?.photoNone.orEmpty()
+                ) {
                     photoScope.launch {
                         AppleArtistPhotos.photoFor(name, { titles }, forceRefresh = true)
                             ?.let { url ->
@@ -3984,8 +4179,15 @@ private fun ReleaseHeader(
         // ao abrir usou a do card. Sem este pedido para a chave certa, o gênero
         // (e o ano/selo do rodapé) apareciam com a primeira chave e sumiam ao
         // trocar para a segunda. Pedir a exata faz a informação voltar e ficar.
-        LaunchedEffect(page.browseId, genreAlbumTitle, genreAlbumArtist) {
-            if (page.type == BrowseType.ALBUM && genreAlbumTitle.isNotBlank()) {
+        LaunchedEffect(page.browseId, genreAlbumTitle, genreAlbumArtist, offlineRecord?.metadataDone) {
+            // Gênero/selo/data já guardados no pacote (ou sem rede): o
+            // prefetch era rebusca residual a cada abertura do baixado.
+            val stored = offlineRecord?.let {
+                it.metadataDone && (it.genre.isNotBlank() || it.metadataJson.isNotBlank())
+            } == true
+            if (page.type == BrowseType.ALBUM && genreAlbumTitle.isNotBlank() &&
+                !stored && !AudioCache.isOffline()
+            ) {
                 MusicBrainzCredits.prefetchAlbum(genreAlbumTitle, genreAlbumArtist)
             }
         }
@@ -4012,6 +4214,7 @@ private fun ReleaseHeader(
         }
     ).lowercase(Locale.ROOT)
     val descriptionKey = "${page.browseId}|$language"
+    val descriptionOffline = remember(page.browseId) { AudioCache.isOffline() }
     var albumDescription by remember(descriptionKey) {
         mutableStateOf(AlbumDescriptionRepository.cached(descriptionKey))
     }
@@ -4022,7 +4225,12 @@ private fun ReleaseHeader(
     var descriptionSettled by remember(descriptionKey) {
         mutableStateOf(
             albumDescription != null ||
-                offlineRecord?.description?.isNotBlank() == true ||
+                // A descrição do registro não guarda o idioma dela: com
+                // rede, ela não assenta a página como se fosse a atual —
+                // a busca pelo idioma de agora roda e só então ela volta
+                // como reserva. Sem rede, é o que há e assenta na hora.
+                (descriptionOffline && offlineRecord?.description?.isNotBlank() == true) ||
+                (descriptionOffline && offlineRecord?.descriptionDone == true) ||
                 !page.description.isNullOrBlank() ||
                 MetadataOverrides.albumEdit(page.browseId)?.description != null ||
                 page.type != BrowseType.ALBUM ||
@@ -4035,6 +4243,12 @@ private fun ReleaseHeader(
     }
 
     LaunchedEffect(descriptionKey, page.title, lookupArtist) {
+        // Sem rede não há busca: assenta com o guardado (ou com a
+        // ausência dele) em vez de esperar o teto de 8s por nada.
+        if (descriptionOffline) {
+            descriptionSettled = true
+            return@LaunchedEffect
+        }
         if (
             page.type == BrowseType.ALBUM &&
             !page.browseId.startsWith("local:") &&
@@ -4097,7 +4311,10 @@ private fun ReleaseHeader(
         } else {
             body
         }
-    } ?: offlineRecord?.let { record ->
+    } ?: offlineRecord?.takeIf { descriptionOffline || descriptionSettled }?.let { record ->
+        // Só depois de a busca pelo idioma atual assentar (ou sem rede):
+        // antes disso, o texto guardado podia ser de outro idioma se
+        // apresentando como o de agora.
         record.description.takeIf { it.isNotBlank() }?.let { text ->
         // A descrição guardada no download (Wikipedia/YouTube), com a fonte.
         if (record.descriptionSource == "Wikipedia" &&
@@ -9591,6 +9808,8 @@ internal fun AlbumTrackRow(
     isPlaying: Boolean,
     localRow: Boolean,
     missing: Boolean,
+    /** Álbum baixado pela metade e esta não pousou: marcada na linha. */
+    notDownloaded: Boolean = false,
     hidden: Boolean = false,
     onClick: () -> Unit = {},
     onLongPress: (() -> Unit)? = null,
@@ -9737,7 +9956,11 @@ internal fun AlbumTrackRow(
         downloadFailed = downloadFailed,
         downloadFailedIcon = downloadFailedIcon,
         onRetryDownload = onRetryDownload,
-        trailingNote = if (missing) stringResource(R.string.local_file_missing) else null,
+        trailingNote = when {
+            missing -> stringResource(R.string.local_file_missing)
+            notDownloaded -> stringResource(R.string.track_not_downloaded)
+            else -> null
+        },
         isCurrent = isCurrent && !hidden,
         isPlaying = isPlaying && !hidden,
         activeTint = palette.accent,
@@ -9769,12 +9992,6 @@ private fun albumPaletteCover(page: DetailPage, displayCover: String?): String? 
 
 @Composable
 private fun offlineAlbumCover(page: DetailPage): String? {
-    if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
-    // #278: a capa editada vence a cópia local do download. Antes, com o
-    // arquivo baixado, a imagem local (a original) podia ser desenhada
-    // enquanto a paleta do chrome vinha da capa editada - a capa "voltava" e
-    // os botões/barra/mini player ficavam na cor da editada.
-    MetadataOverrides.albumEdit(page.browseId)?.cover?.takeIf { it.isNotBlank() }?.let { return it }
     val collections by Downloads.collections.collectAsStateWithLifecycle()
     val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
     val record = remember(page.browseId, offlineVersion) {
@@ -9784,10 +10001,23 @@ private fun offlineAlbumCover(page: DetailPage): String? {
         existingLocalCover(record?.coverLocal)
             ?: existingLocalCover(collections[page.browseId]?.localArtwork)
     }
+    if (page.type != BrowseType.ALBUM) return page.thumbnailUrl
+    // #278: a capa editada vence a cópia local do download. Antes, com o
+    // arquivo baixado, a imagem local (a original) podia ser desenhada
+    // enquanto a paleta do chrome vinha da capa editada - a capa "voltava" e
+    // os botões/barra/mini player ficavam na cor da editada. Editada que
+    // sumiu do disco não segura a página no placeholder: cai na local.
+    val edited = MetadataOverrides.albumEdit(page.browseId)?.cover
+        ?.takeIf { it.isNotBlank() }
+        ?.let { cover -> if (cover.startsWith("http")) cover else existingLocalCover(cover) }
+    if (edited != null) return edited
     // Local primeiro, sem exigir igualdade com a URL remota da página: a
     // cópia guardada no download é a capa deste álbum, e é ela que abre
-    // sem rede. Capa nova do catálogo troca o registro (coverChanged) e a
-    // cópia nova substitui esta quando pousar.
+    // sem rede. Capa nova no catálogo não descarta esta antes de a nova
+    // pousar no disco: mesmo com a URL da página diferente da guardada,
+    // quem desenha é a cópia local até o registro trocar o arquivo —
+    // trocar para a remota no meio deixava a página sem capa offline e
+    // com a cor de outra arte online.
     return local ?: page.thumbnailUrl
 }
 
