@@ -224,10 +224,10 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.components.ALBUM_MENU_CAPTURE_WAIT_MS
-import com.music.bitchord.ui.components.ALERT_DISCARD_SHAPE
 import com.music.bitchord.ui.components.AlbumMenuBackdropSurface
-import com.music.bitchord.ui.components.ALERT_WIDTH
 import com.music.bitchord.ui.components.AlertAction
+import com.music.bitchord.ui.components.ConfirmationAction
+import com.music.bitchord.ui.components.ConfirmationSheet
 import com.music.bitchord.ui.components.AlertRule
 import com.music.bitchord.ui.components.ArtistChipsField
 import com.music.bitchord.ui.components.EDITOR_CAPSULE_HEIGHT
@@ -4331,10 +4331,18 @@ private fun AlbumStyleEditorOverlay(
             // confirmar sai (com a saída animada), negar volta ao editor.
             AnimatedVisibility(
                 visible = askDiscard,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                enter = fadeIn(tween(0)),
+                // A folha reverte a própria mola; o fade é só o teto
+                // de segurança para ela desmontar depois de deslizar.
+                exit = fadeOut(
+                    tween(
+                        if (reduceMotion) 0 else 160,
+                        delayMillis = if (reduceMotion) 0 else 260,
+                    ),
+                ),
             ) {
                 DiscardEditsAlert(
+                    visible = askDiscard,
                     palette = palette,
                     hazeState = cardHazeState,
                     onDiscard = {
@@ -4351,10 +4359,18 @@ private fun AlbumStyleEditorOverlay(
             // do que a ação faz.
             AnimatedVisibility(
                 visible = askRestore,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                enter = fadeIn(tween(0)),
+                // A folha reverte a própria mola; o fade é só o teto
+                // de segurança para ela desmontar depois de deslizar.
+                exit = fadeOut(
+                    tween(
+                        if (reduceMotion) 0 else 160,
+                        delayMillis = if (reduceMotion) 0 else 260,
+                    ),
+                ),
             ) {
                 EditorAlert(
+                    visible = askRestore,
                     palette = palette,
                     hazeState = cardHazeState,
                     message = stringResource(
@@ -4382,10 +4398,18 @@ private fun AlbumStyleEditorOverlay(
             // nada muda no rascunho nem nas importadas.
             AnimatedVisibility(
                 visible = fontImportFailed,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                enter = fadeIn(tween(0)),
+                // A folha reverte a própria mola; o fade é só o teto
+                // de segurança para ela desmontar depois de deslizar.
+                exit = fadeOut(
+                    tween(
+                        if (reduceMotion) 0 else 160,
+                        delayMillis = if (reduceMotion) 0 else 260,
+                    ),
+                ),
             ) {
                 EditorAlert(
+                    visible = fontImportFailed,
                     palette = palette,
                     hazeState = cardHazeState,
                     message = stringResource(R.string.album_editor_font_invalid),
@@ -4400,12 +4424,24 @@ private fun AlbumStyleEditorOverlay(
             // a usa: confirma antes, no mesmo alerta.
             AnimatedVisibility(
                 visible = fontToRemove != null,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                enter = fadeIn(tween(0)),
+                exit = fadeOut(
+                    tween(
+                        if (reduceMotion) 0 else 160,
+                        delayMillis = if (reduceMotion) 0 else 260,
+                    ),
+                ),
             ) {
-                val removing = fontToRemove
+                // Na saída o estado já é nulo: guarda a última fonte
+                // para a folha deslizar em vez de sumir no toque.
+                var lastRemoving by remember {
+                    mutableStateOf<ImportedTitleFont?>(null)
+                }
+                if (fontToRemove != null) lastRemoving = fontToRemove
+                val removing = fontToRemove ?: lastRemoving
                 if (removing != null) {
                     EditorAlert(
+                        visible = fontToRemove != null,
                         palette = palette,
                         hazeState = cardHazeState,
                         message = stringResource(
@@ -6200,11 +6236,13 @@ private fun EditorBusyChip(
 
 /**
  * O alerta do editor (Restaurar, arquivo inválido, remover importada),
- * no mesmo material e desenho do alerta de descartar, com mensagem e
- * ação próprias. Sem [onKeep], só a ação.
+ * na folha de confirmação da família: grupo embaixo com a mensagem e a
+ * ação, Cancelar em pílula separada. Sem [onKeep], a ação única é a
+ * pílula isolada e o véu/arrasto fazem o papel dela.
  */
 @Composable
 private fun EditorAlert(
+    visible: Boolean = true,
     palette: ArtworkPalette,
     hazeState: HazeState?,
     message: String,
@@ -6213,90 +6251,26 @@ private fun EditorAlert(
     onAction: () -> Unit,
     onKeep: (() -> Unit)?,
 ) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val cardScale = remember { Animatable(if (reduceMotion) 1f else 0.92f) }
-    LaunchedEffect(Unit) {
-        if (!reduceMotion) {
-            cardScale.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 300f))
-        }
-    }
-    val colors = rememberPageBarColors(palette = palette, active = true)
-    val scrimLabel = if (onKeep != null) {
-        stringResource(R.string.cancel)
-    } else {
-        actionLabel
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                // Véu tingido do ambiente, nunca preto puro.
-                lerp(palette.background, Color.Black, 0.55f)
-                    .copy(alpha = 0.45f),
-            )
-            .semantics {
-                contentDescription = scrimLabel
-                role = Role.Button
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { (onKeep ?: onAction)() },
+    ConfirmationSheet(
+        visible = visible,
+        palette = palette,
+        hazeState = hazeState,
+        message = message,
+        actions = listOf(
+            ConfirmationAction(
+                label = actionLabel,
+                emphasised = onKeep == null,
+                destructive = destructive,
+                onClick = onAction,
             ),
-        contentAlignment = Alignment.Center,
-    ) {
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = colors.title,
-                error = alertDestructiveRed(),
-                onSurface = colors.title,
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(ALERT_WIDTH)
-                    .graphicsLayer {
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                    }
-                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { })
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 19.dp)
-                        .semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                )
-                AlertRule()
-                AlertAction(
-                    label = actionLabel,
-                    emphasised = onKeep == null,
-                    destructive = destructive,
-                    onClick = onAction,
-                )
-                if (onKeep != null) {
-                    AlertRule()
-                    AlertAction(
-                        label = stringResource(R.string.cancel),
-                        emphasised = true,
-                        onClick = onKeep,
-                    )
-                }
-            }
-        }
-    }
+        ),
+        cancelLabel = if (onKeep != null) {
+            stringResource(R.string.cancel)
+        } else {
+            null
+        },
+        onCancel = onKeep ?: onAction,
+    )
 }
 
 /**
@@ -8202,102 +8176,33 @@ private fun InfoDescriptionInvite(
 // O ALERTA DE DESCARTAR ---------------------------------------------------------
 
 /**
- * "Tem certeza que quer descartar a edição?" — o alerta do app, não o do Android.
- * Fica no MainActivity, no Box de sobreposição, para o véu cobrir a tela toda.
+ * "Tem certeza que quer descartar a edição?" — na folha de confirmação
+ * da família, embaixo da tela: Descartar em vermelho no grupo, Cancelar
+ * em pílula separada. Fica no host, para o véu cobrir a tela toda.
  */
 @Composable
 fun DiscardEditsAlert(
+    visible: Boolean = true,
     palette: ArtworkPalette,
     hazeState: HazeState?,
     onDiscard: () -> Unit,
     onKeep: () -> Unit,
 ) {
-    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val cardScale = remember {
-        Animatable(if (reduceMotion) 1f else 0.92f)
-    }
-    LaunchedEffect(Unit) {
-        if (!reduceMotion) {
-            cardScale.animateTo(
-                1f,
-                spring(dampingRatio = 0.92f, stiffness = 300f),
-            )
-        }
-    }
-    val colors = rememberPageBarColors(palette = palette, active = true)
-    val cancelLabel = stringResource(R.string.cancel)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                // Véu tingido do ambiente, nunca preto puro.
-                lerp(palette.background, Color.Black, 0.55f)
-                    .copy(alpha = 0.45f),
-            )
-            .semantics {
-                contentDescription = cancelLabel
-                role = Role.Button
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onKeep,
+    ConfirmationSheet(
+        visible = visible,
+        palette = palette,
+        hazeState = hazeState,
+        message = stringResource(R.string.album_info_discard),
+        actions = listOf(
+            ConfirmationAction(
+                label = stringResource(R.string.album_info_discard_action),
+                destructive = true,
+                onClick = onDiscard,
             ),
-        contentAlignment = Alignment.Center,
-    ) {
-        // #172: mesmo canto, fio e material do alerta do editor de faixa.
-        // "Descartar" no vermelho fixo; "Cancelar", o botão de destaque,
-        // na cor de destaque da página.
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = colors.title,
-                error = alertDestructiveRed(),
-                onSurface = colors.title,
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(ALERT_WIDTH)
-                    .graphicsLayer {
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                    }
-                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { })
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.album_info_discard),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 19.dp)
-                        .semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.album_info_discard_action),
-                    emphasised = false,
-                    destructive = true,
-                    onClick = onDiscard,
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.cancel),
-                    emphasised = true,
-                    onClick = onKeep,
-                )
-            }
-        }
-    }
+        ),
+        cancelLabel = stringResource(R.string.cancel),
+        onCancel = onKeep,
+    )
 }
 
 // O CAMPO NO TOQUE ---------------------------------------------------------------

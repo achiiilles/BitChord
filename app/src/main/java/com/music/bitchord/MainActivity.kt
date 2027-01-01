@@ -4491,6 +4491,7 @@ private fun BitChordApp(
                                         },
                                     ),
                                     palette = detailPalette,
+                                    hazeState = hazeState,
                                     onCoverClick = { if (!draft.saving) trackCoverSheetOpen = true },
                                     scrollState = editState,
                                 )
@@ -8714,13 +8715,23 @@ private fun BitChordApp(
         // Por cima das barras, como os menus do álbum; o voltar fecha só ela.
         AnimatedVisibility(
             visible = trackCoverSheetOpen && trackEditDraft != null,
-            enter = fadeIn(tween(if (reducePlayerMotion) 0 else 180)),
-            exit = fadeOut(tween(if (reducePlayerMotion) 0 else 160)),
+            enter = fadeIn(tween(0)),
+            // A folha reverte a própria mola; o fade é só o teto de
+            // segurança para ela desmontar depois de deslizar.
+            exit = fadeOut(
+                tween(
+                    if (reducePlayerMotion) 0 else 160,
+                    delayMillis = if (reducePlayerMotion) 0 else 260,
+                ),
+            ),
         ) {
             val draft = trackEditDraft
             if (draft != null) {
-                BackHandler { trackCoverSheetOpen = false }
+                BackHandler(enabled = trackCoverSheetOpen) {
+                    trackCoverSheetOpen = false
+                }
                 TrackCoverSheet(
+                    visible = trackCoverSheetOpen,
                     palette = detailPalette,
                     hazeState = hazeState,
                     saving = draft.saving,
@@ -8744,19 +8755,25 @@ private fun BitChordApp(
         // pelo Cancelar, pelo véu ou pelo voltar.
         AnimatedVisibility(
             visible = trackEditDiscardAsk,
-            enter = fadeIn(tween(if (reducePlayerMotion) 0 else 180)),
-            exit = fadeOut(tween(if (reducePlayerMotion) 0 else 160)),
+            enter = fadeIn(tween(0)),
+            exit = fadeOut(
+                tween(
+                    if (reducePlayerMotion) 0 else 160,
+                    delayMillis = if (reducePlayerMotion) 0 else 260,
+                ),
+            ),
         ) {
             val draft = trackEditDraft
             // Salvando, o alerta inteiro espera: descartar no meio da
             // gravação sairia aqui e de novo no fim dela (pop duplo).
-            BackHandler {
+            BackHandler(enabled = trackEditDiscardAsk) {
                 if (draft?.saving != true) {
                     trackEditPendingTab = null
                     trackEditDiscardAsk = false
                 }
             }
             TrackDiscardAlert(
+                visible = trackEditDiscardAsk,
                 palette = detailPalette,
                 hazeState = hazeState,
                 enabled = draft?.saving != true,

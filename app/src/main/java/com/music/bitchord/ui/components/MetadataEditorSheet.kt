@@ -39,7 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -60,6 +62,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.HEADER_ART_PX
@@ -123,6 +127,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -706,6 +713,8 @@ fun TrackEditorPage(
     draft: TrackEditDraft,
     contentPadding: PaddingValues,
     palette: ArtworkPalette,
+    /** A fonte de borrão da página, para a confirmação no BlurTint. */
+    hazeState: HazeState? = null,
     onCoverClick: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
 ) {
@@ -755,11 +764,20 @@ fun TrackEditorPage(
     // ---- "Trocar pelo original?" antes de preencher com o original ----
     AnimatedVisibility(
         visible = confirmFill,
-        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
-        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+        enter = fadeIn(tween(0)),
+        // A folha reverte a própria mola; o fade é só o teto
+        // de segurança para ela desmontar depois de deslizar.
+        exit = fadeOut(
+            tween(
+                editorMs(reduceMotion, 160),
+                delayMillis = editorMs(reduceMotion, 260),
+            ),
+        ),
     ) {
         TrackFillOriginalAlert(
+            visible = confirmFill,
             palette = palette,
+            hazeState = hazeState,
             enabled = !draft.saving,
             onFill = {
                 if (!draft.saving) {
@@ -1649,6 +1667,8 @@ private fun TrackFooterNote(text: String) {
  */
 @Composable
 fun TrackCoverSheet(
+    /** Aberta ou saindo: a saída reverte a mesma mola da entrada. */
+    visible: Boolean = true,
     palette: ArtworkPalette,
     /** A fonte de borrão do host, para o painel no BlurTint. */
     hazeState: HazeState?,
@@ -1672,20 +1692,28 @@ fun TrackCoverSheet(
     val reduceMotion = rememberReduceMotion()
     val coverMaxSide by AppSettings.coverMaxSide.collectAsStateWithLifecycle()
 
-    // O mesmo fundo dos menus do ⋮ da página do álbum: foto da janela,
-    // desfocada, com véu tingido por cima. Desfoca em qualquer versão,
-    // inclusive Android 11. Sem foto, fica só o véu tingido.
+    // A mesma família das confirmações e da folha Trocar do editor do
+    // álbum: no sólido (Android 11) véu tingido e painel sólido, sem
+    // foto borrada nem espera de captura; a foto desfocada só existe
+    // onde o resto desfoca (12+), e reduzir desfoque fica no véu.
+    val solidPaint = rememberPageBarPaint() == PageBarPaint.Solid
+    val captureBackdrop = !solidPaint && !reduceDynamicBlur
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
     val backdrop = rememberAlbumMenuBackdrop()
     var captureToken by remember { mutableStateOf<Int?>(null) }
-    var ready by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(!captureBackdrop) }
     val enter = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    // Arrasto para fechar, como na folha Trocar: soma à entrada e
+    // soltar longe fecha pela mesma mola, perto volta.
+    val dragY = remember { Animatable(0f) }
+    var panelHeightPx by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         // A folha abre sobre a pagina: o campo que tinha o foco o perde e o
         // teclado desce, em vez de ficar cobrindo as opções da capa.
         focusManager.clearFocus()
-        if (!reduceDynamicBlur) {
+        if (captureBackdrop) {
             // Dois quadros com a folha ainda invisível para ela não entrar na foto.
             withFrameNanos { }
             withFrameNanos { }
@@ -1697,13 +1725,38 @@ fun TrackCoverSheet(
             }
         }
         ready = true
-        enter.animateTo(
-            1f,
-            if (reduceMotion) {
-                tween(0)
-            } else {
-                spring(dampingRatio = 0.92f, stiffness = 300f)
-            },
+    }
+    LaunchedEffect(visible, ready) {
+        if (visible && ready) {
+            enter.animateTo(
+                1f,
+                if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+            )
+        } else if (!visible) {
+            enter.animateTo(
+                0f,
+                if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 300f)
+                },
+            )
+        }
+    }
+    // Reabrir durante a saída não herda o arrasto da abertura anterior.
+    LaunchedEffect(visible) {
+        if (visible) dragY.snapTo(0f)
+    }
+    // O véu responde desde o toque, mesmo enquanto a captura corre.
+    val veil = remember { Animatable(0f) }
+    LaunchedEffect(visible) {
+        veil.animateTo(
+            if (visible) 1f else 0f,
+            if (reduceMotion) tween(0) else tween(200, easing = EDITOR_EASE),
         )
     }
     DisposableEffect(Unit) {
@@ -1713,36 +1766,36 @@ fun TrackCoverSheet(
         }
     }
     // Sem foto (captura falhou), o chão é o fundo tingido da página com o véu
-    // por cima — nunca preto puro. Com desfoque reduzido a página continua
-    // visível sob o véu, como nos menus do álbum.
+    // por cima — nunca preto puro. O véu tingido é o mesmo das
+    // confirmações, desde o toque nos três modos.
     val pageTint = lerp(palette.background, Color.Black, 0.55f)
+    val cancelLabel = stringResource(R.string.cancel)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                if (!reduceDynamicBlur && ready && backdrop.image == null) {
+                if (captureBackdrop && ready && backdrop.image == null) {
                     Modifier.background(pageTint)
                 } else {
                     Modifier
                 },
             )
-            // Reduzir desfoque: véu tingido da página, não preto.
-            .then(
-                if (reduceDynamicBlur) {
-                    Modifier.background(pageTint.copy(alpha = 0.45f))
-                } else {
-                    Modifier
-                },
-            )
+            .background(pageTint.copy(alpha = 0.45f * veil.value))
+            .semantics {
+                contentDescription = cancelLabel
+                role = Role.Button
+            }
             .imePadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                // Consome sempre (não atravessa para o formulário);
+                // na saída o toque só não faz nada.
+                onClick = { if (visible) onDismiss() },
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        if (!reduceDynamicBlur) {
+        if (captureBackdrop) {
             AlbumMenuBackdropSurface(
                 state = backdrop,
                 fade = { enter.value },
@@ -1765,30 +1818,106 @@ fun TrackCoverSheet(
                         .navigationBarsPadding()
                         .padding(bottom = 8.dp)
                         .fillMaxWidth()
+                        .onSizeChanged { panelHeightPx = it.height }
                         .graphicsLayer {
                             val p = enter.value
                             val scale = 0.98f + 0.02f * p
                             scaleX = scale
                             scaleY = scale
-                            translationY = (1f - p) * 16.dp.toPx()
-                            alpha = p
+                            // Desliza a altura inteira, como as
+                            // confirmações: entra de baixo e sai pelo
+                            // mesmo caminho.
+                            translationY = (1f - p) *
+                                (panelHeightPx + 16.dp.toPx()) + dragY.value
+                            alpha = p.coerceIn(0f, 1f)
                         }
-                        // O painel do alerta, nos três modos: antes o
-                        // BlurTint era surface cinza do tema com o tom
-                        // por cima, sem frost nenhum.
+                        // O painel do alerta, nos três modos.
                         .albumAlertPanel(shape, colors, hazeState)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { })
+                        }
+                        .pointerInput(visible) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    if (!visible) return@detectVerticalDragGestures
+                                    change.consume()
+                                    scope.launch {
+                                        val next = dragY.value + dragAmount
+                                        dragY.snapTo(
+                                            if (next < 0f) {
+                                                next.coerceAtLeast(
+                                                    -24.dp.toPx(),
+                                                )
+                                            } else {
+                                                next
+                                            },
+                                        )
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (visible && dragY.value > 80.dp.toPx()) {
+                                        onDismiss()
+                                    } else {
+                                        scope.launch {
+                                            dragY.animateTo(
+                                                0f,
+                                                if (reduceMotion) {
+                                                    tween(0)
+                                                } else {
+                                                    spring(
+                                                        dampingRatio = 0.92f,
+                                                        stiffness = 300f,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        dragY.animateTo(
+                                            0f,
+                                            if (reduceMotion) {
+                                                tween(0)
+                                            } else {
+                                                spring(
+                                                    dampingRatio = 0.92f,
+                                                    stiffness = 300f,
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        },
                 ) {
+                    // Alça: diz que arrasta, sem virar nó no TalkBack.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clearAndSetSemantics { },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 36.dp, height = 5.dp)
+                                .background(
+                                    colors.title.copy(alpha = 0.30f),
+                                    RoundedCornerShape(999.dp),
+                                ),
+                        )
+                    }
                     // Lista agrupada recuada, na linguagem das tags:
                     // ações num grupo, resolução em grupo próprio com
                     // cabeçalho, Cancelar separado — nada de texto
                     // centrado solto nem ação e ajuste no mesmo nível.
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            bottom = 12.dp,
+                        ),
                     ) {
                         var albumCoverFailed by remember(albumCover) {
                             mutableStateOf(false)
@@ -1808,14 +1937,14 @@ fun TrackCoverSheet(
                                 TrackCoverAlbumRow(
                                     albumCover = albumCoverUrl,
                                     selected = useAlbumCover,
-                                    enabled = !saving,
+                                    enabled = !saving && visible,
                                     onClick = onUseAlbumCover,
                                     onArtError = { albumCoverFailed = true },
                                 )
                                 TrackCoverSheetDivider()
                             }
                             TrackCoverChooseRow(
-                                enabled = !saving,
+                                enabled = !saving && visible,
                                 onClick = onChooseImage,
                             )
                         }
@@ -1840,7 +1969,7 @@ fun TrackCoverSheet(
                                         side,
                                     ),
                                     selected = coverMaxSide == side,
-                                    enabled = !saving,
+                                    enabled = !saving && visible,
                                     onClick = {
                                         // A preferência grava já; a flag é
                                         // o que faz o Pronto rodar o
@@ -1855,7 +1984,7 @@ fun TrackCoverSheet(
                         Spacer(Modifier.height(14.dp))
                         // Cancelar solitário: pílula 100%.
                         TrackCoverSheetGroup(shape = SINGLE_ROW_SHAPE) {
-                            TrackCoverCancelRow(onClick = onDismiss)
+                            TrackCoverCancelRow(enabled = visible, onClick = onDismiss)
                         }
                     }
                 }
@@ -1953,7 +2082,7 @@ private fun TrackCoverChooseRow(
 
 /** Cancelar: linha separada no próprio grupo, SemiBold centrado. */
 @Composable
-private fun TrackCoverCancelRow(onClick: () -> Unit) {
+private fun TrackCoverCancelRow(enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
@@ -1970,6 +2099,7 @@ private fun TrackCoverCancelRow(onClick: () -> Unit) {
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -2186,14 +2316,6 @@ private fun TrackCoverAlbumRow(
 
 // #172: O ALERTA DE DESCARTAR COM O MATERIAL DA PÁGINA ------------------------
 
-/**
- * O raio do alerta de descartar: 22dp contínuos. Proporcional à folha (28dp
- * numa tela de 360dp: 22/270 ≈ 28/360), acima dos 14dp de antes e abaixo dos
- * 28dp da folha e dos 30dp dos menus (IosMenuShape); contínuo como os menus,
- * para o canto ter a mesma curva. Não vira pílula.
- */
-internal val ALERT_DISCARD_SHAPE: CornerBasedShape = RoundedCornerShape(22.dp).continuous()
-
 /** O vermelho fixo da ação destrutiva (o do iOS): #FF453A no escuro, #FF3B30 no claro. */
 private val ALERT_DESTRUCTIVE_RED_DARK = Color(0xFFFF453A)
 private val ALERT_DESTRUCTIVE_RED_LIGHT = Color(0xFFFF3B30)
@@ -2245,12 +2367,245 @@ internal fun Modifier.albumAlertPanel(
     }
 }
 
+/** Uma ação da folha de confirmação: linha do grupo, destrutiva em vermelho. */
+internal data class ConfirmationAction(
+    val label: String,
+    val emphasised: Boolean = false,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * A família única de confirmação dos editores (o confirmationDialog do
+ * iOS): folha embaixo da tela, não cartão no meio — grupo com a
+ * pergunta e as ações em linhas com divisórias, Cancelar isolado em
+ * pílula 100% separada do grupo (o padrão do elemento solitário). O
+ * mesmo véu tingido, material nos três modos, mola de entrada/saída,
+ * alça e arrasto para fechar da folha da capa; véu, voltar (no host) e
+ * arrastar são o Cancelar. Sem [cancelLabel], a ação única vira a
+ * pílula isolada e o grupo guarda só a mensagem.
+ */
+@Composable
+internal fun ConfirmationSheet(
+    /** Aberta ou saindo: a saída reverte a mesma mola da entrada. */
+    visible: Boolean = true,
+    palette: ArtworkPalette,
+    hazeState: HazeState?,
+    message: String,
+    actions: List<ConfirmationAction>,
+    cancelLabel: String?,
+    onCancel: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val reduceMotion = rememberReduceMotion()
+    val colors = rememberPageBarColors(palette = palette, active = true)
+    val enter = remember { Animatable(0f) }
+    val veil = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    var sheetHeightPx by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(visible) {
+        if (visible) dragY.snapTo(0f)
+        launch {
+            veil.animateTo(
+                if (visible) 1f else 0f,
+                if (reduceMotion) tween(0) else tween(200, easing = EDITOR_EASE),
+            )
+        }
+        enter.animateTo(
+            if (visible) 1f else 0f,
+            if (reduceMotion) {
+                tween(0)
+            } else {
+                spring(dampingRatio = 0.92f, stiffness = 300f)
+            },
+        )
+    }
+    val pageTint = lerp(palette.background, Color.Black, 0.55f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pageTint.copy(alpha = 0.45f * veil.value))
+            .semantics {
+                contentDescription = cancelLabel ?: message
+                role = Role.Button
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                // Consome sempre: salvando ou saindo, o toque não
+                // atravessa para o formulário atrás da folha.
+                onClick = { if (visible && enabled) onCancel() },
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        MaterialTheme(
+            colorScheme = MaterialTheme.colorScheme.copy(
+                primary = colors.title,
+                error = alertDestructiveRed(),
+                onSurface = colors.title,
+            ),
+        ) {
+            // Ação única sem Cancelar: ela é o elemento isolado e
+            // mora na pílula; o grupo fica só com a mensagem.
+            val pillAction = if (cancelLabel == null) actions.singleOrNull() else null
+            val groupActions = if (pillAction != null) emptyList() else actions
+            Column(
+                modifier = Modifier
+                    // A mesma largura das folhas e barras de baixo.
+                    .padding(horizontal = 16.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp)
+                    .fillMaxWidth()
+                    .onSizeChanged { sheetHeightPx = it.height }
+                    .graphicsLayer {
+                        val p = enter.value
+                        val scale = 0.98f + 0.02f * p
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = (1f - p) *
+                            (sheetHeightPx + 16.dp.toPx()) + dragY.value
+                        alpha = p.coerceIn(0f, 1f)
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { })
+                    }
+                    .pointerInput(visible, enabled) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, dragAmount ->
+                                if (!visible || !enabled) {
+                                    return@detectVerticalDragGestures
+                                }
+                                change.consume()
+                                scope.launch {
+                                    val next = dragY.value + dragAmount
+                                    dragY.snapTo(
+                                        if (next < 0f) {
+                                            next.coerceAtLeast(-24.dp.toPx())
+                                        } else {
+                                            next
+                                        },
+                                    )
+                                }
+                            },
+                            onDragEnd = {
+                                if (visible && enabled &&
+                                    dragY.value > 80.dp.toPx()
+                                ) {
+                                    onCancel()
+                                } else {
+                                    scope.launch {
+                                        dragY.animateTo(
+                                            0f,
+                                            if (reduceMotion) {
+                                                tween(0)
+                                            } else {
+                                                spring(
+                                                    dampingRatio = 0.92f,
+                                                    stiffness = 300f,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragY.animateTo(
+                                        0f,
+                                        if (reduceMotion) {
+                                            tween(0)
+                                        } else {
+                                            spring(
+                                                dampingRatio = 0.92f,
+                                                stiffness = 300f,
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .albumAlertPanel(GROUP_SHAPE, colors, hazeState),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Alça: diz que arrasta, sem virar nó no TalkBack.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clearAndSetSemantics { },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 36.dp, height = 5.dp)
+                                .background(
+                                    colors.title.copy(alpha = 0.30f),
+                                    RoundedCornerShape(999.dp),
+                                ),
+                        )
+                    }
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.W600,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 2.dp, bottom = 19.dp)
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                    )
+                    groupActions.forEach { action ->
+                        AlertRule()
+                        AlertAction(
+                            label = action.label,
+                            emphasised = action.emphasised,
+                            destructive = action.destructive,
+                            enabled = enabled && visible,
+                            onClick = action.onClick,
+                        )
+                    }
+                }
+                val pillLabel = cancelLabel ?: pillAction?.label
+                if (pillLabel != null) {
+                    Spacer(Modifier.height(10.dp))
+                    // Cancelar solitário: pílula 100%, separada do grupo.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .albumAlertPanel(SINGLE_ROW_SHAPE, colors, hazeState),
+                    ) {
+                        AlertAction(
+                            label = pillLabel,
+                            emphasised = true,
+                            destructive = pillAction?.destructive ?: false,
+                            enabled = enabled && visible,
+                            onClick = pillAction?.onClick ?: onCancel,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * "Descartar alterações?" do editor da faixa: Descartar, Salvar ou continuar
- * editando (Cancelar, o toque no véu e o voltar fecham só o alerta).
+ * editando (Cancelar, o toque no véu, o arrasto e o voltar fecham só a folha).
  */
 @Composable
 fun TrackDiscardAlert(
+    visible: Boolean = true,
     palette: ArtworkPalette,
     hazeState: HazeState?,
     onDiscard: () -> Unit,
@@ -2260,106 +2615,42 @@ fun TrackDiscardAlert(
     enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
-    val reduceMotion = rememberReduceMotion()
-    val cardScale = remember { Animatable(0.92f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            cardScale.snapTo(1f)
-        } else {
-            cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
-        }
-    }
-    val colors = rememberPageBarColors(palette = palette, active = true)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                // Véu tingido do ambiente, nunca preto puro.
-                lerp(palette.background, Color.Black, 0.55f)
-                    .copy(alpha = 0.45f),
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                onClick = onKeep,
+    ConfirmationSheet(
+        visible = visible,
+        palette = palette,
+        hazeState = hazeState,
+        message = stringResource(R.string.metadata_discard_title),
+        actions = listOf(
+            ConfirmationAction(
+                label = stringResource(R.string.metadata_discard_action),
+                destructive = true,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    onDiscard()
+                },
             ),
-        contentAlignment = Alignment.Center,
-    ) {
-        // #172: "Descartar" no vermelho fixo do tema (não puxa a capa) e
-        // "Salvar" na cor de destaque da página, a do texto do mini player e
-        // dos botões (#170). O esquema vale só para o conteúdo deste alerta.
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = colors.title,
-                error = alertDestructiveRed(),
-                onSurface = colors.title,
+            ConfirmationAction(
+                label = stringResource(R.string.metadata_save),
+                emphasised = true,
+                onClick = {
+                    haptics.play(Haptic.Select)
+                    onSave()
+                },
             ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(ALERT_WIDTH)
-                    .graphicsLayer {
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                    }
-                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.metadata_discard_title),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.metadata_discard_action),
-                    emphasised = false,
-                    destructive = true,
-                    enabled = enabled,
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        onDiscard()
-                    },
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.metadata_save),
-                    emphasised = true,
-                    enabled = enabled,
-                    onClick = {
-                        haptics.play(Haptic.Select)
-                        onSave()
-                    },
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.cancel),
-                    emphasised = false,
-                    enabled = enabled,
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        onKeep()
-                    },
-                )
-            }
-        }
-    }
+        ),
+        cancelLabel = stringResource(R.string.cancel),
+        onCancel = {
+            haptics.play(Haptic.Tap)
+            onKeep()
+        },
+        enabled = enabled,
+    )
 }
 
 /** "Trocar pelo original?" — só aparece quando há edição para perder. */
 @Composable
 private fun TrackFillOriginalAlert(
+    visible: Boolean = true,
     palette: ArtworkPalette,
     onFill: () -> Unit,
     onKeep: () -> Unit,
@@ -2367,85 +2658,28 @@ private fun TrackFillOriginalAlert(
     enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
-    val reduceMotion = rememberReduceMotion()
-    val cardScale = remember { Animatable(0.92f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            cardScale.snapTo(1f)
-        } else {
-            cardScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
-        }
-    }
-    val colors = rememberPageBarColors(palette = palette, active = true)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                // Véu tingido do ambiente, nunca preto puro.
-                lerp(palette.background, Color.Black, 0.55f)
-                    .copy(alpha = 0.45f),
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onKeep,
+    ConfirmationSheet(
+        visible = visible,
+        palette = palette,
+        hazeState = hazeState,
+        message = stringResource(R.string.metadata_fill_original_confirm),
+        actions = listOf(
+            ConfirmationAction(
+                label = stringResource(R.string.metadata_fill_original_do),
+                emphasised = true,
+                onClick = {
+                    haptics.play(Haptic.Select)
+                    onFill()
+                },
             ),
-        contentAlignment = Alignment.Center,
-    ) {
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(
-                primary = colors.title,
-                error = alertDestructiveRed(),
-                onSurface = colors.title,
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(ALERT_WIDTH)
-                    .graphicsLayer {
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                    }
-                    .albumAlertPanel(ALERT_DISCARD_SHAPE, colors, hazeState)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.metadata_fill_original_confirm),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 19.dp),
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.metadata_fill_original_do),
-                    emphasised = true,
-                    enabled = enabled,
-                    onClick = {
-                        haptics.play(Haptic.Select)
-                        onFill()
-                    },
-                )
-                AlertRule()
-                AlertAction(
-                    label = stringResource(R.string.cancel),
-                    emphasised = false,
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        onKeep()
-                    },
-                )
-            }
-        }
-    }
+        ),
+        cancelLabel = stringResource(R.string.cancel),
+        onCancel = {
+            haptics.play(Haptic.Tap)
+            onKeep()
+        },
+        enabled = enabled,
+    )
 }
 
 
@@ -2914,10 +3148,18 @@ fun LocalTrackEditorPage(
     // ---- A folha da capa, a mesma das tags ----
     AnimatedVisibility(
         visible = coverSheetOpen,
-        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
-        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+        enter = fadeIn(tween(0)),
+        // A folha reverte a própria mola; o fade é só o teto
+        // de segurança para ela desmontar depois de deslizar.
+        exit = fadeOut(
+            tween(
+                editorMs(reduceMotion, 160),
+                delayMillis = editorMs(reduceMotion, 260),
+            ),
+        ),
     ) {
         TrackCoverSheet(
+            visible = coverSheetOpen,
             palette = palette,
             hazeState = pageHaze,
             saving = draft.saving,
@@ -2951,10 +3193,18 @@ fun LocalTrackEditorPage(
     // ---- Descartar: sair sem adicionar (ou sem reapontar) ----
     AnimatedVisibility(
         visible = confirmDiscard,
-        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
-        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+        enter = fadeIn(tween(0)),
+        // A folha reverte a própria mola; o fade é só o teto
+        // de segurança para ela desmontar depois de deslizar.
+        exit = fadeOut(
+            tween(
+                editorMs(reduceMotion, 160),
+                delayMillis = editorMs(reduceMotion, 260),
+            ),
+        ),
     ) {
         TrackDiscardAlert(
+            visible = confirmDiscard,
             palette = palette,
             hazeState = pageHaze,
             enabled = !draft.saving,
@@ -2976,11 +3226,20 @@ fun LocalTrackEditorPage(
     // ---- "Trocar pelo original?" antes de preencher com as tags do arquivo ----
     AnimatedVisibility(
         visible = confirmFill,
-        enter = fadeIn(tween(editorMs(reduceMotion, 180))),
-        exit = fadeOut(tween(editorMs(reduceMotion, 160))),
+        enter = fadeIn(tween(0)),
+        // A folha reverte a própria mola; o fade é só o teto
+        // de segurança para ela desmontar depois de deslizar.
+        exit = fadeOut(
+            tween(
+                editorMs(reduceMotion, 160),
+                delayMillis = editorMs(reduceMotion, 260),
+            ),
+        ),
     ) {
         TrackFillOriginalAlert(
+            visible = confirmFill,
             palette = palette,
+            hazeState = pageHaze,
             enabled = !draft.saving,
             onFill = {
                 if (!draft.saving) {
