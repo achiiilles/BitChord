@@ -78,7 +78,6 @@ import com.composables.sfsymbols.monochrome.SFMusicNote
 import com.composables.sfsymbols.monochrome.SFMusicNoteHouse
 import com.composables.sfsymbols.monochrome.SFMusicNoteList
 import com.composables.sfsymbols.monochrome.SFMusicNoteSlash
-import com.composables.sfsymbols.monochrome.SFMusicQuarternote3
 import com.composables.sfsymbols.monochrome.SFNumber
 import com.composables.sfsymbols.monochrome.SFOpticaldisc
 import com.composables.sfsymbols.monochrome.SFPaintbrushPointed
@@ -128,6 +127,7 @@ import com.composables.sfsymbols.monochrome.SFTrash
 import com.composables.sfsymbols.monochrome.SFVideo
 import com.composables.sfsymbols.monochrome.SFWaterWaves
 import com.composables.sfsymbols.monochrome.SFWaveform
+import com.composables.sfsymbols.monochrome.SFWaveformBadgePlus
 import com.composables.sfsymbols.monochrome.SFWifi
 import com.composables.sfsymbols.monochrome.SFWrenchAndScrewdriver
 import com.composables.sfsymbols.monochrome.SFXmark
@@ -362,7 +362,7 @@ object SfIcons {
     val Miscellaneous: ImageVector by lazy { bold(SfSymbols.Monochrome.SFEllipsisCircle) }
     val MotionPhotosOff: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLivephotoSlash) }
     val MusicNote: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNote) }
-    val MusicQuarternote: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicQuarternote3) }
+    val AddTrack: ImageVector by lazy { bold(SfSymbols.Monochrome.SFWaveformBadgePlus) }
     val MusicOff: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNoteSlash) }
     val Notes: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextAlignleft) }
     val Performance: ImageVector by lazy { bold(SfSymbols.Monochrome.SFGaugeWithDotsNeedle67percent) }

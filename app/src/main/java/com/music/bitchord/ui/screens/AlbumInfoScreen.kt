@@ -3587,7 +3587,7 @@ private fun AlbumStyleEditorOverlay(
                                     ),
                                 ) {
                                     Icon(
-                                        SfIcons.MusicQuarternote,
+                                        SfIcons.AddTrack,
                                         contentDescription = null,
                                         tint = pageBar.title,
                                         modifier = Modifier.size(22.dp),
