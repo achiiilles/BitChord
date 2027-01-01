@@ -1658,75 +1658,204 @@ fun TrackCoverSheet(
                             onClick = {},
                         ),
                 ) {
-                    var albumCoverFailed by remember(albumCover) {
-                        mutableStateOf(false)
-                    }
-                    if (!albumCover.isNullOrBlank() && !albumCoverFailed) {
-                        TrackCoverAlbumRow(
-                            albumCover = albumCover,
-                            selected = useAlbumCover,
-                            enabled = !saving,
-                            onClick = onUseAlbumCover,
-                            onArtError = { albumCoverFailed = true },
-                        )
-                        AlertRule()
-                    }
-                    AlertAction(
-                        label = stringResource(R.string.metadata_choose_cover),
-                        emphasised = false,
-                        enabled = !saving,
-                        onClick = onChooseImage,
-                    )
-                    AlertRule()
-                    Text(
-                        text = stringResource(R.string.metadata_cover_resolution),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp, bottom = 2.dp),
-                    )
-                    // 2000 para a capa em 3:4 de largura toda: 1000 era ampliada.
-                    listOf(2000, 1000, 600, 300).forEach { side ->
-                        TrackCoverResolutionRow(
-                            label = stringResource(
-                                R.string.metadata_cover_resolution_value,
-                                side,
+                    // Lista agrupada recuada, na linguagem das tags:
+                    // ações num grupo, resolução em grupo próprio com
+                    // cabeçalho, Cancelar separado — nada de texto
+                    // centrado solto nem ação e ajuste no mesmo nível.
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                    ) {
+                        var albumCoverFailed by remember(albumCover) {
+                            mutableStateOf(false)
+                        }
+                        TrackCoverSheetGroup {
+                            if (!albumCover.isNullOrBlank() && !albumCoverFailed) {
+                                TrackCoverAlbumRow(
+                                    albumCover = albumCover,
+                                    selected = useAlbumCover,
+                                    enabled = !saving,
+                                    onClick = onUseAlbumCover,
+                                    onArtError = { albumCoverFailed = true },
+                                )
+                                TrackCoverSheetDivider()
+                            }
+                            TrackCoverChooseRow(
+                                enabled = !saving,
+                                onClick = onChooseImage,
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = stringResource(R.string.metadata_cover_resolution),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
                             ),
-                            selected = coverMaxSide == side,
-                            enabled = !saving,
-                            onClick = {
-                                // A preferência grava já; a flag é o que
-                                // faz o Pronto rodar o shrink na capa
-                                // existente em vez de só sair limpo.
-                                onResolutionChanged()
-                                AppSettings.setCoverMaxSide(side)
-                            },
+                            color = colors.secondary,
+                            modifier = Modifier.padding(start = GROUP_PAD_H, bottom = 8.dp),
                         )
+                        TrackCoverSheetGroup {
+                            // 2000 para a capa em 3:4 de largura toda:
+                            // 1000 era ampliada.
+                            listOf(2000, 1000, 600, 300).forEachIndexed { index, side ->
+                                if (index > 0) TrackCoverSheetDivider()
+                                TrackCoverResolutionRow(
+                                    label = stringResource(
+                                        R.string.metadata_cover_resolution_value,
+                                        side,
+                                    ),
+                                    selected = coverMaxSide == side,
+                                    enabled = !saving,
+                                    onClick = {
+                                        // A preferência grava já; a flag é
+                                        // o que faz o Pronto rodar o
+                                        // shrink na capa existente em vez
+                                        // de só sair limpo.
+                                        onResolutionChanged()
+                                        AppSettings.setCoverMaxSide(side)
+                                    },
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.metadata_cover_resolution_hint),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = colors.secondary,
+                            modifier = Modifier.padding(
+                                start = GROUP_PAD_H,
+                                end = GROUP_PAD_H,
+                                top = 8.dp,
+                            ),
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        TrackCoverSheetGroup {
+                            TrackCoverCancelRow(onClick = onDismiss)
+                        }
                     }
-                    Text(
-                        text = stringResource(R.string.metadata_cover_resolution_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                    )
-                    AlertRule()
-                    AlertAction(
-                        label = stringResource(R.string.cancel),
-                        emphasised = true,
-                        onClick = onDismiss,
-                    )
                 }
             }
         }
     }
 }
 
-/** Uma resolução da folha, na métrica do AlertAction, com o check na que vale. */
+/**
+ * Um grupo da folha da capa: lavado discreto sobre o painel, raio do grupo
+ * das tags e fio hairline — recuado, sem caixa dentro de caixa.
+ */
+@Composable
+private fun TrackCoverSheetGroup(content: @Composable () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(GROUP_SHAPE)
+            .background(ink.copy(alpha = 0.06f))
+            .border(0.5.dp, ink.copy(alpha = 0.08f), GROUP_SHAPE),
+    ) {
+        content()
+    }
+}
+
+/** A divisória hairline recuada das linhas da folha. */
+@Composable
+private fun TrackCoverSheetDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = GROUP_PAD_H)
+            .height(0.5.dp)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+    )
+}
+
+/** "Escolher imagem": símbolo SF no mesmo trilho da miniatura, rótulo à esquerda. */
+@Composable
+private fun TrackCoverChooseRow(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH)
+            .background(
+                if (pressed) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+                } else {
+                    Color.Transparent
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .padding(horizontal = GROUP_PAD_H),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                SfIcons.Photo,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+                    .copy(alpha = if (enabled) 1f else 0.4f),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = stringResource(R.string.metadata_choose_cover),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+            color = MaterialTheme.colorScheme.primary
+                .copy(alpha = if (enabled) 1f else 0.4f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Cancelar: linha separada no próprio grupo, SemiBold centrado. */
+@Composable
+private fun TrackCoverCancelRow(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_TOUCH)
+            .background(
+                if (pressed) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+                } else {
+                    Color.Transparent
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.cancel),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** Uma resolução da folha: rótulo à esquerda, check + tinta cheia na que vale. */
 @Composable
 private fun TrackCoverResolutionRow(
     label: String,
@@ -1752,38 +1881,54 @@ private fun TrackCoverResolutionRow(
         },
         label = "sheetCheckScale",
     )
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = ACTION_HEIGHT)
+            .heightIn(min = ROW_TOUCH)
             .background(
                 if (pressed) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
                 } else {
                     Color.Transparent
                 },
             )
+            .semantics(mergeDescendants = true) {
+                toggleableState = if (selected) {
+                    ToggleableState.On
+                } else {
+                    ToggleableState.Off
+                }
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
+                role = Role.RadioButton,
             ) {
                 // Liga e desliga vibram igual: os dois mudam a escolha.
                 if (!selected) haptics.play(Haptic.Select)
                 onClick()
-            },
-        contentAlignment = Alignment.Center,
+            }
+            .padding(horizontal = GROUP_PAD_H),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
-            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = MaterialTheme.colorScheme.primary.copy(
+                alpha = when {
+                    !enabled -> 0.4f
+                    selected -> 1f
+                    else -> 0.82f
+                },
+            ),
+            modifier = Modifier.weight(1f),
         )
         Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 16.dp)
-                .size(16.dp),
+            Modifier.size(16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1838,10 +1983,10 @@ private fun TrackCoverAlbumRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ACTION_HEIGHT)
+            .heightIn(min = ROW_TOUCH)
             .background(
                 if (pressed) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
                 } else {
                     Color.Transparent
                 },
@@ -1863,7 +2008,7 @@ private fun TrackCoverAlbumRow(
                 haptics.play(Haptic.Select)
                 onClick()
             }
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = GROUP_PAD_H),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -1872,14 +2017,17 @@ private fun TrackCoverAlbumRow(
             contentScale = ContentScale.Crop,
             onError = { onArtError() },
             modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(8.dp).continuous())
                 .alpha(if (enabled) 1f else 0.35f),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = stringResource(R.string.local_track_use_album_cover),
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
             color = MaterialTheme.colorScheme.primary
                 .copy(alpha = if (enabled) 1f else 0.4f),
             maxLines = 2,
