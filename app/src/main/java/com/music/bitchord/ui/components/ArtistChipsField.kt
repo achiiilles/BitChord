@@ -199,6 +199,12 @@ fun ArtistChipsField(
      * solta do bloco inline.
      */
     groupedResults: Boolean = false,
+    /**
+     * Dentro de um grupo (lista agrupada das tags): a busca é uma linha
+     * do grupo, sem cápsula nem fio próprios — a superfície é a do grupo.
+     * Lupa à direita e resultados como linhas, como no modo editor.
+     */
+    inlineInGroup: Boolean = false,
 ) {
     // A busca guarda a própria seleção: é ela que diz qual ponta da
     // cápsula esconde texto (dissolve) e qual guarda o cursor (nunca).
@@ -362,11 +368,20 @@ fun ArtistChipsField(
                 .heightIn(
                     min = if (groupedResults) EDITOR_CAPSULE_HEIGHT else 0.dp,
                 )
-                .artistSurface(ARTIST_FIELD_SHAPE, colors)
-                .border(
-                    width = 1.dp,
-                    color = colors.accent.copy(alpha = ARTIST_FIELD_LINE_ALPHA * focusLine),
-                    shape = ARTIST_FIELD_SHAPE,
+                .then(
+                    if (inlineInGroup) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .artistSurface(ARTIST_FIELD_SHAPE, colors)
+                            .border(
+                                width = 1.dp,
+                                color = colors.accent.copy(
+                                    alpha = ARTIST_FIELD_LINE_ALPHA * focusLine,
+                                ),
+                                shape = ARTIST_FIELD_SHAPE,
+                            )
+                    },
                 )
                 .then(
                     if (bringIntoViewOnFocus) {
@@ -392,8 +407,12 @@ fun ArtistChipsField(
                     // frente e a lupa mora no fim do campo; o respiro
                     // vertical some porque a fileira de decoração centra
                     // na altura da cápsula.
-                    start = if (groupedResults) 20.dp else searchFieldPadH,
-                    end = searchFieldPadH,
+                    start = when {
+                        inlineInGroup -> 0.dp
+                        groupedResults -> 20.dp
+                        else -> searchFieldPadH
+                    },
+                    end = if (inlineInGroup) 0.dp else searchFieldPadH,
                     top = if (groupedResults) 0.dp else searchFieldPadV,
                     bottom = if (groupedResults) 0.dp else searchFieldPadV,
                 ),
@@ -481,14 +500,22 @@ fun ArtistChipsField(
                 ArtistNote(
                     stringResource(R.string.metadata_artist_searching),
                     colors.secondary,
-                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    startPad = if (groupedResults) {
+                        if (inlineInGroup) 32.dp else 36.dp
+                    } else {
+                        ARTIST_ROW_PAD_H
+                    },
                     topPad = if (groupedResults) 6.dp else 4.dp,
                 )
             } else if (answered && options.isEmpty()) {
                 ArtistNote(
                     stringResource(R.string.metadata_artist_none),
                     colors.secondary,
-                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    startPad = if (groupedResults) {
+                        if (inlineInGroup) 32.dp else 36.dp
+                    } else {
+                        ARTIST_ROW_PAD_H
+                    },
                     topPad = if (groupedResults) 6.dp else 4.dp,
                 )
             }
@@ -524,7 +551,9 @@ fun ArtistChipsField(
                 shownOptions.forEachIndexed { index, item ->
                     if (groupedResults && index > 0) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 36.dp),
+                            modifier = Modifier.padding(
+                                start = if (inlineInGroup) 32.dp else 36.dp,
+                            ),
                             thickness = 0.5.dp,
                             color = colors.ink.copy(alpha = 0.14f),
                         )
@@ -533,7 +562,7 @@ fun ArtistChipsField(
                         item = item,
                         colors = colors,
                         enabled = enabled,
-                        padH = if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
+                        padH = if (inlineInGroup) 0.dp else if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
                         faceBackground = if (groupedResults) {
                             colors.ink.copy(alpha = 0.14f)
                         } else {
@@ -587,7 +616,9 @@ fun ArtistChipsField(
             ) {
                 if (groupedResults && shownOptions.isNotEmpty()) {
                     HorizontalDivider(
-                        modifier = Modifier.padding(start = 36.dp),
+                        modifier = Modifier.padding(
+                                start = if (inlineInGroup) 32.dp else 36.dp,
+                            ),
                         thickness = 0.5.dp,
                         color = colors.ink.copy(alpha = 0.14f),
                     )
@@ -596,7 +627,7 @@ fun ArtistChipsField(
                     name = freeName,
                     colors = colors,
                     enabled = enabled,
-                    padH = if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
+                    padH = if (inlineInGroup) 0.dp else if (groupedResults) 4.dp else ARTIST_ROW_PAD_H,
                 ) {
                     if (artists.none { it.name.equals(query.trim(), ignoreCase = true) }) {
                         onChange(artists + EditArtist(query.trim()))
@@ -608,7 +639,11 @@ fun ArtistChipsField(
                 ArtistNote(
                     text = stringResource(R.string.metadata_artist_plain_hint),
                     color = colors.secondary,
-                    startPad = if (groupedResults) 36.dp else ARTIST_ROW_PAD_H,
+                    startPad = if (groupedResults) {
+                        if (inlineInGroup) 32.dp else 36.dp
+                    } else {
+                        ARTIST_ROW_PAD_H
+                    },
                     topPad = if (groupedResults) 2.dp else 0.dp,
                     bottomPad = if (groupedResults) 0.dp else 2.dp,
                 )

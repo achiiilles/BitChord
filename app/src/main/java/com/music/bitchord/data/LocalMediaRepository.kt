@@ -532,7 +532,13 @@ object LocalMediaRepository {
             try {
                 retriever.setDataSource(context, Uri.parse(uriStr))
                 val metaTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                // Sem ARTIST, o artista do álbum das tags ainda é o
+                // artista da faixa (arquivo de compra/vinil costuma
+                // trazer só ele): sem isso a linha Artistas abria vazia.
                 val metaArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    .cleanTag()
+                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                        .cleanTag()
                 val metaAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 val metaDur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 val metaTrack = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
