@@ -2905,23 +2905,45 @@ internal fun AlbumHeaderBlock(
                 }
                 val titleMinimumSp =
                     if (albumScale) titleMaximumSp * (16f / 28f) else 16f
+                // O piso de presença da regra abaixo: 85% do teto
+                // na escala do álbum (na grade de 0,5sp da busca);
+                // fora dela não há piso, a busca desce ao mínimo.
+                val titlePresenceFloorSp = if (albumScale) {
+                    maxOf(titleMinimumSp, titleMaximumSp * 0.85f)
+                } else {
+                    titleMinimumSp
+                }
 
-                // O tamanho que um estilo (família + peso) pede para
-                // este título nesta largura. "Quebra bem": no máximo
-                // duas linhas, e a última ocupando ao menos 35% da
-                // largura — só barra a palavra sozinha embaixo. O
-                // teto antigo de 55% encolhia o título para equilibrar
-                // as linhas e deixava a primeira com vazio à direita
-                // mesmo cabendo mais texto nela. Preencher a largura
-                // é o que o olho pede: a quebra é gulosa
-                // (LineBreak.Simple, enche a primeira linha até onde
-                // cabe) — o Heading equilibrava as duas linhas e
-                // sobrava vazio à direita mesmo cabendo a palavra
-                // seguinte. Uma linha só é sempre boa:
-                // título curto fica no maior tamanho. Passos de 0,5:
-                // o tamanho acompanha o peso quase contínuo, sem o
-                // degrau de 1sp que fazia a quebra oscilar no limiar,
-                // e sem remediar dezenas de vezes por quadro.
+                // A regra do título, uma só, previsível como no
+                // SwiftUI (fonte de presença + minimumScaleFactor):
+                //
+                // 1. O título mora perto do teto: entre 100% e 85%
+                //    dele. Encolher mais que isso só para caber numa
+                //    linha, ou para fugir de uma última linha curta,
+                //    não acontece — duas linhas grandes vencem uma
+                //    linha pequenininha, sempre.
+                // 2. Nessa faixa, vale o maior tamanho que quebra
+                //    bem: uma linha, ou duas com a última ocupando
+                //    ao menos 35% da largura. Se nenhum quebra bem
+                //    mas algum cabe em duas linhas, vale o maior
+                //    que cabe em duas — a órfã fica, o tamanho não
+                //    desaba atrás dela.
+                // 3. Só título gigante desce do piso de 85%: o que
+                //    ainda quebra em três linhas no piso encolhe o
+                //    mínimo para fechar em duas, e para aí. Se nem
+                //    no mínimo fecha, o mínimo desenha com
+                //    reticências, como sempre.
+                // 4. Buraco à direita da primeira linha: se encolher
+                //    dentro da faixa de presença puxa a palavra
+                //    seguinte e enche a linha, encolhe — tem espaço,
+                //    entra. Nunca abaixo do piso.
+                //
+                // A quebra é gulosa (LineBreak.Simple, enche a
+                // primeira linha até onde cabe); equilibrar as
+                // linhas deixava vazio à direita mesmo cabendo a
+                // palavra seguinte. Passos de 0,5: o tamanho
+                // acompanha o peso quase contínuo, sem o degrau de
+                // 1sp que fazia a quebra oscilar no limiar.
                 fun chooseTitleSizeSp(style: TextStyle): Float {
                     fun measureAt(sizeSp: Float) = textMeasurer.measure(
                         text = title,
@@ -2937,42 +2959,70 @@ internal fun AlbumHeaderBlock(
                         softWrap = true,
                         constraints = Constraints(maxWidth = availableWidthPx),
                     )
-                    fun breaksWell(sizeSp: Float): Boolean {
-                        val result = measureAt(sizeSp)
-                        if (result.lineCount > 2) return false
-                        if (result.lineCount == 1) return true
+                    val presenceFloorSp = titlePresenceFloorSp
+                    var size = titleMaximumSp
+                    var largestTwoLinesSp: Float? = null
+                    var baseSize: Float? = null
+                    while (size >= titleMinimumSp) {
+                        val result = measureAt(size)
                         // Largura, não coordenada: em RTL a linha
                         // encosta na direita e getLineRight leria
                         // cheia mesmo curta.
-                        val used = result.getLineWidth(result.lineCount - 1)
-                        return used >= availableWidthPx * 0.35f
-                    }
-                    var size = titleMaximumSp
-                    while (size >= titleMinimumSp) {
-                        if (breaksWell(size)) break
+                        val breaksWell = result.lineCount == 1 ||
+                            (
+                                result.lineCount == 2 &&
+                                    result.getLineWidth(1) >=
+                                    availableWidthPx * 0.35f
+                                )
+                        if (size >= presenceFloorSp) {
+                            if (
+                                result.lineCount <= 2 &&
+                                largestTwoLinesSp == null
+                            ) {
+                                largestTwoLinesSp = size
+                            }
+                            if (breaksWell) {
+                                baseSize = size
+                                break
+                            }
+                        } else {
+                            // Abaixo do piso só entra título gigante:
+                            // se já cabia em duas linhas na faixa de
+                            // presença, é lá que ele fica, no maior
+                            // tamanho que cabia — não desce atrás de
+                            // uma linha só. Se não cabia, para no
+                            // primeiro tamanho que fecha em duas.
+                            baseSize = largestTwoLinesSp
+                                ?: size.takeIf { result.lineCount <= 2 }
+                            if (baseSize != null) break
+                        }
                         size -= 0.5f
                     }
-                    val baseSize = size.coerceAtLeast(titleMinimumSp)
-                    if (!albumScale) return baseSize
-                    // Adaptação de verdade: parar no primeiro tamanho
-                    // que quebra bem deixava buraco gritante à direita
-                    // da primeira linha quando a palavra seguinte quase
-                    // cabia — em manuscrita fina o avanço dos glifos é
-                    // maior que a tinta, então "brighter" não entrava
-                    // no teto mesmo sobrando espaço visível, e só
-                    // entrava encolhendo até virar formiga. Se um
-                    // encolhimento pequeno (até 15%) puxa a palavra e
-                    // enche a primeira linha, ele vale mais que o
-                    // teto com buraco. A guarda de órfã afrouxa só
-                    // aqui: última linha a partir de 28% não é órfã
-                    // ridícula quando a primeira ficou cheia — barrar
-                    // essa quebra era o que prendia a palavra embaixo.
-                    val base = measureAt(baseSize)
-                    if (base.lineCount != 2) return baseSize
+                    // O fallback órfão é da regra de presença; fora
+                    // da escala do álbum, nada quebrando bem até o
+                    // mínimo volta o mínimo, como sempre foi.
+                    val chosenSize = baseSize
+                        ?: largestTwoLinesSp.takeIf { albumScale }
+                        ?: titleMinimumSp
+                    if (!albumScale) return chosenSize
+                    // Regra 4, o buraco: parar no primeiro tamanho
+                    // que quebra bem deixava vazio gritante à
+                    // direita quando a palavra seguinte quase cabia
+                    // — em manuscrita fina o avanço dos glifos é
+                    // maior que a tinta, então "brighter" não
+                    // entrava no teto mesmo sobrando espaço visível.
+                    // Encolher dentro da faixa de presença para
+                    // puxar a palavra e encher a primeira linha vale
+                    // mais que o teto com buraco. A guarda de órfã
+                    // afrouxa só aqui: última linha a partir de 28%
+                    // não é órfã ridícula quando a primeira ficou
+                    // cheia.
+                    val base = measureAt(chosenSize)
+                    if (base.lineCount != 2) return chosenSize
                     val baseFill = base.getLineWidth(0) / availableWidthPx
-                    if (baseFill >= 0.90f) return baseSize
-                    var candidate = baseSize - 0.5f
-                    val floor = maxOf(titleMinimumSp, baseSize * 0.85f)
+                    if (baseFill >= 0.90f) return chosenSize
+                    var candidate = chosenSize - 0.5f
+                    val floor = maxOf(presenceFloorSp, chosenSize * 0.85f)
                     while (candidate >= floor) {
                         val result = measureAt(candidate)
                         if (result.lineCount == 1) return candidate
@@ -2991,7 +3041,7 @@ internal fun AlbumHeaderBlock(
                         }
                         candidate -= 0.5f
                     }
-                    return baseSize
+                    return chosenSize
                 }
 
                 // O tamanho vivo, no peso que desenha: a quebra
@@ -3089,28 +3139,75 @@ internal fun AlbumHeaderBlock(
                             measured.lineCount to measured.size.height
                         }
                         val sampledMax = sampled.maxOf { it.second }
-                        // O pico desenhado mora na virada: fino numa
-                        // linha no teto, um pouco mais grosso vira
-                        // duas ainda perto do teto — mais alto que o
-                        // extremo grosso, que já encolheu para quebrar
-                        // bem. Amostrar só os extremos deixava a
-                        // reserva menor que o desenho nessa faixa e o
-                        // artista descia ao entrar nela. Se algum peso
-                        // quebra em duas e o fino não, a reserva é
-                        // duas linhas no teto; o respiro sobe para o
-                        // degradê da capa, ancorado embaixo.
-                        val lightestLines = sampled.first().first
+                        // O pico desenhado mora na virada de peso:
+                        // fino numa linha (ou quebrando bem menor),
+                        // um pouco mais grosso pode desenhar duas
+                        // linhas bem maiores — a órfã aceita na faixa
+                        // de presença faz o tamanho escolhido subir
+                        // quando o peso engrossa e a quebra boa some.
+                        // Amostrar só os extremos deixava a reserva
+                        // menor que esse desenho e o artista descia
+                        // ao entrar na faixa. O limite de qualquer
+                        // peso intermediário é o maior tamanho em que
+                        // o peso fino cabe em duas linhas: mais
+                        // grosso nunca cabe em duas num tamanho maior
+                        // que o fino. A reserva cobre duas linhas
+                        // nesse tamanho; o respiro sobe para o
+                        // degradê da capa, ancorado embaixo. Peso
+                        // único não tem virada: reserva o desenhado.
                         val anyTwoLines = sampled.any { it.first >= 2 }
-                        if (anyTwoLines && lightestLines < 2) {
-                            val twoLinesAtCeiling = with(density) {
-                                (2f * titleMaximumSp * titleLineHeightFactor)
+                        val lightestLargestTwoLinesSp =
+                            if (extremes.size > 1) {
+                                var probe = titleMaximumSp
+                                var found: Float? = null
+                                while (probe >= titlePresenceFloorSp) {
+                                    val lines = textMeasurer.measure(
+                                        text = title,
+                                        style = extremes.first().copy(
+                                            fontSize = probe.sp,
+                                            lineHeight = (
+                                                probe *
+                                                    titleLineHeightFactor
+                                                ).sp,
+                                            lineHeightStyle =
+                                                LineHeightStyle(
+                                                    LineHeightStyle
+                                                        .Alignment
+                                                        .Proportional,
+                                                    titleLineTrim,
+                                                ),
+                                        ),
+                                        overflow = TextOverflow.Clip,
+                                        softWrap = true,
+                                        constraints = Constraints(
+                                            maxWidth = availableWidthPx,
+                                        ),
+                                    ).lineCount
+                                    if (lines <= 2) {
+                                        found = probe
+                                        break
+                                    }
+                                    probe -= 0.5f
+                                }
+                                found
+                            } else {
+                                null
+                            }
+                        val peakHeight = lightestLargestTwoLinesSp?.let {
+                            with(density) {
+                                (2f * it * titleLineHeightFactor)
                                     .sp.roundToPx()
                             }
-                            maxOf(sampledMax, twoLinesAtCeiling)
+                        }
+                        if (
+                            anyTwoLines && peakHeight != null &&
+                            peakHeight > sampledMax
+                        ) {
+                            peakHeight
                         } else if (anyTwoLines) {
-                            // Já quebra em duas no fino: o tamanho só
-                            // desce com o peso, e um fio de folga cobre
-                            // a não-monotonicidade do limiar de órfã.
+                            // Sem pico acima do amostrado: um fio de
+                            // folga cobre a não-monotonicidade do
+                            // limiar de órfã entre os extremos.
                             sampledMax + with(density) {
                                 titleLineHeightFactor.sp.roundToPx()
                             }
