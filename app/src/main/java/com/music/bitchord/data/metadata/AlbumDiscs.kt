@@ -481,11 +481,39 @@ object AlbumDiscs {
      * versões — ele fica.
      */
     internal fun titleKey(title: String): String =
-        fold(title).split(' ')
+        fold(stripPlusGuest(title)).split(' ')
             .filter { it.isNotEmpty() && it !in FEAT_WORDS }
             .joinToString(" ")
 
-    private val FEAT_WORDS = setOf("feat", "featuring", "ft", "with")
+    private val FEAT_WORDS = setOf("feat", "featuring", "ft", "with", "part")
+
+    /**
+     * O YouTube Music escreve o convidado duas vezes nos remixes —
+     * "Illegal + Anitta (part. Anitta)" — onde o iTunes escreve uma só,
+     * "Illegal (with Anitta)". O trecho "+ convidado" antes do parêntese
+     * de participação sai; o nome dentro do parêntese fica, que é ele que
+     * distingue as versões. Um "+" sem parêntese de participação depois
+     * ("Me + You") é título, não convidado, e não sai.
+     */
+    private val PLUS_GUEST = Regex(
+        """\s+\+\s+([^\(\[]*?)(?=\(\s*(?:part|feat|featuring|ft)\.?\s+([^)]*)\))""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun stripPlusGuest(title: String): String =
+        PLUS_GUEST.replace(title) { match ->
+            // Só sai quando é o mesmo convidado repetido: "Me + You
+            // (feat. X)" tem o "+" no título, não no crédito, e fica.
+            val repeated = fold(match.groupValues[1])
+            val credited = fold(match.groupValues[2])
+            if (repeated.isNotEmpty() &&
+                (repeated == credited || credited.contains(repeated))
+            ) {
+                " "
+            } else {
+                match.value
+            }
+        }
 
     /**
      * O título sem o enfeite de edição/versão: parênteses, sufixo depois do
@@ -493,7 +521,7 @@ object AlbumDiscs {
      * Curto demais não prova nada e volta vazio.
      */
     internal fun baseTitle(title: String): String {
-        val stripped = title.replace(BRACKET_TAG, " ").replace(DASH_SUFFIX, " ")
+        val stripped = stripPlusGuest(title).replace(BRACKET_TAG, " ").replace(DASH_SUFFIX, " ")
         val words = fold(stripped).split(' ')
             .filter { it.isNotEmpty() && it !in EDITION_WORDS }
         return words.joinToString(" ").takeIf { it.length >= 4 }.orEmpty()

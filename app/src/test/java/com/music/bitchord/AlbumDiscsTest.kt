@@ -45,6 +45,41 @@ class AlbumDiscsTest {
     }
 
     @Test
+    fun plusGuestTitles_matchItunesWithTitles() {
+        // YouTube Music escreve o convidado duas vezes ("Illegal + Anitta
+        // (part. Anitta)"); o iTunes, uma ("Illegal (with Anitta)").
+        val songs = listOf(
+            song("a", "Illegal + Anitta (part. Anitta)"),
+            song("b", "Illegal + SEVENTEEN (part. SEVENTEEN)"),
+            song("c", "Girl Like Me + Oklou (part. Oklou)"),
+            song("d", "Illegal (Nia Archives Remix)"),
+            song("e", "Illegal"),
+        )
+        val rows = listOf(
+            row("Illegal (with Anitta)", 1, 1),
+            row("Illegal (with SEVENTEEN)", 1, 2),
+            row("Girl Like Me (with Oklou)", 1, 3),
+            row("Illegal (Nia Archives Remix)", 2, 1),
+            row("Illegal", 3, 1),
+        )
+        val places = AlbumDiscs.matchPlaces(songs, rows)
+        assertEquals(1, places["a"]?.disc)
+        assertEquals(2, places["b"]?.track)
+        assertEquals(2, places["d"]?.disc)
+        assertEquals(3, places["e"]?.disc)
+    }
+
+    @Test
+    fun plusInTitle_isNotAGuest() {
+        // O "+" do título fica; só o convidado repetido sai.
+        assertEquals("me you x", AlbumDiscs.titleKey("Me + You (feat. X)"))
+        assertEquals(
+            "illegal anitta seventeen",
+            AlbumDiscs.titleKey("Illegal + Anitta (part. SEVENTEEN)"),
+        )
+    }
+
+    @Test
     fun singleDisc_neverGroups() {
         val songs = listOf(song("a", "One"), song("b", "Two"))
         val rows = listOf(row("One", 1, 1), row("Two", 1, 2))
