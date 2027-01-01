@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -5076,9 +5077,10 @@ private fun Modifier.compactRowHeight(
  * claro e escuro; no vidro líquido a alça vira vidro claro e o azul
  * continua azul.
  *
- * Pegar a alça faz ela crescer e levantar com a mola do editor
- * (0,92/300); arrastar segue o dedo 1:1, sem mola perseguindo; soltar
- * assenta. Toque em qualquer ponto do trilho leva o valor para lá e a
+ * Em repouso a alça é menor, proporcional ao trilho fino; pegar faz
+ * ela inflar como balão e levantar, soltar murcha de volta.
+ * Arrastar segue o dedo 1:1, sem mola perseguindo. Toque em
+ * qualquer ponto do trilho leva o valor para lá e a
  * alça desliza até ele; arrasto de verdade assume o dedo na hora.
  *
  * Nas bordas, continuar puxando vira gelatina iOS 26: o valor trava
@@ -5155,9 +5157,19 @@ private fun EditorBlueSlider(
     // Dedo andando de verdade (passou do limiar): aí a alça é do dedo.
     // Toque parado é salto animado até o ponto, como no iOS.
     var dragging by remember(resetKey) { mutableStateOf(false) }
+    // Repouso menor e proporcional ao trilho fino: a alça de layout
+    // continua 46×28 (centro, viagem e alvo de toque de 44dp não
+    // mudam), mas desenhada a 0,72 ela lê ~33×20 e as duas linhas
+    // param de quase se encostar. Pegar infla como balão até ~49×30
+    // com mola subamortecida (leve overshoot); soltar murcha de
+    // volta. "Reduzir animação" troca de tamanho seco, sem balão.
     val thumbScale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 1.14f else 1f,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+        targetValue = if (pressed && enabled) 1.06f else 0.72f,
+        animationSpec = when {
+            reduceMotion -> snap()
+            pressed -> spring(dampingRatio = 0.62f, stiffness = 420f)
+            else -> spring(dampingRatio = 0.85f, stiffness = 380f)
+        },
         label = "editorSliderThumb",
     )
     val thumbLift by animateDpAsState(
@@ -5166,8 +5178,12 @@ private fun EditorBlueSlider(
         label = "editorSliderThumbLift",
     )
     val thumbShadow by animateDpAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 10.dp else 4.dp,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f),
+        targetValue = if (pressed && enabled) 10.dp else 2.dp,
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.92f, stiffness = 300f)
+        },
         label = "editorSliderThumbShadow",
     )
     // A gelatina das bordas, em dp com sinal lógico: positivo estica
@@ -5540,9 +5556,9 @@ private fun EditorBlueSlider(
                 )
             }
         }
-        // A alça oval branca, maior que o trilho, com sombra macia;
-        // no vidro líquido ela é o vidro claro da casa. Cresce e
-        // levanta ao pegar.
+        // A alça oval branca, com sombra macia; no vidro líquido ela
+        // é o vidro claro da casa. O layout é 46×28, mas a escala a
+        // desenha ~33×20 em repouso e infla como balão ao pegar.
         val glassThumb = rememberPageBarPaint() == PageBarPaint.LiquidGlass
         Box(
             Modifier
