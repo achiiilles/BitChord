@@ -1433,8 +1433,9 @@ private fun TrackToggleRow(
 }
 
 /**
- * "Preencher com o original" como linha de grupo próprio: símbolo de
- * reverter, texto à esquerda e chevron — ação secundária, sem gritar
+ * "Preencher com o original" como linha isolada de grupo próprio, com os
+ * cantos arredondados do grupo Informações: sem símbolo nem chevron, o
+ * texto começa na mesma margem dos rótulos — ação secundária, sem gritar
  * mais que o Pronto. A nota de prioridade é o rodapé, embaixo do grupo.
  */
 @Composable
@@ -1455,25 +1456,12 @@ private fun TrackFillOriginalRow(
             .padding(horizontal = GROUP_PAD_H, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            SfIcons.Revert,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(12.dp))
         Text(
             text = stringResource(R.string.metadata_fill_original),
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
-        )
-        Icon(
-            SfIcons.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            modifier = Modifier.size(14.dp),
         )
     }
 }
