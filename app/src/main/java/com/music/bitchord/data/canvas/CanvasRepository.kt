@@ -306,8 +306,18 @@ object CanvasRepository {
                 ) return@withLock it.artwork
             }
         }
-        val found = withContext(Dispatchers.IO) { lookUp() }
+        val found = try {
+            withContext(Dispatchers.IO) { lookUp() }
+        } catch (failed: LookupFailed) {
+            // Miss por falha de rede não é resposta: não cacheia, para a
+            // próxima abertura tentar de novo quando a rede voltar.
+            return@withLock null
+        }
         if (AppSettings.disableSpotifyCanvas.value && found?.source == CanvasSource.SPOTIFY) return@withLock null
+        if (found == null && AppSettings.meteredConnection.value == null) {
+            // Sem rede ativa, "não achei" não prova ausência.
+            return@withLock null
+        }
         synchronized(cache) { cache[key] = Entry(found, withAlbum) }
         found
     }
@@ -330,13 +340,20 @@ object CanvasRepository {
      * one that found nothing: none of these hosts are ours, and a missing
      * canvas is not worth surfacing as an error.
      */
+    /** Uma fonte falhou (rede/servidor) e nenhuma respondeu com clip. */
+    private class LookupFailed : Exception()
+
     private suspend fun firstHit(
         vararg sources: suspend () -> CanvasArtwork?,
         accept: (CanvasArtwork) -> Boolean,
     ): CanvasArtwork? {
+        var anyFailed = false
         for (source in sources) {
             val found = runCatching { source() }
-                .onFailure { Log.d(TAG, "source failed: ${it.message}") }
+                .onFailure {
+                    anyFailed = true
+                    Log.d(TAG, "source failed: ${it.message}")
+                }
                 .getOrNull()
                 ?: continue
             if (!accept(found)) {
@@ -345,6 +362,7 @@ object CanvasRepository {
             }
             return found
         }
+        if (anyFailed) throw LookupFailed()
         return null
     }
 

@@ -78,6 +78,7 @@ import com.music.bitchord.data.SongCredit
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.MusicBrainzCredits
+import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
@@ -558,7 +559,13 @@ fun TrackInfoSheet(
     }
     // Se a faixa não veio da fila do álbum nem do player, entra agora, na
     // frente da fila.
-    LaunchedEffect(song.videoId) { MusicBrainzCredits.prefetchFirst(song) }
+    LaunchedEffect(song.videoId) {
+        // Faixa baixada: o snapshot guardado no download é atribuído com as
+        // faixas da coleção, não só com as do registro (que podem estar
+        // vazias), antes de qualquer busca nova.
+        OfflineAlbums.restoreForTrack(song.videoId)
+        MusicBrainzCredits.prefetchFirst(song)
+    }
 
     val edit = remember(song.videoId) { MetadataOverrides.trackEdit(song.videoId) }
     // #250: o cabeçalho usa a faixa com a edição por cima, como o resto do app.

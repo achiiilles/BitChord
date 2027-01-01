@@ -147,6 +147,38 @@ object AlbumDiscs {
             synchronized(lock) { byVideoId[albumId to videoId]?.track }
         }
 
+    /** Os lugares já respondidos deste álbum (vazio = um disco só ou sem resposta). */
+    fun placesFor(albumId: String): Map<String, Place> = synchronized(lock) {
+        entries[albumId]?.places.orEmpty()
+    }
+
+    /** A fonte já respondeu para este álbum (inclusive "um disco só")? */
+    fun answered(albumId: String): Boolean = synchronized(lock) { albumId in entries }
+
+    /**
+     * Devolve os discos guardados junto do download, sem exigir tracklist
+     * idêntica: cada faixa nomeada ganha o disco dela e a página offline
+     * agrupa mesmo com o cache em disco limpo. Não cria resposta de cache —
+     * com rede, o [ensure] continua podendo confirmar/atualizar.
+     */
+    fun restore(albumId: String, discs: Map<String, Int>) {
+        if (discs.isEmpty()) return
+        var changed = false
+        synchronized(lock) {
+            discs.forEach { (videoId, disc) ->
+                if (disc in 1..99) {
+                    val key = albumId to videoId
+                    val current = byVideoId[key]
+                    if (current == null) {
+                        byVideoId[key] = Place(disc, null)
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (changed) _version.value += 1
+    }
+
     /**
      * Dispara a busca já no toque no card, junto com gênero/selo/foto —
      * antes de a página e a tracklist chegarem. As faixas do iTunes ficam

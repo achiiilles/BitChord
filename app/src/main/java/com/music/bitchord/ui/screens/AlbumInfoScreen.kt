@@ -954,12 +954,22 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
         offlineRecord?.year, offlineRecord?.title, offlineRecord?.artist, mbVersion,
     ) {
         offlineRecord?.year?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: offlineRecord?.date?.take(4)
+                ?.takeIf { it.length == 4 && it.all(Char::isDigit) }
             ?: offlineRecord?.let { rec ->
                 MusicBrainzCredits.albumReleaseDate(rec.title, rec.artist)?.take(4)
             }?.takeIf { it.length == 4 && it.all(Char::isDigit) }
     }
     val resolvedYear = page.releaseYear(storedYear)?.toIntOrNull()
-    val resolvedType = infoSubtitleType(listOf(page.subtitle, base?.subtitle.orEmpty()).joinToString(" • "))
+    val resolvedType = infoSubtitleType(
+        listOf(
+            page.subtitle,
+            base?.subtitle.orEmpty(),
+            // Tipo guardado no download fecha a fila: editor sem cair no
+            // padrão quando o subtítulo cru não chegou.
+            offlineRecord?.releaseType.orEmpty(),
+        ).joinToString(" • "),
+    )
     // Sem artistas da página, o consenso da tracklist — nunca o crédito da
     // primeira faixa, que traz o feat dela para as cápsulas do editor.
     val rawArtists = (base?.artists ?: page.artists)
@@ -969,6 +979,7 @@ fun albumInfoDraftOf(page: DetailPage, songs: List<Song>): AlbumInfoDraft {
     val credit = page.headerLines(songs.size).first
         .ifBlank { rawArtists.joinToString(", ") { it.name } }
     val described = AlbumDescriptionRepository.cached("${page.browseId}|$language")?.text
+        ?: offlineRecord?.description?.takeIf { it.isNotBlank() }
         ?: page.description.orEmpty()
     val draft = remember(page.browseId) {
         val initial = MetadataOverrides.albumEdit(page.browseId)

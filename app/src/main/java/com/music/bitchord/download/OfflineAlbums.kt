@@ -1,6 +1,8 @@
 package com.music.bitchord.download
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -12,7 +14,12 @@ import androidx.work.WorkerParameters
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.MusicBrainzCredits
+import com.music.bitchord.data.canvas.AlbumDescriptionLookup
+import com.music.bitchord.data.canvas.AlbumDescriptionRepository
+import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.metadata.AlbumDiscs
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,12 +31,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -44,6 +53,11 @@ data class OfflineAlbumSong(
     val videoId: String,
     val title: String,
     val artist: String,
+    /** Campos com default: registro antigo continua decodificando. */
+    val durationText: String = "",
+    val isExplicit: Boolean? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
 )
 
 @Serializable
@@ -64,8 +78,49 @@ data class OfflineAlbumRecord(
     val year: String = "",
     val genre: String = "",
     val refreshedAt: Long = 0L,
+    /**
+     * O pacote inteiro do download, em campos explícitos com default (o
+     * registro antigo decodifica e o backfill completa): data e selo/℗ do
+     * MusicBrainz/iTunes, descrição resolvida, discos por faixa, a capa
+     * animada automática encontrada e quem a Apple confirmou não ter foto.
+     * Nada aqui é edição do usuário: edição mora em MetadataOverrides e
+     * continua vencendo na leitura.
+     */
+    val date: String = "",
+    val label: String = "",
+    val copyright: String = "",
+    val description: String = "",
+    val descriptionSource: String = "",
+    val descriptionDone: Boolean = false,
+    val discs: Map<String, Int> = emptyMap(),
+    val discsDone: Boolean = false,
+    val animatedCoverUrl: String = "",
+    val animatedCoverPortraitUrl: String = "",
+    val animatedCoverSource: String = "",
+    val animatedDone: Boolean = false,
+    val photoNone: List<String> = emptyList(),
 ) {
-    val complete: Boolean get() = metadataDone && pendingArtists.isEmpty() && coverDone
+    /**
+     * Completo de verdade: cada parte só fecha com o dado guardado ou com a
+     * ausência confirmada por quem respondeu. Capa só fecha com o arquivo
+     * no disco (sem URL remota nenhuma não há o que buscar); metadados só
+     * com snapshot ou "não existe" confirmado — nunca vazio por falha.
+     */
+    val complete: Boolean
+        get() = metadataDone && pendingArtists.isEmpty() &&
+            discsDone && descriptionDone && animatedDone &&
+            ((coverDone && coverLocalFileExists()) || coverUrl.isNullOrBlank())
+
+    fun coverLocalFileExists(): Boolean {
+        val local = coverLocal ?: return false
+        if (local.startsWith("content:")) return true
+        val path = when {
+            local.startsWith("file://") -> local.substringAfter("file://")
+            local.startsWith("file:") -> local.removePrefix("file:")
+            else -> return false
+        }
+        return File(path).isFile
+    }
 }
 
 /**
@@ -83,6 +138,9 @@ object OfflineAlbums {
     private const val MAX_PHOTO_TITLES = 40
     private const val PHOTO_PARALLELISM = 4
     private const val METADATA_TIMEOUT_MS = 25_000L
+    private const val DESCRIPTION_TIMEOUT_MS = 20_000L
+    private const val DISCS_TIMEOUT_MS = 45_000L
+    private const val ANIMATED_TIMEOUT_MS = 30_000L
     /** #251: tempo que os dados dos baixados ficam sem re-sincronizar com a rede. */
     private const val REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000L
     private val HEADER_KINDS = setOf("album", "single", "ep", "compilation", "álbum")
@@ -109,10 +167,34 @@ object OfflineAlbums {
         val coverUrl: String?,
         val songs: List<Song> = emptyList(),
         val subtitle: String = "",
+        /** Os artistas do cabeçalho, um a um: a foto de cada um entra na fila. */
+        val artists: List<String> = emptyList(),
+        /** Descrição que a página já tinha (YouTube), quando o clique veio dela. */
+        val description: String = "",
     )
 
-    private data class MetadataAttempt(val done: Boolean, val snapshot: String?, val genre: String = "")
+    private data class MetadataAttempt(
+        val done: Boolean,
+        val snapshot: String?,
+        val genre: String = "",
+        val date: String = "",
+        val label: String = "",
+        val copyright: String = "",
+    )
     private data class CoverAttempt(val done: Boolean, val localUrl: String?)
+    private data class PhotoAttempt(val remaining: List<String>, val none: List<String>)
+    private data class DescriptionAttempt(
+        val done: Boolean,
+        val text: String = "",
+        val source: String = "",
+    )
+    private data class AnimatedAttempt(
+        val done: Boolean,
+        val url: String = "",
+        val portraitUrl: String = "",
+        val source: String = "",
+    )
+    private data class DiscsAttempt(val done: Boolean, val discs: Map<String, Int> = emptyMap())
 
     fun install(context: Context) {
         if (appContext != null) return
@@ -129,6 +211,14 @@ object OfflineAlbums {
                 loaded.forEach { records[it.albumId] = it }
             }
             loaded.forEach { restoreMetadata(it) }
+        }
+        // Coleção baixada sem registro (download antigo, de antes do #247, ou
+        // registro perdido) ganha registro agora e entra na fila do pacote;
+        // capa que sumiu do disco volta a pendente em vez de fechar vazia.
+        backfillCollections()
+        revalidateCovers()
+        synchronized(lock) { records.values.toList() }.forEach { record ->
+            if (record.discs.isNotEmpty()) AlbumDiscs.restore(record.albumId, record.discs)
         }
         retryPendingInBackground()
         // #251: ao abrir o app, sincroniza com a rede o que os baixados guardam.
@@ -167,6 +257,193 @@ object OfflineAlbums {
 
     fun recordFor(albumId: String): OfflineAlbumRecord? = synchronized(lock) { records[albumId] }
 
+    /** A cópia local da capa, só se o arquivo ainda estiver no disco. */
+    fun localCoverFor(albumId: String): String? =
+        recordFor(albumId)?.takeIf { it.coverLocalFileExists() }?.coverLocal
+
+    /** Nomes dos sidecars de capa que a limpeza de órfãos não pode apagar. */
+    fun referencedCoverNames(): Set<String> = synchronized(lock) {
+        records.values.mapNotNull { it.coverLocal }
+            .filter { it.startsWith("file:") }
+            .map { it.substringAfterLast('/') }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+
+    /** Esquece o registro (a coleção foi apagada): nada dele fica para trás. */
+    fun forget(albumId: String) {
+        val removed = synchronized(lock) {
+            val gone = records.remove(albumId) != null
+            if (gone) persistLocked()
+            gone
+        }
+        if (removed) {
+            appContext?.let { cancelWork(it, albumId) }
+            _updates.value = _updates.value + 1
+        }
+    }
+
+    private fun remoteCover(url: String?): String? =
+        url?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
+    private fun localCover(url: String?): String? = url?.takeIf {
+        (it.startsWith("file:") || it.startsWith("content:")) &&
+            OfflineAlbumRecord(albumId = "", coverLocal = it).coverLocalFileExists()
+    }
+
+    /** O crédito do cabeçalho em nomes um a um ("A, B & C" -> A, B, C). */
+    private fun splitCredit(credit: String): List<String> =
+        credit.split(',', '&')
+            .map { it.trim().removePrefix("and ").trim() }
+            .filter { it.isNotEmpty() }
+
+    private fun collectionSongs(albumId: String): List<OfflineAlbumSong> {
+        val collection = Downloads.collections.value[albumId] ?: return emptyList()
+        return collection.videoIds.mapNotNull { videoId ->
+            val meta = Downloads.savedMetadataFor(videoId)
+            OfflineAlbumSong(
+                videoId = videoId,
+                title = meta?.title.orEmpty(),
+                artist = meta?.artist.orEmpty(),
+                durationText = meta?.durationText.orEmpty(),
+                isExplicit = meta?.isExplicit,
+                trackNumber = meta?.trackNumber,
+                discNumber = meta?.discNumber,
+            )
+        }
+    }
+
+    /**
+     * Registro para toda coleção baixada que não é playlist e ainda não tem
+     * um — título, subtítulo, capa e faixas vêm da própria coleção — e
+     * completamento do que um registro existente não tem (faixas, capa
+     * local já guardada na coleção, URL remota). Quem entra ou muda fica
+     * pendente e o processamento busca o pacote inteiro.
+     */
+    private fun backfillCollections() {
+        val collections = Downloads.collections.value.values.filterNot { it.playlist }
+        if (collections.isEmpty()) return
+        var changed = false
+        synchronized(lock) {
+            collections.forEach { collection ->
+                val existing = records[collection.id]
+                if (existing == null) {
+                    val (kind, year) = headerParts(collection.subtitle)
+                    val credit = collection.subtitle.split("•", "·")
+                        .map { it.trim() }
+                        .firstOrNull { it.isNotEmpty() && it != kind && it != year }
+                        .orEmpty()
+                    val artists = splitCredit(credit)
+                    records[collection.id] = OfflineAlbumRecord(
+                        albumId = collection.id,
+                        title = collection.title,
+                        artist = credit,
+                        coverUrl = remoteCover(collection.thumbnailUrl),
+                        coverLocal = localCover(collection.localArtwork),
+                        songs = collectionSongs(collection.id),
+                        artists = artists,
+                        pendingArtists = artists.filter {
+                            AppleArtistPhotos.localPhoto(it) == null
+                        },
+                        releaseType = kind,
+                        year = year,
+                    )
+                    changed = true
+                } else {
+                    val next = existing.copy(
+                        title = existing.title.ifBlank { collection.title },
+                        coverUrl = existing.coverUrl ?: remoteCover(collection.thumbnailUrl),
+                        coverLocal = existing.coverLocal.takeIf { existing.coverLocalFileExists() }
+                            ?: localCover(collection.localArtwork),
+                        songs = existing.songs.ifEmpty { collectionSongs(collection.id) },
+                    )
+                    if (next != existing) {
+                        records[collection.id] = next
+                        changed = true
+                    }
+                }
+            }
+            if (changed) persistLocked()
+        }
+        if (changed) _updates.value = _updates.value + 1
+    }
+
+    /** Capa marcada pronta sem arquivo no disco volta a pendente. */
+    private fun revalidateCovers() {
+        var changed = false
+        synchronized(lock) {
+            records.values.toList().forEach { record ->
+                if ((record.coverDone || record.coverLocal != null) &&
+                    !record.coverLocalFileExists()
+                ) {
+                    records[record.albumId] = record.copy(coverDone = false, coverLocal = null)
+                    changed = true
+                }
+            }
+            if (changed) persistLocked()
+        }
+        if (changed) _updates.value = _updates.value + 1
+    }
+
+    /** A descrição que a página/download resolveu fica no registro. */
+    fun rememberDescription(albumId: String, text: String?, source: String = "") {
+        val clean = text?.trim().orEmpty()
+        if (clean.isEmpty()) return
+        var changed = false
+        synchronized(lock) {
+            val record = records[albumId] ?: return
+            if (record.description != clean || !record.descriptionDone) {
+                records[albumId] = record.copy(
+                    description = clean,
+                    descriptionSource = source.ifBlank { record.descriptionSource },
+                    descriptionDone = true,
+                )
+                persistLocked()
+                changed = true
+            }
+        }
+        if (changed) _updates.value = _updates.value + 1
+    }
+
+    /** A capa animada automática que a página encontrou fica no registro. */
+    fun rememberAnimatedCover(
+        albumId: String,
+        url: String?,
+        portraitUrl: String?,
+        source: String = "",
+    ) {
+        val clean = url?.trim().orEmpty()
+        val portrait = portraitUrl?.trim().orEmpty()
+        if (clean.isEmpty() && portrait.isEmpty()) return
+        var changed = false
+        synchronized(lock) {
+            val record = records[albumId] ?: return
+            val next = record.copy(
+                animatedCoverUrl = clean.ifBlank { record.animatedCoverUrl },
+                animatedCoverPortraitUrl = portrait.ifBlank { record.animatedCoverPortraitUrl },
+                animatedCoverSource = source.ifBlank { record.animatedCoverSource },
+                animatedDone = true,
+            )
+            if (next != record) {
+                records[albumId] = next
+                persistLocked()
+                changed = true
+            }
+        }
+        if (changed) _updates.value = _updates.value + 1
+    }
+
+    /**
+     * Os créditos de uma faixa baixada, do snapshot guardado, casados com as
+     * faixas da coleção — não só com as do registro, que podem estar vazias
+     * quando o download veio do card antes de a tracklist ser conhecida.
+     */
+    fun restoreForTrack(videoId: String) {
+        val albumId = albumOf(videoId) ?: return
+        val record = recordFor(albumId) ?: return
+        restoreMetadata(record)
+    }
+
     /** #251: "EP", "2023" etc. do subtitulo ("Artista • EP • 2023"). */
     private fun headerParts(subtitle: String): Pair<String, String> {
         val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
@@ -188,6 +465,7 @@ object OfflineAlbums {
         val record = recordFor(albumId)
         val kind = line.first.ifBlank { saved.first }.ifBlank { record?.releaseType.orEmpty() }
         val year = line.second.ifBlank { saved.second }.ifBlank { record?.year.orEmpty() }
+            .ifBlank { record?.date?.take(4).orEmpty() }
             .ifBlank {
                 record?.let { MusicBrainzCredits.albumReleaseDate(it.title, it.artist)?.take(4) }.orEmpty()
             }
@@ -217,12 +495,19 @@ object OfflineAlbums {
             .firstOrNull { it.isNotEmpty() && it != kind && it != year }
             .orEmpty()
         var changed = false
+        var coverChanged = false
         synchronized(lock) {
             val record = records[albumId] ?: return
+            val remote = remoteCover(coverUrl)
+            coverChanged = remote != null && remote != record.coverUrl
             val next = record.copy(
                 title = title?.takeIf { it.isNotBlank() } ?: record.title,
                 artist = artistLine.ifBlank { record.artist },
-                coverUrl = coverUrl?.takeIf { it.isNotBlank() } ?: record.coverUrl,
+                coverUrl = remote ?: record.coverUrl,
+                // Capa nova do catálogo: a cópia local antiga não vale mais
+                // como pronta — volta a pendente até o arquivo novo pousar.
+                coverLocal = if (coverChanged) null else record.coverLocal,
+                coverDone = if (coverChanged) false else record.coverDone,
                 releaseType = kind.ifBlank { record.releaseType },
                 year = year.ifBlank { record.year },
             )
@@ -233,6 +518,12 @@ object OfflineAlbums {
             }
         }
         if (changed) _updates.value = _updates.value + 1
+        if (coverChanged) {
+            appContext?.let { context ->
+                scheduleWork(context, albumId)
+                launchProcessing(albumId)
+            }
+        }
     }
 
     /**
@@ -245,6 +536,10 @@ object OfflineAlbums {
      */
     fun refresh(context: Context) {
         if (appContext == null) install(context)
+        // Coleção sem registro entra, capa sumida volta a pendente: o refresh
+        // é também o backfill de quem baixou antes do pacote existir.
+        backfillCollections()
+        revalidateCovers()
         val collections = Downloads.collections.value
         val now = System.currentTimeMillis()
         val due = ArrayList<String>()
@@ -259,10 +554,17 @@ object OfflineAlbums {
                     it.isNotBlank() && !it.startsWith("file:") && !it.startsWith("content:")
                 }
                 val coverChanged = coverUrl != null && coverUrl != record.coverUrl
-                val missingPhotos = record.artists.filter { name ->
-                    name !in record.pendingArtists && AppleArtistPhotos.localPhoto(name) == null
+                // Registro antigo guardava o crédito inteiro como um artista
+                // só: abre em nomes um a um, e quem não tem arquivo (e não é
+                // "a Apple não tem foto" confirmado) volta para a fila.
+                val artists = mergeArtists(record.artists, record.artist)
+                val missingPhotos = artists.filter { name ->
+                    name !in record.pendingArtists &&
+                        name !in record.photoNone &&
+                        AppleArtistPhotos.localPhoto(name) == null
                 }
                 val next = record.copy(
+                    artists = artists,
                     title = release?.title?.takeIf { it.isNotBlank() } ?: record.title,
                     releaseType = kind.ifBlank { record.releaseType },
                     year = year.ifBlank { record.year },
@@ -300,39 +602,63 @@ object OfflineAlbums {
             val existing = records[request.albumId]
             val title = existing?.title?.takeIf { it.isNotBlank() } ?: request.title.trim()
             val artist = existing?.artist?.takeIf { it.isNotBlank() } ?: request.artist.trim()
-            val coverUrl = existing?.coverUrl?.takeIf { it.isNotBlank() }
-                ?: request.coverUrl?.takeIf { it.isNotBlank() }
-            val songs = mergeSongs(existing?.songs.orEmpty(), request.songs)
-            val artists = mergeArtists(existing?.artists.orEmpty(), artist)
-            val knownArtists = existing?.artists.orEmpty()
+            // Só a URL remota do catálogo: capa editada (file:) não é a capa
+            // a guardar, e guardá-la fazia a busca do arquivo falhar para sempre.
+            val requestedCover = remoteCover(request.coverUrl)
+            val coverChanged = requestedCover != null && existing?.coverUrl != null &&
+                requestedCover != existing.coverUrl
+            val coverUrl = requestedCover ?: existing?.coverUrl
+            val songs = mergeSongs(
+                existing?.songs.orEmpty().ifEmpty { collectionSongs(request.albumId) },
+                request.songs,
+            )
+            val artists = mergeArtists(
+                existing?.artists.orEmpty(),
+                artist,
+                request.artists,
+            )
             val pending = LinkedHashSet(existing?.pendingArtists.orEmpty())
             artists.forEach { name ->
-                if (name !in knownArtists && AppleArtistPhotos.localPhoto(name) == null) {
+                if (name !in existing?.photoNone.orEmpty() &&
+                    AppleArtistPhotos.localPhoto(name) == null
+                ) {
                     pending.add(name)
                 }
             }
-            val next = OfflineAlbumRecord(
-                albumId = request.albumId,
+            val base = existing ?: OfflineAlbumRecord(albumId = request.albumId)
+            val next = base.copy(
                 title = title,
                 artist = artist,
                 coverUrl = coverUrl,
-                coverLocal = existing?.coverLocal,
+                coverLocal = when {
+                    coverChanged -> null
+                    base.coverLocalFileExists() -> base.coverLocal
+                    else -> localCover(
+                        Downloads.collections.value[request.albumId]?.localArtwork,
+                    )
+                },
+                coverDone = if (coverChanged) false else base.coverDone,
                 songs = songs,
                 artists = artists,
                 pendingArtists = pending.toList(),
-                metadataDone = existing?.metadataDone ?: false,
-                metadataJson = existing?.metadataJson.orEmpty(),
-                coverDone = existing?.coverDone ?: false,
-                releaseType = existing?.releaseType?.takeIf { it.isNotBlank() } ?: headerKind,
-                year = existing?.year?.takeIf { it.isNotBlank() } ?: headerYear,
-                genre = existing?.genre.orEmpty(),
-                refreshedAt = existing?.refreshedAt ?: 0L,
+                releaseType = base.releaseType.takeIf { it.isNotBlank() } ?: headerKind,
+                year = base.year.takeIf { it.isNotBlank() } ?: headerYear,
+                description = base.description.ifBlank { request.description.trim() },
+                descriptionSource = if (base.description.isBlank() &&
+                    request.description.isNotBlank()
+                ) {
+                    "YouTube"
+                } else {
+                    base.descriptionSource
+                },
+                descriptionDone = base.descriptionDone || request.description.isNotBlank(),
             )
             records[request.albumId] = next
             persistLocked()
             next
         }
         if (record.metadataJson.isNotBlank()) restoreMetadata(record)
+        if (record.discs.isNotEmpty()) AlbumDiscs.restore(record.albumId, record.discs)
         _updates.value = _updates.value + 1
         scheduleWork(context.applicationContext, request.albumId)
         launchProcessing(request.albumId)
@@ -345,7 +671,21 @@ object OfflineAlbums {
                 albumTitle = record.title,
                 artist = record.artist,
                 snapshotJson = record.metadataJson,
-                songs = record.toSongs(),
+                songs = record.toSongs().ifEmpty {
+                    collectionSongs(record.albumId).map { ref ->
+                        Song(
+                            videoId = ref.videoId,
+                            title = ref.title,
+                            artist = ref.artist,
+                            thumbnailUrl = record.coverLocal ?: record.coverUrl,
+                            albumName = record.title,
+                            durationText = ref.durationText.takeIf { it.isNotBlank() },
+                            isExplicit = ref.isExplicit,
+                            trackNumber = ref.trackNumber,
+                            discNumber = ref.discNumber,
+                        )
+                    }
+                },
             )
         }.onFailure { Log.w(TAG, "could not restore metadata for ${record.albumId}: ${it.message}") }
     }
@@ -356,31 +696,65 @@ object OfflineAlbums {
                 videoId = ref.videoId,
                 title = ref.title,
                 artist = ref.artist,
-                thumbnailUrl = coverUrl,
+                thumbnailUrl = coverLocal ?: coverUrl,
                 albumName = title,
+                durationText = ref.durationText.takeIf { it.isNotBlank() },
+                isExplicit = ref.isExplicit,
+                trackNumber = ref.trackNumber,
+                discNumber = ref.discNumber ?: discs[ref.videoId],
             )
         }
 
     private fun mergeSongs(existing: List<OfflineAlbumSong>, fresh: List<Song>): List<OfflineAlbumSong> {
-        val result = existing.toMutableList()
-        val seen = existing.mapTo(HashSet()) { it.videoId }
+        val byId = LinkedHashMap<String, OfflineAlbumSong>()
+        existing.forEach { byId[it.videoId] = it }
         fresh.forEach { song ->
-            if (song.videoId.isNotBlank() && seen.add(song.videoId)) {
-                result += OfflineAlbumSong(song.videoId, song.title, song.artist)
-            }
+            if (song.videoId.isBlank()) return@forEach
+            val old = byId[song.videoId]
+            byId[song.videoId] = OfflineAlbumSong(
+                videoId = song.videoId,
+                title = song.title.ifBlank { old?.title.orEmpty() },
+                artist = song.artist.ifBlank { old?.artist.orEmpty() },
+                durationText = song.durationText?.takeIf { it.isNotBlank() }
+                    ?: old?.durationText.orEmpty(),
+                isExplicit = song.isExplicit ?: old?.isExplicit,
+                trackNumber = song.trackNumber ?: old?.trackNumber,
+                discNumber = song.discNumber ?: old?.discNumber,
+            )
         }
-        return result
+        // A ordem nova (a da página/card) lidera; o que só o registro tinha
+        // continua no fim, na ordem dele.
+        val freshIds = fresh.map { it.videoId }.filter { it.isNotBlank() }.distinct()
+        return (freshIds + byId.keys.filter { it !in freshIds }).mapNotNull { byId[it] }
     }
 
-    private fun mergeArtists(existing: List<String>, artistLine: String): List<String> {
+    private fun mergeArtists(
+        existing: List<String>,
+        artistLine: String,
+        headerArtists: List<String> = emptyList(),
+    ): List<String> {
         val names = LinkedHashSet<String>()
-        names.addAll(existing)
         fun add(name: String?) {
             val clean = name?.trim().orEmpty()
-            if (clean.isNotEmpty() && names.none { it.equals(clean, ignoreCase = true) }) names.add(clean)
+            if (clean.isNotEmpty() && names.none { it.equals(clean, ignoreCase = true) }) {
+                names.add(clean)
+            }
         }
-        add(artistLine)
-        add(AppleArtistPhotos.artistNameFromSubtitle(artistLine))
+        // A lista do cabeçalho manda (nome com "&" continua um nome só); sem
+        // ela, o crédito é aberto um a um. Registro antigo com o crédito
+        // inteiro como um artista é reaberto do mesmo jeito.
+        if (headerArtists.isNotEmpty()) {
+            headerArtists.forEach(::add)
+        } else {
+            splitCredit(artistLine).forEach(::add)
+        }
+        existing.forEach { entry ->
+            if (headerArtists.isEmpty() && (',' in entry || " & " in entry)) {
+                splitCredit(entry).forEach(::add)
+            } else {
+                add(entry)
+            }
+        }
         return names.take(MAX_OFFLINE_ARTISTS)
     }
 
@@ -427,6 +801,13 @@ object OfflineAlbums {
         return synchronized(lock) { records.values.all { it.complete } }
     }
 
+    /**
+     * O pacote inteiro do clique em baixar, em paralelo: capa, créditos
+     * (gênero, data, selo/℗ e créditos das faixas), fotos de todos os
+     * artistas do cabeçalho, descrição, discos e capa animada automática.
+     * O que a rede não deixar fechar fica pendente e o worker tenta de novo
+     * quando ela voltar — sem depender de abrir a página depois.
+     */
     private suspend fun process(albumId: String, refresh: Boolean = false) {
         val context = appContext ?: return
         val mutex = albumLocks.getOrPut(albumId) { Mutex() }
@@ -437,34 +818,101 @@ object OfflineAlbums {
                 return@withLock
             }
             coroutineScope {
-                val coverJob = if (record.coverDone) null else async { fetchCover(context, record) }
+                val coverJob = if (!refresh && record.coverDone &&
+                    record.coverLocalFileExists()
+                ) {
+                    null
+                } else {
+                    async { fetchCover(context, record) }
+                }
                 val metadataJob = if (record.metadataDone && !refresh) {
                     null
                 } else {
                     async { fetchMetadata(record, refresh) }
                 }
-                val photosJob = if (record.pendingArtists.isEmpty()) null else async { fetchPhotos(record) }
-                val coverAttempt = coverJob?.await() ?: CoverAttempt(true, record.coverLocal)
+                val photosJob = if (record.pendingArtists.isEmpty()) {
+                    null
+                } else {
+                    async { fetchPhotos(record) }
+                }
+                val descriptionJob = if (record.descriptionDone && !refresh) {
+                    null
+                } else {
+                    async { fetchDescription(context, record) }
+                }
+                val discsJob = if (record.discsDone && !refresh) {
+                    null
+                } else {
+                    async { fetchDiscs(record) }
+                }
+                val animatedJob = if (record.animatedDone && !refresh) {
+                    null
+                } else {
+                    async { fetchAnimated(context, record) }
+                }
+                val coverAttempt = coverJob?.await()
+                    ?: CoverAttempt(record.coverLocalFileExists(), record.coverLocal)
                 val metadataResult = metadataJob?.await()
-                val remaining = photosJob?.await() ?: record.pendingArtists
+                val photos = photosJob?.await()
+                    ?: PhotoAttempt(record.pendingArtists, record.photoNone)
+                val description = descriptionJob?.await()
+                val discs = discsJob?.await()
+                val animated = animatedJob?.await()
                 val updated = synchronized(lock) {
                     val current = records[albumId]
                     if (current == null) {
                         null
                     } else {
+                        val date = metadataResult?.date?.takeIf { it.isNotBlank() }
+                            ?: current.date
                         val next = current.copy(
-                            coverDone = current.coverDone || coverAttempt.done,
+                            // Capa só fecha com arquivo existente; a cópia
+                            // que já estava no disco continua valendo.
+                            coverDone = coverAttempt.done &&
+                                (coverAttempt.localUrl ?: current.coverLocal) != null,
                             coverLocal = coverAttempt.localUrl ?: current.coverLocal,
-                            metadataDone = current.metadataDone || metadataResult?.done == true,
-                            metadataJson = metadataResult?.snapshot?.takeIf { it.isNotBlank() }
-                                ?: current.metadataJson,
-                            genre = metadataResult?.genre?.takeIf { it.isNotBlank() } ?: current.genre,
+                            metadataDone = current.metadataDone ||
+                                metadataResult?.done == true,
+                            metadataJson = metadataResult?.snapshot
+                                ?.takeIf { it.isNotBlank() } ?: current.metadataJson,
+                            genre = metadataResult?.genre?.takeIf { it.isNotBlank() }
+                                ?: current.genre,
+                            date = date,
+                            label = metadataResult?.label?.takeIf { it.isNotBlank() }
+                                ?: current.label,
+                            copyright = metadataResult?.copyright
+                                ?.takeIf { it.isNotBlank() } ?: current.copyright,
+                            // Ano/tipo também da data do MusicBrainz no
+                            // fechamento, quando o subtítulo não os trouxe.
+                            year = current.year.ifBlank { date.take(4) }
+                                .takeIf { it.length == 4 && it.all(Char::isDigit) }
+                                ?: current.year,
                             refreshedAt = if (metadataResult?.done == true) {
                                 System.currentTimeMillis()
                             } else {
                                 current.refreshedAt
                             },
-                            pendingArtists = remaining,
+                            pendingArtists = photos.remaining,
+                            photoNone = (current.photoNone + photos.none).distinct(),
+                            description = description?.text?.takeIf { it.isNotBlank() }
+                                ?: current.description,
+                            descriptionSource = description?.source
+                                ?.takeIf { it.isNotBlank() } ?: current.descriptionSource,
+                            descriptionDone = current.descriptionDone ||
+                                description?.done == true,
+                            discs = discs?.discs?.takeIf { it.isNotEmpty() }
+                                ?: current.discs,
+                            discsDone = current.discsDone || discs?.done == true,
+                            animatedCoverUrl = animated?.url?.takeIf { it.isNotBlank() }
+                                ?: current.animatedCoverUrl,
+                            animatedCoverPortraitUrl = animated?.portraitUrl
+                                ?.takeIf { it.isNotBlank() }
+                                ?: current.animatedCoverPortraitUrl,
+                            animatedCoverSource = animated?.source
+                                ?.takeIf { it.isNotBlank() }
+                                ?: current.animatedCoverSource,
+                            animatedDone = current.animatedDone ||
+                                animated?.done == true,
                         )
                         records[albumId] = next
                         persistLocked()
@@ -473,6 +921,9 @@ object OfflineAlbums {
                 }
                 if (updated != null) {
                     _updates.value = _updates.value + 1
+                    if (updated.discs.isNotEmpty()) {
+                        AlbumDiscs.restore(updated.albumId, updated.discs)
+                    }
                     if (updated.complete) cancelWork(context, albumId)
                 }
             }
@@ -480,30 +931,60 @@ object OfflineAlbums {
     }
 
     private suspend fun fetchMetadata(record: OfflineAlbumRecord, refresh: Boolean = false): MetadataAttempt {
+        val songs = record.toSongs().ifEmpty {
+            collectionSongs(record.albumId).map { ref ->
+                Song(
+                    videoId = ref.videoId,
+                    title = ref.title,
+                    artist = ref.artist,
+                    thumbnailUrl = record.coverLocal ?: record.coverUrl,
+                    albumName = record.title,
+                    durationText = ref.durationText.takeIf { it.isNotBlank() },
+                    isExplicit = ref.isExplicit,
+                    trackNumber = ref.trackNumber,
+                    discNumber = ref.discNumber,
+                )
+            }
+        }
         val outcome = MusicBrainzCredits.fetchAlbumForOffline(
             albumTitle = record.title,
             artist = record.artist,
-            songs = record.toSongs(),
+            songs = songs,
             timeoutMs = METADATA_TIMEOUT_MS,
             force = refresh,
         )
         val snapshot = MusicBrainzCredits.albumSnapshotJson(record.title, record.artist)
         val genre = MusicBrainzCredits.albumGenre(record.title, record.artist).orEmpty()
+        val date = MusicBrainzCredits.albumReleaseDate(record.title, record.artist).orEmpty()
+        val label = MusicBrainzCredits.albumLabel(record.title, record.artist).orEmpty()
+        val copyright = MusicBrainzCredits.albumCopyright(record.title, record.artist).orEmpty()
         return when (outcome) {
-            MusicBrainzCredits.AlbumFetchOutcome.READY -> MetadataAttempt(true, snapshot, genre)
-            MusicBrainzCredits.AlbumFetchOutcome.NOT_FOUND -> MetadataAttempt(true, snapshot, genre)
-            MusicBrainzCredits.AlbumFetchOutcome.FAILED -> MetadataAttempt(false, snapshot, genre)
+            // Pronto só com snapshot guardável: READY sem snapshot é vazio
+            // disfarçado e fica pendente para a próxima tentativa.
+            MusicBrainzCredits.AlbumFetchOutcome.READY ->
+                MetadataAttempt(!snapshot.isNullOrBlank(), snapshot, genre, date, label, copyright)
+            // Ausência confirmada fecha mesmo sem snapshot.
+            MusicBrainzCredits.AlbumFetchOutcome.NOT_FOUND ->
+                MetadataAttempt(true, snapshot, genre, date, label, copyright)
+            MusicBrainzCredits.AlbumFetchOutcome.FAILED ->
+                MetadataAttempt(false, snapshot, genre, date, label, copyright)
         }
     }
 
-    private suspend fun fetchPhotos(record: OfflineAlbumRecord): List<String> {
+    private suspend fun fetchPhotos(record: OfflineAlbumRecord): PhotoAttempt {
         val pending = record.pendingArtists
-        if (pending.isEmpty()) return emptyList()
+        if (pending.isEmpty()) return PhotoAttempt(emptyList(), record.photoNone)
         val titles = buildList {
             if (record.title.isNotBlank()) add(record.title)
             record.songs.forEach { if (it.title.isNotBlank()) add(it.title) }
+            if (size <= 1) {
+                collectionSongs(record.albumId).forEach {
+                    if (it.title.isNotBlank()) add(it.title)
+                }
+            }
         }.distinct().take(MAX_PHOTO_TITLES)
         val remaining = Collections.synchronizedList(ArrayList<String>())
+        val none = Collections.synchronizedList(ArrayList<String>())
         val gate = Semaphore(PHOTO_PARALLELISM)
         coroutineScope {
             pending.map { artist ->
@@ -521,17 +1002,28 @@ object OfflineAlbums {
                             }
                         }
                     }
-                    if (result == AppleArtistPhotos.OfflinePhotoResult.FAILED) remaining.add(artist)
+                    when (result) {
+                        AppleArtistPhotos.OfflinePhotoResult.FAILED -> remaining.add(artist)
+                        AppleArtistPhotos.OfflinePhotoResult.NONE -> none.add(artist)
+                        AppleArtistPhotos.OfflinePhotoResult.SAVED -> Unit
+                    }
                 }
             }.awaitAll()
         }
-        return remaining.toList()
+        return PhotoAttempt(remaining.toList(), none.toList())
     }
 
     private suspend fun fetchCover(context: Context, record: OfflineAlbumRecord): CoverAttempt =
         withContext(Dispatchers.IO) {
-            val url = record.coverUrl?.takeIf { it.isNotBlank() }
-                ?: return@withContext CoverAttempt(true, record.coverLocal)
+            // A cópia que já está no disco (coleção ou registro) fecha sem rede.
+            localCover(record.coverLocal)?.let { return@withContext CoverAttempt(true, it) }
+            localCover(Downloads.collections.value[record.albumId]?.localArtwork)?.let {
+                Downloads.rememberCollectionArtwork(record.albumId, it)
+                return@withContext CoverAttempt(true, it)
+            }
+            val url = remoteCover(record.coverUrl)
+                ?: remoteCover(Downloads.collections.value[record.albumId]?.thumbnailUrl)
+                ?: return@withContext CoverAttempt(false, null)
             val local = try {
                 MediaTagger.cacheArtwork(context, url)
             } catch (e: CancellationException) {
@@ -540,9 +1032,128 @@ object OfflineAlbums {
                 Log.d(TAG, "cover failed for ${record.albumId}: ${e.message}")
                 null
             } ?: return@withContext CoverAttempt(false, null)
+            if (localCover(local) == null) return@withContext CoverAttempt(false, null)
             Downloads.rememberCollectionArtwork(record.albumId, local)
             CoverAttempt(true, local)
         }
+
+    private suspend fun fetchDescription(
+        context: Context,
+        record: OfflineAlbumRecord,
+    ): DescriptionAttempt {
+        if (record.description.isNotBlank()) {
+            return DescriptionAttempt(true, record.description, record.descriptionSource)
+        }
+        if (record.title.isBlank() || record.artist.isBlank()) {
+            return DescriptionAttempt(true)
+        }
+        val language = runCatching {
+            context.resources.configuration.locales[0].language
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().language
+        val key = "${record.albumId}|${language.lowercase(Locale.ROOT)}"
+        AlbumDescriptionRepository.cached(key)?.let { cached ->
+            return DescriptionAttempt(true, cached.text, cached.source)
+        }
+        val tracks = record.songs.map { it.title }.filter { it.isNotBlank() }
+        return when (
+            val result = withTimeoutOrNull(DESCRIPTION_TIMEOUT_MS) {
+                AlbumDescriptionRepository.resolve(
+                    key = key,
+                    album = record.title,
+                    artist = record.artist,
+                    tracks = tracks,
+                    language = language,
+                )
+            }
+        ) {
+            is AlbumDescriptionLookup.Found ->
+                DescriptionAttempt(true, result.description.text, result.description.source)
+            AlbumDescriptionLookup.Missing -> DescriptionAttempt(true)
+            // Rede fora/formato: não fecha, o worker tenta quando voltar.
+            AlbumDescriptionLookup.Unavailable, null -> DescriptionAttempt(false)
+        }
+    }
+
+    private suspend fun fetchDiscs(record: OfflineAlbumRecord): DiscsAttempt {
+        val songs = record.toSongs().ifEmpty {
+            collectionSongs(record.albumId).map { ref ->
+                Song(
+                    videoId = ref.videoId,
+                    title = ref.title,
+                    artist = ref.artist,
+                    durationText = ref.durationText.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+        if (songs.size < 2 || record.title.isBlank() || record.artist.isBlank()) {
+            return DiscsAttempt(true, record.discs)
+        }
+        AlbumDiscs.ensure(record.albumId, record.title, record.artist, songs)
+        // ensure resolve em segundo plano (iTunes, depois MusicBrainz): espera
+        // a resposta pousar, sem segurar as outras partes do pacote.
+        val answered = withTimeoutOrNull(DISCS_TIMEOUT_MS) {
+            while (!AlbumDiscs.answered(record.albumId)) delay(250L)
+            true
+        } == true
+        if (!answered) return DiscsAttempt(false, record.discs)
+        val places = AlbumDiscs.placesFor(record.albumId)
+        return DiscsAttempt(true, places.mapValues { it.value.disc })
+    }
+
+    private suspend fun fetchAnimated(
+        context: Context,
+        record: OfflineAlbumRecord,
+    ): AnimatedAttempt {
+        if (!AppSettings.animatedCanvas.value) return AnimatedAttempt(true)
+        if (record.animatedCoverUrl.isNotBlank() ||
+            record.animatedCoverPortraitUrl.isNotBlank()
+        ) {
+            return AnimatedAttempt(
+                true,
+                record.animatedCoverUrl,
+                record.animatedCoverPortraitUrl,
+                record.animatedCoverSource,
+            )
+        }
+        if (record.title.isBlank() || record.artist.isBlank()) return AnimatedAttempt(true)
+        val widthPx = context.resources.displayMetrics.widthPixels
+        val quality = CanvasRepository.albumPortraitQuality(widthPx)
+        val found = try {
+            withTimeoutOrNull(ANIMATED_TIMEOUT_MS) {
+                CanvasRepository.canvasForAlbum(
+                    album = record.title,
+                    artist = record.artist,
+                    requirePortrait = true,
+                    portraitHeightRange = quality.heightRange,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (found != null) {
+            return AnimatedAttempt(
+                done = true,
+                url = found.url,
+                portraitUrl = found.portraitUrl.orEmpty(),
+                source = found.source.name,
+            )
+        }
+        // Miss sem rede não fecha: quando ela voltar, tenta de novo. Miss com
+        // rede é ausência respondida pelas fontes e fecha.
+        return AnimatedAttempt(done = hasNetwork(context))
+    }
+
+    private fun hasNetwork(context: Context): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = runCatching {
+            manager.getNetworkCapabilities(network)
+        }.getOrNull() ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
 
     private fun scheduleWork(context: Context, albumId: String) {
         runCatching {

@@ -339,7 +339,13 @@ object MetadataOverrides {
         return item.copy(
             title = a.title ?: a.originalTitle ?: item.title,
             subtitle = creditReplaced(item.subtitle, a),
-            thumbnailUrl = a.cover ?: a.originalCover ?: item.thumbnailUrl,
+            // Editada vence; sem edição de capa, a cópia local do download
+            // (file:/content:) vence o original remoto guardado.
+            thumbnailUrl = a.cover
+                ?: item.thumbnailUrl?.takeIf {
+                    it.startsWith("file:") || it.startsWith("content:")
+                }
+                ?: a.originalCover ?: item.thumbnailUrl,
         )
     }
 
@@ -348,7 +354,11 @@ object MetadataOverrides {
         return item.copy(
             title = a.title ?: a.originalTitle ?: item.title,
             subtitle = creditReplaced(item.subtitle, a),
-            thumbnailUrl = a.cover ?: a.originalCover ?: item.thumbnailUrl,
+            thumbnailUrl = a.cover
+                ?: item.thumbnailUrl?.takeIf {
+                    it.startsWith("file:") || it.startsWith("content:")
+                }
+                ?: a.originalCover ?: item.thumbnailUrl,
         )
     }
 

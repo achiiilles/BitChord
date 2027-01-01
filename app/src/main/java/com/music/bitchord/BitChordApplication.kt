@@ -269,9 +269,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // #247: creditos, fotos e capa dos albuns baixados, lidos do filesDir
         // antes da primeira composicao: a pagina abre sem rede com genero,
         // data, ℗ e foto. As pendencias sao retomadas em segundo plano.
+        // A pasta das fotos antes do OfflineAlbums: o install dele já
+        // reenfileira quem não tem arquivo, e sem a pasta toda foto
+        // guardada parecia faltando.
+        AppleArtistPhotos.installPhotoDir { java.io.File(filesDir, "artist-photos") }
         OfflineAlbums.install(this)
         MetadataOverrides.installTrackAlbumResolver { videoId -> OfflineAlbums.albumOf(videoId) }
-        AppleArtistPhotos.installPhotoDir { java.io.File(filesDir, "artist-photos") }
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
         // what lets it read a record that is already loaded rather than racing

@@ -1278,8 +1278,22 @@ fun DetailScreen(
     // editada): o que ja foi guardado sob o titulo editado continua a vista
     // sem precisar apagar a edicao. Nada e gravado na chave editada.
     val altAlbumArtist = page.subtitle.ifBlank { labelAlbumArtist }
-    val albumCopyright = remember(mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist) {
-        if (labelAlbumTitle.isBlank()) {
+    val albumCopyright = remember(
+        mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist,
+        offlineRecord?.copyright, offlineRecord?.label,
+    ) {
+        // O registro do download manda: selo/℗ guardados no clique em baixar
+        // abrem sem rede e sem depender da chave do cache do MusicBrainz.
+        offlineRecord?.copyright?.takeIf { it.isNotBlank() }
+            ?: offlineRecord?.let { record ->
+                record.label.takeIf { it.isNotBlank() }?.let { label ->
+                    val year = record.date.take(4)
+                        .takeIf { it.length == 4 && it.all(Char::isDigit) }
+                        ?: record.year.takeIf { it.length == 4 }
+                    if (year != null) "℗ $year $label" else "℗ $label"
+                }
+            }
+            ?: if (labelAlbumTitle.isBlank()) {
             null
         } else {
             MusicBrainzCredits.albumCopyright(labelAlbumTitle, labelAlbumArtist)
@@ -1293,8 +1307,12 @@ fun DetailScreen(
     // #181: a data do álbum (do mesmo pedido que traz o selo) e a soma das
     // durações para o pé da tracklist; o playtime() do cabeçalho faz a mesma
     // conta sobre a mesma lista, então os dois nunca discordam.
-    val albumReleaseDate = remember(mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist) {
-        if (labelAlbumTitle.isBlank()) {
+    val albumReleaseDate = remember(
+        mbVersion, labelAlbumTitle, labelAlbumArtist, page.title, altAlbumArtist,
+        offlineRecord?.date,
+    ) {
+        offlineRecord?.date?.takeIf { it.isNotBlank() }
+            ?: if (labelAlbumTitle.isBlank()) {
             null
         } else {
             MusicBrainzCredits.albumReleaseDate(labelAlbumTitle, labelAlbumArtist)
@@ -1319,7 +1337,23 @@ fun DetailScreen(
                     artist = catalogueArtist,
                     requirePortrait = true,
                     portraitHeightRange = albumPortraitHeightRange,
-                )
+                ) ?: offlineRecord?.let { record ->
+                    // A animada automática guardada no download: a URL volta
+                    // mesmo sem rede e toca dos segmentos já em cache.
+                    val url = record.animatedCoverUrl.ifBlank {
+                        record.animatedCoverPortraitUrl
+                    }
+                    url.takeIf { it.isNotBlank() }?.let {
+                        CanvasArtwork(
+                            url = it,
+                            portraitUrl = record.animatedCoverPortraitUrl
+                                .takeIf { portrait -> portrait.isNotBlank() },
+                            source = runCatching {
+                                CanvasSource.valueOf(record.animatedCoverSource)
+                            }.getOrDefault(CanvasSource.OTHER),
+                        )
+                    }
+                }
             } else {
                 null
             },
@@ -1349,12 +1383,22 @@ fun DetailScreen(
         // can run twice. Keep a clip that is already playing if the second
         // pass comes back empty.
         if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
-        canvas = CanvasRepository.canvasForAlbum(
+        val foundCanvas = CanvasRepository.canvasForAlbum(
             catalogueTitle,
             catalogueArtist,
             requirePortrait = true,
             portraitHeightRange = albumPortraitHeightRange,
-        ) ?: canvas
+        )
+        if (foundCanvas != null) {
+            canvas = foundCanvas
+            // Álbum baixado guarda a identidade da animada no registro.
+            OfflineAlbums.rememberAnimatedCover(
+                page.browseId,
+                foundCanvas.url,
+                foundCanvas.portraitUrl,
+                foundCanvas.source.name,
+            )
+        }
         canvasLookupFinished = true
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
@@ -3949,8 +3993,11 @@ private fun ReleaseHeader(
             songs.size,
             songs.playtime(),
             showTrackCount = page.type != BrowseType.ALBUM,
-            genre = albumGenreName(albumGenre ?: offlineRecord?.genre?.takeIf { it.isNotBlank() }),
-        storedYear = offlineRecord?.year,
+            genre = albumGenreName(
+                offlineRecord?.genre?.takeIf { it.isNotBlank() } ?: albumGenre,
+            ),
+            storedYear = offlineRecord?.year?.takeIf { it.isNotBlank() }
+                ?: offlineRecord?.date?.take(4),
         )
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
@@ -3975,6 +4022,7 @@ private fun ReleaseHeader(
     var descriptionSettled by remember(descriptionKey) {
         mutableStateOf(
             albumDescription != null ||
+                offlineRecord?.description?.isNotBlank() == true ||
                 !page.description.isNullOrBlank() ||
                 MetadataOverrides.albumEdit(page.browseId)?.description != null ||
                 page.type != BrowseType.ALBUM ||
@@ -4011,6 +4059,11 @@ private fun ReleaseHeader(
                 is AlbumDescriptionLookup.Found -> {
                     albumDescription = result.description
                     descriptionSettled = true
+                    OfflineAlbums.rememberDescription(
+                        page.browseId,
+                        result.description.text,
+                        result.description.source,
+                    )
                 }
                 AlbumDescriptionLookup.Missing -> {
                     albumDescription = null
@@ -4043,6 +4096,17 @@ private fun ReleaseHeader(
             "$body\n\nFonte: Wikipedia"
         } else {
             body
+        }
+    } ?: offlineRecord?.let { record ->
+        record.description.takeIf { it.isNotBlank() }?.let { text ->
+        // A descrição guardada no download (Wikipedia/YouTube), com a fonte.
+        if (record.descriptionSource == "Wikipedia" &&
+            !text.contains("Fonte: Wikipedia")
+        ) {
+            "${text.trimEnd()}\n\nFonte: Wikipedia"
+        } else {
+            text
+        }
         }
     } ?: if (page.type == BrowseType.ALBUM) {
         page.description?.withWikipediaSourceOnly()
@@ -4563,6 +4627,7 @@ private fun DetailSearchField(
  */
 internal fun Song.effectiveDisc(albumId: String? = null): Int =
     (MetadataOverrides.discFor(videoId) ?: AlbumDiscs.discFor(videoId, albumId)
+        ?: albumId?.let { OfflineAlbums.recordFor(it)?.discs?.get(videoId) }
         ?: discNumber ?: LocalTrackRows.row(videoId)?.disc ?: 1).coerceAtLeast(1)
 
 /**
@@ -9690,16 +9755,16 @@ internal fun AlbumTrackRow(
 }
 
 /**
- * A capa que a paleta da página lê: a identidade remota do álbum, estável.
- * [offlineAlbumCover] troca para o arquivo baixado quando o download termina,
- * e a paleta é cacheada por URL - isso re-tingia a página inteira no meio do
- * uso (e oscilava quando a coleção alternava entre as duas URLs). A capa
- * editada continua vencendo (#278).
+ * A capa que a paleta da página lê: a mesma que a página exibe — editada,
+ * senão a cópia local do download, senão a remota. Paleta lendo a URL
+ * remota enquanto a capa exibida era o arquivo local fazia cor e capa
+ * discordarem (e offline a paleta nem tinha de onde ler).
  */
 private fun albumPaletteCover(page: DetailPage, displayCover: String?): String? {
     if (page.type != BrowseType.ALBUM) return displayCover
-    MetadataOverrides.albumEdit(page.browseId)?.cover?.takeIf { it.isNotBlank() }?.let { return it }
-    return page.thumbnailUrl ?: displayCover
+    return displayCover
+        ?: MetadataOverrides.albumEdit(page.browseId)?.cover?.takeIf { it.isNotBlank() }
+        ?: page.thumbnailUrl
 }
 
 @Composable
@@ -9719,12 +9784,11 @@ private fun offlineAlbumCover(page: DetailPage): String? {
         existingLocalCover(record?.coverLocal)
             ?: existingLocalCover(collections[page.browseId]?.localArtwork)
     }
-    val sameAsCached = record?.coverUrl != null && record.coverUrl == page.thumbnailUrl
-    return when {
-        local == null -> page.thumbnailUrl
-        page.thumbnailUrl == null || sameAsCached -> local
-        else -> page.thumbnailUrl
-    }
+    // Local primeiro, sem exigir igualdade com a URL remota da página: a
+    // cópia guardada no download é a capa deste álbum, e é ela que abre
+    // sem rede. Capa nova do catálogo troca o registro (coverChanged) e a
+    // cópia nova substitui esta quando pousar.
+    return local ?: page.thumbnailUrl
 }
 
 /**

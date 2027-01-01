@@ -519,17 +519,27 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         // #157: o cache do MusicBrainz sobrevive ao app, então gênero e
         // créditos já consultados abrem na hora.
-        MusicBrainzCredits.installCacheDir { cacheDir }
+        // Dados de álbum baixado não moram no cacheDir evictável (limpeza do
+        // sistema/update apagava gênero, discos, descrição e foto): filesDir.
+        MusicBrainzCredits.installCacheDir {
+            java.io.File(filesDir, "offline-meta").apply { mkdirs() }
+        }
         // Os discos automáticos do iTunes também sobrevivem ao app: álbum
         // já respondido abre agrupado no primeiro quadro, sem rebuscar.
-        AlbumDiscs.installCacheDir { cacheDir }
+        AlbumDiscs.installCacheDir {
+            java.io.File(filesDir, "offline-meta").apply { mkdirs() }
+        }
         // #163 (itens 2 e 4): o cache em disco da descrição e da paleta da
         // capa, para o texto e a cor já estarem na primeira composição.
-        AlbumDescriptionRepository.installCacheDir { cacheDir }
+        AlbumDescriptionRepository.installCacheDir {
+            java.io.File(filesDir, "offline-meta").apply { mkdirs() }
+        }
         installArtworkPaletteCache { cacheDir }
         // #183: a foto do artista do cabeçalho do álbum também sobrevive ao
         // app; na abertura seguinte o avatar já está lá no primeiro quadro.
-        AppleArtistPhotos.installCacheDir { cacheDir }
+        AppleArtistPhotos.installCacheDir {
+            java.io.File(filesDir, "offline-meta").apply { mkdirs() }
+        }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -3074,6 +3084,7 @@ private fun BitChordApp(
                             ?: AppleArtistPhotos.artistNameFromSubtitle(from.subtitle),
                         coverUrl = from.thumbnailUrl,
                         subtitle = from.subtitle,
+                        artists = albumArtistsOf(requested).map { it.name },
                         songs = requested.filterNot { LocalTrackRows.isLocal(it.videoId) },
                     ),
                 )
@@ -3244,8 +3255,14 @@ private fun BitChordApp(
                 ?: topDetail?.let { page ->
                     page.takeIf { it.type == BrowseType.ALBUM }
                         ?.let { album ->
+                            // A mesma capa exibida: editada, senão a cópia
+                            // local do download, senão a remota.
                             MetadataOverrides.albumEdit(album.browseId)?.cover
                                 ?.takeIf { it.isNotBlank() }
+                                ?: OfflineAlbums.localCoverFor(album.browseId)
+                                ?: Downloads.collections.value[album.browseId]
+                                    ?.localArtwork
+                                    ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
                         }
                         ?: page.thumbnailUrl
                 }
@@ -4903,8 +4920,24 @@ private fun BitChordApp(
                                                     albumId = page.browseId,
                                                     title = albumOfflineTitle,
                                                     artist = albumOfflineArtist,
-                                                    coverUrl = page.thumbnailUrl,
-                                                    subtitle = page.subtitle,
+                                                    // Capa e subtítulo crus do
+                                                    // catálogo: é deles que saem
+                                                    // ano/tipo e a cópia a guardar,
+                                                    // não da edição do usuário.
+                                                    coverUrl = page.originals?.thumbnailUrl
+                                                        ?: page.thumbnailUrl,
+                                                    subtitle = page.originals?.subtitle
+                                                        ?: page.subtitle,
+                                                    artists = page.artists
+                                                        .map { it.name }
+                                                        .filter { it.isNotBlank() }
+                                                        .ifEmpty {
+                                                            albumArtistsOf(
+                                                                (page.songs as? UiState.Success)
+                                                                    ?.data.orEmpty(),
+                                                            ).map { it.name }
+                                                        },
+                                                    description = page.description.orEmpty(),
                                                     songs = (page.songs as? UiState.Success)?.data.orEmpty()
                                                         .filterNot { LocalTrackRows.isLocal(it.videoId) },
                                                 ),

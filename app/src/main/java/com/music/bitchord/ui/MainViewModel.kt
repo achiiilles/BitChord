@@ -2134,7 +2134,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadLibrary() {
         if (!_signedIn.value) return
         val identity = listenerKey()
-        _library.value = UiState.Loading
+        // Biblioteca boa já na tela não volta a Loading (nem cai para a
+        // prateleira offline) por uma sincronização que falhou sem rede.
+        if (_library.value !is UiState.Success) _library.value = UiState.Loading
         viewModelScope.launch { fetchLibrary(identity) }
     }
 
@@ -2155,13 +2157,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (page.albumsFeedFailed || page.isEmpty) {
                         page.withOfflineAlbums(offlineAlbums)
                     } else {
-                        page
+                        // Mesmo no sucesso, álbum baixado desenha a cópia
+                        // local da capa, não a URL remota.
+                        page.withLocalDownloadedCovers(offlineAlbums)
                     }
                 if (merged.isEmpty) UiState.Error(text(R.string.library_empty))
                 else UiState.Success(merged.copy(likedContinuation = null))
             },
             onFailure = { failure ->
-                if (offlineAlbums.isNotEmpty()) {
+                val previous = _library.value
+                if (previous is UiState.Success && !previous.data.isEmpty) {
+                    previous
+                } else if (offlineAlbums.isNotEmpty()) {
                     UiState.Success(
                         LibraryPage(
                             likedSongs = emptyList(),
@@ -2189,8 +2196,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .filterNot { it.playlist }
             .map { release ->
                 val record = OfflineAlbums.recordFor(release.id)
-                val cover = record?.coverLocal
-                    ?.takeIf { it.startsWith("file:") || it.startsWith("content:") }
+                // Local primeiro, conferindo o arquivo: registro apontando
+                // para sidecar apagado não pode virar placeholder offline.
+                val cover = OfflineAlbums.localCoverFor(release.id)
+                    ?: release.localArtwork?.takeIf { localArtworkExists(it) }
                     ?: release.thumbnailUrl?.takeIf { it.isNotBlank() }
                     ?: record?.coverUrl
                 MetadataOverrides.shelfItem(
@@ -2218,6 +2227,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             shelves + albums
         }
         return copy(shelves = merged)
+    }
+
+    private fun localArtworkExists(uri: String): Boolean {
+        if (uri.startsWith("content:")) return true
+        val path = when {
+            uri.startsWith("file://") -> uri.substringAfter("file://")
+            uri.startsWith("file:") -> uri.removePrefix("file:")
+            else -> return false
+        }
+        return java.io.File(path).isFile
+    }
+
+    /** Troca a capa remota dos álbuns baixados pela cópia local, no sucesso também. */
+    private fun LibraryPage.withLocalDownloadedCovers(offline: List<ShelfItem>): LibraryPage {
+        val localById = offline.mapNotNull { item ->
+            val id = item.browseId ?: return@mapNotNull null
+            val cover = item.thumbnailUrl?.takeIf {
+                it.startsWith("file:") || it.startsWith("content:")
+            } ?: return@mapNotNull null
+            id to cover
+        }.toMap()
+        if (localById.isEmpty()) return this
+        return copy(
+            shelves = shelves.map { shelf ->
+                shelf.copy(
+                    items = shelf.items.map { item ->
+                        val local = item.browseId?.let { localById[it] }
+                        if (local != null && item.thumbnailUrl != local) {
+                            item.copy(thumbnailUrl = local)
+                        } else {
+                            item
+                        }
+                    },
+                )
+            },
+        )
     }
 
     /**
@@ -3170,9 +3215,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     earlyCredit
                 }
-                val earlyCover = releaseEdit?.originalCover
+                // Local primeiro: a cópia precoce abre com o arquivo do
+                // download, não com a URL remota que sem rede não carrega.
+                // O original guardado continua sendo o do catálogo.
+                val earlyLocalCover = OfflineAlbums.localCoverFor(browseId)
+                    ?: release?.localArtwork?.takeIf { localArtworkExists(it) }
+                val earlyCover = earlyLocalCover
+                    ?: releaseEdit?.originalCover
                     ?: thumbnailUrl?.takeIf { it.isNotBlank() }
-                    ?: record?.coverLocal?.takeIf { it.isNotBlank() }
                     ?: release?.thumbnailUrl?.takeIf { it.isNotBlank() }
                     ?: record?.coverUrl
                 _detailStack.value = _detailStack.value.map {
@@ -3206,6 +3256,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 artists = releaseEdit?.let { edit ->
                                     edit.artist?.let { name -> listOf(ArtistRef(name, edit.artistId)) }
                                 } ?: it.artists,
+                                // A edição inteira já na cópia precoce, igual
+                                // à página online: cor, animada/quadro/foco,
+                                // descrição e explícito não esperam a rede.
+                                animatedCover = releaseEdit?.animatedCover,
+                                coverPortrait = releaseEdit?.coverPortrait == true,
+                                coverSquare = releaseEdit?.coverSquare == true,
+                                animatedCoverDisabled =
+                                    releaseEdit?.animatedCoverDisabled == true,
+                                coverFocusX = releaseEdit?.coverFocusX ?: 0.5f,
+                                coverFocusY = releaseEdit?.coverFocusY ?: 0.5f,
+                                backgroundColor = releaseEdit?.backgroundColor,
+                                description = releaseEdit?.description
+                                    ?: record?.description?.takeIf { it.isNotBlank() },
                             )
                         }
                     } else {
@@ -3294,6 +3357,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 headerSubtitle = header.subtitle.takeIf { it.isNotBlank() }
                             }
                             description = page.description
+                            // Descrição que a página resolveu fica no registro
+                            // do download, para abrir igual sem rede.
+                            OfflineAlbums.rememberDescription(
+                                browseId,
+                                page.description,
+                                source = "YouTube",
+                            )
                             if (page.songs.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
@@ -3357,9 +3427,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         artists = it.artists.ifEmpty { headerArtists.orEmpty() },
                         suggestedSongs = suggested,
                         continuation = more,
+                        // Sem descrição online, a guardada no download fica.
+                        description = description
+                            ?: OfflineAlbums.recordFor(browseId)?.description
+                                ?.takeIf { it.isNotBlank() },
                         // Guarda o estado para a próxima abertura.
                         library = library?.also { SavedAlbumHints.put(browseId, it) },
-                        description = description,
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
                         subscription = subscription,
@@ -4017,15 +4090,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val withLocal = result.map {
                 LocalTrackRows.withRows(browseId, it.withArtwork(artworkFallback), artworkFallback)
             }
-            // Sem rede e sem download, o card ainda toca a faixa local que
-            // a página mostra, em vez de erro.
+            // Sem rede, o card toca a cópia baixada (tocar, aleatório, fila
+            // e playlist pelo menu) em vez de erro; sem download, ainda toca
+            // a faixa local que a página mostra.
+            val downloaded = if (withLocal.isFailure) {
+                downloadedCopyOf(browseId)
+            } else {
+                emptyList()
+            }
             onResult(
-                if (withLocal.isFailure && LocalTrackRows.inAlbum(browseId).isNotEmpty()) {
-                    Result.success(
-                        LocalTrackRows.withRows(browseId, emptyList(), artworkFallback),
+                when {
+                    downloaded.isNotEmpty() -> Result.success(
+                        LocalTrackRows.withRows(
+                            browseId,
+                            MetadataOverrides.songs(downloaded, browseId),
+                            artworkFallback,
+                        ),
                     )
-                } else {
-                    withLocal
+                    withLocal.isFailure && LocalTrackRows.inAlbum(browseId).isNotEmpty() ->
+                        Result.success(
+                            LocalTrackRows.withRows(browseId, emptyList(), artworkFallback),
+                        )
+                    else -> withLocal
                 },
             )
         }

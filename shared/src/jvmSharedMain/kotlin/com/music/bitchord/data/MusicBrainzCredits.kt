@@ -858,6 +858,12 @@ private class AlbumCredits(
      * pedido do álbum que já traz o selo para Fontes. Null enquanto não chegou
      * ou quando a release não tem selo.
      */
+    /** O selo (label) da release, cru, para guardar junto do download. */
+    fun albumLabel(albumTitle: String, artist: String): String? =
+        albumInfoFor(albumTitle, artist)?.labels
+            ?.firstOrNull { it.isNotBlank() && !isNoLabelPlaceholder(it) }
+            ?.trim()
+
     fun albumCopyright(albumTitle: String, artist: String): String? {
         val album = albumInfoFor(albumTitle, artist) ?: return null
         val names = listOfNotNull(album.copyright) + album.labels

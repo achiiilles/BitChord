@@ -20,8 +20,11 @@ import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
 import com.music.bitchord.download.SavedCollection
+import java.io.File
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ReplayCardRowSkeleton
 import com.music.bitchord.ui.replay.ReplayCardRow
@@ -102,7 +105,15 @@ fun libraryLinks(): List<LibraryLink> {
 fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfItem> {
     val downloadedPlaylist = stringResource(R.string.downloaded_playlist)
     return downloadedReleases.map { release ->
-        ShelfItem(
+        // Local primeiro, conferindo o arquivo: a prateleira "No aparelho"
+        // desenhava a URL remota e ignorava a cópia guardada no download.
+        val localCover = OfflineAlbums.localCoverFor(release.id)
+            ?: release.localArtwork?.takeIf { uri ->
+                uri.startsWith("content:") ||
+                    (uri.startsWith("file:") &&
+                        File(uri.removePrefix("file://").removePrefix("file:")).isFile)
+            }
+        MetadataOverrides.shelfItem(ShelfItem(
             title = release.title,
             // The credit the release was downloaded with, because this is also
             // what the page it opens bills itself by — see `headerLines`, which
@@ -111,13 +122,13 @@ fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfIte
             // playlist" over "PLAYLIST • 12 SONGS", and the shelf this card is on
             // already says where it lives.
             subtitle = release.subtitle.ifBlank { if (release.playlist) downloadedPlaylist else "" },
-            thumbnailUrl = release.thumbnailUrl,
+            thumbnailUrl = localCover ?: release.thumbnailUrl,
             videoId = null,
             // #248: album baixado abre a pagina do proprio album (id real);
             // so a playlist baixada tem pagina propria no prefixo
             // local:playlist:.
             browseId = if (release.playlist) Downloads.pageIdFor(release.id) else release.id,
-        )
+        ))
     }
 }
 

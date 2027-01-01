@@ -638,6 +638,15 @@ object Downloads {
             )
             current + (target.id to record)
         }
+        // Corrida do clique em baixar: o OfflineAlbums.start pode ter
+        // terminado a capa antes de a coleção existir, e o
+        // rememberCollectionArtwork da época não tinha onde gravar. A cópia
+        // local do registro entra agora que a coleção nasceu.
+        if (!target.playlist) {
+            OfflineAlbums.localCoverFor(target.id)?.let { local ->
+                rememberCollectionArtwork(target.id, local)
+            }
+        }
     }
 
     /**
@@ -695,6 +704,9 @@ object Downloads {
         tracksOnlyIn(id, _collections.value, _saved.value)
             .forEach { videoId -> if (delete(context, videoId)) any = true }
         forgetCollection(id)
+        // O registro offline do álbum vai junto: sem a coleção ele só
+        // ressuscitaria capa/créditos de um download que não existe mais.
+        OfflineAlbums.forget(id)
         return any
     }
 
@@ -761,6 +773,10 @@ object Downloads {
      * songs: the rule is worth stating on a known folder rather than only on
      * whatever this process happens to have recorded.
      */
+    /** O registro guardado de uma faixa baixada, quando existe. */
+    internal fun savedMetadataFor(videoId: String): SavedSongMetadata? =
+        _savedMetadata.value[videoId]
+
     fun savedReleases(onDisk: Map<String, String> = _saved.value): List<SavedCollection> {
         if (_collections.value.isEmpty()) return emptyList()
         return _collections.value.values
@@ -878,6 +894,9 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            isExplicit = asked.isExplicit ?: fetched.isExplicit,
+            trackNumber = asked.trackNumber ?: fetched.trackNumber,
+            discNumber = asked.discNumber ?: fetched.discNumber,
         )
         val metaFetched = SavedSongMetadata(
             videoId = fetched.videoId,
@@ -889,6 +908,9 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            isExplicit = fetched.isExplicit ?: asked.isExplicit,
+            trackNumber = fetched.trackNumber ?: asked.trackNumber,
+            discNumber = fetched.discNumber ?: asked.discNumber,
         )
         record(
             saved = { it + ids.associateWith { id -> uri.toString() } },
@@ -968,6 +990,9 @@ object Downloads {
                         downloadFormat = downloadFormat,
                         localDateAddedSeconds = dateAddedSeconds,
                         localDateModifiedSeconds = dateModifiedSeconds,
+                        trackNumber = meta.trackNumber,
+                        discNumber = meta.discNumber,
+                        isExplicit = meta.isExplicit,
                     )
                 )
             } else {
@@ -1047,6 +1072,9 @@ object Downloads {
                     downloadFormat = meta.downloadFormat ?: legacyYoutubeDownloadBadge(context, uri),
                     localDateAddedSeconds = dateAddedSeconds,
                     localDateModifiedSeconds = dateModifiedSeconds,
+                    trackNumber = meta.trackNumber,
+                    discNumber = meta.discNumber,
+                    isExplicit = meta.isExplicit,
                 )
             }
         }
@@ -1092,6 +1120,9 @@ object Downloads {
         .map { it.substringAfterLast('/') }
         .filter { it.isNotBlank() }
         .toSet()
+        // O sidecar da capa do álbum baixado é nomeado pelo registro offline;
+        // sem ele aqui a limpeza de órfãos apagava a capa no arranque.
+        .plus(OfflineAlbums.referencedCoverNames())
 
     internal suspend fun reclaimOrphanedArtwork(context: Context) = withContext(Dispatchers.IO) {
         runCatching { MediaTagger.reclaimOrphanedArtwork(context, referencedArtworkNames()) }
@@ -1950,6 +1981,14 @@ internal data class SavedSongMetadata(
     val downloadFormat: String? = null,
     /** Stable creation time for downloads that MediaStore does not index. */
     val dateAddedSeconds: Long? = null,
+    /**
+     * Explícito, número e disco da faixa como o catálogo os disse no
+     * download. Com default: registro antigo decodifica e a página offline
+     * não perde o E nem a numeração por falta de rede.
+     */
+    val isExplicit: Boolean? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
 )
 
 /**
