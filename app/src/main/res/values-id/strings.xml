@@ -2028,4 +2028,17 @@
     <string name="cover_choose_video">Pilih Video</string>
     <string name="cover_back_to_original">Kembali ke Sampul Asli</string>
     <string name="cover_remove_video">Hapus Video</string>
+    <string name="playback_track_unplayable">Lagu ini tidak dapat diputar</string>
+    <string name="playback_file_missing">File ini tidak lagi ada di perangkat Anda</string>
+    <string name="playback_failed">Tidak dapat memutar lagu ini</string>
+    <string name="offline_showing_saved_data">Anda offline — menampilkan data tersimpan</string>
+    <string name="track_not_downloaded">Belum diunduh</string>
+    <string name="track_info_no_credits_offline">Kredit belum tersimpan di perangkat ini. Sambungkan untuk memuatnya.</string>
+    <string name="album_editor_eyedropper_no_cover">Tidak ada sampul untuk memilih warna</string>
+    <string name="album_editor_cover_import_failed">Tidak dapat mengimpor sampul yang dipilih. Sampul sebelumnya dipertahankan.</string>
+    <string name="download_not_enough_space">Penyimpanan tidak cukup — kosongkan %1$d MB untuk mengunduh ini</string>
+    <string name="download_not_enough_space_no_amount">Penyimpanan tidak cukup untuk menyelesaikan unduhan ini</string>
+    <string name="download_failed_check_connection">Unduhan gagal — periksa koneksi Anda</string>
+    <string name="download_stopped_retry">Unduhan berhenti — ketuk untuk mencoba lagi</string>
+    <string name="download_waiting_for_connection">Menunggu koneksi</string>
 </resources>

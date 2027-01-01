@@ -91,6 +91,7 @@ data class OfflineAlbumRecord(
     val copyright: String = "",
     val description: String = "",
     val descriptionSource: String = "",
+    val descriptionLanguage: String = "",
     val descriptionDone: Boolean = false,
     val discs: Map<String, Int> = emptyMap(),
     val discsDone: Boolean = false,
@@ -386,7 +387,12 @@ object OfflineAlbums {
     }
 
     /** A descrição que a página/download resolveu fica no registro. */
-    fun rememberDescription(albumId: String, text: String?, source: String = "") {
+    fun rememberDescription(
+        albumId: String,
+        text: String?,
+        source: String = "",
+        language: String = java.util.Locale.getDefault().language,
+    ) {
         val clean = text?.trim().orEmpty()
         if (clean.isEmpty()) return
         var changed = false
@@ -396,6 +402,7 @@ object OfflineAlbums {
                 records[albumId] = record.copy(
                     description = clean,
                     descriptionSource = source.ifBlank { record.descriptionSource },
+                    descriptionLanguage = language.ifBlank { record.descriptionLanguage },
                     descriptionDone = true,
                 )
                 persistLocked()
@@ -506,7 +513,7 @@ object OfflineAlbums {
                 coverUrl = remote ?: record.coverUrl,
                 // Capa nova do catálogo: a cópia local antiga não vale mais
                 // como pronta — volta a pendente até o arquivo novo pousar.
-                coverLocal = if (coverChanged) null else record.coverLocal,
+                coverLocal = record.coverLocal, // antiga desenha até a nova pousar
                 coverDone = if (coverChanged) false else record.coverDone,
                 releaseType = kind.ifBlank { record.releaseType },
                 year = year.ifBlank { record.year },
@@ -572,7 +579,7 @@ object OfflineAlbums {
                         MusicBrainzCredits.albumGenre(record.title, record.artist).orEmpty()
                     },
                     coverUrl = coverUrl ?: record.coverUrl,
-                    coverLocal = if (coverChanged) null else record.coverLocal,
+                    coverLocal = record.coverLocal, // antiga desenha até a nova pousar
                     coverDone = if (coverChanged) false else record.coverDone,
                     pendingArtists = record.pendingArtists + missingPhotos,
                 )
@@ -586,9 +593,25 @@ object OfflineAlbums {
             }
             if (changed) persistLocked()
         }
+        // Álbum parcial se completa sozinho: faixa que falta sem falha
+        // guardada e sem remoção do usuário volta para a fila (offline,
+        // ela só espera a rede). É o que conserta álbum que perdeu jobs
+        // numa queda de rede ou de processo.
+        backfillMissingTracks(context.applicationContext)
         if (due.isEmpty()) return
         _updates.value = _updates.value + 1
         due.forEach { albumId -> launchProcessing(albumId, refresh = true) }
+    }
+
+    /** Re-enfileira as faixas faltantes de todo álbum registrado. */
+    private fun backfillMissingTracks(context: Context) {
+        val snapshot = synchronized(lock) { records.values.toList() }
+        snapshot.forEach { record ->
+            val songs = record.toSongs()
+            if (songs.isNotEmpty()) {
+                Downloads.backfillAlbum(context, record.albumId, songs, record.title)
+            }
+        }
     }
 
     /**
@@ -631,7 +654,7 @@ object OfflineAlbums {
                 artist = artist,
                 coverUrl = coverUrl,
                 coverLocal = when {
-                    coverChanged -> null
+                    coverChanged -> existing?.coverLocal
                     base.coverLocalFileExists() -> base.coverLocal
                     else -> localCover(
                         Downloads.collections.value[request.albumId]?.localArtwork,
@@ -662,7 +685,41 @@ object OfflineAlbums {
         _updates.value = _updates.value + 1
         scheduleWork(context.applicationContext, request.albumId)
         launchProcessing(request.albumId)
+        // O toque em baixar é explícito: falha/remoção guardada contra
+        // estas faixas cai, e o que falta do álbum volta para a fila aqui
+        // mesmo — sem depender de a tela enfileirar faixa a faixa, e sem
+        // rede a fila só espera ela voltar. A pré-checagem de espaço do
+        // álbum inteiro roda antes: álbum que não cabe é recusado como um
+        // todo, não baixado pela metade.
+        val asked = request.songs.ifEmpty { record.toSongs() }
+        Downloads.clearAlbumSuppression(request.albumId, asked.map { it.videoId })
+        if (asked.size > 1) {
+            val app = context.applicationContext
+            scope.launch {
+                val check = Downloads.spacePrecheck(app, asked)
+                if (check.fits) {
+                    Downloads.backfillAlbum(app, request.albumId, asked, record.title)
+                } else {
+                    Downloads.refuseForSpace(app, asked, check.neededBytes, record.title)
+                }
+            }
+        } else {
+            Downloads.backfillAlbum(
+                context.applicationContext,
+                request.albumId,
+                asked,
+                record.title,
+            )
+        }
     }
+
+    /**
+     * Quanto do álbum baixado está de fato no aparelho, e o que falta —
+     * o estado persistido da coleção, para a página mostrar álbum parcial
+     * e oferecer retomar em vez de baixar de novo.
+     */
+    fun downloadState(albumId: String): Downloads.CollectionDownloadState? =
+        Downloads.collectionState(albumId)
 
     private fun restoreMetadata(record: OfflineAlbumRecord) {
         if (record.metadataJson.isBlank() || record.title.isBlank() || record.artist.isBlank()) return
@@ -794,6 +851,9 @@ object OfflineAlbums {
     /** Chamado pelo worker: processa todos os pendentes e diz se acabou tudo. */
     suspend fun retryPending(context: Context): Boolean {
         if (appContext == null) install(context)
+        // O worker só roda com rede: é a hora de a faixa faltante do álbum
+        // parcial voltar para a fila junto com o pacote de metadados.
+        backfillMissingTracks(context.applicationContext)
         val pending = synchronized(lock) {
             records.values.filter { !it.complete }.map { it.albumId }
         }
@@ -845,7 +905,15 @@ object OfflineAlbums {
                 } else {
                     async { fetchDiscs(record) }
                 }
-                val animatedJob = if (record.animatedDone && !refresh) {
+                val animatedJob = if (record.animatedDone && !refresh &&
+                    (record.animatedCoverUrl.isBlank() &&
+                        record.animatedCoverPortraitUrl.isBlank() ||
+                        CanvasRepository.localAnimatedCover(
+                            context,
+                            record.animatedCoverPortraitUrl
+                                .ifBlank { record.animatedCoverUrl },
+                        ) != null)
+                ) {
                     null
                 } else {
                     async { fetchAnimated(context, record) }
@@ -1108,8 +1176,22 @@ object OfflineAlbums {
         if (record.animatedCoverUrl.isNotBlank() ||
             record.animatedCoverPortraitUrl.isNotBlank()
         ) {
+            // URL guardada sem bytes não fecha: baixa a cópia local agora
+            // (registro antigo "completo" ganha os bytes no backfill).
+            val remote = record.animatedCoverPortraitUrl
+                .ifBlank { record.animatedCoverUrl }
+            val local = CanvasRepository.localAnimatedCover(context, remote)
+                ?: CanvasRepository.persistAnimatedCover(
+                    context,
+                    remote,
+                    CanvasRepository.albumPortraitQuality(
+                        context.resources.displayMetrics.widthPixels,
+                    ).heightRange,
+                    record.title,
+                    record.artist,
+                )
             return AnimatedAttempt(
-                true,
+                local != null,
                 record.animatedCoverUrl,
                 record.animatedCoverPortraitUrl,
                 record.animatedCoverSource,
@@ -1133,8 +1215,15 @@ object OfflineAlbums {
             null
         }
         if (found != null) {
+            val local = CanvasRepository.persistAnimatedCover(
+                context,
+                found.portraitUrl ?: found.url,
+                quality.heightRange,
+                record.title,
+                record.artist,
+            )
             return AnimatedAttempt(
-                done = true,
+                done = local != null,
                 url = found.url,
                 portraitUrl = found.portraitUrl.orEmpty(),
                 source = found.source.name,

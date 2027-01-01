@@ -2148,4 +2148,17 @@
         <item>asmr|ASMR</item>
         <item>ebm|EBM</item>
 </string-array>
+    <string name="playback_track_unplayable">Esta faixa não pode ser reproduzida</string>
+    <string name="playback_file_missing">Este arquivo não está mais no seu aparelho</string>
+    <string name="playback_failed">Não foi possível reproduzir esta faixa</string>
+    <string name="offline_showing_saved_data">Você está offline — mostrando os dados guardados</string>
+    <string name="track_not_downloaded">Não baixada</string>
+    <string name="track_info_no_credits_offline">Os créditos ainda não estão guardados neste aparelho. Conecte-se para carregá-los.</string>
+    <string name="album_editor_eyedropper_no_cover">Sem capa para escolher uma cor</string>
+    <string name="album_editor_cover_import_failed">Não foi possível importar a capa escolhida. A capa anterior foi mantida.</string>
+    <string name="download_not_enough_space">Armazenamento insuficiente — libere %1$d MB para baixar</string>
+    <string name="download_not_enough_space_no_amount">Armazenamento insuficiente para concluir este download</string>
+    <string name="download_failed_check_connection">Falha no download — verifique sua conexão</string>
+    <string name="download_stopped_retry">Download interrompido — toque para tentar de novo</string>
+    <string name="download_waiting_for_connection">Aguardando conexão</string>
 </resources>

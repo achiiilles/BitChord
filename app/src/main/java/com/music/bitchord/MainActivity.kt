@@ -199,6 +199,7 @@ import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.ui.components.AccountProfileSelector
+import com.music.bitchord.ui.components.importCoverSafely
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
@@ -2611,7 +2612,7 @@ private fun BitChordApp(
             if (hit == null) {
                 Toast.makeText(
                     context,
-                    context.getString(R.string.couldnt_find, name),
+                    if (AudioCache.isOffline()) context.getString(R.string.no_internet_connection) else context.getString(R.string.couldnt_find, name),
                     Toast.LENGTH_SHORT,
                 ).show()
             } else {
@@ -3025,7 +3026,7 @@ private fun BitChordApp(
         // tracks in it that would need the network.
         val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
             songs.none { Downloads.servableFromCache(it.videoId) }
-        if (songs.isNotEmpty() && !blocked) {
+        if (songs.isNotEmpty()) {
             val needsStorage = AppSettings.exportDownloads.value && DownloadStore.needsLegacyPermission() &&
                 ContextCompat.checkSelfPermission(
                     context,
@@ -3067,7 +3068,7 @@ private fun BitChordApp(
         // that release, and the point of the record is to group them. Skipped
         // only when the whole batch was refused, since then there will be
         // nothing on disk for it to group.
-        if (from != null && !blocked) {
+        if (from != null) {
             Downloads.rememberCollection(from, requested)
             if (!from.playlist) {
                 // #247: guarda creditos, fotos e capa junto do album baixado.
@@ -3105,7 +3106,7 @@ private fun BitChordApp(
             // as it was, and a button that visibly does nothing is worse than a
             // long message. So this one is said whatever the count.
             blocked -> showQueueNotice(
-                context.getString(R.string.wifi_only_download_refusal),
+                context.getString(R.string.download_waiting_for_connection),
                 durationMs = 5_000L,
             )
             requested.size > 1 -> {
@@ -3688,7 +3689,7 @@ private fun BitChordApp(
                         } else {
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.couldnt_find, name),
+                                if (AudioCache.isOffline()) context.getString(R.string.no_internet_connection) else context.getString(R.string.couldnt_find, name),
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -3921,7 +3922,7 @@ private fun BitChordApp(
                     // folha não fica só para a próxima foto.
                     val coverMaxSide = AppSettings.coverMaxSide.value
                     val imported = if (picked != null) {
-                        CoverStore.importTrack(context, draft.videoId, picked, coverMaxSide)
+                        importCoverSafely(context, "track:" + draft.videoId, picked, coverMaxSide)
                     } else if (!draft.savedCoverRemoved) {
                         draft.savedCover?.let { savedCover ->
                             CoverStore.shrinkTrackCover(
@@ -6867,7 +6868,7 @@ private fun BitChordApp(
                             } else {
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.couldnt_find, name),
+                                    if (AudioCache.isOffline()) context.getString(R.string.no_internet_connection) else context.getString(R.string.couldnt_find, name),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
@@ -7669,7 +7670,7 @@ private fun BitChordApp(
                                 } else {
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.couldnt_find, artist.name),
+                                        if (AudioCache.isOffline()) context.getString(R.string.no_internet_connection) else context.getString(R.string.couldnt_find, artist.name),
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }

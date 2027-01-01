@@ -107,6 +107,16 @@ suspend fun loadAutoplayTracks(
     seedSong: Song,
     limit: Int = MAX_QUEUED_AUTOPLAY,
 ): Result<List<Song>> {
+    // No connection, no station. Both halves of this load are network work —
+    // matching a device file or module track on YouTube, then the radio
+    // request itself — and everything it could suggest would be a track that
+    // cannot play until the connection comes back anyway. Answering empty
+    // here, at the one door every caller shares (the service's top-up, an
+    // explicit radio start, Android Auto's station), is what keeps an
+    // offline queue from probing the network on a timer and from filling
+    // with suggestions that only fail when reached. The service re-asks
+    // when the connection returns; see PlaybackService's network watcher.
+    if (AudioCache.isOffline()) return Result.success(emptyList())
     val seed = youtubeSeedFor(seedSong) ?: return Result.success(emptyList())
     // A music video plays on with music videos, as YouTube Music does — unless
     // they would only be converted again, when the station's songs are the answer.

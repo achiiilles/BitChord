@@ -1,6 +1,7 @@
 package com.music.bitchord.playback
 
 import android.content.ComponentName
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
@@ -30,6 +32,8 @@ import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.R
+import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.youTubeThumbnailFallback
@@ -84,6 +88,7 @@ data class PlayerState(
      * back unchanged every tick invalidates nothing.
      */
     val durationMs: Long = 0L,
+    /** Why playback failed, already translated for display — see [playbackErrorMessage]. */
     val error: String? = null,
     /** True while ExoPlayer is buffering — including our own stream-URL resolution. */
     val isLoading: Boolean = false,
@@ -412,9 +417,46 @@ private suspend fun MediaController.acknowledgedQueueEdit(action: String, args: 
         false
     }
 
+/**
+ * What the listener is told when playback fails, in their language.
+ *
+ * Never the exception itself: this used to store
+ * `"Playback failed: ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"`, which is a
+ * log line wearing a message's clothes — English, technical, and no help to
+ * anyone deciding what to do next. The classification is by error code and
+ * by whether there is a connection at all, because those are the two facts
+ * that change what the listener can do: wait for the network, pick another
+ * track, or accept that this one is gone. The resolver's permanent verdict
+ * arrives wrapped by Media3's loader, so its cause chain is walked the same
+ * way the service walks it; its English sentence is deliberately not shown.
+ */
+private fun playbackErrorMessage(context: Context, error: PlaybackException): String {
+    if (AudioCache.isOffline() ||
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+    ) {
+        return context.getString(R.string.no_internet_connection)
+    }
+    var cause: Throwable? = error
+    var depth = 0
+    while (cause != null && depth++ < 8) {
+        if (cause is StreamResolver.PermanentlyUnplayableException) {
+            return context.getString(R.string.playback_track_unplayable)
+        }
+        cause = cause.cause?.takeIf { it !== cause }
+    }
+    return context.getString(
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> R.string.playback_file_missing
+            else -> R.string.playback_failed
+        },
+    )
+}
+
 /** Mirrors the controller into Compose state, polling position while playing. */
 @Composable
 fun rememberPlayerState(controller: MediaController?): PlayerState {
+    val context = LocalContext.current
     val position = remember { PlaybackPosition() }
     var state by remember { mutableStateOf(PlayerState(position = position)) }
     val queueRefreshRevision = queueSnapshotRefreshRevision.longValue
@@ -533,8 +575,8 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                     refreshCurrentQueueItem = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED),
                 )
             }
-            override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
-                sync(error?.let { "Playback failed: ${it.errorCodeName}" })
+            override fun onPlayerErrorChanged(error: PlaybackException?) {
+                sync(error?.let { playbackErrorMessage(context, it) })
             }
         }
         player.addListener(listener)

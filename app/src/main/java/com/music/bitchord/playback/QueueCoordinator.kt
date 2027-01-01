@@ -121,6 +121,38 @@ object QueueCoordinator {
         player.removeRuns(playedIndices)
     }
 
+    /**
+     * The next row after [currentIndex] that [playable] accepts, or null when
+     * there is none ahead.
+     *
+     * This is the offline queue's escape hatch: a run of tracks that need the
+     * network must not park playback when a downloaded or local track sits
+     * further down, however far down that is — so the scan is the whole tail,
+     * not a fixed number of skips. It only wraps when [repeatAll] says the
+     * queue itself wraps, and even then it never lands back on the current
+     * row: that row is the one that just failed.
+     *
+     * The predicate is supplied by the caller because "playable" here means
+     * playable *without a connection*, which is a question about files and
+     * the disk cache that this object deliberately knows nothing about.
+     */
+    fun nextPlayableIndex(
+        currentIndex: Int,
+        itemCount: Int,
+        repeatAll: Boolean,
+        playable: (Int) -> Boolean,
+    ): Int? {
+        if (currentIndex !in 0 until itemCount) return null
+        for (index in currentIndex + 1 until itemCount) {
+            if (playable(index)) return index
+        }
+        if (!repeatAll) return null
+        for (index in 0 until currentIndex) {
+            if (playable(index)) return index
+        }
+        return null
+    }
+
     /** @see QueueTimeline.buildJumpQueue */
     fun buildJumpQueue(
         currentTimeline: List<Song>,

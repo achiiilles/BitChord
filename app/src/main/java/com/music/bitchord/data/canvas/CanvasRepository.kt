@@ -1,14 +1,28 @@
 package com.music.bitchord.data.canvas
 
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.Http
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Finds the looping video that belongs behind a track's or a release's cover
@@ -383,4 +397,457 @@ object CanvasRepository {
             """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
         RegexOption.IGNORE_CASE,
     )
+
+    // A CÓPIA GUARDADA DA ANIMADA -------------------------------------------
+    //
+    // A URL guardada no registro do download não é a capa animada: sem rede
+    // ela só toca se os segmentos tiverem sobrevivido no cache do player
+    // (cacheDir, apagável pelo sistema e pelo usuário). A cópia de verdade
+    // mora em filesDir/animated-covers/<sha256 da URL>/: o MP4 inteiro, ou
+    // a playlist HLS da variante escolhida reescrita para os segmentos
+    // baixados ao lado dela. Só entra no lugar depois de baixar tudo para
+    // uma pasta temporária irmã — cópia pela metade nunca é lida como
+    // pronta (o marcador "complete" é a última peça, e a leitura confere
+    // cada arquivo que a playlist cita).
+
+    private const val ANIMATED_DIR = "animated-covers"
+    private const val ANIMATED_MARKER = "complete"
+
+    /** Teto da cópia: clipe de capa é segundos de vídeo, não um filme. */
+    private const val ANIMATED_MAX_BYTES = 96L * 1024 * 1024
+
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persisting = ConcurrentHashMap.newKeySet<String>()
+
+    private fun animatedRoot(context: Context): File =
+        File(context.applicationContext.filesDir, ANIMATED_DIR)
+
+    private fun animatedDir(context: Context, remoteUrl: String): File =
+        File(animatedRoot(context), sha256Hex(remoteUrl))
+
+    private fun sha256Hex(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    /**
+     * A cópia local de [remoteUrl], como `file://`, ou null quando ela não
+     * existe ou não está inteira. Leitura barata (stat + a playlist, que é
+     * curta): pode ser chamada na composição, como o `lastModified` da
+     * capa manual já é.
+     */
+    fun localAnimatedCover(context: Context, remoteUrl: String?): String? {
+        val url = remoteUrl?.trim().orEmpty()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return null
+        return runCatching {
+            val dir = animatedDir(context, url)
+            val marker = File(dir, ANIMATED_MARKER)
+            if (!marker.isFile) return@runCatching null
+            val mainName = marker.readText().trim()
+            if (mainName.isBlank() || '/' in mainName || '\\' in mainName) {
+                return@runCatching null
+            }
+            val main = File(dir, mainName)
+            if (!main.isFile || main.length() == 0L) return@runCatching null
+            if (mainName.endsWith(".m3u8")) {
+                // Playlist sem um segmento citado é cópia quebrada: não
+                // promete animada para o player morrer no meio dela.
+                val cited = main.readLines().flatMap { line ->
+                    val trimmed = line.trim()
+                    when {
+                        trimmed.isEmpty() -> emptyList()
+                        trimmed.startsWith("#") ->
+                            Regex("""URI="([^"]+)"""").findAll(trimmed)
+                                .map { it.groupValues[1] }.toList()
+                        else -> listOf(trimmed)
+                    }
+                }
+                if (cited.isEmpty() || cited.any { name ->
+                        '/' in name || '\\' in name ||
+                            !File(dir, name).isFile || File(dir, name).length() == 0L
+                    }
+                ) {
+                    return@runCatching null
+                }
+            }
+            "file://${main.absolutePath}"
+        }.getOrNull()
+    }
+
+    /**
+     * A cópia local da animada deste álbum, achada pelo ponteiro que
+     * [persistAnimatedCover] deixa com álbum/artista — é o que deixa o
+     * editor abrir com a animada (e o botão Animada) sem rede e sem
+     * registro de download, depois de reiniciar o app.
+     */
+    fun localAnimatedCoverForAlbum(
+        context: Context,
+        album: String,
+        artist: String,
+    ): String? {
+        val pointer = File(
+            animatedRoot(context),
+            sha256Hex(albumPointerKey(album, artist)) + ".album",
+        )
+        val url = runCatching { pointer.readText().trim() }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return localAnimatedCover(context, url)
+    }
+
+    private fun albumPointerKey(album: String, artist: String): String =
+        album.cleaned().lowercase(Locale.ROOT) + "|" +
+            artist.cleaned().lowercase(Locale.ROOT)
+
+    /**
+     * Baixa [remoteUrl] de verdade para filesDir e devolve o `file://` da
+     * cópia, ou null quando não deu (rede, formato, teto de tamanho).
+     * Cópia que já existe responde na hora, sem rede. Com [album]/[artist]
+     * o ponteiro do álbum é gravado junto, para [localAnimatedCoverForAlbum].
+     *
+     * [portraitHeightRange] é a janela do 3:4 da página: no master HLS a
+     * variante baixada é a retrato dentro dela, a mesma que a página
+     * tocaria — baixar outra variante era guardar um clipe que o quadro
+     * recusa.
+     */
+    suspend fun persistAnimatedCover(
+        context: Context,
+        remoteUrl: String,
+        portraitHeightRange: IntRange? = null,
+        album: String? = null,
+        artist: String? = null,
+    ): String? {
+        val url = remoteUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return null
+        localAnimatedCover(context, url)?.let { existing ->
+            rememberAlbumPointer(context, url, album, artist)
+            return existing
+        }
+        return withContext(Dispatchers.IO) {
+            val root = animatedRoot(context)
+            val target = animatedDir(context, url)
+            val temporary = File(
+                root,
+                ".tmp-${target.name}-${System.nanoTime()}",
+            )
+            try {
+                root.mkdirs()
+                temporary.mkdirs()
+                val mainName = if (url.substringBefore('?')
+                        .endsWith(".m3u8", ignoreCase = true)
+                ) {
+                    downloadHls(url, portraitHeightRange, temporary)
+                } else {
+                    downloadFile(url, temporary, "video")
+                } ?: return@withContext null
+                File(temporary, ANIMATED_MARKER).writeText(mainName)
+                // A troca é a última coisa: até aqui a cópia antiga (ou a
+                // ausência dela) continua sendo a verdade no disco.
+                if (target.exists()) target.deleteRecursively()
+                if (!temporary.renameTo(target)) {
+                    temporary.copyRecursively(target, overwrite = true)
+                    temporary.deleteRecursively()
+                }
+                rememberAlbumPointer(context, url, album, artist)
+                localAnimatedCover(context, url)
+            } catch (cancelled: CancellationException) {
+                temporary.deleteRecursively()
+                throw cancelled
+            } catch (e: Exception) {
+                Log.d(TAG, "could not persist animated cover: ${e.message}")
+                temporary.deleteRecursively()
+                null
+            }
+        }
+    }
+
+    /**
+     * [persistAnimatedCover] em segundo plano, sem segurar quem chamou e
+     * sem duplicar o mesmo download: fechar o editor no meio não cancela
+     * a cópia, que é do álbum, não da tela.
+     */
+    fun enqueuePersistAnimatedCover(
+        context: Context,
+        remoteUrl: String?,
+        portraitHeightRange: IntRange? = null,
+        album: String? = null,
+        artist: String? = null,
+    ) {
+        val url = remoteUrl?.trim().orEmpty()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        // Download oportunista respeita a preferência de canvas em rede
+        // medida; o download explícito do álbum chama a versão suspend.
+        if (AppSettings.meteredConnection.value == true &&
+            !AppSettings.canvasOverCellular.value
+        ) {
+            return
+        }
+        if (localAnimatedCover(context, url) != null) {
+            rememberAlbumPointer(context, url, album, artist)
+            return
+        }
+        if (!persisting.add(url)) return
+        val appContext = context.applicationContext
+        persistScope.launch {
+            try {
+                persistAnimatedCover(
+                    appContext,
+                    url,
+                    portraitHeightRange,
+                    album,
+                    artist,
+                )
+            } finally {
+                persisting.remove(url)
+            }
+        }
+    }
+
+    /**
+     * Esquece a cópia de [remoteUrl] (ela não tocou): sem isto, uma cópia
+     * quebrada era tentada de novo a cada abertura. A remoção roda fora
+     * da main; quem chamou já caiu para a remota/estática nesta sessão.
+     */
+    fun forgetLocalAnimatedCover(context: Context, remoteUrl: String?) {
+        val url = remoteUrl?.trim().orEmpty()
+        if (url.isBlank()) return
+        val appContext = context.applicationContext
+        persistScope.launch {
+            runCatching {
+                animatedDir(appContext, url).deleteRecursively()
+                animatedRoot(appContext).listFiles()
+                    ?.filter { it.name.endsWith(".album") }
+                    ?.forEach { pointer ->
+                        if (runCatching { pointer.readText().trim() }
+                                .getOrNull() == url
+                        ) {
+                            pointer.delete()
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun rememberAlbumPointer(
+        context: Context,
+        remoteUrl: String,
+        album: String?,
+        artist: String?,
+    ) {
+        if (album.isNullOrBlank() || artist.isNullOrBlank()) return
+        runCatching {
+            val root = animatedRoot(context)
+            root.mkdirs()
+            val pointer = File(
+                root,
+                sha256Hex(albumPointerKey(album, artist)) + ".album",
+            )
+            if (runCatching { pointer.readText().trim() }.getOrNull() != remoteUrl) {
+                val temporary = File(root, pointer.name + ".tmp-${System.nanoTime()}")
+                temporary.writeText(remoteUrl)
+                if (!temporary.renameTo(pointer)) {
+                    pointer.writeText(remoteUrl)
+                    temporary.delete()
+                }
+            }
+        }
+    }
+
+    /** Baixa um arquivo só (MP4 das fontes que não são Apple). Nome local ou null. */
+    private suspend fun downloadFile(
+        url: String,
+        directory: File,
+        baseName: String,
+    ): String? {
+        val extension = url.substringBefore('?').substringAfterLast('.', "")
+            .lowercase(Locale.ROOT)
+            .takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } }
+            ?: "mp4"
+        val name = "$baseName.$extension"
+        return name.takeIf { downloadTo(url, File(directory, name)) }
+    }
+
+    /**
+     * A playlist da variante certa, com init/segmentos/chave baixados e os
+     * URIs reescritos para os nomes locais. Devolve "playlist.m3u8" ou
+     * null. Segmento com #EXT-X-BYTERANGE baixa o recurso inteiro e mantém
+     * a tag: o recorte continua valendo sobre o arquivo local.
+     */
+    private suspend fun downloadHls(
+        masterUrl: String,
+        portraitHeightRange: IntRange?,
+        directory: File,
+        depth: Int = 0,
+    ): String? {
+        if (depth > 2) return null
+        val body = canvasGet(masterUrl, mapOf("User-Agent" to CANVAS_UA))
+            ?: return null
+        val lines = body.lineSequence().map { it.trim() }.toList()
+        if (lines.any { it.startsWith("#EXT-X-STREAM-INF") }) {
+            val variant = chooseVariant(lines, portraitHeightRange) ?: return null
+            return downloadHls(
+                resolveUrl(masterUrl, variant),
+                portraitHeightRange,
+                directory,
+                depth + 1,
+            )
+        }
+        // Cada recurso citado uma vez só, na ordem em que aparece.
+        val resources = LinkedHashMap<String, String>()
+        var segmentIndex = 0
+        fun localNameFor(resolved: String, kind: String): String =
+            resources.getOrPut(resolved) {
+                val extension = resolved.substringBefore('?')
+                    .substringAfterLast('.', "")
+                    .lowercase(Locale.ROOT)
+                    .takeIf {
+                        it.length in 2..5 && it.all { c -> c.isLetterOrDigit() }
+                    }
+                when (kind) {
+                    "init" -> "init.${extension ?: "mp4"}"
+                    "key" -> "key.${extension ?: "bin"}"
+                    else -> "seg-%04d.%s".format(
+                        segmentIndex++,
+                        extension ?: "ts",
+                    )
+                }
+            }
+        val rewritten = ArrayList<String>(lines.size + 1)
+        for (line in lines) {
+            when {
+                line.isEmpty() -> Unit
+                line.startsWith("#EXT-X-MAP:") || line.startsWith("#EXT-X-KEY:") -> {
+                    val kind = if (line.startsWith("#EXT-X-MAP:")) "init" else "key"
+                    val uri = Regex("""URI="([^"]+)"""").find(line)
+                        ?.groupValues?.get(1)
+                    if (uri == null || uri.startsWith("data:")) {
+                        rewritten += line
+                    } else {
+                        val local = localNameFor(resolveUrl(masterUrl, uri), kind)
+                        rewritten += line.replace(
+                            Regex("""URI="[^"]+""""),
+                            "URI=\"$local\"",
+                        )
+                    }
+                }
+                line.startsWith("#") -> rewritten += line
+                else -> rewritten += localNameFor(
+                    resolveUrl(masterUrl, line),
+                    "segment",
+                )
+            }
+        }
+        if (resources.isEmpty()) return null
+        var total = 0L
+        for ((resolved, local) in resources) {
+            currentCoroutineContext().ensureActive()
+            val file = File(directory, local)
+            if (!downloadTo(resolved, file)) return null
+            total += file.length()
+            if (total > ANIMATED_MAX_BYTES) return null
+        }
+        if (rewritten.none { it.startsWith("#EXT-X-ENDLIST") }) {
+            rewritten += "#EXT-X-ENDLIST"
+        }
+        File(directory, "playlist.m3u8")
+            .writeText(rewritten.joinToString("\n") + "\n")
+        return "playlist.m3u8"
+    }
+
+    /**
+     * A variante do master na mesma régua da página: retrato 3:4 dentro da
+     * janela de altura quando ela é conhecida; sem janela, a maior retrato
+     * que não passa da classe 1440; sem retrato nenhum, a maior variante
+     * abaixo do mesmo teto. Banda desempata.
+     */
+    private fun chooseVariant(
+        lines: List<String>,
+        portraitHeightRange: IntRange?,
+    ): String? {
+        data class Variant(
+            val uri: String,
+            val width: Int,
+            val height: Int,
+            val bandwidth: Long,
+        )
+        val variants = ArrayList<Variant>()
+        var pending: Triple<Int, Int, Long>? = null
+        for (line in lines) {
+            when {
+                line.startsWith("#EXT-X-STREAM-INF") -> {
+                    val resolution = Regex("""RESOLUTION=(\d+)x(\d+)""")
+                        .find(line)
+                    val bandwidth = Regex("""(?:AVERAGE-)?BANDWIDTH=(\d+)""")
+                        .find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    pending = Triple(
+                        resolution?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                        resolution?.groupValues?.get(2)?.toIntOrNull() ?: 0,
+                        bandwidth,
+                    )
+                }
+                line.isNotEmpty() && !line.startsWith("#") -> {
+                    pending?.let { (width, height, bandwidth) ->
+                        variants += Variant(line, width, height, bandwidth)
+                    }
+                    pending = null
+                }
+            }
+        }
+        if (variants.isEmpty()) return null
+        val portrait = variants.filter { variant ->
+            variant.height > 0 &&
+                kotlin.math.abs(
+                    variant.width.toFloat() / variant.height - 0.75f,
+                ) <= 0.01f
+        }
+        val ceiling = portraitHeightRange?.last ?: 1440
+        val floor = portraitHeightRange?.first ?: 0
+        val pool = portrait.ifEmpty { variants }
+        val inWindow = pool.filter { it.height in floor..ceiling }
+        val chosen = (inWindow.ifEmpty {
+            pool.filter { it.height in 1..ceiling }
+        }.ifEmpty { pool })
+            .maxWithOrNull(
+                compareBy<Variant> { it.height }
+                    .thenBy { it.width }
+                    .thenBy { it.bandwidth },
+            )
+        return chosen?.uri
+    }
+
+    private fun resolveUrl(base: String, relative: String): String =
+        runCatching { URL(URL(base), relative).toString() }
+            .getOrDefault(relative)
+
+    /** GET em fluxo para [target], com o teto da cópia. False sem arquivo. */
+    private fun downloadTo(url: String, target: File): Boolean {
+        val request = Request.Builder().url(url)
+            .header("User-Agent", CANVAS_UA)
+            .build()
+        return try {
+            Http.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return false
+                val body = response.body ?: return false
+                if (body.contentLength() > ANIMATED_MAX_BYTES) return false
+                var copied = 0L
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            copied += read
+                            if (copied > ANIMATED_MAX_BYTES) return false
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                copied > 0L
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.d(TAG, "animated cover download failed: ${e.message}")
+            false
+        }
+    }
 }

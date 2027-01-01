@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.remote.RemoteArtworkStore
+import com.music.bitchord.download.OfflineAlbums
+import androidx.compose.runtime.collectAsState
 
 /**
  * A drawable art URL for [song]: its own thumbnail when it has one, else the
@@ -31,6 +33,15 @@ import com.music.bitchord.data.remote.RemoteArtworkStore
 fun rememberRemoteArtworkUrl(song: Song?): String? {
     val context = LocalContext.current
     val key = song?.let { it.videoId to it.thumbnailUrl }
+    // Capa local do download vence a remota: tocando o baixado de qualquer
+    // origem, player/miniplayer/linhas não dependem de rede nem de cache.
+    val offlineVersion by OfflineAlbums.updates.collectAsState()
+    val localCover = remember(key, offlineVersion) {
+        song?.let {
+            val albumId = it.albumId ?: OfflineAlbums.albumOf(it.videoId)
+            albumId?.let { id -> OfflineAlbums.localCoverFor(id) }
+        }
+    }
     var resolved by remember(key) { mutableStateOf(song?.thumbnailUrl) }
     LaunchedEffect(key) {
         if (song != null && song.thumbnailUrl == null &&
@@ -39,5 +50,5 @@ fun rememberRemoteArtworkUrl(song: Song?): String? {
             resolved = RemoteArtworkStore.resolveArt(context, song)
         }
     }
-    return resolved
+    return localCover ?: resolved
 }

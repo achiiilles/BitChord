@@ -63,7 +63,11 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.OfflineAlbums
+import java.io.File
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -586,7 +590,27 @@ fun MiniPlayer(
 
 @Composable
 internal fun MiniPlayerArtwork(song: Song, autoMixArtwork: (@Composable (String?, Modifier) -> Unit)?) {
-    val model = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX)
+    // Faixa baixada tocando de qualquer origem (página online, busca,
+    // biblioteca): a capa é a cópia local do download — ou a editada, que
+    // vence como na página — e não a URL remota que a linha trazia. Sem
+    // isto, offline o miniplayer caía no placeholder mesmo com a capa no
+    // disco, e a cor da barra (lida da página) não casava com a arte.
+    val offlineVersion by OfflineAlbums.updates.collectAsStateWithLifecycle()
+    val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    val editsVersion by MetadataOverrides.versionFlow.collectAsStateWithLifecycle()
+    val localCover = remember(song.videoId, song.albumId, song.thumbnailUrl, offlineVersion, savedDownloads, editsVersion) {
+        val albumId = song.albumId ?: OfflineAlbums.albumOf(song.videoId)
+        MetadataOverrides.trackEdit(song.videoId)?.cover?.takeIf { it.isNotBlank() }
+            ?: albumId?.let { MetadataOverrides.albumEdit(it)?.cover?.takeIf { cover -> cover.isNotBlank() } }
+            ?: albumId?.let { OfflineAlbums.localCoverFor(it) }
+            ?: song.thumbnailUrl?.takeIf { url ->
+                url.startsWith("content:") ||
+                    (url.startsWith("file:") &&
+                        File(url.removePrefix("file://").removePrefix("file:")).isFile)
+            }
+    }
+    val remote = rememberRemoteArtworkUrl(song)
+    val model = localCover ?: remote?.artworkAt(ROW_ART_PX)
     val modifier = Modifier.fillMaxSize()
     if (autoMixArtwork != null) {
         autoMixArtwork(model, modifier)

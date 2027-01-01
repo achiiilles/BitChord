@@ -221,6 +221,7 @@ fun ArtistChipsField(
     var resultsFor by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var answered by remember { mutableStateOf(false) }
+    var searchFailed by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // #168: o ultimo nome buscado com texto. Fica guardado para a linha
     // "Usar … sem pagina" sair desbotando com o nome ainda escrito, em vez de
@@ -262,7 +263,9 @@ fun ArtistChipsField(
         freeName = text
         searching = true
         delay(ARTIST_SEARCH_DEBOUNCE_MS)
-        results = YtMusicRepository.searchArtists(text).getOrNull().orEmpty()
+        val found = YtMusicRepository.searchArtists(text)
+        searchFailed = found.isFailure
+        results = found.getOrNull().orEmpty()
         resultsFor = text
         searching = false
         answered = true
@@ -577,7 +580,10 @@ fun ArtistChipsField(
                 )
             } else if (answered && options.isEmpty()) {
                 ArtistNote(
-                    stringResource(R.string.metadata_artist_none),
+                    stringResource(
+                        if (searchFailed) R.string.no_internet_connection
+                        else R.string.metadata_artist_none,
+                    ),
                     colors.secondary,
                     startPad = if (groupedResults) {
                         if (inlineInGroup) 32.dp else 36.dp

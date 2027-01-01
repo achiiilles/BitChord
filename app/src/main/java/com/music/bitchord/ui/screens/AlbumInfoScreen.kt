@@ -1,6 +1,10 @@
 package com.music.bitchord.ui.screens
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.widget.Toast
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -177,7 +181,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -193,6 +199,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.R
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.MusicBrainzCredits
@@ -262,6 +269,13 @@ import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AlbumColorSuggestion
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberAlbumColorSuggestions
+import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.components.backupAlbumCoverFiles
+import com.music.bitchord.ui.components.importCoverToTemp
+import com.music.bitchord.ui.components.importVideoToTemp
+import com.music.bitchord.ui.components.localAlbumCover
+import com.music.bitchord.ui.components.swapImportedCover
+import com.music.bitchord.ui.components.swapImportedVideo
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
@@ -805,6 +819,40 @@ class AlbumInfoDraft(
         savedVideo = null
     }
 
+    /**
+     * A foto escolhida já importou e trocou com a anterior no disco (o
+     * salvar seguro do editor): ela vira a capa salva do rascunho e o
+     * host só grava a edição, sem importar de novo por cima.
+     */
+    fun noteImportedCover(cover: String) {
+        savedCover = cover
+        picked = null
+    }
+
+    /** O mesmo para o vídeo manual já importado e trocado. */
+    fun noteImportedVideo(video: String) {
+        savedVideo = video
+        pickedVideo = null
+    }
+
+    /**
+     * A gravação da edição falhou depois da troca dos arquivos: o
+     * rascunho volta ao retrato de antes do Pronto (foto/vídeo escolhidos
+     * de novo pendentes, capa salva antiga), junto com os arquivos
+     * restaurados do backup — tentar de novo é o mesmo gesto.
+     */
+    fun restoreAfterFailedSave(
+        pickedBefore: Uri?,
+        pickedVideoBefore: Uri?,
+        savedCoverBefore: String?,
+        savedVideoBefore: String?,
+    ) {
+        picked = pickedBefore
+        pickedVideo = pickedVideoBefore
+        savedCover = savedCoverBefore
+        savedVideo = savedVideoBefore
+    }
+
     fun restoreOriginal() {
         title = originalTitle
         artists = originalArtists
@@ -1083,6 +1131,149 @@ private data class EyedropperSample(
     val generation: Int,
 )
 
+/**
+ * A capa local decodificada para o conta-gotas, direto do arquivo (sem
+ * cache de imagens), reduzida para ~480px e com a orientação do EXIF
+ * aplicada — a mesma que o desenho da capa mostra, para o pixel sob o
+ * dedo ser o pixel da tela. Null quando o arquivo não lê.
+ */
+private suspend fun decodeLocalCoverForPick(
+    context: android.content.Context,
+    cover: String,
+): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val uri = if (cover.startsWith("/")) {
+            Uri.fromFile(File(cover))
+        } else {
+            Uri.parse(cover)
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return@runCatching null
+        }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 480 &&
+            bounds.outHeight / (sample * 2) >= 480
+        ) {
+            sample *= 2
+        }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(
+                stream,
+                null,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        } ?: return@runCatching null
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            else -> Unit
+        }
+        if (matrix.isIdentity) {
+            decoded
+        } else {
+            Bitmap.createBitmap(
+                decoded,
+                0,
+                0,
+                decoded.width,
+                decoded.height,
+                matrix,
+                true,
+            )
+        }
+    }.getOrNull()
+}
+
+/** As fotos guardadas sobrevivem à saída do editor: escopo do processo. */
+private val artistPhotoPersistScope =
+    CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/**
+ * Artista editado ganha foto guardada: ao salvar, TODOS os artistas do
+ * crédito (não só o primeiro) entram na fila do pacote offline do álbum
+ * baixado e têm os bytes da foto persistidos em filesDir, para o
+ * cabeçalho do editor/página abrir com foto sem rede. Sem registro de
+ * download os bytes são guardados do mesmo jeito, para quando baixar.
+ */
+private fun enqueueArtistPhotosAfterSave(
+    context: android.content.Context,
+    draft: AlbumInfoDraft,
+    songs: List<Song>,
+) {
+    val names = draft.artists.map { it.name.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+    if (names.isEmpty()) return
+    // Foto é enfeite do salvar, nunca motivo para ele travar: qualquer
+    // falha aqui fica para a próxima sincronização do pacote.
+    runCatching { enqueueArtistPhotos(context, draft, songs, names) }
+}
+
+private fun enqueueArtistPhotos(
+    context: android.content.Context,
+    draft: AlbumInfoDraft,
+    songs: List<Song>,
+    names: List<String>,
+) {
+    val record = OfflineAlbums.recordFor(draft.browseId)
+    if (record != null &&
+        (names.any { name ->
+            record.artists.none { it.equals(name, ignoreCase = true) }
+        } || names.any { AppleArtistPhotos.localPhoto(it) == null })
+    ) {
+        // O start com o registro existente só soma os nomes novos à fila
+        // de fotos pendentes e dispara o processamento; título/artista/
+        // capa guardados não são sobrescritos por ele.
+        OfflineAlbums.start(
+            context,
+            OfflineAlbums.Request(
+                albumId = draft.browseId,
+                title = draft.title.ifBlank { draft.originalTitle },
+                artist = draft.artist,
+                coverUrl = null,
+                artists = names,
+            ),
+        )
+    }
+    val titles = buildList {
+        add(draft.originalTitle)
+        add(draft.title)
+        songs.forEach { add(it.title) }
+    }.filter { it.isNotBlank() }.distinct().take(40)
+    names.filter { AppleArtistPhotos.localPhoto(it) == null }
+        .forEach { name ->
+            artistPhotoPersistScope.launch {
+                runCatching {
+                    AppleArtistPhotos.prepareOffline(name, titles)
+                }
+            }
+        }
+}
+
 @Composable
 fun AlbumInfoScreen(
     page: DetailPage,
@@ -1181,8 +1372,36 @@ fun AlbumInfoScreen(
             panel = next
         }
     }
-    val cover = draft.picked?.toString() ?: draft.savedCover ?: draft.originalCover
     val context = LocalContext.current
+    // A capa do preview lê a cópia local do download antes da URL
+    // original: offline depois de reiniciar, preview, paleta,
+    // conta-gotas e sugestões nascem do arquivo, sem rede nem cache de
+    // imagens. A escolhida e a editada salva continuam vencendo, como na
+    // página; a identidade original do rascunho não muda.
+    val offlineVersionForCover by OfflineAlbums.updates
+        .collectAsStateWithLifecycle()
+    val offlineCover = remember(draft.browseId, offlineVersionForCover) {
+        localAlbumCover(draft.browseId)
+    }
+    val cover = draft.picked?.toString() ?: draft.savedCover
+        ?: offlineCover ?: draft.originalCover
+    // A paleta do host lê a capa original remota enquanto o editor está
+    // aberto; com a cópia local em cena, a paleta do editor é lida dela
+    // (mesma derivação e mesma semente editada da página), para fundo e
+    // capa nunca discordarem offline. Fora desse caso vale a do host,
+    // que já lê a escolhida/salva.
+    val localPalette = rememberArtworkPalette(
+        imageUrl = cover,
+        seedColor = draft.backgroundColor,
+        albumPage = true,
+    )
+    val shownPalette = if (
+        draft.picked == null && draft.savedCover == null && offlineCover != null
+    ) {
+        localPalette
+    } else {
+        palette
+    }
 
     // O conta-gotas da aba COLORS: ligado, o toque/arrasto na capa escolhe a
     // cor de fundo em vez de abrir o menu ou mover o foco. A foto decodificada
@@ -1209,14 +1428,36 @@ fun AlbumInfoScreen(
         }
         val coverUrl = cover
         if (pickBitmap != null || coverUrl == null) return@LaunchedEffect
-        val request = ImageRequest.Builder(context)
-            .data(coverUrl.artworkAt(480))
-            .size(480, 480)
-            .forPixelAccess()
-            .build()
-        val result = SingletonImageLoader.get(context).execute(request)
-        pickBitmap = (result as? SuccessResult)?.image?.toImageBitmap()
-            ?.asAndroidBitmap()
+        // Capa local decodifica direto do arquivo, sem cache de imagens:
+        // offline depois de reiniciar o conta-gotas lê a cópia guardada.
+        // Remota segue pelo loader de sempre.
+        val decoded = if (
+            coverUrl.startsWith("file:") || coverUrl.startsWith("content:") ||
+            coverUrl.startsWith("/")
+        ) {
+            decodeLocalCoverForPick(context, coverUrl)
+        } else {
+            val request = ImageRequest.Builder(context)
+                .data(coverUrl.artworkAt(480))
+                .size(480, 480)
+                .forPixelAccess()
+                .build()
+            val result = SingletonImageLoader.get(context).execute(request)
+            (result as? SuccessResult)?.image?.toImageBitmap()
+                ?.asAndroidBitmap()
+        }
+        if (decoded == null) {
+            // Sem foto para amostrar o modo não fica de pé morrendo mudo:
+            // avisa e devolve os controles. Religar tenta ler de novo.
+            Toast.makeText(
+                context,
+                R.string.album_editor_eyedropper_no_cover,
+                Toast.LENGTH_LONG,
+            ).show()
+            eyedropperActive = false
+        } else {
+            pickBitmap = decoded
+        }
     }
     // O conta-gotas liga o toque na capa à escolha da cor; desligado, a capa
     // volta aos gestos de sempre (menu, duplo toque, ponto focal).
@@ -1233,21 +1474,32 @@ fun AlbumInfoScreen(
     // ou com a aba CORES aberta, para a abertura em CAPA não decodificar
     // nada disputando com a mola; capa já lida responde do cache. A
     // semente de reserva fica congelada por capa (a cor salva ao abrir ou
-    // o fundo daquele instante): sem capa ou sem leitura, as harmonias
-    // dela preenchem a grade sem se refazerem a cada toque numa sugestão.
+    // o fundo daquele instante) para completar as harmonias de uma capa
+    // monocromática sem se refazer a cada toque numa sugestão.
     val suggestionFallbackSeed = remember(draft.browseId, cover) {
-        draft.backgroundColor ?: palette.background.toArgb()
+        draft.backgroundColor ?: shownPalette.background.toArgb()
     }
     // A cor salva ao abrir, congelada: ela entra como primeira sugestão se
     // a grade refeita não a trouxer (harmonia salva vira a semente de
     // reserva e as harmonias novas nascem em volta dela, sem ela), para o
     // círculo salvo estar sempre presente e marcado ao reabrir.
     val savedSuggestionSeed = remember(draft.browseId) { draft.backgroundColor }
+    // Sem capa legível não há sugestão da capa: capa nenhuma, ou remota
+    // sem rede e sem cópia local, não ganha harmonias da cor de reserva
+    // fingindo serem dela — a grade fica só com automática/conta-gotas/
+    // hex até haver capa de verdade para ler.
+    val meteredConnection by AppSettings.meteredConnection
+        .collectAsStateWithLifecycle()
+    val coverReadable = cover != null && (
+        cover.startsWith("file:") || cover.startsWith("content:") ||
+            cover.startsWith("/") || meteredConnection != null
+        )
     val colorSuggestions = rememberAlbumColorSuggestions(
         imageUrl = cover,
         fallbackSeedColor = suggestionFallbackSeed,
         savedSeedColor = savedSuggestionSeed,
-        enabled = entrySettled || editorTab == AlbumEditorTab.COLORS,
+        enabled = (entrySettled || editorTab == AlbumEditorTab.COLORS) &&
+            coverReadable,
     )
     // O menu da capa mora DENTRO do editor (o Dialog é uma
     // janela própria: folha desenhada no host ficaria atrás dele).
@@ -1268,12 +1520,22 @@ fun AlbumInfoScreen(
     // Liga e desliga o modo guardando a cor de entrada. O toque de entrar
     // já vibra pelo círculo. Aqui só o estado muda.
     val setEyedropper: (Boolean) -> Unit = { on ->
-        if (on) {
-            colorBeforeEyedropper = draft.backgroundColor
-            eyedropperSample = null
-            samplingGesture = false
+        if (on && cover == null) {
+            // Sem capa não há o que amostrar: avisa em vez de entrar num
+            // modo que só vibra e não escolhe cor nenhuma.
+            Toast.makeText(
+                context,
+                R.string.album_editor_eyedropper_no_cover,
+                Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            if (on) {
+                colorBeforeEyedropper = draft.backgroundColor
+                eyedropperSample = null
+                samplingGesture = false
+            }
+            eyedropperActive = on
         }
-        eyedropperActive = on
     }
     // Cancelar o modo sem amostrar ou no meio do caminho volta a cor de
     // entrada e devolve os controles.
@@ -1384,7 +1646,7 @@ fun AlbumInfoScreen(
                                 bitmapX = 0,
                                 bitmapY = 0,
                                 color = draft.backgroundColor
-                                    ?: palette.background.toArgb(),
+                                    ?: shownPalette.background.toArgb(),
                                 inside = inside,
                                 settling = false,
                                 generation = sampleGeneration,
@@ -1421,7 +1683,7 @@ fun AlbumInfoScreen(
                             bitmapY = sampled?.third ?: previous?.bitmapY ?: 0,
                             color = sampled?.first ?: previous?.color
                                 ?: draft.backgroundColor
-                                ?: palette.background.toArgb(),
+                                ?: shownPalette.background.toArgb(),
                             inside = inside,
                             settling = false,
                             generation = sampleGeneration,
@@ -1495,6 +1757,11 @@ fun AlbumInfoScreen(
     // depois, com o mesmo filtro de fonte da página. Sem a busca, um
     // álbum cuja canvas ainda não estava em cache abria o editor em 1:1
     // e a página em 3:4, e o botão Retrato parecia não responder.
+    // Offline depois de reiniciar o cache em memória está vazio e a busca
+    // não responde: quem sustenta o preview e o botão Animada é o que
+    // ficou guardado — a URL do registro do download (o preview toca a
+    // cópia local dela) ou a cópia local achada pelo álbum. Sem isso o
+    // editor fingia que o álbum não tinha animada nenhuma.
     var pagePortraitCanvas by remember(page.browseId, canvasEnabled) {
         mutableStateOf<CanvasArtwork?>(
             if (canvasEnabled && page.type == BrowseType.ALBUM) {
@@ -1503,7 +1770,30 @@ fun AlbumInfoScreen(
                     artist = page.catalogueAlbumArtist(),
                     requirePortrait = true,
                     portraitHeightRange = portraitHeightRange,
-                )
+                ) ?: OfflineAlbums.recordFor(page.browseId)
+                    ?.animatedCoverPortraitUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { portrait ->
+                        CanvasArtwork(
+                            url = OfflineAlbums.recordFor(page.browseId)
+                                ?.animatedCoverUrl
+                                ?.takeIf { it.isNotBlank() } ?: portrait,
+                            portraitUrl = portrait,
+                            source = runCatching {
+                                CanvasSource.valueOf(
+                                    OfflineAlbums.recordFor(page.browseId)
+                                        ?.animatedCoverSource.orEmpty(),
+                                )
+                            }.getOrDefault(CanvasSource.OTHER),
+                        )
+                    }
+                    ?: CanvasRepository.localAnimatedCoverForAlbum(
+                        context,
+                        page.catalogueAlbumTitle(),
+                        page.catalogueAlbumArtist(),
+                    )?.let { local ->
+                        CanvasArtwork(url = local, portraitUrl = local)
+                    }
             } else {
                 null
             },
@@ -1525,6 +1815,30 @@ fun AlbumInfoScreen(
                 page.catalogueAlbumArtist(),
                 requirePortrait = true,
                 portraitHeightRange = portraitHeightRange,
+            )
+        }
+        // Achou (ou já tinha do registro): a identidade fica no registro
+        // do download e os bytes são baixados de verdade para filesDir,
+        // para o preview animado e o botão Animada sobreviverem offline
+        // e ao reiniciar — URL guardada com segmento só no cache não é
+        // cópia.
+        pagePortraitCanvas?.let { found ->
+            OfflineAlbums.rememberAnimatedCover(
+                page.browseId,
+                found.url.takeIf {
+                    it.startsWith("http://") || it.startsWith("https://")
+                },
+                found.portraitUrl?.takeIf {
+                    it.startsWith("http://") || it.startsWith("https://")
+                },
+                found.source.name,
+            )
+            CanvasRepository.enqueuePersistAnimatedCover(
+                context = context,
+                remoteUrl = found.portraitUrl,
+                portraitHeightRange = portraitHeightRange,
+                album = page.catalogueAlbumTitle(),
+                artist = page.catalogueAlbumArtist(),
             )
         }
     }
@@ -1653,7 +1967,7 @@ fun AlbumInfoScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(palette.background),
+            .background(shownPalette.background),
     ) {
 
         LazyColumn(
@@ -1722,7 +2036,7 @@ fun AlbumInfoScreen(
                         year = draft.shownYear,
                         page = page,
                         artist = songs.firstOrNull(),
-                        palette = palette,
+                        palette = shownPalette,
                         playtime = playtime,
                         onCoverPick = if (eyedropperActive) pickCoverColor else null,
                         // No modo conta-gotas o cartao é só a capa. Tocar
@@ -1815,7 +2129,7 @@ fun AlbumInfoScreen(
                             .clearAndSetSemantics { },
                     ) {
                         AlbumActionRow(
-                            palette = palette,
+                            palette = shownPalette,
                             title = page.title,
                             resetKey = page.browseId,
                             savedToLibrary = page.library?.saved == true,
@@ -1855,7 +2169,7 @@ fun AlbumInfoScreen(
                     if (draft.description.isNotBlank()) {
                         AlbumDescriptionBlock(
                             text = draft.description,
-                            palette = palette,
+                            palette = shownPalette,
                             onEdit = {
                                 if (eyedropperActive) {
                                     cancelEyedropper()
@@ -1865,7 +2179,7 @@ fun AlbumInfoScreen(
                             },
                             actionsGap = 0.dp,
                             descriptionTopPadding = 0.dp,
-                            highlightColor = palette.onBackground,
+                            highlightColor = shownPalette.onBackground,
                         )
                     } else {
                         Box(
@@ -1874,7 +2188,7 @@ fun AlbumInfoScreen(
                             },
                         ) {
                             InfoDescriptionInvite(
-                                palette = palette,
+                                palette = shownPalette,
                                 onClick = {
                                     if (eyedropperActive) {
                                         cancelEyedropper()
@@ -1887,7 +2201,7 @@ fun AlbumInfoScreen(
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = ABOUT_GUTTER),
                             thickness = 1.dp,
-                            color = palette.divider,
+                            color = shownPalette.divider,
                         )
                     }
                 }
@@ -1899,7 +2213,7 @@ fun AlbumInfoScreen(
                 ) {
                     AlbumDiscHeader(
                         disc = song.effectiveDisc(page.browseId),
-                        palette = palette,
+                        palette = shownPalette,
                         first = index == 0,
                         reveal = discReveal,
                         modifier = Modifier
@@ -1914,16 +2228,16 @@ fun AlbumInfoScreen(
                     song = song,
                     numbered = true,
                     releaseCover = page.thumbnailUrl,
-                    palette = palette,
+                    palette = shownPalette,
                     trackNumber = if (discSections && discReveal >= 0.5f) {
                         discNumbers[song.videoId] ?: (index + 1)
                     } else {
                         song.trackNumber ?: (index + 1)
                     },
                     trackNumberAlpha = discNumberAlpha(discReveal),
-                    artistBadgeSurface = albumExplicitBadgeSurface(palette),
-                    detailTint = palette.onBackgroundDetail,
-                    downloadedTint = palette.onBackground,
+                    artistBadgeSurface = albumExplicitBadgeSurface(shownPalette),
+                    detailTint = shownPalette.onBackgroundDetail,
+                    downloadedTint = shownPalette.onBackground,
                     liked = likeOverrides[song.videoId] == LikeStatus.LIKE ||
                         (LocalTrackRows.isLocal(song.videoId) && song.localUri in offlineLiked),
                     isCurrent = isCurrentRow(song),
@@ -1943,18 +2257,120 @@ fun AlbumInfoScreen(
                     !(discSections &&
                         shownSongs[index + 1].effectiveDisc(page.browseId) != song.effectiveDisc(page.browseId))
                 ) {
-                    AlbumRowDivider(palette)
+                    AlbumRowDivider(shownPalette)
                 }
             }
 
             if (songs.isNotEmpty()) {
                 item(key = "album-tracklist-end") {
-                    AlbumTracklistEnd(palette)
+                    AlbumTracklistEnd(shownPalette)
                 }
             }
 
         }
     }
+    }
+
+    // O Pronto com foto/vídeo manual importa para temporário e só troca
+    // com a capa anterior depois de a nova pousar inteira: falha avisa,
+    // mantém a anterior e o rascunho, e o editor volta ao repouso — antes
+    // a importação que falhava salvava em silêncio sem a capa escolhida
+    // (e podia ter apagado a anterior no caminho). Com a troca feita, o
+    // host só grava a edição; se essa gravação falhar, arquivos e
+    // rascunho voltam ao retrato de antes do Pronto.
+    var coverImportInFlight by remember(draft.browseId) {
+        mutableStateOf(false)
+    }
+    val saveScope = rememberCoroutineScope()
+    val saveWithSafeCoverImport: ((Boolean) -> Unit) -> Unit = { afterSave ->
+        eyedropperActive = false
+        if (draft.saving || coverImportInFlight) {
+            afterSave(false)
+        } else if (draft.picked == null && draft.pickedVideo == null) {
+            onSave { saved ->
+                if (saved) {
+                    enqueueArtistPhotosAfterSave(context, draft, songs)
+                }
+                afterSave(saved)
+            }
+        } else {
+            coverImportInFlight = true
+            val pickedBefore = draft.picked
+            val pickedVideoBefore = draft.pickedVideo
+            val savedCoverBefore = draft.savedCover
+            val savedVideoBefore = draft.savedVideo
+            saveScope.launch {
+                val coverTemp = pickedBefore?.let { uri ->
+                    importCoverToTemp(
+                        context,
+                        draft.browseId,
+                        uri,
+                        preserveOriginal = true,
+                    )
+                }
+                val videoTemp = pickedVideoBefore?.let { uri ->
+                    importVideoToTemp(context, draft.browseId, uri)
+                }
+                if ((pickedBefore != null && coverTemp == null) ||
+                    (pickedVideoBefore != null && videoTemp == null)
+                ) {
+                    coverTemp?.delete()
+                    videoTemp?.delete()
+                    coverImportInFlight = false
+                    Toast.makeText(
+                        context,
+                        R.string.album_editor_cover_import_failed,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    afterSave(false)
+                    return@launch
+                }
+                val backup = backupAlbumCoverFiles(context, draft.browseId)
+                val importedCover = coverTemp?.let { temp ->
+                    swapImportedCover(context, draft.browseId, temp)
+                }
+                val importedVideo = videoTemp?.let { temp ->
+                    swapImportedVideo(context, draft.browseId, temp)
+                }
+                if ((pickedBefore != null && importedCover == null) ||
+                    (pickedVideoBefore != null && importedVideo == null)
+                ) {
+                    coverTemp?.delete()
+                    videoTemp?.delete()
+                    backup.restore()
+                    coverImportInFlight = false
+                    Toast.makeText(
+                        context,
+                        R.string.album_editor_cover_import_failed,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    afterSave(false)
+                    return@launch
+                }
+                importedCover?.let { draft.noteImportedCover(it) }
+                importedVideo?.let { draft.noteImportedVideo(it) }
+                onSave { saved ->
+                    if (saved) {
+                        saveScope.launch { backup.discard() }
+                        enqueueArtistPhotosAfterSave(context, draft, songs)
+                        coverImportInFlight = false
+                        afterSave(true)
+                    } else {
+                        saveScope.launch {
+                            backup.restore()
+                            draft.restoreAfterFailedSave(
+                                pickedBefore,
+                                pickedVideoBefore,
+                                savedCoverBefore,
+                                savedVideoBefore,
+                            )
+                            coverImportInFlight = false
+                            afterSave(false)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // O editor em zoom out é o ÚNICO editor do álbum: a página espelhada
@@ -1963,7 +2379,7 @@ fun AlbumInfoScreen(
     AlbumStyleEditorOverlay(
         progress = editorProgress,
         draft = draft,
-        palette = palette,
+        palette = shownPalette,
         tab = editorTab,
         onTab = {
             editorTab = it
@@ -2017,10 +2433,7 @@ fun AlbumInfoScreen(
         onCancel = {
             if (!draft.saving) onExitWithoutSaving() else false
         },
-        onSave = { afterSave ->
-            eyedropperActive = false
-            onSave(afterSave)
-        },
+        onSave = saveWithSafeCoverImport,
         onDone = {
             if (!draft.saving) onExitWithoutSaving() else false
         },
@@ -2389,10 +2802,66 @@ private fun InfoHeaderBlock(
     }
     val albumGlow = rememberAlbumCoverGlow(glowUrl)
     val mbVersion by MusicBrainzCredits.updates.collectAsStateWithLifecycle()
-    val infoGenre = remember(mbVersion, page.browseId, face.credit) {
-        val title = page.catalogueAlbumTitle()
-        val artist = page.catalogueAlbumArtist().ifBlank { face.credit }
-        MusicBrainzCredits.albumGenre(title, artist)
+    // O gênero do preview com o MESMO fallback da página: o guardado no
+    // registro do download primeiro (offline ele é a verdade), depois o
+    // MusicBrainz pela identidade de catálogo e, por último, pelo título
+    // exibido — antes o preview só perguntava ao MusicBrainz e o gênero
+    // sumia no cartão de um álbum que a página mostrava com gênero.
+    val offlineVersionForGenre by OfflineAlbums.updates
+        .collectAsStateWithLifecycle()
+    val offlineRecordForGenre = remember(
+        page.browseId,
+        offlineVersionForGenre,
+    ) {
+        OfflineAlbums.recordFor(page.browseId)
+    }
+    val infoGenre = remember(
+        mbVersion,
+        page.browseId,
+        page.title,
+        page.subtitle,
+        face.credit,
+        offlineRecordForGenre?.genre,
+        offlineRecordForGenre?.title,
+        offlineRecordForGenre?.artist,
+    ) {
+        val recordedTitle = if (page.type == BrowseType.ALBUM) {
+            offlineRecordForGenre?.title?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val recordedArtist = if (page.type == BrowseType.ALBUM) {
+            offlineRecordForGenre?.artist?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val genreTitle = if (page.type == BrowseType.ALBUM) {
+            page.catalogueAlbumTitle().ifBlank { recordedTitle.orEmpty() }
+        } else {
+            ""
+        }
+        val genreArtist = page.catalogueAlbumArtist()
+            .takeIf { it.isNotBlank() }
+            ?: recordedArtist
+            ?: page.originals?.subtitle?.takeIf { it.isNotBlank() }
+            ?: page.subtitle.ifBlank { face.credit }
+        val altGenreArtist = page.subtitle.ifBlank { genreArtist }
+        offlineRecordForGenre?.genre?.takeIf { it.isNotBlank() }
+            ?: if (genreTitle.isBlank()) {
+                null
+            } else {
+                MusicBrainzCredits.albumGenre(genreTitle, genreArtist)
+                    ?: if (page.title.isNotBlank() &&
+                        page.title != genreTitle
+                    ) {
+                        MusicBrainzCredits.albumGenre(
+                            page.title,
+                            altGenreArtist,
+                        )
+                    } else {
+                        null
+                    }
+            }
     }
 
     AlbumHeaderBlock(

@@ -2014,4 +2014,17 @@
     <string name="cover_choose_video">Video Seç</string>
     <string name="cover_back_to_original">Orijinal Kapağa Dön</string>
     <string name="cover_remove_video">Videoyu Kaldır</string>
+    <string name="playback_track_unplayable">Bu parça çalınamıyor</string>
+    <string name="playback_file_missing">Bu dosya artık cihazınızda değil</string>
+    <string name="playback_failed">Bu parça çalınamadı</string>
+    <string name="offline_showing_saved_data">Çevrimdışısınız — kaydedilen veriler gösteriliyor</string>
+    <string name="track_not_downloaded">İndirilmedi</string>
+    <string name="track_info_no_credits_offline">Krediler henüz bu cihazda kayıtlı değil. Yüklemek için bağlanın.</string>
+    <string name="album_editor_eyedropper_no_cover">Renk seçilecek kapak yok</string>
+    <string name="album_editor_cover_import_failed">Seçilen kapak içe aktarılamadı. Önceki kapak korundu.</string>
+    <string name="download_not_enough_space">Yeterli depolama yok — bunu indirmek için %1$d MB boşaltın</string>
+    <string name="download_not_enough_space_no_amount">Bu indirmeyi bitirmek için yeterli depolama yok</string>
+    <string name="download_failed_check_connection">İndirme başarısız — bağlantınızı kontrol edin</string>
+    <string name="download_stopped_retry">İndirme durdu — yeniden denemek için dokunun</string>
+    <string name="download_waiting_for_connection">Bağlantı bekleniyor</string>
 </resources>

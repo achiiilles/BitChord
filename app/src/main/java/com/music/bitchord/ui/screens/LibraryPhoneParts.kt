@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import com.music.bitchord.R
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.download.Downloads
@@ -104,6 +106,11 @@ fun libraryLinks(): List<LibraryLink> {
 @Composable
 fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfItem> {
     val downloadedPlaylist = stringResource(R.string.downloaded_playlist)
+    // A cópia local da capa pode pousar depois de a prateleira já estar na
+    // tela (pacote do download ainda andando): sem observar o registro, o
+    // cartão ficava na URL remota até a página remontar — offline, no
+    // placeholder, mesmo com o arquivo já no disco.
+    OfflineAlbums.updates.collectAsStateWithLifecycle().value
     return downloadedReleases.map { release ->
         // Local primeiro, conferindo o arquivo: a prateleira "No aparelho"
         // desenhava a URL remota e ignorava a cópia guardada no download.
@@ -130,6 +137,55 @@ fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfIte
             browseId = if (release.playlist) Downloads.pageIdFor(release.id) else release.id,
         ))
     }
+}
+
+/**
+ * As faixas baixadas do registro privado do app, para a busca da
+ * Biblioteca: o download mora fora da pasta que o MediaStore lista, então
+ * procurar só nos arquivos do sistema nunca achava um álbum baixado pelo
+ * nome dele — nem pelo da faixa — sem rede.
+ *
+ * Cada linha sai completa para o filtro de sempre ([com.music.bitchord.data.matchesSearch]
+ * lê título, artista e [Song.albumName]): o nome do álbum vem do registro
+ * do download ou da coleção quando o metadado da faixa não o guardou, e a
+ * capa é a cópia local, não a URL remota. O que [alreadyListed] já traz
+ * (a mesma faixa vinda da pasta local) não entra de novo.
+ *
+ * Quem chama é a leitura da fonte Biblioteca (MainViewModel.loadLibrarySongs):
+ * `songs = LocalTrackRows.mergedInto(listed) + libraryDownloadedSearchSongs(context, merged)`,
+ * e a lista deixa de exigir permissão de armazenamento quando só há
+ * download para mostrar.
+ */
+suspend fun libraryDownloadedSearchSongs(
+    context: Context,
+    alreadyListed: List<Song>,
+): List<Song> {
+    val listedIds = alreadyListed.mapTo(HashSet()) { it.videoId }
+    val listedUris = alreadyListed.mapNotNullTo(HashSet()) { it.localUri }
+    val collections = Downloads.collections.value
+    return Downloads.getDownloadedSongs(context)
+        .filter { it.videoId !in listedIds && it.localUri !in listedUris }
+        .map { song ->
+            val albumId = song.albumId ?: OfflineAlbums.albumOf(song.videoId)
+            val record = albumId?.let { OfflineAlbums.recordFor(it) }
+            val recorded = record?.songs?.firstOrNull { it.videoId == song.videoId }
+            song.copy(
+                title = song.title.ifBlank { recorded?.title.orEmpty() },
+                artist = song.artist.ifBlank {
+                    recorded?.artist?.takeIf { it.isNotBlank() } ?: record?.artist.orEmpty()
+                },
+                thumbnailUrl = albumId?.let { OfflineAlbums.localCoverFor(it) }
+                    ?: song.thumbnailUrl,
+                albumId = albumId,
+                albumName = song.albumName?.takeIf { it.isNotBlank() }
+                    ?: record?.title?.takeIf { it.isNotBlank() }
+                    ?: albumId?.let { collections[it]?.title?.takeIf { title -> title.isNotBlank() } },
+                trackNumber = song.trackNumber ?: recorded?.trackNumber,
+                discNumber = song.discNumber ?: recorded?.discNumber
+                    ?: albumId?.let { record?.discs?.get(song.videoId) },
+                isExplicit = song.isExplicit ?: recorded?.isExplicit,
+            )
+        }
 }
 
 /**

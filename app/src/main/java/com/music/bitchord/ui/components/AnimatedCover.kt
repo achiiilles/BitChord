@@ -38,6 +38,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.mimeTypeOf
 import com.music.bitchord.ui.player.newCanvasDecoder
 import java.io.File
@@ -61,6 +63,14 @@ import kotlinx.coroutines.delay
  * levava segundos para aparecer num cartão cuja página atrás já a mostrava.
  * Arquivo do aparelho (vídeo manual) segue pelo caminho local, sem copiar
  * nada para o cache.
+ *
+ * Cache não é cópia: a automática que já foi baixada de verdade
+ * ([CanvasRepository.persistAnimatedCover], filesDir) toca do arquivo
+ * local, sem rede e sem esperar o prazo de desistência — e a que ainda
+ * não tem cópia enfileira o download ao tocar, para a próxima abertura
+ * (inclusive offline, depois de reiniciar) já nascer local. Sem cópia e
+ * sem rede, desiste rápido e a estática manda, em vez de um decoder
+ * montado esperando os 8s de antes.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -90,15 +100,44 @@ fun AnimatedCover(
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     val firstFrame = rememberUpdatedState(onFirstFrame)
     val remote = uri.startsWith("http://") || uri.startsWith("https://")
+    // A cópia guardada vence a URL: ela toca sem rede e o primeiro quadro
+    // vem do disco. Se ela não tocar (arquivo quebrado), cai para a
+    // remota nesta sessão e a cópia é esquecida, para não falhar de novo
+    // na próxima abertura.
+    val localCopy = remember(uri) {
+        if (remote) CanvasRepository.localAnimatedCover(context, uri) else null
+    }
+    var localCopyFailed by remember(uri) { mutableStateOf(false) }
+    val effectiveUri = if (localCopy != null && !localCopyFailed) {
+        localCopy
+    } else {
+        uri
+    }
+    val effectiveRemote = effectiveUri.startsWith("http://") ||
+        effectiveUri.startsWith("https://")
+    // Sem cópia, tocar a remota enfileira o download de verdade (fora do
+    // cache apagável): a próxima abertura já nasce local. O download é do
+    // repositório, então fechar a tela no meio não o cancela.
+    LaunchedEffect(uri, effectiveRemote) {
+        if (remote && localCopy == null) {
+            CanvasRepository.enqueuePersistAnimatedCover(
+                context = context,
+                remoteUrl = uri,
+                portraitHeightRange = maxVideoHeightPx?.let { ceiling ->
+                    minPortraitHeightPx..ceiling
+                },
+            )
+        }
+    }
     // O vídeo manual mora num caminho determinístico por álbum: trocar o
     // vídeo sobrescreve o mesmo arquivo e a URI não muda. O carimbo do
     // arquivo entra na chave para a página atrás do editor não seguir
     // tocando o conteúdo antigo depois de salvar.
-    val localStamp = if (remote) {
+    val localStamp = if (effectiveRemote) {
         0L
     } else {
         runCatching {
-            File(Uri.parse(uri).path ?: uri).lastModified()
+            File(Uri.parse(effectiveUri).path ?: effectiveUri).lastModified()
         }.getOrDefault(0L)
     }
     // Geração do player: religar a animada depois de uma falha (erro ou
@@ -106,7 +145,7 @@ fun AnimatedCover(
     // insistir no que já morreu.
     var generation by remember(uri) { mutableIntStateOf(0) }
     val player = remember(
-        uri,
+        effectiveUri,
         localStamp,
         maxVideoWidthPx,
         maxVideoHeightPx,
@@ -114,7 +153,7 @@ fun AnimatedCover(
         requirePortrait3x4,
         generation,
     ) {
-        val built = if (remote) {
+        val built = if (effectiveRemote) {
             newCanvasDecoder(
                 context = context,
                 maxVideoWidthPx = maxVideoWidthPx,
@@ -132,8 +171,8 @@ fun AnimatedCover(
             ExoPlayer.Builder(context).setTrackSelector(trackSelector).build()
         }
         built.apply {
-            val item = MediaItem.Builder().setUri(uri)
-            mimeTypeOf(uri)?.let { item.setMimeType(it) }
+            val item = MediaItem.Builder().setUri(effectiveUri)
+            mimeTypeOf(effectiveUri)?.let { item.setMimeType(it) }
             setMediaItem(item.build())
             repeatMode = Player.REPEAT_MODE_ONE
             setVolume(0f)
@@ -206,12 +245,30 @@ fun AnimatedCover(
     // filtro, rede morta, decoder sem instância): desiste e deixa a
     // estática mandar, em vez de um decoder montado esperando para
     // sempre. O prazo só corre tocando; pausado no 1:1 não é falha.
+    // Cópia local pinta do disco: prazo curto, sem a espera de rede de
+    // antes. Remota sem cópia e sem rede desiste quase na hora — ela não
+    // vai chegar, e a estática não fica refém de um decoder esperando.
+    // Remota com rede ganha um prazo de buffer honesto, ainda bem menor
+    // que os 8s que seguravam a capa quando a rede morria no meio.
     LaunchedEffect(player, playing, frameReady) {
         if (!playing || frameReady) return@LaunchedEffect
-        delay(8_000L)
+        val timeoutMs = when {
+            localCopy != null && !localCopyFailed -> 2_500L
+            effectiveRemote && AppSettings.meteredConnection.value == null -> 700L
+            effectiveRemote -> 4_000L
+            else -> 4_000L
+        }
+        delay(timeoutMs)
         if (!frameReady) {
-            failed = true
-            player.pause()
+            if (localCopy != null && !localCopyFailed) {
+                // A cópia não pintou: ela está quebrada. Esquece e tenta
+                // a remota (que, sem rede, desiste no prazo curto acima).
+                CanvasRepository.forgetLocalAnimatedCover(context, uri)
+                localCopyFailed = true
+            } else {
+                failed = true
+                player.pause()
+            }
         }
     }
     // A mesma view do começo ao fim: o raio do canto é atualizado no lugar
@@ -247,7 +304,19 @@ fun AnimatedCover(
                         override fun onPlayerError(error: PlaybackException) {
                             if (texture.tag !== player) return
                             frameReady = false
-                            failed = true
+                            if (localCopy != null && !localCopyFailed &&
+                                effectiveUri == localCopy
+                            ) {
+                                // Cópia quebrada não fica para a próxima
+                                // abertura: esquece e a remota assume.
+                                CanvasRepository.forgetLocalAnimatedCover(
+                                    context,
+                                    uri,
+                                )
+                                localCopyFailed = true
+                            } else {
+                                failed = true
+                            }
                         }
                     },
                 )

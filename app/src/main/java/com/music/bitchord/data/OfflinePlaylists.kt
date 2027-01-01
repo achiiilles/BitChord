@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.download.OfflineAlbums
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -271,7 +273,10 @@ object OfflinePlaylists {
         videoId = videoId,
         title = title,
         artist = artist,
-        thumbnailUrl = thumbnailUrl,
+        // Playlist do aparelho se desenha sem rede: a capa guardada é a
+        // cópia local do download, não a URL remota que a linha trazia da
+        // busca/página online. Sem cópia local, fica a que veio.
+        thumbnailUrl = localCover() ?: thumbnailUrl,
         durationText = durationText,
         artistId = artistId,
         artists = artists,
@@ -395,7 +400,35 @@ fun OfflinePlaylist.toGroup(): LocalGroup = LocalGroup(
     browseId = browseId,
     title = title,
     subtitle = "",
-    thumbnailUrl = if (isLiked) null else songs.firstNotNullOfOrNull { it.thumbnailUrl },
+    // Registro antigo guardou a URL remota: a capa do grupo resolve a
+    // cópia local na leitura, na ordem das faixas, antes de cair na
+    // remota de qualquer uma delas.
+    thumbnailUrl = if (isLiked) {
+        null
+    } else {
+        songs.firstNotNullOfOrNull { it.localCover() }
+            ?: songs.firstNotNullOfOrNull { it.thumbnailUrl }
+    },
     type = com.music.bitchord.data.model.BrowseType.PLAYLIST,
     songs = songs,
 )
+
+/**
+ * A capa desta faixa que já está no aparelho: a miniatura local que ela
+ * mesma traz (arquivo do sistema, capa editada), senão a cópia guardada
+ * no download do álbum dela. Null quando só há URL remota — quem chama
+ * decide se a remota serve de reserva.
+ */
+internal fun Song.localCover(): String? {
+    thumbnailUrl?.let { url ->
+        when {
+            url.startsWith("content:") -> return url
+            url.startsWith("file:") -> {
+                val path = url.removePrefix("file://").removePrefix("file:")
+                if (File(path).isFile) return url
+            }
+        }
+    }
+    val albumId = albumId ?: OfflineAlbums.albumOf(videoId) ?: return null
+    return OfflineAlbums.localCoverFor(albumId)
+}
