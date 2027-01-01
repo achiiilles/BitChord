@@ -176,6 +176,7 @@ object MetadataEditStore {
                     e.title?.let { put("title", it) }
                     e.artists?.let { putArtists(this, "artists", it) }
                     e.number?.let { put("number", it) }
+                    e.disc?.let { put("disc", it) }
                     e.cover?.let { put("cover", it) }
                     e.explicit?.let { put("explicit", it) }
                     e.lyrics?.let { put("lyrics", it) }
@@ -185,6 +186,7 @@ object MetadataEditStore {
                     e.originalArtist?.let { o.put("artist", it) }
                     e.originalArtists?.let { putArtists(o, "artists", it) }
                     e.originalNumber?.let { o.put("number", it) }
+                    e.originalDisc?.let { o.put("disc", it) }
                     e.originalCover?.let { o.put("cover", it) }
                     if (o.length() > 0) put("o", o)
                 },
@@ -264,6 +266,9 @@ object MetadataEditStore {
                                 title = e.optStringOrNull("title"),
                                 artists = e.optArtists("artists"),
                                 number = e.optIntOrNull("number"),
+                                // Ausente no JSON antigo (e no backup dele)
+                                // é null: sem disco editado, como sempre.
+                                disc = e.optIntOrNull("disc"),
                                 cover = e.optStringOrNull("cover"),
                                 explicit = if (e.has("explicit")) e.optBoolean("explicit") else null,
                                 lyrics = e.optStringOrNull("lyrics"),
@@ -272,6 +277,7 @@ object MetadataEditStore {
                                 originalArtist = o?.optStringOrNull("artist"),
                                 originalArtists = o?.optArtists("artists"),
                                 originalNumber = o?.optIntOrNull("number"),
+                                originalDisc = o?.optIntOrNull("disc"),
                                 originalCover = o?.optStringOrNull("cover"),
                             ),
                         )

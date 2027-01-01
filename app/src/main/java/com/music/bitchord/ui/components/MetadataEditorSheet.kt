@@ -231,6 +231,7 @@ class TrackEditDraft(
     val originalArtist: String,
     val originalArtists: List<EditArtist>,
     val originalNumber: Int?,
+    val originalDisc: Int?,
     val originalCover: String?,
     val originalExplicit: Boolean?,
     val currentAlbum: String?,
@@ -253,12 +254,15 @@ class TrackEditDraft(
         initial?.artists?.takeIf { it.isNotEmpty() } ?: originalArtists
     private val initialNumber: String =
         (initial?.number ?: originalNumber)?.toString().orEmpty()
+    private val initialDisc: String =
+        (initial?.disc ?: originalDisc)?.toString().orEmpty()
     private val initialExplicit: Boolean = initial?.explicit ?: originalExplicit ?: false
     private val initialExtras: MetadataExtras = initial?.extras ?: MetadataExtras()
 
     var title by mutableStateOf(initialTitle)
     var artists by mutableStateOf(initialArtists)
     var number by mutableStateOf(initialNumber)
+    var disc by mutableStateOf(initialDisc)
     var explicit by mutableStateOf(initialExplicit)
     var extras by mutableStateOf(initialExtras)
 
@@ -357,8 +361,13 @@ class TrackEditDraft(
         get() = number.trim().isNotEmpty() &&
             (number.trim().toIntOrNull() ?: 0) !in 1..999
 
-    /** O que o check precisa: nada de Título nem de Nº errado. */
-    val canSave: Boolean get() = !titleMissing && !numberInvalid
+    /** O Disco, idem: vazio é sem disco, escrito é 1..99. */
+    val discInvalid: Boolean
+        get() = disc.trim().isNotEmpty() &&
+            (disc.trim().toIntOrNull() ?: 0) !in 1..99
+
+    /** O que o check precisa: nada de Título, Nº ou Disco errado. */
+    val canSave: Boolean get() = !titleMissing && !numberInvalid && !discInvalid
 
     /**
      * O formulário está de volta ao original do catálogo, inteiro: campos,
@@ -377,6 +386,10 @@ class TrackEditDraft(
                     originalArtists.map { it.name to it.browseId }) &&
                 (number.trim().isEmpty() ||
                     number.trim().toIntOrNull() == originalNumber) &&
+                // Disco vazio e disco 1 são o mesmo "sem disco" que a
+                // página lê; apagar um disco 2 da tag é que não é
+                // original — ele grava 1 (ver toEdit).
+                (disc.trim().toIntOrNull() ?: 1) == (originalDisc ?: 1) &&
                 explicit == (originalExplicit ?: false) &&
                 extras.trackNormalized().isEmpty
 
@@ -396,6 +409,7 @@ class TrackEditDraft(
                 artists.map { it.name to it.browseId } !=
                     initialArtists.map { it.name to it.browseId } ||
                 number.trim().toIntOrNull() != initialNumber.toIntOrNull() ||
+                disc.trim().toIntOrNull() != initialDisc.toIntOrNull() ||
                 explicit != initialExplicit ||
                 extras.trackNormalized() != initialExtras.trackNormalized() ||
                 (returnedToOriginal && hasSavedEdit && isOriginal)
@@ -412,16 +426,31 @@ class TrackEditDraft(
                 originalArtists.map { a -> a.name to a.browseId }
         }
         val extrasValue = extras.trackNormalized().takeIf { !it.isEmpty }
+        // O disco gravado: o escrito, quando ele diz algo que o original
+        // não dizia (1 sem original é o "sem disco" de sempre, não uma
+        // edição); apagado, volta a sem disco — e se a tag dizia disco
+        // 2, o sem-disco precisa ser gravado como 1, senão o original
+        // guardado ressuscitava o 2 na leitura.
+        val parsedDisc = disc.trim().toIntOrNull()?.takeIf { it in 1..99 }
+        val newDisc = when {
+            parsedDisc != null -> parsedDisc.takeIf {
+                it != originalDisc && !(it == 1 && originalDisc == null)
+            }
+            originalDisc != null && originalDisc != 1 -> 1
+            else -> null
+        }
         val newCover = importedCover ?: if (savedCoverRemoved) null else initial?.cover
         return TrackEdit(
             title = newTitle,
             artists = newArtists,
             number = number.toIntOrNull()?.takeIf { it in 1..999 && it != originalNumber },
+            disc = newDisc,
             cover = newCover,
             originalTitle = originalTitle,
             originalArtist = initial?.originalArtist ?: originalArtist,
             originalArtists = originalArtists,
             originalNumber = originalNumber,
+            originalDisc = originalDisc,
             // Só quando a capa foi trocada: sem isto, um Salvar de título
             // prenderia a faixa à capa do álbum de hoje.
             originalCover = if (newCover != null) {
@@ -465,6 +494,7 @@ class TrackEditDraft(
         title = originalTitle
         artists = originalArtists
         number = originalNumber?.toString().orEmpty()
+        disc = originalDisc?.toString().orEmpty()
         explicit = originalExplicit ?: false
         extras = MetadataExtras()
         picked = null
@@ -517,6 +547,9 @@ fun trackEditDraftOf(
         // Preencher volta a ele. Apagar continua possível: vazio é
         // "a posição vale", como sempre.
         originalNumber = initial?.originalNumber ?: song.trackNumber ?: trackPosition,
+        // O disco pré-preenche do mesmo jeito, sem posição de reserva:
+        // faixa do catálogo sem edição abre vazio, que é sem disco.
+        originalDisc = initial?.originalDisc ?: song.discNumber,
         originalCover = initial?.originalCover?.takeIf { it.isNotBlank() } ?: inheritedCover,
         originalExplicit = song.isExplicit,
         currentAlbum = song.albumName ?: albumTitle ?: album?.title,
@@ -619,7 +652,7 @@ private fun TrackGroup(
  *
  * De cima para baixo: o cabeçalho de identidade compacto (capa, título e
  * artista ao vivo ao lado, toque abre a folha da capa do host),
- * "Informações" como lista agrupada — Título, Artistas, Álbum, Nº e
+ * "Informações" como lista agrupada — Título, Artistas, Álbum, Nº, Disco e
  * Explícito em linhas de um grupo só — e "Preencher com o original" como
  * linha de grupo próprio, com a nota de rodapé. Miniplayer e barra de navegação somem enquanto ela está aberta
  * (o host cuida disso): tela de editar é tela de editar.
@@ -669,6 +702,9 @@ fun TrackEditorPage(
         number = draft.number,
         onNumberChange = { draft.number = it },
         numberInvalid = draft.numberInvalid,
+        disc = draft.disc,
+        onDiscChange = { draft.disc = it },
+        discInvalid = draft.discInvalid,
         explicit = draft.explicit,
         onExplicitChange = { draft.explicit = it },
         footerNote = stringResource(R.string.metadata_priority_note),
@@ -731,6 +767,9 @@ private fun TrackEditorForm(
     number: String,
     onNumberChange: (String) -> Unit,
     numberInvalid: Boolean,
+    disc: String,
+    onDiscChange: (String) -> Unit,
+    discInvalid: Boolean,
     explicit: Boolean,
     onExplicitChange: (Boolean) -> Unit,
     footerNote: String,
@@ -784,7 +823,7 @@ private fun TrackEditorForm(
                 ) + fadeOut(tween(editorMs(reduceMotion, 160))),
             ) {
                 Column {
-                    TrackSaveError(titleMissing)
+                    TrackSaveError(titleMissing, discInvalid && !numberInvalid)
                     Spacer(Modifier.height(12.dp))
                 }
             }
@@ -834,6 +873,19 @@ private fun TrackEditorForm(
                     hint = stringResource(R.string.metadata_number_hint),
                     error = if (saveAttempted && numberInvalid) {
                         stringResource(R.string.metadata_error_number)
+                    } else {
+                        null
+                    },
+                    keyboardType = KeyboardType.Number,
+                )
+                TrackGroupDivider()
+                TrackField(
+                    label = stringResource(R.string.metadata_disc),
+                    value = disc,
+                    onValueChange = { onDiscChange(it.filter(Char::isDigit).take(2)) },
+                    enabled = !saving,
+                    error = if (saveAttempted && discInvalid) {
+                        stringResource(R.string.metadata_error_disc)
                     } else {
                         null
                     },
@@ -1407,7 +1459,7 @@ private fun TrackFillOriginalRow(
 
 /** O erro do topo: a primeira coisa que impede o check de gravar. */
 @Composable
-private fun TrackSaveError(titleMissing: Boolean) {
+private fun TrackSaveError(titleMissing: Boolean, discInvalid: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             SfIcons.ErrorOutline,
@@ -1417,10 +1469,10 @@ private fun TrackSaveError(titleMissing: Boolean) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = if (titleMissing) {
-                stringResource(R.string.metadata_error_title)
-            } else {
-                stringResource(R.string.metadata_error_number)
+            text = when {
+                titleMissing -> stringResource(R.string.metadata_error_title)
+                discInvalid -> stringResource(R.string.metadata_error_disc)
+                else -> stringResource(R.string.metadata_error_number)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
@@ -2182,6 +2234,11 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
             ?.takeIf { it.isNotEmpty() }
             ?: originalArtists
     private val initialNumber: Int = request.replacing?.number ?: request.position
+    // O disco da tag do arquivo é o original do Preencher; o que a página
+    // mostra ao abrir é o da linha reapontada, ou esse mesmo da tag numa
+    // faixa nova — arquivo de disco 2 já entra no disco 2.
+    private val originalDisc: Int? = request.fileSong.discNumber
+    private val initialDisc: Int? = request.replacing?.disc ?: originalDisc
     // Linha existente sem capa própria continua sem: herdar a capa crua
     // do arquivo aqui gravava a URI dela sem importar no Pronto. O
     // cabeçalho cai para a capa do álbum e o Preencher traz a do arquivo.
@@ -2194,6 +2251,7 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
     var title by mutableStateOf(initialTitle)
     var artists by mutableStateOf(initialArtists)
     var number by mutableStateOf(initialNumber.toString())
+    var disc by mutableStateOf(initialDisc?.toString().orEmpty())
     var explicit by mutableStateOf(initialExplicit)
 
     /** A capa que a página mostra, antes da foto escolhida nesta sessão. */
@@ -2251,7 +2309,12 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         get() = number.trim().isNotEmpty() &&
             (number.trim().toIntOrNull() ?: 0) !in 1..999
 
-    val canSave: Boolean get() = !titleMissing && !numberInvalid
+    /** Vazio é sem disco, como nas tags. */
+    val discInvalid: Boolean
+        get() = disc.trim().isNotEmpty() &&
+            (disc.trim().toIntOrNull() ?: 0) !in 1..99
+
+    val canSave: Boolean get() = !titleMissing && !numberInvalid && !discInvalid
 
     /** Mexeu desde que abriu: é o que pede confirmação para cancelar. */
     val dirty: Boolean
@@ -2265,18 +2328,20 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
                     initialArtists.map { it.name to it.browseId } ||
                 // Número vazio grava a posição de abertura: não é sujeira.
                 (number.trim().toIntOrNull() ?: initialNumber) != initialNumber ||
+                disc.trim().toIntOrNull() != initialDisc ||
                 explicit != initialExplicit
 
     /**
      * O "Preencher com o original": volta às tags do arquivo — título,
-     * artistas e capa. A posição não mexe (ela é o lugar da linha neste
-     * álbum, não uma tag) e o Explícito também não (o arquivo não o
+     * artistas, disco e capa. A posição não mexe (ela é o lugar da linha
+     * neste álbum, não uma tag) e o Explícito também não (o arquivo não o
      * declara; apagar seria inventar um original). Não grava nada
      * sozinho; o Pronto grava.
      */
     fun fillOriginal() {
         title = originalTitle
         artists = originalArtists
+        disc = originalDisc?.toString().orEmpty()
         cover = originalCover
         picked = null
         // O original é a capa do arquivo: a referência ao álbum sai junto.
@@ -2298,6 +2363,7 @@ class LocalTrackEditDraft(private val request: LocalTrackEditRequest) {
         title = title.trim(),
         artists = artists.map { ArtistRef(it.name, it.browseId) },
         number = savedNumber(),
+        disc = disc.trim().toIntOrNull()?.takeIf { it in 1..99 },
         durationText = request.fileSong.durationText,
         cover = savedCover,
         addedAt = request.replacing?.addedAt ?: System.currentTimeMillis(),
@@ -2500,6 +2566,9 @@ fun LocalTrackEditorPage(
                 number = draft.number,
                 onNumberChange = { draft.number = it },
                 numberInvalid = draft.numberInvalid,
+                disc = draft.disc,
+                onDiscChange = { draft.disc = it },
+                discInvalid = draft.discInvalid,
                 explicit = draft.explicit,
                 onExplicitChange = { draft.explicit = it },
                 footerNote = stringResource(R.string.local_track_note),

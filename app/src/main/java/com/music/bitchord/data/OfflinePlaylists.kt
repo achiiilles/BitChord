@@ -283,6 +283,7 @@ object OfflinePlaylists {
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
         trackNumber = trackNumber,
+        discNumber = discNumber,
     )
 
     private fun load(): List<OfflinePlaylist> {
@@ -351,6 +352,7 @@ object OfflinePlaylists {
         localDateAddedSeconds?.let { put("added", it) }
         localDateModifiedSeconds?.let { put("modified", it) }
         trackNumber?.let { put("track", it) }
+        discNumber?.let { put("disc", it) }
     }
 
     private fun songFrom(obj: JSONObject): Song? {
@@ -379,6 +381,7 @@ object OfflinePlaylists {
             localDateAddedSeconds = if (obj.has("added")) obj.getLong("added") else null,
             localDateModifiedSeconds = if (obj.has("modified")) obj.getLong("modified") else null,
             trackNumber = if (obj.has("track")) obj.getInt("track") else null,
+            discNumber = if (obj.has("disc")) obj.getInt("disc") else null,
         )
     }
 }

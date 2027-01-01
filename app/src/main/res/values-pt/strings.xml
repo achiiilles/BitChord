@@ -1664,6 +1664,8 @@
     <string name="metadata_choose_cover">Escolher imagem</string>
     <string name="metadata_number">Número da faixa</string>
     <string name="metadata_number_hint">Sem número, usa a posição na lista</string>
+    <string name="metadata_disc">Disco</string>
+    <string name="metadata_disc_number">Disco %1$d</string>
     <string name="metadata_restore">Restaurar</string>
     <string name="metadata_save">Salvar</string>
     <string name="metadata_today">Hoje: %1$s</string>
@@ -1765,6 +1767,7 @@
     <string name="metadata_fill_original_confirm">Trocar pelo original?</string>
     <string name="metadata_error_title">Título obrigatório</string>
     <string name="metadata_error_number">O Nº da faixa precisa ser 1 ou mais</string>
+    <string name="metadata_error_disc">O disco precisa ser 1 ou mais</string>
     <string name="metadata_cover_resolution_hint">Define o lado maior ao salvar. Aumentar não devolve detalhe.</string>
     <string name="metadata_pick_cover">Escolher capa</string>
     <string name="metadata_release_type">Tipo de lançamento</string>

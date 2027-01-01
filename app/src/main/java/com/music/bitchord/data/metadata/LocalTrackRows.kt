@@ -130,6 +130,9 @@ object LocalTrackRows {
         // posição (ver D).
         albumName = null,
         trackNumber = null,
+        // O disco, ao contrário do número, viaja na linha: ele não é
+        // posição, é o agrupamento que a página desenha.
+        discNumber = disc,
         // O selo E da linha, do interruptor do editor: desligado é
         // ausência de selo, não um "não explícito" afirmado.
         isExplicit = explicit.takeIf { it },

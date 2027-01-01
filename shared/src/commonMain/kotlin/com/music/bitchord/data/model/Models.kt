@@ -110,6 +110,16 @@ data class Song(
      */
     val trackNumber: Int? = null,
     /**
+     * Disc number within its album, from the file's own tags (`DISC_NUMBER`
+     * via retriever, or the disc MediaStore packs into `TRACK`), from a
+     * local row added to a catalogue album, or from the user's own tag
+     * edit. Null when nothing says — remote catalogue rows never carry
+     * one, and a single-disc album needs no number at all. The album page
+     * reads null as disc 1, and only splits the tracklist into
+     * "Disc 1 / Disc 2" sections when some row says otherwise.
+     */
+    val discNumber: Int? = null,
+    /**
      * What a non-YouTube source says it can serve this recording at, as one of
      * `LOSSLESS`, `HIGH` or `LOW` — null for every row that didn't come from
      * one.
@@ -175,6 +185,7 @@ data class Song(
         localDateAddedSeconds: Long? = null,
         localDateModifiedSeconds: Long? = null,
         trackNumber: Int? = null,
+        discNumber: Int? = null,
         sourceQuality: String? = null,
         isExplicit: Boolean? = null,
         playbackSource: String? = null,
@@ -202,6 +213,7 @@ data class Song(
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
         trackNumber = trackNumber,
+        discNumber = discNumber,
         sourceQuality = sourceQuality,
         isExplicit = isExplicit,
         playbackSource = playbackSource,

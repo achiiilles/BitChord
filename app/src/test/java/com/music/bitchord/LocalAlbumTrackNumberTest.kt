@@ -26,6 +26,33 @@ class LocalAlbumTrackNumberTest {
     }
 
     @Test
+    fun mediaStore_discIsThePackedHalf() {
+        assertEquals(1, LocalMediaRepository.discNumberFromMediaStore(1003))
+        assertEquals(2, LocalMediaRepository.discNumberFromMediaStore(2001))
+        // A plain track number claims no disc.
+        assertNull(LocalMediaRepository.discNumberFromMediaStore(3))
+        assertNull(LocalMediaRepository.discNumberFromMediaStore(0))
+        assertNull(LocalMediaRepository.discNumberFromMediaStore(null))
+    }
+
+    @Test
+    fun discTag_parsesHeadOfTotal() {
+        assertEquals(1, LocalMediaRepository.discNumberFromTag("1"))
+        assertEquals(2, LocalMediaRepository.discNumberFromTag("2/3"))
+        assertNull(LocalMediaRepository.discNumberFromTag(null))
+        assertNull(LocalMediaRepository.discNumberFromTag("abc"))
+        assertNull(LocalMediaRepository.discNumberFromTag("0"))
+    }
+
+    @Test
+    fun packedTrackTag_unpacksDiscAndTrack() {
+        assertEquals(2, LocalMediaRepository.discNumberFromPackedTrackTag("2003"))
+        assertEquals(3, LocalMediaRepository.trackNumberFromTag("2003"))
+        assertNull(LocalMediaRepository.discNumberFromPackedTrackTag("3/12"))
+        assertNull(LocalMediaRepository.discNumberFromPackedTrackTag(null))
+    }
+
+    @Test
     fun tag_parsesHeadOfTotal() {
         assertEquals(3, LocalMediaRepository.trackNumberFromTag("3"))
         assertEquals(3, LocalMediaRepository.trackNumberFromTag("3/12"))

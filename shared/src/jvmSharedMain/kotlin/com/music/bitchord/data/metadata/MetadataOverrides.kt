@@ -14,11 +14,20 @@ data class TrackEdit(
     val title: String? = null,
     val artists: List<EditArtist>? = null,
     val number: Int? = null,
+    /**
+     * O disco editado à mão ("Disco 2" num álbum do catálogo, que não traz
+     * disco nenhum). Null é "não mexi": vale o [originalDisc] ou o que a
+     * faixa já carrega. Apagar o campo numa faixa cuja tag dizia disco 2
+     * grava 1 — é o "sem disco" que a página lê, e o único jeito de a
+     * sobrescrita dizer isso sem um terceiro estado.
+     */
+    val disc: Int? = null,
     val cover: String? = null,
     val originalTitle: String? = null,
     val originalArtist: String? = null,
     val originalArtists: List<EditArtist>? = null,
     val originalNumber: Int? = null,
+    val originalDisc: Int? = null,
     val originalCover: String? = null,
     /** Conteúdo explícito; null deixa valer o que o catálogo diz. */
     val explicit: Boolean? = null,
@@ -268,6 +277,7 @@ object MetadataOverrides {
 
     fun trackEdit(videoId: String?): TrackEdit? = videoId?.let { snapshot.tracks[it] }
     fun numberFor(videoId: String?): Int? = trackEdit(videoId)?.number
+    fun discFor(videoId: String?): Int? = trackEdit(videoId)?.disc
 
     // ---- os aplicadores ------------------------------------------------
 
@@ -291,6 +301,7 @@ object MetadataOverrides {
             artists = edited?.map { ArtistRef(it.name, it.browseId) } ?: s.artists,
             artistId = if (edited != null) edited.firstOrNull()?.browseId else s.artistId,
             trackNumber = e?.number ?: e?.originalNumber ?: s.trackNumber,
+            discNumber = e?.disc ?: e?.originalDisc ?: s.discNumber,
             // O explícito editado vale nas telas; o E do cabeçalho do álbum é
             // "alguma faixa explícita" (DetailScreen.kt:1698), então marcar uma
             // faixa acende o E do álbum dela.

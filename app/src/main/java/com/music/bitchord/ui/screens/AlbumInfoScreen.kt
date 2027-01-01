@@ -199,6 +199,7 @@ import com.music.bitchord.data.metadata.AlbumEdit
 import com.music.bitchord.data.metadata.EditArtist
 import com.music.bitchord.data.metadata.HiddenTracksStore
 import com.music.bitchord.data.metadata.LocalTrackRows
+import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.data.metadata.ImportedTitleFont
 import com.music.bitchord.data.metadata.MetadataOverrides
 import com.music.bitchord.data.metadata.TitleFontStore
@@ -1498,6 +1499,25 @@ fun AlbumInfoScreen(
         )
     }
     val localRowsHere = remember(page.browseId) { LocalTrackRows.inAlbum(page.browseId) }
+    // O preview espelha a página: álbum de vários discos mostra as
+    // mesmas seções e a mesma numeração que reinicia por disco, na
+    // mesma ordem agrupada. Um disco só, a lista de sempre.
+    val discSections = songs.isMultiDisc()
+    val shownSongs = remember(songs, MetadataOverrides.version) {
+        if (songs.isMultiDisc()) songs.sortedBy { it.effectiveDisc() } else songs
+    }
+    val discNumbers = remember(shownSongs, MetadataOverrides.version) {
+        if (!shownSongs.isMultiDisc()) {
+            emptyMap()
+        } else {
+            val byTag = songs.useTrackTags()
+            val explicit = songs.associate { s ->
+                s.videoId to (MetadataOverrides.numberFor(s.videoId)
+                    ?: (if (byTag) s.trackNumber else null))
+            }
+            shownSongs.discDisplayNumbers(explicit)
+        }
+    }
     var missingLocal by remember(page.browseId) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(localRowsHere) {
         missingLocal = if (localRowsHere.isEmpty()) {
@@ -1762,13 +1782,32 @@ fun AlbumInfoScreen(
                 }
             }
 
-            itemsIndexed(songs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
+            itemsIndexed(shownSongs, key = { _, song -> "info-row-${song.videoId}" }) { index, song ->
+                if (discSections && (index == 0 ||
+                        shownSongs[index - 1].effectiveDisc() != song.effectiveDisc())
+                ) {
+                    AlbumDiscHeader(
+                        disc = song.effectiveDisc(),
+                        palette = palette,
+                        first = index == 0,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = 1f - (1f - INERT_ALPHA) *
+                                    editorMorph(editorProgress.value).coerceIn(0f, 1f)
+                            }
+                            .clearAndSetSemantics { },
+                    )
+                }
                 AlbumTrackRow(
                     song = song,
                     numbered = true,
                     releaseCover = page.thumbnailUrl,
                     palette = palette,
-                    trackNumber = song.trackNumber ?: (index + 1),
+                    trackNumber = if (discSections) {
+                        discNumbers[song.videoId] ?: (index + 1)
+                    } else {
+                        song.trackNumber ?: (index + 1)
+                    },
                     artistBadgeSurface = albumExplicitBadgeSurface(palette),
                     detailTint = palette.onBackgroundDetail,
                     downloadedTint = palette.onBackground,
@@ -1787,7 +1826,12 @@ fun AlbumInfoScreen(
                         .clearAndSetSemantics { },
                     inert = true,
                 )
-                if (index < songs.lastIndex) AlbumRowDivider(palette)
+                if (index < shownSongs.lastIndex &&
+                    !(discSections &&
+                        shownSongs[index + 1].effectiveDisc() != song.effectiveDisc())
+                ) {
+                    AlbumRowDivider(palette)
+                }
             }
 
             if (songs.isNotEmpty()) {

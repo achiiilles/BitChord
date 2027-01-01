@@ -3926,7 +3926,8 @@ private fun BitChordApp(
                     }
                     val edit = draft.toEdit(imported)
                     val empty = edit.title == null && edit.artists == null &&
-                        edit.number == null && edit.cover == null && edit.explicit == null &&
+                        edit.number == null && edit.disc == null && edit.cover == null &&
+                        edit.explicit == null &&
                         edit.lyrics == null && edit.extras == null
                     // Commit e arquivos fora da main, como no salvar do álbum.
                     withContext(Dispatchers.IO) {
@@ -3942,6 +3943,7 @@ private fun BitChordApp(
                                     originalArtists = edit.originalArtists
                                         ?: draft.originalArtists.takeIf { it.isNotEmpty() },
                                     originalNumber = edit.originalNumber ?: draft.originalNumber,
+                                    originalDisc = edit.originalDisc ?: draft.originalDisc,
                                     // Só quando a capa foi trocada: sem isto, um Salvar de
                                     // título guardaria a capa do álbum como "original" da
                                     // faixa e ela ficaria presa à capa de hoje.

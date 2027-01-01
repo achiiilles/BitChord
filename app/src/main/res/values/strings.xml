@@ -1533,6 +1533,8 @@
     <string name="metadata_choose_cover">Choose image</string>
     <string name="metadata_number">Track number</string>
     <string name="metadata_number_hint">No number uses the list position</string>
+    <string name="metadata_disc">Disc</string>
+    <string name="metadata_disc_number">Disc %1$d</string>
     <string name="metadata_restore">Restore</string>
     <string name="metadata_save">Save</string>
     <string name="metadata_today">Now: %1$s</string>
@@ -1634,6 +1636,7 @@
     <string name="metadata_fill_original_confirm">Replace with original?</string>
     <string name="metadata_error_title">Title is required</string>
     <string name="metadata_error_number">Track number must be 1 or more</string>
+    <string name="metadata_error_disc">Disc must be 1 or more</string>
     <string name="metadata_cover_resolution_hint">Sets the longest edge when saved. Enlarging does not add image detail.</string>
     <string name="metadata_pick_cover">Pick cover</string>
     <string name="metadata_release_type">Release type</string>

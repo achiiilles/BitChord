@@ -22,6 +22,13 @@ data class LocalTrack(
     val title: String,
     val artists: List<ArtistRef> = emptyList(),
     val number: Int = 1,
+    /**
+     * O disco da linha neste álbum, da tag do arquivo ou do campo Disco
+     * do editor. Null é sem disco (a página lê como disco 1). Não muda o
+     * [number], que continua sendo a posição global na lista: é ele que
+     * encaixa a linha, e o disco só agrupa a exibição.
+     */
+    val disc: Int? = null,
     val durationText: String? = null,
     val cover: String? = null,
     val addedAt: Long = 0L,
@@ -147,6 +154,7 @@ object LocalTrackStore {
                     row.path?.let { put("path", it) }
                     put("title", row.title)
                     put("number", row.number)
+                    row.disc?.let { put("disc", it) }
                     row.durationText?.let { put("duration", it) }
                     row.cover?.let { put("cover", it) }
                     put("addedAt", row.addedAt)
@@ -192,6 +200,8 @@ object LocalTrackStore {
                     title = o.optString("title"),
                     artists = artists,
                     number = o.optInt("number", 1),
+                    // Ausente no JSON antigo é sem disco, como sempre.
+                    disc = if (o.has("disc") && !o.isNull("disc")) o.optInt("disc") else null,
                     durationText = o.optString("duration").takeIf { it.isNotBlank() },
                     cover = o.optString("cover").takeIf { it.isNotBlank() },
                     addedAt = o.optLong("addedAt"),

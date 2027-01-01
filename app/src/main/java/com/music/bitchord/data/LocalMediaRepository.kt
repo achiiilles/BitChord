@@ -309,11 +309,13 @@ object LocalMediaRepository {
             val songTitle = cursor.getString(title).cleanTag()?.removeAudioExtension()
                 ?: name.substringBeforeLast('.').takeIf { it.isNotBlank() }
                 ?: "Track $rowId"
-            val trackNumber = if (track >= 0 && !cursor.isNull(track)) {
-                trackNumberFromMediaStore(cursor.getInt(track))
+            val rawTrack = if (track >= 0 && !cursor.isNull(track)) {
+                cursor.getInt(track)
             } else {
                 null
             }
+            val trackNumber = trackNumberFromMediaStore(rawTrack)
+            val discNumber = discNumberFromMediaStore(rawTrack)
             return Song(
                 videoId = videoIdByUri[contentUri] ?: contentUri,
                 title = songTitle,
@@ -326,6 +328,7 @@ object LocalMediaRepository {
                 localDateAddedSeconds = cursor.getLong(dateAdded),
                 localDateModifiedSeconds = cursor.getLong(dateModified),
                 trackNumber = trackNumber,
+                discNumber = discNumber,
             )
         }
     }
@@ -525,6 +528,7 @@ object LocalMediaRepository {
         var albumName: String? = null
         var durationText: String? = null
         var trackNumber: Int? = null
+        var discNumber: Int? = null
         var embeddedArt: String? = null
 
         runCatching {
@@ -542,12 +546,17 @@ object LocalMediaRepository {
                 val metaAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 val metaDur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 val metaTrack = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+                val metaDisc = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
 
                 if (!metaTitle.isNullOrBlank()) title = metaTitle
                 if (!metaArtist.isNullOrBlank()) artist = metaArtist
                 albumName = metaAlbum.cleanTag()
                 if (metaDur != null && metaDur > 0) durationText = formatDuration(metaDur)
                 trackNumber = trackNumberFromTag(metaTrack)
+                // O disco explícito da tag vence; sem ele, o que vier
+                // empacotado no número da faixa (2003 = disco 2, faixa 3).
+                discNumber = discNumberFromTag(metaDisc)
+                    ?: discNumberFromPackedTrackTag(metaTrack)
                 // The cover is in the file; nothing else will say so for a file
                 // MediaStore doesn't index. Media3 reads it for the notification,
                 // and only this makes the player show it too (#1352).
@@ -570,6 +579,7 @@ object LocalMediaRepository {
             localDateAddedSeconds = scanned?.dateAddedSeconds,
             localDateModifiedSeconds = scanned?.dateModifiedSeconds,
             trackNumber = trackNumber,
+            discNumber = discNumber,
         )
     }
 
@@ -582,6 +592,17 @@ object LocalMediaRepository {
         if (raw == null || raw <= 0) return null
         val track = if (raw >= 1000) raw % 1000 else raw
         return track.takeIf { it in 1..999 }
+    }
+
+    /**
+     * The disc half of the same packed int: 2003 is disc 2. Null when the
+     * scanner packed nothing — a plain track number says no disc, and
+     * inventing disc 1 for every local file would split nothing but would
+     * still be a claim the tags never made.
+     */
+    internal fun discNumberFromMediaStore(raw: Int?): Int? {
+        if (raw == null || raw < 1000) return null
+        return (raw / 1000).takeIf { it in 1..99 }
     }
 
     /**
@@ -606,11 +627,34 @@ object LocalMediaRepository {
 
     /**
      * `CD_TRACK_NUMBER` arrives as `"3"` or `"3/12"`. Takes the head; null when
-     * it isn't a number.
+     * it isn't a number. A head of 1000 or more is the packed form some
+     * taggers write (`2003` = disc 2, track 3, the same packing MediaStore
+     * uses): the track is what is left after the disc comes off.
      */
     internal fun trackNumberFromTag(raw: String?): Int? {
+        val head = raw?.substringBefore('/')?.trim()?.toIntOrNull() ?: return null
+        val track = if (head >= 1000) head % 1000 else head
+        return track.takeIf { it in 1..999 }
+    }
+
+    /**
+     * `DISC_NUMBER` arrives as `"1"` or `"1/2"`. Takes the head; null when
+     * it isn't a disc number anyone would write.
+     */
+    internal fun discNumberFromTag(raw: String?): Int? {
         val head = raw?.substringBefore('/')?.trim() ?: return null
-        return head.toIntOrNull()?.takeIf { it in 1..999 }
+        return head.toIntOrNull()?.takeIf { it in 1..99 }
+    }
+
+    /**
+     * The disc packed into a `CD_TRACK_NUMBER` head (`2003` -> disc 2),
+     * for files whose tagger wrote no `DISC_NUMBER` of its own. Null for
+     * a plain track number, which claims no disc.
+     */
+    internal fun discNumberFromPackedTrackTag(raw: String?): Int? {
+        val head = raw?.substringBefore('/')?.trim()?.toIntOrNull() ?: return null
+        if (head < 1000) return null
+        return (head / 1000).takeIf { it in 1..99 }
     }
 
     private fun formatDuration(ms: Long): String {

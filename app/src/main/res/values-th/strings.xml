@@ -1686,6 +1686,8 @@
     <string name="metadata_choose_cover">Choose image</string>
     <string name="metadata_number">Track number</string>
     <string name="metadata_number_hint">Empty uses the position</string>
+    <string name="metadata_disc">ดิสก์</string>
+    <string name="metadata_disc_number">ดิสก์ %1$d</string>
     <string name="metadata_restore">Restore</string>
     <string name="metadata_save">Save</string>
     <string name="metadata_today">Now: %1$s</string>
@@ -1788,6 +1790,7 @@
     <string name="metadata_fill_original_confirm">Overwrite your edits with the original?</string>
     <string name="metadata_error_title">Title is required</string>
     <string name="metadata_error_number">Track number must be 1 or more</string>
+    <string name="metadata_error_disc">ดิสก์ต้องเป็น 1 ขึ้นไป</string>
     <string name="metadata_cover_resolution_hint">Sets the longest edge when saved. Enlarging does not add image detail.</string>
     <string name="metadata_pick_cover">Pick cover</string>
     <string name="metadata_release_type">Release type</string>

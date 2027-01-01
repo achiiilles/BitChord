@@ -165,6 +165,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -988,9 +989,31 @@ fun DetailScreen(
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort, page.browseId, MetadataOverrides.version) {
+    val songs = remember(
+        rawSongs,
+        songSort,
+        folderSort,
+        page.browseId,
+        page.type,
+        MetadataOverrides.version,
+        LocalTrackStore.version,
+    ) {
         val ordered = if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
-        MetadataOverrides.songs(ordered, page.browseId)
+        val edited = MetadataOverrides.songs(ordered, page.browseId)
+        // Álbum de vários discos, na ordem de lançamento: as faixas se
+        // agrupam por disco, estáveis — dentro de cada disco fica a ordem
+        // que a lista já tinha (a do catálogo, com as locais encaixadas
+        // pela posição global delas). É esta lista que a tela desenha e
+        // que o toque enfileira, então fila, seleção e play seguem os
+        // discos sem saber que eles existem. Ordenação escolhida à mão
+        // (título, data) continua sendo uma lista só, sem seções.
+        if (page.type == BrowseType.ALBUM && folder == null &&
+            songSort == SongSort.DEFAULT && edited.isMultiDisc()
+        ) {
+            edited.sortedBy { it.effectiveDisc() }
+        } else {
+            edited
+        }
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -1003,6 +1026,34 @@ fun DetailScreen(
             s.videoId to (MetadataOverrides.numberFor(s.videoId)
                 ?: (if (byTag) s.trackNumber else null)
                 ?: (i + 1))
+        }
+    }
+    // As seções de disco só existem onde a lista foi agrupada por disco
+    // (álbum, ordem padrão, sem pasta): é o mesmo teste da ordenação
+    // acima, para cabeçalho e ordem nunca discordarem. Um disco só não
+    // ganha cabeçalho nenhum e a página fica exatamente como era.
+    val discSections = page.type == BrowseType.ALBUM && folder == null &&
+        songSort == SongSort.DEFAULT && songs.isMultiDisc()
+    // A numeração dentro de cada disco, na ordem exibida e antes do
+    // filtro de busca (filtrar não renumera, como sempre): número
+    // explícito — o editado, ou o da tag num álbum local — vence; sem
+    // ele, o contador do disco, que reinicia a cada seção.
+    val discNumbers = remember(
+        songs,
+        rawSongs,
+        discSections,
+        MetadataOverrides.version,
+        LocalTrackStore.version,
+    ) {
+        if (!discSections) {
+            emptyMap()
+        } else {
+            val byTag = rawSongs.useTrackTags()
+            val explicit = rawSongs.associate { s ->
+                s.videoId to (MetadataOverrides.numberFor(s.videoId)
+                    ?: (if (byTag) s.trackNumber else null))
+            }
+            songs.discDisplayNumbers(explicit)
         }
     }
     // As linhas do celular deste álbum, e quais perderam o arquivo. A
@@ -1767,6 +1818,19 @@ fun DetailScreen(
                             isCurrent
                         }
                         val inSelection = selectionEnabled && albumSelection?.active == true
+                        // O cabeçalho do disco, na primeira faixa visível
+                        // de cada um: com a busca filtrando, ele acompanha
+                        // quem sobrou em vez de sumir com a faixa que o
+                        // carregava.
+                        if (discSections && (position == 0 ||
+                                matches[position - 1].value.effectiveDisc() != song.effectiveDisc())
+                        ) {
+                            AlbumDiscHeader(
+                                disc = song.effectiveDisc(),
+                                palette = palette,
+                                first = position == 0,
+                            )
+                        }
                         AlbumTrackRow(
                             song = song,
                             numbered = numbered,
@@ -1774,7 +1838,11 @@ fun DetailScreen(
                             palette = palette,
                             artistBadgeSurface = if (numbered) albumExplicitBadgeSurface(palette) else null,
                             detailTint = if (numbered) palette.onBackgroundDetail else null,
-                            trackNumber = originalTrackNumbers[song.videoId] ?: (position + 1),
+                            trackNumber = if (discSections) {
+                                discNumbers[song.videoId] ?: (position + 1)
+                            } else {
+                                originalTrackNumbers[song.videoId] ?: (position + 1)
+                            },
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
                             downloadFailedIcon = SfIcons.ErrorOutline,
@@ -1846,7 +1914,12 @@ fun DetailScreen(
                             selectionWashExtendsTop = position == 0 && !searching,
                             pageBar = pageBar.takeIf { numbered },
                         )
-                        if (position < matches.lastIndex) {
+                        // Entre discos não há divisória: quem separa é o
+                        // cabeçalho da seção seguinte, com o respiro dele.
+                        if (position < matches.lastIndex &&
+                            !(discSections &&
+                                matches[position + 1].value.effectiveDisc() != song.effectiveDisc())
+                        ) {
                             val nextSong = matches[position + 1].value
                             // A faixa de 1dp da divisória faz parte do bloco
                             // marcado: ela recebe o lavado quando qualquer
@@ -4304,6 +4377,45 @@ private fun DetailSearchField(
                 modifier = Modifier.size(17.dp),
             )
         }
+    }
+}
+
+/**
+ * O disco que a página desenha para esta faixa: o editado nas tags vence,
+ * depois o que a linha carrega (tag do arquivo local, linha local
+ * encaixada no álbum), depois o registro da linha local — e sem nada
+ * disso, disco 1, que é onde toda faixa de catálogo mora até alguém
+ * dizer o contrário no editor.
+ */
+internal fun Song.effectiveDisc(): Int =
+    (MetadataOverrides.discFor(videoId) ?: discNumber
+        ?: LocalTrackRows.row(videoId)?.disc ?: 1).coerceAtLeast(1)
+
+/**
+ * Vários discos de verdade: algum disco além do primeiro, ou discos
+ * distintos na mesma lista. Álbum de um disco só — inclusive o que diz
+ * "disco 1" em toda faixa — não ganha seção nenhuma.
+ */
+internal fun List<Song>.isMultiDisc(): Boolean {
+    val discs = map { it.effectiveDisc() }
+    return discs.any { it > 1 } || discs.distinct().size > 1
+}
+
+/**
+ * O número que cada linha mostra dentro do disco dela, na ordem desta
+ * lista: o explícito de [explicit] quando existe, senão o contador do
+ * disco — que conta toda faixa da seção, numerada ou não, e reinicia no
+ * disco seguinte.
+ */
+internal fun List<Song>.discDisplayNumbers(
+    explicit: Map<String, Int?>,
+): Map<String, Int> {
+    val counters = mutableMapOf<Int, Int>()
+    return associate { song ->
+        val disc = song.effectiveDisc()
+        val count = (counters[disc] ?: 0) + 1
+        counters[disc] = count
+        song.videoId to (explicit[song.videoId] ?: count)
     }
 }
 
@@ -8835,6 +8947,40 @@ internal fun AlbumDescriptionBlock(
             )
         }
     }
+}
+
+/**
+ * O cabeçalho de uma seção de disco ("Disco 1", "Disco 2"), no jeito
+ * discreto do Apple Music: texto só, sem caixa, na tinta secundária da
+ * página e alinhado à margem editorial das linhas, com respiro generoso
+ * em cima separando um disco do outro. O primeiro respira menos, porque
+ * acima dele já está o cabeçalho do álbum. TalkBack lê como cabeçalho,
+ * para pular de disco em disco pela navegação de títulos.
+ */
+@Composable
+internal fun AlbumDiscHeader(
+    disc: Int,
+    palette: ArtworkPalette,
+    first: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = stringResource(R.string.metadata_disc_number, disc),
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = palette.onBackgroundVariant,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { heading() }
+            .padding(
+                start = ABOUT_GUTTER,
+                end = ABOUT_GUTTER,
+                top = if (first) 18.dp else 28.dp,
+                bottom = 6.dp,
+            ),
+    )
 }
 
 /**

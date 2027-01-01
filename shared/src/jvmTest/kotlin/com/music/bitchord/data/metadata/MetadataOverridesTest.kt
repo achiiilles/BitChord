@@ -59,6 +59,21 @@ class MetadataOverridesTest {
     }
 
     @Test
+    fun trackEditReplacesDiscAndDiscForReadsIt() {
+        MetadataOverrides.publish(
+            MetadataSnapshot(
+                tracks = mapOf(
+                    "v1" to TrackEdit(disc = 2, originalNumber = 7),
+                ),
+            ),
+        )
+        assertEquals(2, MetadataOverrides.song(song()).discNumber)
+        assertEquals(2, MetadataOverrides.discFor("v1"))
+        assertNull(MetadataOverrides.discFor("v2"))
+        assertNull(MetadataOverrides.discFor(null))
+    }
+
+    @Test
     fun restoringBringsTheOriginalBack() {
         MetadataOverrides.publish(
             MetadataSnapshot(
