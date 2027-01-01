@@ -607,6 +607,13 @@ private val EDITOR_GUTTER = 20.dp
 /** O raio do grupo, contínuo como os menus do app. */
 private val GROUP_SHAPE: CornerBasedShape = RoundedCornerShape(20.dp).continuous()
 
+/**
+ * O padrão do elemento isolado: grupo de uma linha só é pílula 100%
+ * arredondada, como Cancelar/Pronto e a busca — o raio de grupo é só
+ * para grupo de várias linhas.
+ */
+private val SINGLE_ROW_SHAPE: CornerBasedShape = RoundedCornerShape(999.dp)
+
 /** O respiro lateral das linhas dentro do grupo. */
 private val GROUP_PAD_H = 16.dp
 
@@ -660,14 +667,15 @@ private fun TrackRowLabel(text: String) {
 @Composable
 private fun TrackGroup(
     colors: PageBarColors,
+    shape: CornerBasedShape = GROUP_SHAPE,
     content: @Composable () -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(GROUP_SHAPE)
+            .clip(shape)
             .background(colors.container)
-            .border(colors.edgeWidth, colors.edge, GROUP_SHAPE),
+            .border(colors.edgeWidth, colors.edge, shape),
     ) {
         content()
     }
@@ -927,7 +935,8 @@ private fun TrackEditorForm(
                 )
             }
             Spacer(Modifier.height(SECTION_GAP))
-            TrackGroup(barColors) {
+            // Elemento isolado: pílula 100%, não raio de grupo.
+            TrackGroup(barColors, shape = SINGLE_ROW_SHAPE) {
                 TrackFillOriginalRow(
                     enabled = !saving,
                     onClick = onFillOriginal,
@@ -1545,10 +1554,10 @@ private fun TrackToggleRow(
 }
 
 /**
- * "Preencher com o original" como linha isolada de grupo próprio, com os
- * cantos arredondados do grupo Informações: sem símbolo nem chevron, o
- * texto começa na mesma margem dos rótulos — ação secundária, sem gritar
- * mais que o Pronto. A nota de prioridade é o rodapé, embaixo do grupo.
+ * "Preencher com o original" como elemento isolado: pílula 100%
+ * arredondada (o padrão do solitário), sem símbolo nem chevron, o texto
+ * começa na mesma margem dos rótulos — ação secundária, sem gritar mais
+ * que o Pronto. A nota de prioridade é o rodapé, embaixo da pílula.
  */
 @Composable
 private fun TrackFillOriginalRow(
@@ -1784,10 +1793,20 @@ fun TrackCoverSheet(
                         var albumCoverFailed by remember(albumCover) {
                             mutableStateOf(false)
                         }
-                        TrackCoverSheetGroup {
-                            if (!albumCover.isNullOrBlank() && !albumCoverFailed) {
+                        val albumCoverUrl = albumCover
+                            ?.takeIf { it.isNotBlank() && !albumCoverFailed }
+                        // Sem a linha da capa do álbum sobra uma linha
+                        // só: elemento isolado vira pílula 100%.
+                        TrackCoverSheetGroup(
+                            shape = if (albumCoverUrl != null) {
+                                GROUP_SHAPE
+                            } else {
+                                SINGLE_ROW_SHAPE
+                            },
+                        ) {
+                            if (albumCoverUrl != null) {
                                 TrackCoverAlbumRow(
-                                    albumCover = albumCover,
+                                    albumCover = albumCoverUrl,
                                     selected = useAlbumCover,
                                     enabled = !saving,
                                     onClick = onUseAlbumCover,
@@ -1834,7 +1853,8 @@ fun TrackCoverSheet(
                             }
                         }
                         Spacer(Modifier.height(14.dp))
-                        TrackCoverSheetGroup {
+                        // Cancelar solitário: pílula 100%.
+                        TrackCoverSheetGroup(shape = SINGLE_ROW_SHAPE) {
                             TrackCoverCancelRow(onClick = onDismiss)
                         }
                     }
@@ -1846,17 +1866,21 @@ fun TrackCoverSheet(
 
 /**
  * Um grupo da folha da capa: lavado discreto sobre o painel, raio do grupo
- * das tags e fio hairline — recuado, sem caixa dentro de caixa.
+ * das tags e fio hairline — recuado, sem caixa dentro de caixa. Grupo de
+ * uma linha só recebe a pílula 100% do elemento isolado.
  */
 @Composable
-private fun TrackCoverSheetGroup(content: @Composable () -> Unit) {
+private fun TrackCoverSheetGroup(
+    shape: CornerBasedShape = GROUP_SHAPE,
+    content: @Composable () -> Unit,
+) {
     val ink = MaterialTheme.colorScheme.primary
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(GROUP_SHAPE)
+            .clip(shape)
             .background(ink.copy(alpha = 0.06f))
-            .border(0.5.dp, ink.copy(alpha = 0.08f), GROUP_SHAPE),
+            .border(0.5.dp, ink.copy(alpha = 0.08f), shape),
     ) {
         content()
     }
