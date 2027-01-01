@@ -76,12 +76,48 @@ private const val SEARCH_LIMIT = 25
 /** Quantos releases a busca do álbum pede (só precisa da release certa). */
 private const val ALBUM_SEARCH_LIMIT = 8
 
-/** Palavras na desambiguação que dizem "outra versão", não a gravação de estúdio. */
-private val VARIANT_WORDS = listOf(
-    "live", "ao vivo", "demo", "instrumental", "karaoke", "remix", "acoustic", "acústico",
-    "acustico", "atmos", "spatial", "cover", "medley", "rehearsal", "session", "mono",
-    "edit", "extended",
+/**
+ * Marcadores de versão: o sufixo que diz que é OUTRA gravação (take, acústica,
+ * ao vivo, remix...), não a padrão. Frase já dobrada (minúsculas, sem acento)
+ * → marcador canônico. "Remastered", "Explicit", "Official Video", feat/part,
+ * "Radio Edit", "Stereo", "Dolby Atmos" e "Cover" não entram: o MusicBrainz
+ * cataloga essas com título puro e o pessoal é o mesmo — marcador aí só
+ * esvaziaria os créditos.
+ */
+private val VERSION_MARKERS = listOf(
+    "ao vivo" to "live", "live" to "live",
+    "acustico" to "acoustic", "acustica" to "acoustic", "acoustic" to "acoustic",
+    "unplugged" to "unplugged",
+    "piano" to "piano",
+    "remixed" to "remix", "remixes" to "remix", "remixada" to "remix",
+    "remixado" to "remix", "remix" to "remix",
+    "demos" to "demo", "demo" to "demo",
+    "instrumental" to "instrumental",
+    "karaoke" to "karaoke",
+    "sped up" to "spedup", "speed up" to "spedup", "acelerada" to "spedup",
+    "nightcore" to "nightcore",
+    "slowed" to "slowed", "desacelerada" to "slowed",
+    "reverb" to "reverb",
+    "medley" to "medley",
+    "rehearsal" to "rehearsal", "ensaio" to "rehearsal",
+    "sessions" to "session", "session" to "session", "sessao" to "session",
+    "stripped" to "stripped",
+    "orchestral" to "orchestral", "orquestral" to "orchestral",
+    "symphonic" to "symphonic", "sinfonica" to "symphonic",
+    "a cappella" to "acappella", "acapella" to "acappella", "a capela" to "acappella",
+    "alternate" to "alternate", "alternative" to "alternate",
+    "outtake" to "outtake",
+    "re recorded" to "rerecorded", "rerecorded" to "rerecorded",
+    "regravada" to "rerecorded", "regravado" to "rerecorded",
+    "taylor s version" to "rerecorded",
+    "reprise" to "reprise",
+    "radio mix" to "mix", "club mix" to "mix", "dance mix" to "mix", "dub mix" to "mix",
 )
+
+private val TAKE_MARKER = Regex("\\btake\\s*(\\d+)\\b")
+
+/** "Part 2"/"Pt. 2" é outra faixa; "part." de participação não tem número. */
+private val PART_MARKER = Regex("\\b(?:part|pt)\\s*(\\d+)\\b")
 
 
 private val BRACKET_TAG = Regex("\\([^)]*\\)|\\[[^]]*]")
@@ -117,6 +153,50 @@ private fun titleMatches(ours: String, theirs: String): Boolean {
     return a.length >= 4 && b.length >= 4 && (a.contains(b) || b.contains(a))
 }
 
+/** Os marcadores de versão de um trecho já dobrado ("take 2 on piano" → take2, piano). */
+private fun markersIn(folded: String): Set<String> {
+    if (folded.isEmpty()) return emptySet()
+    val padded = " $folded "
+    val markers = LinkedHashSet<String>()
+    for ((phrase, marker) in VERSION_MARKERS) {
+        if (padded.contains(" $phrase ")) markers += marker
+    }
+    TAKE_MARKER.find(folded)?.let { markers += "take" + it.groupValues[1] }
+    PART_MARKER.find(folded)?.let { markers += "part" + it.groupValues[1] }
+    return markers
+}
+
+/**
+ * A identidade de versão do título: só o que está entre parênteses/colchetes
+ * ou depois do " - ", nunca o título base ("Live Forever" não é ao vivo).
+ * [extra] é a desambiguação do MusicBrainz, que diz a versão fora do título.
+ */
+internal fun versionMarkers(title: String, extra: String = ""): Set<String> {
+    val markers = LinkedHashSet<String>()
+    for (match in BRACKET_TAG.findAll(title)) markers += markersIn(fold(match.value))
+    DASH_SUFFIX.find(title)?.let { markers += markersIn(fold(it.value)) }
+    if (extra.isNotBlank()) markers += markersIn(fold(extra))
+    return markers
+}
+
+/**
+ * O candidato pode ser a gravação da nossa faixa? Faixa sem sufixo de versão
+ * casa como sempre (o rank prefere a padrão). Faixa variante só casa com
+ * gravação variante compatível: marcador nenhum é a padrão — os créditos
+ * dela (bateria, viola) não são os da versão só piano — e marcador de fora
+ * (take 1, live) é outra gravação. Subconjunto vale: o MusicBrainz pode
+ * catalogar "piano" onde o título diz "take 2 on piano".
+ */
+/** Os trechos de versão do título (parênteses e sufixo com hífen), para guardar junto da faixa. */
+private fun versionSegments(title: String): String {
+    val segments = BRACKET_TAG.findAll(title).map { it.value }.toMutableList()
+    DASH_SUFFIX.find(title)?.let { segments += it.value }
+    return segments.joinToString(" ").trim()
+}
+
+internal fun versionCompatible(ours: Set<String>, theirs: Set<String>): Boolean =
+    ours.isEmpty() || (theirs.isNotEmpty() && ours.containsAll(theirs))
+
 private fun artistCreditText(recording: JsonObject): String {
     val credits = recording["artist-credit"] as? JsonArray ?: return ""
     return buildString {
@@ -147,13 +227,18 @@ private fun plausible(song: Song, candidate: JsonObject): Boolean {
     val score = candidate.int("score") ?: 0
     if (score < MIN_SCORE) return false
     if (!titleMatches(song.title, candidate.str("title").orEmpty())) return false
+    val theirVersion = versionMarkers(
+        candidate.str("title").orEmpty(),
+        candidate.str("disambiguation").orEmpty(),
+    )
+    if (!versionCompatible(versionMarkers(song.title), theirVersion)) return false
     val ours = (song.artists.map { it.name } + song.artist)
         .map { it.trim() }
         .filter { it.isNotEmpty() }
     if (ours.isEmpty()) return true
-    val theirs = artistCreditText(candidate)
-    if (theirs.isBlank()) return false
-    return artistMatches(ours, theirs)
+    val theirArtist = artistCreditText(candidate)
+    if (theirArtist.isBlank()) return false
+    return artistMatches(ours, theirArtist)
 }
 
 private val INSTRUMENT_WORDS = listOf(
@@ -527,7 +612,7 @@ object MusicBrainzCredits {
 
     /** O cache em disco (#157): o arquivo e a versão do formato. */
     private const val DISK_FILE = "musicbrainz-credits.json"
-    private const val DISK_VERSION = 5
+    private const val DISK_VERSION = 6
     private const val DISK_SAVE_DELAY_MS = 1_500L
 
     /** Prioridade: menor número passa na frente. */
@@ -560,8 +645,17 @@ object MusicBrainzCredits {
         ): Boolean = size > RELEASE_CACHE_LIMIT
     }
 
-    /** Uma faixa da release do MusicBrainz, já com os créditos mapeados. */
-    private class AlbumTrack(val title: String, val artist: String, val credits: List<SongCredit>)
+    /**
+     * Uma faixa da release do MusicBrainz, já com os créditos mapeados.
+     * [version] é a desambiguação da gravação ("live", "take 2"...): a versão
+     * pode morar fora do título e é parte da identidade no casamento.
+     */
+    private class AlbumTrack(
+        val title: String,
+        val artist: String,
+        val credits: List<SongCredit>,
+        val version: String = "",
+    )
 
     /** Os créditos de um álbum inteiro, para casar com as faixas por título. */
 private class AlbumCredits(
@@ -799,9 +893,16 @@ private class AlbumCredits(
         // #259: aceita qualquer versão conhecida (1..DISK_VERSION); um bump de
         // versão não pode jogar fora gênero/data/℗ que já estavam gravados.
         if (version == null || version > DISK_VERSION) return
-        (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
-            if (value is JsonArray && !cachedContains(videoId)) {
-                synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+        // Créditos por faixa de formato antigo podem ser da gravação padrão
+        // casada numa faixa variante ("take 2 on piano" com bateria): só o
+        // formato atual entra, o resto é consultado de novo com a versão na
+        // identidade. Álbum (gênero/data/℗) continua entrando de qualquer
+        // versão conhecida, e o casamento dentro dele já respeita a versão.
+        if (version == DISK_VERSION) {
+            (root["tracks"] as? JsonObject)?.forEach { (videoId, value) ->
+                if (value is JsonArray && !cachedContains(videoId)) {
+                    synchronized(cache) { cache[videoId] = songCreditsOf(value) }
+                }
             }
         }
         (root["pinned"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.let { keys ->
@@ -814,8 +915,13 @@ private class AlbumCredits(
             val migrated = if (key.contains("|") || artist.isBlank()) key else albumKey(key, artist)
             // #270: registro antigo sem gênero/data/℗ não é definitivo; ignora
             // para o álbum ser buscado de novo (o parcial não fica no cache).
-            val loaded = albumCreditsOf(album)
-            if (!loaded.isComplete()) return@forEach
+            // Formato anterior ao atual não guardava a desambiguação das
+            // faixas: gênero/data/℗ entram, as faixas não — sem a versão, o
+            // casamento dentro do álbum pode entregar a variante como padrão
+            // e o álbum completo nunca seria rebuscado.
+            val parsed = albumCreditsOf(album)
+            if (version == DISK_VERSION && !parsed.isComplete()) return@forEach
+            val loaded = if (version == DISK_VERSION) parsed else parsed.withoutTracks()
             synchronized(albumCache) {
                 val current = albumCache[migrated]
                 if (!(migrated in pinned && current != null) &&
@@ -844,6 +950,7 @@ private class AlbumCredits(
     }
 
     private fun albumJson(album: AlbumCredits): JsonObject = buildJsonObject {
+        put("version", DISK_VERSION)
         put("artist", album.artist)
         album.genre?.let { put("genre", it) }
         album.year?.let { put("year", it) }
@@ -858,6 +965,7 @@ private class AlbumCredits(
                 add(buildJsonObject {
                     put("title", track.title)
                     put("artist", track.artist)
+                    if (track.version.isNotBlank()) put("version", track.version)
                     put("credits", songCreditsJson(track.credits))
                 })
             }
@@ -871,6 +979,7 @@ private class AlbumCredits(
                 title = track.str("title").orEmpty(),
                 artist = track.str("artist").orEmpty(),
                 credits = songCreditsOf(track["credits"]),
+                version = track.str("version").orEmpty(),
             )
         }.orEmpty()
         val labels = (album["labels"] as? JsonArray)
@@ -887,6 +996,18 @@ private class AlbumCredits(
             date = album.str("date"),
         )
     }
+
+    /** O álbum sem as faixas: gênero/data/℗ ficam, os créditos são rebuscados. */
+    private fun AlbumCredits.withoutTracks(): AlbumCredits = AlbumCredits(
+        artist = artist,
+        tracks = emptyList(),
+        genre = genre,
+        labels = labels,
+        copyright = copyright,
+        copyrightYear = copyrightYear,
+        year = year,
+        date = date,
+    )
 
     private fun saveDisk() {
         if (!diskLoaded) {
@@ -950,7 +1071,11 @@ private class AlbumCredits(
         val obj = runCatching {
             Json.parseToJsonElement(snapshotJson) as? JsonObject
         }.getOrNull() ?: return
-        val album = albumCreditsOf(obj)
+        // Snapshot de formato antigo não guardava a desambiguação das faixas:
+        // gênero/data/℗ voltam, os créditos são rebuscados — e nunca
+        // regridem um álbum atual que já tem as faixas com versão.
+        val parsed = albumCreditsOf(obj)
+        val album = if (obj.int("version") == DISK_VERSION) parsed else parsed.withoutTracks()
         val key = albumKey(title, lead)
         val merged = synchronized(albumCache) {
             val current = albumCache[key]
@@ -1360,10 +1485,26 @@ private class AlbumCredits(
     private fun matchAlbumTrack(song: Song, album: AlbumCredits): AlbumTrack? {
         val ours = songArtists(song)
         if (album.artist.isNotBlank() && ours.isNotEmpty() && !artistMatches(ours, album.artist)) return null
-        val exact = album.tracks.firstOrNull {
-            normalizeTitle(it.title) == normalizeTitle(song.title)
-        }
-        return exact ?: album.tracks.firstOrNull { titleMatches(song.title, it.title) }
+        val ourVersion = versionMarkers(song.title)
+        // Título casa e a versão é compatível: a faixa variante não recebe os
+        // créditos da padrão da mesma release, e a padrão prefere a padrão
+        // quando a release traz as duas.
+        return album.tracks
+            .filter { titleMatches(song.title, it.title) }
+            .map { it to versionMarkers(it.title, it.version) }
+            .filter { versionCompatible(ourVersion, it.second) }
+            .maxByOrNull { (track, theirVersion) ->
+                var score = 0
+                if (normalizeTitle(track.title) == normalizeTitle(song.title)) score += 20
+                score += when {
+                    ourVersion.isNotEmpty() && theirVersion == ourVersion -> 60
+                    ourVersion.isNotEmpty() && theirVersion.isNotEmpty() -> 30
+                    ourVersion.isEmpty() && theirVersion.isNotEmpty() -> -30
+                    else -> 0
+                }
+                score
+            }
+            ?.first
     }
 
     /**
@@ -1470,15 +1611,26 @@ private class AlbumCredits(
             .ifEmpty { rawTitle }
         val artist = song.artists.firstOrNull()?.name?.trim()?.takeIf { it.isNotEmpty() }
             ?: song.artist.trim()
-        var search = searchRecordings(title, artist, tier) ?: return false
-        if (search["error"] != null) return false
-        var match = bestMatch(song, search)
-        if (match == null && artist.isNotEmpty()) {
-            // O artista do YouTube pode não ser o nome do MusicBrainz:
-            // tenta de novo só pelo título antes de dizer que não achou.
-            search = searchRecordings(title, "", tier) ?: return false
-            if (search["error"] != null) return false
-            match = bestMatch(song, search)
+        // Faixa variante procura pelo título base (a gravação variante pode
+        // estar catalogada com a versão na desambiguação, e o rank prefere o
+        // marcador exato) e, sem casamento, com o sufixo ("take 2 on piano"
+        // é a identidade dela). O casamento rejeita a padrão nos dois casos.
+        val titles = if (versionMarkers(rawTitle).isEmpty()) {
+            listOf(title)
+        } else {
+            listOf(title, rawTitle).distinct()
+        }
+        var match: JsonObject? = null
+        // O artista do YouTube pode não ser o nome do MusicBrainz: sem
+        // casamento com artista, tenta de novo só pelo título.
+        for (searchArtist in if (artist.isEmpty()) listOf("") else listOf(artist, "")) {
+            for (searchTitle in titles) {
+                val search = searchRecordings(searchTitle, searchArtist, tier) ?: return false
+                if (search["error"] != null) return false
+                match = bestMatch(song, search)
+                if (match != null) break
+            }
+            if (match != null) break
         }
         val mbid = match?.str("id") ?: return publishResult(song, emptyList())
         // #150: a release para o selo já vem na busca; quando ela está lá, o
@@ -1597,7 +1749,18 @@ private class AlbumCredits(
                 val recording = track["recording"] as? JsonObject ?: continue
                 val trackTitle = recording.str("title") ?: track.str("title") ?: continue
                 val trackArtist = artistCreditText(recording).ifEmpty { artistCreditText(track) }
-                tracks += AlbumTrack(trackTitle, trackArtist, creditsFromRecording(recording, labels))
+                // A versão pode estar na tracklist da release ("Song (live)")
+                // mesmo com a gravação de título puro e sem desambiguação.
+                val version = listOf(
+                    recording.str("disambiguation").orEmpty(),
+                    versionSegments(track.str("title").orEmpty()),
+                ).filter { it.isNotBlank() }.joinToString(" ")
+                tracks += AlbumTrack(
+                    trackTitle,
+                    trackArtist,
+                    creditsFromRecording(recording, labels),
+                    version,
+                )
             }
         }
         if (tracks.isEmpty()) return AlbumOutcome.NOT_FOUND
@@ -1714,8 +1877,21 @@ private class AlbumCredits(
         }
         if (releases.any { releaseTier(it) in 0..1 }) rank += 30
         if (candidate.str("video").equals("true", ignoreCase = true)) rank -= 50
-        val disambiguation = fold(candidate.str("disambiguation").orEmpty())
-        if (VARIANT_WORDS.any { disambiguation.contains(it) }) rank -= 30
+        // Versão: a nossa variante prefere o marcador exato; a faixa padrão
+        // prefere a gravação padrão e só cai numa variante se for a única —
+        // a penalidade vence o bônus de álbum, senão o live da release do
+        // álbum ganhava do estúdio de uma coletânea.
+        val ours = versionMarkers(song.title)
+        val theirs = versionMarkers(
+            candidate.str("title").orEmpty(),
+            candidate.str("disambiguation").orEmpty(),
+        )
+        rank += when {
+            ours.isNotEmpty() && theirs == ours -> 60
+            ours.isNotEmpty() && theirs.isNotEmpty() -> 30
+            ours.isEmpty() && theirs.isNotEmpty() -> -120
+            else -> 0
+        }
         return rank
     }
 
