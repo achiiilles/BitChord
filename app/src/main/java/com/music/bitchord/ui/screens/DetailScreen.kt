@@ -1052,6 +1052,15 @@ fun DetailScreen(
     // ganha cabeçalho nenhum e a página fica exatamente como era.
     val discSections = page.type == BrowseType.ALBUM && folder == null &&
         songSort == SongSort.DEFAULT && songs.isMultiDisc(page.browseId)
+    // A chegada tardia dos discos (busca em segundo plano) anima: os
+    // cabeçalhos abrem espaço com mola em vez de aparecer do nada. Álbum
+    // conhecido, do cache, nasce agrupado e o reveal já é 1.
+    val discReduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val discReveal = rememberDiscReveal(
+        sections = discSections,
+        ready = songs.isNotEmpty(),
+        reduceMotion = discReduceMotion,
+    )
     // A numeração dentro de cada disco, na ordem exibida e antes do
     // filtro de busca (filtrar não renumera, como sempre): número
     // explícito — o editado, ou o da tag num álbum local — vence; sem
@@ -1849,6 +1858,7 @@ fun DetailScreen(
                                 disc = song.effectiveDisc(page.browseId),
                                 palette = palette,
                                 first = position == 0,
+                                reveal = discReveal,
                             )
                         }
                         AlbumTrackRow(
@@ -1858,11 +1868,15 @@ fun DetailScreen(
                             palette = palette,
                             artistBadgeSurface = if (numbered) albumExplicitBadgeSurface(palette) else null,
                             detailTint = if (numbered) palette.onBackgroundDetail else null,
-                            trackNumber = if (discSections) {
+                            // Na chegada tardia o número antigo fica até a
+                            // metade da mola e troca no mergulho de alfa,
+                            // junto com o cabeçalho abrindo espaço.
+                            trackNumber = if (discSections && discReveal >= 0.5f) {
                                 discNumbers[song.videoId] ?: (position + 1)
                             } else {
                                 originalTrackNumbers[song.videoId] ?: (position + 1)
                             },
+                            trackNumberAlpha = discNumberAlpha(discReveal),
                             downloadedTint = downloadedTint,
                             downloadFailed = numbered && song.videoId in albumFailedTrackIds,
                             downloadFailedIcon = SfIcons.ErrorOutline,
@@ -9111,6 +9125,54 @@ internal fun AlbumDescriptionBlock(
 }
 
 /**
+ * O progresso de chegada das seções de disco. Álbum que já nasce agrupado
+ * (cache) fica em 1, sem animação de entrada; se a página abriu corrida e
+ * os discos pousaram depois, o progresso vai de 0 a 1 numa mola
+ * subamortecida, e é ele que abre o espaço dos cabeçalhos. "Reduzir
+ * animação" troca seco.
+ */
+@Composable
+internal fun rememberDiscReveal(
+    sections: Boolean,
+    ready: Boolean,
+    reduceMotion: Boolean,
+): Float {
+    val reveal = remember { Animatable(1f) }
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(sections, ready, reduceMotion) {
+        if (!ready) return@LaunchedEffect
+        when {
+            !sections -> {
+                armed = true
+                reveal.snapTo(0f)
+            }
+            armed && !reduceMotion -> {
+                armed = false
+                reveal.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                )
+            }
+            else -> {
+                armed = false
+                reveal.snapTo(1f)
+            }
+        }
+    }
+    return reveal.value
+}
+
+/**
+ * O alfa do número da faixa durante a chegada dos discos: cheio nas
+ * pontas, mergulhando no meio — é no mergulho que o número antigo troca
+ * pelo do disco, sem corte seco.
+ */
+internal fun discNumberAlpha(reveal: Float): Float {
+    val t = reveal.coerceIn(0f, 1f)
+    return 0.3f + 0.7f * kotlin.math.abs(t * 2f - 1f)
+}
+
+/**
  * O cabeçalho de uma seção de disco ("Disco 1", "Disco 2"), no jeito
  * discreto do Apple Music: texto só, sem caixa, na tinta secundária da
  * página e alinhado à margem editorial das linhas, colado na tracklist —
@@ -9126,24 +9188,51 @@ internal fun AlbumDiscHeader(
     palette: ArtworkPalette,
     first: Boolean = false,
     modifier: Modifier = Modifier,
+    /** 1 = assentado; abaixo disso, a chegada animada dos discos. */
+    reveal: Float = 1f,
 ) {
-    Text(
-        text = stringResource(R.string.metadata_disc_number, disc),
-        style = MaterialTheme.typography.titleMedium.copy(
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-        ),
-        color = palette.onBackgroundVariant,
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { heading() }
-            .padding(
-                start = ABOUT_GUTTER,
-                end = ABOUT_GUTTER,
-                top = if (first) 10.dp else 20.dp,
-                bottom = 2.dp,
+    // A altura cresce com o reveal (a mola pode passar de 1 um fio, e o
+    // cabeçalho respira junto): as faixas de baixo abrem espaço na mesma
+    // mola em vez de pular. O texto entra com fade, leve subida e escala,
+    // assentando junto.
+    Box(
+        modifier = modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val height = (placeable.height * reveal.coerceAtLeast(0f)).roundToInt()
+            layout(placeable.width, height) {
+                placeable.placeRelative(0, 0)
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.metadata_disc_number, disc),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
             ),
-    )
+            color = palette.onBackgroundVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { heading() }
+                .graphicsLayer {
+                    val t = reveal.coerceIn(0f, 1f)
+                    alpha = t
+                    translationY = (1f - t) * 8.dp.toPx()
+                    val scale = 0.96f + 0.04f * t
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    clip = false
+                }
+                .padding(
+                    start = ABOUT_GUTTER,
+                    end = ABOUT_GUTTER,
+                    top = if (first) 10.dp else 20.dp,
+                    bottom = 2.dp,
+                ),
+        )
+    }
 }
 
 /**
@@ -9463,6 +9552,8 @@ internal fun AlbumTrackRow(
      * Null mantém os tons de hoje (a página Informações do álbum não passa).
      */
     detailTint: Color? = null,
+    /** Alfa do número durante a chegada animada das seções de disco. */
+    trackNumberAlpha: Float = 1f,
 ) {
     // #189: na tracklist do álbum a segunda linha (o artista) só aparece
     // quando a faixa credita mais de um artista — os feats, como o
@@ -9553,7 +9644,11 @@ internal fun AlbumTrackRow(
         rowBackground = Color.Transparent,
         trackNumber = trackNumber.takeIf { numbered },
         subtitleColor = detail ?: palette.onBackgroundVariant,
-        trackNumberColor = if (numbered) (detail ?: palette.onBackgroundTint) else null,
+        trackNumberColor = if (numbered) {
+            (detail ?: palette.onBackgroundTint).let { it.copy(alpha = it.alpha * trackNumberAlpha) }
+        } else {
+            null
+        },
         downloadedTint = downloadedTint,
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,

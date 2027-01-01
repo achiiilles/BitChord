@@ -1507,6 +1507,14 @@ fun AlbumInfoScreen(
     val discSections = remember(songs, discsVersion, MetadataOverrides.version) {
         songs.isMultiDisc(page.browseId)
     }
+    // A mesma chegada animada da página, se os discos pousarem com o
+    // editor aberto; conhecido nasce agrupado, sem entrada.
+    val discReduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val discReveal = rememberDiscReveal(
+        sections = discSections,
+        ready = songs.isNotEmpty(),
+        reduceMotion = discReduceMotion,
+    )
     val shownSongs = remember(songs, MetadataOverrides.version, discsVersion) {
         if (songs.isMultiDisc(page.browseId)) {
             songs.sortedBy { it.effectiveDisc(page.browseId) }
@@ -1799,6 +1807,7 @@ fun AlbumInfoScreen(
                         disc = song.effectiveDisc(page.browseId),
                         palette = palette,
                         first = index == 0,
+                        reveal = discReveal,
                         modifier = Modifier
                             .graphicsLayer {
                                 alpha = 1f - (1f - INERT_ALPHA) *
@@ -1812,11 +1821,12 @@ fun AlbumInfoScreen(
                     numbered = true,
                     releaseCover = page.thumbnailUrl,
                     palette = palette,
-                    trackNumber = if (discSections) {
+                    trackNumber = if (discSections && discReveal >= 0.5f) {
                         discNumbers[song.videoId] ?: (index + 1)
                     } else {
                         song.trackNumber ?: (index + 1)
                     },
+                    trackNumberAlpha = discNumberAlpha(discReveal),
                     artistBadgeSurface = albumExplicitBadgeSurface(palette),
                     detailTint = palette.onBackgroundDetail,
                     downloadedTint = palette.onBackground,
