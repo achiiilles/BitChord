@@ -64,6 +64,7 @@ import com.composables.sfsymbols.monochrome.SFIcloud
 import com.composables.sfsymbols.monochrome.SFIcloudAndArrowUp
 import com.composables.sfsymbols.monochrome.SFIcloudSlash
 import com.composables.sfsymbols.monochrome.SFIphone
+import com.composables.sfsymbols.monochrome.SFIphoneGen3CircleFill
 import com.composables.sfsymbols.monochrome.SFInfoCircle
 import com.composables.sfsymbols.monochrome.SFInternaldrive
 import com.composables.sfsymbols.monochrome.SFKey
@@ -334,6 +335,11 @@ object SfIcons {
     val Dns: ImageVector by lazy { bold(SfSymbols.Monochrome.SFServerRack) }
     val Download: ImageVector by lazy { bold(SfSymbols.Monochrome.SFArrowDownCircle) }
     val DownloadFill: ImageVector by lazy { plain(SfSymbols.Monochrome.SFArrowDownCircleFill) }
+
+    // Arquivo neste celular, na coluna do baixado: iphone.gen3.circle.fill
+    // com o mesmo tratamento do DownloadFill (plain, preenchido) para ler
+    // no mesmo tamanho, tinta e opacidade da setinha vizinha.
+    val DeviceFile: ImageVector by lazy { plain(SfSymbols.Monochrome.SFIphoneGen3CircleFill) }
     val StopCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFStopCircle) }
     val DragHandle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFLine3Horizontal) }
     val Draw: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPencilTip) }

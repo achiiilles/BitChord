@@ -9557,10 +9557,10 @@ internal fun AlbumTrackRow(
         downloadedTint = downloadedTint,
         showDownloadedMarkAfterTitle = numbered,
         downloadedMarkIcon = SfIcons.DownloadFill,
-        // Arquivo do aparelho: pasta na coluna do baixado, à direita
-        // antes do ⋮ — lê "arquivo", difere da setinha de download e
-        // não é telefone, que não dizia nada.
-        trailingMarkIcon = if (localRow) SfIcons.Folder else null,
+        // Arquivo do aparelho: iphone.gen3.circle.fill na coluna do
+        // baixado, à direita antes do ⋮, com o mesmo tamanho, tinta e
+        // opacidade da setinha de download vizinha — só muda o desenho.
+        trailingMarkIcon = if (localRow) SfIcons.DeviceFile else null,
         trailingMarkDescription = if (localRow) {
             stringResource(R.string.local_file_indicator)
         } else {
