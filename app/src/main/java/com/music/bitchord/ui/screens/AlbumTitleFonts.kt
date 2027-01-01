@@ -29,8 +29,7 @@ internal class InfoTitleFont(
 
 /**
  * Uma fonte selecionável da aba FONTES: um círculo só, com o "Aa" desenhado
- * nela mesma. [label] é o nome curto da fonte (nome próprio, não traduz);
- * [styleRes] é a estética dela, mostrada junto do arrastador de peso.
+ * nela mesma. [label] é o nome curto da fonte (nome próprio, não traduz).
  *
  * Fonte variável tem [discreteWeights] null e o arrastador anda contínuo
  * entre [weightMin] e [weightMax] pelo eixo wght de verdade. Fonte com
@@ -40,7 +39,6 @@ internal class AlbumTitleFontChoice(
     /** O id guardado em AlbumEdit.fontFamily; null é a fonte do app. */
     val id: String?,
     val label: String,
-    val styleRes: Int,
     val weightMin: Int,
     val weightMax: Int,
     val defaultWeight: Int,
@@ -61,7 +59,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = null,
         label = "Padrão",
-        styleRes = R.string.album_editor_font_style_default,
         weightMin = 400,
         weightMax = 800,
         defaultWeight = 800,
@@ -71,7 +68,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "space-grotesk",
         label = "Space",
-        styleRes = R.string.album_editor_font_style_tech,
         weightMin = 300,
         weightMax = 700,
         defaultWeight = 600,
@@ -80,7 +76,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "syne",
         label = "Syne",
-        styleRes = R.string.album_editor_font_style_avant,
         weightMin = 400,
         weightMax = 800,
         defaultWeight = 700,
@@ -89,7 +84,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "nunito",
         label = "Nunito",
-        styleRes = R.string.album_editor_font_style_round,
         weightMin = 200,
         weightMax = 1000,
         defaultWeight = 800,
@@ -98,7 +92,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "fraunces",
         label = "Fraunces",
-        styleRes = R.string.album_editor_font_style_serif,
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 600,
@@ -107,7 +100,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "archivo-condensed",
         label = "Archivo",
-        styleRes = R.string.album_editor_font_style_condensed,
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 700,
@@ -116,7 +108,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "six-caps",
         label = "Six Caps",
-        styleRes = R.string.album_editor_font_style_condensed,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -127,7 +118,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "caveat",
         label = "Caveat",
-        styleRes = R.string.album_editor_font_style_script,
         weightMin = 400,
         weightMax = 700,
         defaultWeight = 700,
@@ -136,7 +126,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "knewave",
         label = "Knewave",
-        styleRes = R.string.album_editor_font_style_brush,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -147,7 +136,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "permanent-marker",
         label = "Marker",
-        styleRes = R.string.album_editor_font_style_marker,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -158,7 +146,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "jetbrains-mono",
         label = "Mono",
-        styleRes = R.string.album_editor_font_style_mono,
         weightMin = 100,
         weightMax = 800,
         defaultWeight = 700,
@@ -167,7 +154,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "bodoni-moda",
         label = "Bodoni",
-        styleRes = R.string.album_editor_font_style_fashion,
         weightMin = 400,
         weightMax = 900,
         defaultWeight = 700,
@@ -176,7 +162,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "bodoni-sc",
         label = "Bodoni SC",
-        styleRes = R.string.album_editor_font_style_fashion,
         weightMin = 400,
         weightMax = 900,
         defaultWeight = 700,
@@ -185,7 +170,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "italiana",
         label = "Italiana",
-        styleRes = R.string.album_editor_font_style_fashion,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -196,7 +180,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "marcellus",
         label = "Marcellus",
-        styleRes = R.string.album_editor_font_style_serif,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -207,7 +190,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "cinzel",
         label = "Cinzel",
-        styleRes = R.string.album_editor_font_style_epic,
         weightMin = 400,
         weightMax = 900,
         defaultWeight = 700,
@@ -216,7 +198,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "limelight",
         label = "Limelight",
-        styleRes = R.string.album_editor_font_style_deco,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -227,7 +208,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "poiret-one",
         label = "Poiret",
-        styleRes = R.string.album_editor_font_style_deco,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -238,7 +218,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "monoton",
         label = "Monoton",
-        styleRes = R.string.album_editor_font_style_neon,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -249,7 +228,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "anton",
         label = "Anton",
-        styleRes = R.string.album_editor_font_style_poster,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -260,7 +238,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "bungee",
         label = "Bungee",
-        styleRes = R.string.album_editor_font_style_display,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -271,7 +248,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "fascinate",
         label = "Fascinate",
-        styleRes = R.string.album_editor_font_style_display,
         weightMin = 900,
         weightMax = 900,
         defaultWeight = 900,
@@ -282,7 +258,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "alfa-slab",
         label = "Alfa Slab",
-        styleRes = R.string.album_editor_font_style_heavy_slab,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -293,7 +268,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "righteous",
         label = "Righteous",
-        styleRes = R.string.album_editor_font_style_retro,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -304,7 +278,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "shrikhand",
         label = "Shrikhand",
-        styleRes = R.string.album_editor_font_style_psychedelic,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -315,7 +288,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "keania-one",
         label = "Keania",
-        styleRes = R.string.album_editor_font_style_display,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -326,7 +298,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "orbitron",
         label = "Orbitron",
-        styleRes = R.string.album_editor_font_style_scifi,
         weightMin = 400,
         weightMax = 900,
         defaultWeight = 700,
@@ -335,7 +306,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "audiowide",
         label = "Audiowide",
-        styleRes = R.string.album_editor_font_style_techno,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -346,7 +316,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "chakra-petch",
         label = "Chakra",
-        styleRes = R.string.album_editor_font_style_tech,
         weightMin = 700,
         weightMax = 700,
         defaultWeight = 700,
@@ -357,7 +326,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "michroma",
         label = "Michroma",
-        styleRes = R.string.album_editor_font_style_scifi,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -368,7 +336,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "unbounded",
         label = "Unbounded",
-        styleRes = R.string.album_editor_font_style_wide,
         weightMin = 200,
         weightMax = 900,
         defaultWeight = 600,
@@ -377,7 +344,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "codystar",
         label = "Codystar",
-        styleRes = R.string.album_editor_font_style_dots,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -388,7 +354,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "megrim",
         label = "Megrim",
-        styleRes = R.string.album_editor_font_style_experimental,
         weightMin = 500,
         weightMax = 500,
         defaultWeight = 500,
@@ -399,7 +364,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "pacifico",
         label = "Pacifico",
-        styleRes = R.string.album_editor_font_style_retro_script,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -410,7 +374,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "lobster",
         label = "Lobster",
-        styleRes = R.string.album_editor_font_style_retro_script,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -421,7 +384,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "great-vibes",
         label = "Great Vibes",
-        styleRes = R.string.album_editor_font_style_elegant_script,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -432,7 +394,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "pinyon-script",
         label = "Pinyon",
-        styleRes = R.string.album_editor_font_style_elegant_script,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -443,7 +404,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "pirata-one",
         label = "Pirata",
-        styleRes = R.string.album_editor_font_style_gothic,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -454,7 +414,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "creepster",
         label = "Creepster",
-        styleRes = R.string.album_editor_font_style_horror,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -465,7 +424,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "metal-mania",
         label = "Metal",
-        styleRes = R.string.album_editor_font_style_metal,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -476,7 +434,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "silkscreen",
         label = "Silkscreen",
-        styleRes = R.string.album_editor_font_style_pixel,
         weightMin = 700,
         weightMax = 700,
         defaultWeight = 700,
@@ -487,7 +444,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "rubik-glitch",
         label = "Glitch",
-        styleRes = R.string.album_editor_font_style_glitch,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -498,7 +454,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "rokkitt",
         label = "Rokkitt",
-        styleRes = R.string.album_editor_font_style_slab,
         weightMin = 100,
         weightMax = 900,
         defaultWeight = 600,
@@ -507,7 +462,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "rye",
         label = "Rye",
-        styleRes = R.string.album_editor_font_style_western,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -518,7 +472,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "vast-shadow",
         label = "Vast",
-        styleRes = R.string.album_editor_font_style_vintage,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -529,7 +482,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "stardos",
         label = "Stardos",
-        styleRes = R.string.album_editor_font_style_stencil,
         weightMin = 700,
         weightMax = 700,
         defaultWeight = 700,
@@ -540,7 +492,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "black-ops",
         label = "Black Ops",
-        styleRes = R.string.album_editor_font_style_military,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -551,7 +502,6 @@ internal val ALBUM_TITLE_FONTS = listOf(
     AlbumTitleFontChoice(
         id = "ewert",
         label = "Ewert",
-        styleRes = R.string.album_editor_font_style_circus,
         weightMin = 400,
         weightMax = 400,
         defaultWeight = 400,
@@ -573,7 +523,6 @@ internal fun importedTitleFontChoice(font: ImportedTitleFont): AlbumTitleFontCho
     AlbumTitleFontChoice(
         id = font.id,
         label = font.familyName,
-        styleRes = R.string.album_editor_font_style_imported,
         weightMin = font.weightMin,
         weightMax = font.weightMax,
         defaultWeight = font.defaultWeight,

@@ -17,11 +17,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -3121,25 +3119,17 @@ private fun AlbumStyleEditorOverlay(
                 // mais escura que a página. Com painel aberto o véu
                 // apaga no fade e a faixa volta ao ambiente, na mesma
                 // transição — sem corte nos dois estados.
-                // A aba FONTES é mais alta que a referência (168dp de
-                // círculos contra 88; 136 no peso único): sem o
-                // excedente, a leitura e o slider dela moravam dentro
+                // A aba FONTES é mais alta que a referência (138dp de
+                // círculos contra 88): sem o
+                // excedente, as linhas dela moravam dentro
                 // da dissolução, brigando com o cartão. O excedente
                 // anda na mesma mola da altura da aba.
-                val veilImportedFonts by TitleFontStore.imported
-                    .collectAsStateWithLifecycle()
-                val veilFontSingleWeight = (
-                    ALBUM_TITLE_FONTS +
-                        veilImportedFonts.map { importedTitleFontChoice(it) }
-                    ).firstOrNull { it.id == draft.fontFamily }
-                    ?.let { it.weightMax <= it.weightMin } ?: false
                 val veilFontsExtra by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 0.dp
                         // Referência já medida na FONTES: sem excedente.
                         tabControlsHeight > 200.dp -> 0.dp
-                        veilFontSingleWeight -> 48.dp
-                        else -> 80.dp
+                        else -> 50.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -3409,25 +3399,15 @@ private fun AlbumStyleEditorOverlay(
                     .padding(bottom = 6.dp),
             ) {
                 // A aba FONTES é mais alta: os arrastadores de peso e
-                // tamanho moram acima dos círculos. Fonte de peso único
-                // não tem arrastador de peso: a aba encolhe o espaço
-                // dele (44dp) em vez de mostrar uma barra apagada que
-                // não responde; o de tamanho fica sempre. A
-                // altura anima com a mesma mola do editor e o cartão
-                // acompanha pela medida dos controles; reduzir
-                // animação é troca seca.
-                val importedFonts by TitleFontStore.imported
-                    .collectAsStateWithLifecycle()
-                val selectedFontSingleWeight = (
-                    ALBUM_TITLE_FONTS +
-                        importedFonts.map { importedTitleFontChoice(it) }
-                    ).firstOrNull { it.id == draft.fontFamily }
-                    ?.let { it.weightMax <= it.weightMin } ?: false
+                // tamanho moram acima dos círculos, em duas linhas
+                // iguais. A altura é a mesma em qualquer fonte — no
+                // peso único a barra some mas a linha fica — e anima
+                // com a mesma mola do editor; o cartão acompanha pela
+                // medida dos controles; reduzir animação é troca seca.
                 val tabCirclesHeight by animateDpAsState(
                     targetValue = when {
                         tab != AlbumEditorTab.FONTS -> 88.dp
-                        selectedFontSingleWeight -> 136.dp
-                        else -> 168.dp
+                        else -> 138.dp
                     },
                     animationSpec = if (reduceMotion || exiting) {
                         tween(0)
@@ -4607,55 +4587,97 @@ private fun FontsTabControls(
     Column(
         modifier = Modifier.fillMaxSize(),
     ) {
-        // Leitura colada na barra: a fileira reporta no máximo 30dp
-        // (a lixeira de 44dp continua desenhada e tocável, centrada),
-        // em vez de empurrar o trilho para longe do texto.
+        // Peso e Tamanho são a mesma linha: rótulo à esquerda,
+        // barra no meio, valor à direita. Nome e estética da fonte
+        // saíram da leitura — o círculo marcado e o nome embaixo já
+        // dizem qual é; repetir aqui só pesava a linha.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .compactRowHeight(reportedDp = 30f)
+                .compactRowHeight(reportedDp = 32f)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.album_editor_font_weight),
-                color = chrome.backdropInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.width(12.dp))
-            val selectedLabel = if (selected.id == null) {
-                stringResource(R.string.font_default)
-            } else {
-                selected.label
-            }
-            val selectedStyle = stringResource(selected.styleRes)
-            // Nome da fonte (importada pode ser longo), estética e peso
-            // inteiros: encolhe até 10sp e quebra em duas linhas em vez
-            // de cortar com reticências.
-            val singleWeightLabel =
-                stringResource(R.string.album_editor_font_weight_single)
             BasicText(
-                text = if (singleWeight) {
-                    "$selectedLabel · $selectedStyle · $singleWeightLabel"
-                } else {
-                    "$selectedLabel · $selectedStyle · $shownWeight"
-                },
+                text = stringResource(R.string.album_editor_font_weight),
                 style = TextStyle(
-                    color = chrome.backdropInk.copy(alpha = 0.92f),
+                    color = chrome.backdropInk,
                     fontSize = 13.sp,
-                    lineHeight = 15.sp,
-                    textAlign = TextAlign.End,
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                maxLines = 2,
+                maxLines = 1,
+                softWrap = false,
                 autoSize = TextAutoSize.StepBased(
-                    minFontSize = 10.sp,
+                    minFontSize = 9.sp,
                     maxFontSize = 13.sp,
                     stepSize = 0.5.sp,
                 ),
                 modifier = Modifier
-                    .weight(1f)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
+                    .width(76.dp)
+                    .then(
+                        // Com barra, o TalkBack lê o slider, que já
+                        // anuncia rótulo e valor; no peso único não há
+                        // slider e o texto fala por si.
+                        if (singleWeight) Modifier else Modifier.clearAndSetSemantics { },
+                    ),
+            )
+            Spacer(Modifier.width(12.dp))
+            // A barra some no peso único sem encolher a linha: o
+            // espaço fica, a aba não muda de altura entre fontes e
+            // os círculos não pulam ao trocar.
+            Box(Modifier.weight(1f)) {
+                AnimatedVisibility(
+                    visible = !singleWeight,
+                    enter = fadeIn(tween(if (reduceMotion) 0 else 160)),
+                    exit = fadeOut(tween(if (reduceMotion) 0 else 100)),
+                ) {
+                    FontWeightSlider(
+                        choice = sliderChoice,
+                        weight = sliderWeight,
+                        // Saindo, a barra não responde: toque ou
+                        // TalkBack no meio do fade não grava peso
+                        // numa fonte única.
+                        enabled = enabled && !singleWeight,
+                        dimmed = dimmed,
+                        onWeight = { draft.fontWeight = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            // Largura mínima fixa: o número mudando de casas no meio
+            // do arrasto encolheria o trilho sob o dedo. No peso
+            // único o valor é o texto, sem número para mostrar.
+            BasicText(
+                text = if (singleWeight) {
+                    stringResource(R.string.album_editor_font_weight_single)
+                } else {
+                    "$shownWeight"
+                },
+                style = TextStyle(
+                    color = chrome.backdropInk.copy(alpha = 0.92f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.sp,
+                    maxFontSize = 13.sp,
+                    stepSize = 0.5.sp,
+                ),
+                modifier = Modifier
+                    .widthIn(min = 42.dp)
+                    .then(
+                        if (singleWeight) {
+                            Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        } else {
+                            Modifier.clearAndSetSemantics { }
+                        },
+                    ),
             )
             if (selectedImported != null) {
                 Spacer(Modifier.width(2.dp))
@@ -4699,55 +4721,13 @@ private fun FontsTabControls(
                 }
             }
         }
-        // A barra entra e sai encolhendo o próprio espaço com a mola
-        // do editor, junto com a altura da aba: trocar para uma fonte
-        // de peso único não salta os círculos nem o cartão.
-        AnimatedVisibility(
-            visible = !singleWeight,
-            enter = fadeIn(tween(if (reduceMotion) 0 else 160)) +
-                expandVertically(
-                    expandFrom = Alignment.Top,
-                    // Sem clip: a sombra e o crescimento da alça
-                    // pressionada vazam do espaço da barra.
-                    clip = false,
-                    animationSpec = if (reduceMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.92f, stiffness = 300f)
-                    },
-                ),
-            exit = fadeOut(tween(if (reduceMotion) 0 else 100)) +
-                shrinkVertically(
-                    shrinkTowards = Alignment.Top,
-                    clip = false,
-                    animationSpec = if (reduceMotion) {
-                        tween(0)
-                    } else {
-                        spring(dampingRatio = 0.92f, stiffness = 300f)
-                    },
-                ),
-        ) {
-            FontWeightSlider(
-                choice = sliderChoice,
-                weight = sliderWeight,
-                // Saindo, a barra não responde: toque ou TalkBack no
-                // meio do fade não grava peso numa fonte única.
-                enabled = enabled && !singleWeight,
-                dimmed = dimmed,
-                onWeight = { draft.fontWeight = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .compactRowHeight(reportedDp = 32f)
-                    .padding(horizontal = 20.dp),
-            )
-        }
         // O tamanho do título, logo abaixo do peso: controles de
         // tipografia moram juntos. Fonte de glifo pequeno no corpo
         // (a manuscrita importada) lia sumida mesmo com a escala
         // óptica da família; aqui o usuário cresce o título do álbum
         // até 160% ou encolhe até 70%, na mesma barra azul do peso.
         // Ele fica também no peso único — é justamente nessas fontes
-        // que o título some — então a aba só encolhe o espaço do peso.
+        // que o título some.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4773,7 +4753,7 @@ private fun FontsTabControls(
                     stepSize = 0.5.sp,
                 ),
                 modifier = Modifier
-                    .widthIn(max = 76.dp)
+                    .width(76.dp)
                     .clearAndSetSemantics { },
             )
             Spacer(Modifier.width(12.dp))
