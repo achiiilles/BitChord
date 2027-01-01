@@ -8215,8 +8215,7 @@ internal fun DetailPage.headerLines(
     val rawYear = releaseYear(storedYear)
     val year = when {
         yearCleared -> null
-        edit?.year != null && edit.year > 0 -> edit.year.toString()
-        else -> rawYear
+        else -> edit?.year?.takeIf { it > 0 }?.toString() ?: rawYear
     }
     // O ano pode vir colado no texto ("Album1980", sem separador entre as runs):
     // sai do pedaço para não virar crédito. Apagado, sai o ano cru inteiro.

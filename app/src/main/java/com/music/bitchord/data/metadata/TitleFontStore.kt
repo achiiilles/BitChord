@@ -171,7 +171,7 @@ object TitleFontStore {
         context: Context,
         uri: Uri,
     ): ImportedTitleFont {
-        run {
+        return run {
             val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                 val buffer = ByteArray(MAX_FONT_BYTES + 1)
                 var total = 0
