@@ -5847,7 +5847,14 @@ private fun EditorCircle(
     val isSelected = selected
     Column(
         modifier = modifier
-            .alpha(if (dimmed) INERT_ALPHA else 1f)
+            // ModulateAlpha pelo mesmo motivo do conteúdo: camada
+            // offscreen recortaria o "Aa" e o pontinho que mora
+            // metade fora do círculo quando a fileira apaga.
+            .graphicsLayer {
+                alpha = if (dimmed) INERT_ALPHA else 1f
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                clip = false
+            }
             // Um nó só para o TalkBack: rótulo, papel de botão e estado
             // selecionado (Animada, Explícito, cor/fonte escolhidas).
             // Sem isto a fileira era uma sequência de botões mudos, com
@@ -5901,7 +5908,21 @@ private fun EditorCircle(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.alpha(contentAlpha)) {
+                // Sem Modifier.alpha: alfa < 1 em camada offscreen
+                // recorta o conteúdo nos limites da caixa, e o "Aa"
+                // da fonte desenha além da caixa de linha (floreio de
+                // script, bearing negativo) — era essa tesoura que
+                // cortava o exemplo das não selecionadas (0,72),
+                // mesmo com a área segura de 1126b18. ModulateAlpha
+                // atenua sem recortar, como no infoField do título.
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = contentAlpha
+                        compositingStrategy =
+                            CompositingStrategy.ModulateAlpha
+                        clip = false
+                    },
+                ) {
                     content()
                 }
                 // Sugestão de cor escolhida: check discreto no meio,
