@@ -4918,24 +4918,35 @@ private fun FontSampleAa(
     val context = LocalContext.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val bounds = remember(choice.id, choice.sampleWeight) {
+    // Sem remember na referência: ela sai de cache e a identidade da
+    // família é o sinal de que a fonte de verdade chegou. Medir na
+    // primeira composição, com a embutida ainda não materializada,
+    // guardava os limites da fonte do app para a sessão inteira e o
+    // "Aa" da script nascia no tamanho de outra fonte, encostando na
+    // borda. Família nova, medida nova.
+    val reference = albumTitleFont(choice.id, choice.sampleWeight)
+    val bounds = remember(choice.id, choice.sampleWeight, reference?.family) {
         albumTitleFontGlyphBounds(context, choice.id, choice.sampleWeight, "Aa")
     }
-    val reference = remember(choice.id, choice.sampleWeight) {
-        albumTitleFont(choice.id, choice.sampleWeight)
-    }
     val fallbackFamily = MaterialTheme.typography.bodyLarge.fontFamily
-    // O tamanho que põe o desenho na fração alvo do círculo de 50dp:
-    // altura manda, largura larga demais segura pelo teto. O limite
-    // de cima é rede para fonte patológica de glifo minúsculo no
-    // corpo não virar um "Aa" maior que o círculo.
+    // O tamanho que põe o desenho na área segura do círculo de 50dp:
+    // altura manda, largura larga demais segura pelo teto, e os dois
+    // tetos deixam o mesmo respiro em volta de qualquer fonte — a
+    // larga (Unbounded, Silkscreen) não encosta mais que a estreita
+    // (Anton, Pirata). A folga de tinta entra na conta porque o
+    // floreio de script e a franja do antialias pintam um fio além
+    // da caixa medida. O limite de cima é rede para fonte
+    // patológica de glifo minúsculo no corpo não virar um "Aa"
+    // maior que o círculo.
     val fontSize = remember(bounds, density) {
         if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
             FONT_SAMPLE_FALLBACK_SP.sp
         } else {
             with(density) {
-                val byHeight = FONT_SAMPLE_TARGET_HEIGHT.toPx() / bounds.height
-                val byWidth = FONT_SAMPLE_MAX_WIDTH.toPx() / bounds.width
+                val inkWidth = bounds.width + FONT_SAMPLE_INK_SLACK_EM
+                val inkHeight = bounds.height + FONT_SAMPLE_INK_SLACK_EM
+                val byHeight = FONT_SAMPLE_TARGET_HEIGHT.toPx() / inkHeight
+                val byWidth = FONT_SAMPLE_MAX_WIDTH.toPx() / inkWidth
                 minOf(byHeight, byWidth)
                     .coerceIn(
                         FONT_SAMPLE_MIN_SIZE.toPx(),
@@ -4951,7 +4962,7 @@ private fun FontSampleAa(
     // altura de linha) e o desenho mora deslocado dentro dela pelo
     // bearing e pela distância da linha de base. Medido no peso de
     // referência, como o tamanho.
-    val shift = remember(bounds, fontSize, reference, density) {
+    val shift = remember(bounds, fontSize, reference?.family, reference?.weight, density) {
         if (bounds == null) {
             IntOffset.Zero
         } else {
@@ -4975,9 +4986,32 @@ private fun FontSampleAa(
             val circlePx = with(density) { FONT_SAMPLE_CIRCLE.toPx() }
             val boxWidth = minOf(layout.size.width.toFloat(), circlePx)
             val boxHeight = minOf(layout.size.height.toFloat(), circlePx)
+            // Trava final: mesmo com medida estranha (importada
+            // extrema, floreio que vaza do avanço), a caixa de tinta
+            // fica dentro do círculo com respiro — o centro cede
+            // antes de a borda cortar o desenho.
+            val insetPx = with(density) { FONT_SAMPLE_SAFE_INSET.toPx() }
+            val inkWidthPx = bounds.width * sizePx
+            val inkHeightPx = bounds.height * sizePx
+            // Tinta maior que a área segura (importada extrema no
+            // piso de corpo): o respiro encolhe até centrar, em vez
+            // de fixar uma borda e empurrar a outra para fora.
+            val insetXPx = minOf(insetPx, (circlePx - inkWidthPx) / 2f)
+            val insetYPx = minOf(insetPx, (circlePx - inkHeightPx) / 2f)
+            val originX = (circlePx - boxWidth) / 2f + bounds.left * sizePx
+            val originY = (circlePx - boxHeight) / 2f +
+                layout.firstBaseline + bounds.top * sizePx
+            val shiftX = (boxWidth / 2f - glyphCenterX).coerceIn(
+                insetXPx - originX,
+                circlePx - insetXPx - inkWidthPx - originX,
+            )
+            val shiftY = (boxHeight / 2f - glyphCenterY).coerceIn(
+                insetYPx - originY,
+                circlePx - insetYPx - inkHeightPx - originY,
+            )
             IntOffset(
-                x = (boxWidth / 2f - glyphCenterX).roundToInt(),
-                y = (boxHeight / 2f - glyphCenterY).roundToInt(),
+                x = shiftX.roundToInt(),
+                y = shiftY.roundToInt(),
             )
         }
     }
@@ -5006,8 +5040,19 @@ private val FONT_SAMPLE_CIRCLE = 50.dp
 /** A altura visual que o "Aa" ocupa no círculo. */
 private val FONT_SAMPLE_TARGET_HEIGHT = 16.dp
 
-/** O teto de largura visual: fonte larga não encosta na borda. */
-private val FONT_SAMPLE_MAX_WIDTH = 32.dp
+/**
+ * O teto de largura visual: 28dp num círculo de 50 deixa mais de
+ * 10dp de respiro de cada lado mesmo na fonte mais larga, e a corda
+ * do círculo na altura do desenho ainda sobra. Fonte larga encolhe
+ * até aqui, nunca encosta.
+ */
+private val FONT_SAMPLE_MAX_WIDTH = 28.dp
+
+/** O respiro mínimo entre a tinta e a borda do círculo. */
+private val FONT_SAMPLE_SAFE_INSET = 9.dp
+
+/** Folga de tinta além da caixa medida (floreio, antialias), em em. */
+private const val FONT_SAMPLE_INK_SLACK_EM = 0.07f
 
 /** Piso e teto do corpo calculado, rede para métrica patológica. */
 private val FONT_SAMPLE_MIN_SIZE = 6.dp
