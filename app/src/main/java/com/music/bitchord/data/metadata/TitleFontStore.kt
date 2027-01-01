@@ -198,31 +198,33 @@ object TitleFontStore {
             target.writeBytes(bytes)
             try {
                 currentCoroutineContext().ensureActive()
+                // O parser garante a estrutura; quem garante que o Android
+                // desenha com ela é o próprio Typeface.
+                val typeface = runCatching { Typeface.createFromFile(target) }.getOrNull()
+                if (typeface == null) {
+                    target.delete()
+                    error("not a usable font")
+                }
+                val font = ImportedTitleFont(
+                    id = id,
+                    familyName = parsed.familyName,
+                    fileName = fileName,
+                    weightMin = parsed.weightMin,
+                    weightMax = parsed.weightMax,
+                    defaultWeight = parsed.defaultWeight,
+                    variable = parsed.variable,
+                )
+                currentCoroutineContext().ensureActive()
+                val next = importedState.value.filter { it.id != id } + font
+                importedState.value = next
+                saveRegistry(next)
+                font
             } catch (cancelled: CancellationException) {
-                target.delete()
+                // Cancelou depois de gravar e antes de registrar:
+                // o arquivo não fica órfão no disco.
+                if (importedFont(id) == null) target.delete()
                 throw cancelled
             }
-            // O parser garante a estrutura; quem garante que o Android
-            // desenha com ela é o próprio Typeface.
-            val typeface = runCatching { Typeface.createFromFile(target) }.getOrNull()
-            if (typeface == null) {
-                target.delete()
-                error("not a usable font")
-            }
-            val font = ImportedTitleFont(
-                id = id,
-                familyName = parsed.familyName,
-                fileName = fileName,
-                weightMin = parsed.weightMin,
-                weightMax = parsed.weightMax,
-                defaultWeight = parsed.defaultWeight,
-                variable = parsed.variable,
-            )
-            currentCoroutineContext().ensureActive()
-            val next = importedState.value.filter { it.id != id } + font
-            importedState.value = next
-            saveRegistry(next)
-            font
         }
     }
 

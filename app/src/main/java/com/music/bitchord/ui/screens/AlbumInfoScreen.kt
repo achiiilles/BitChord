@@ -379,7 +379,12 @@ class AlbumInfoDraft(
     /** O campo do ano escreve por aqui: vazio é apagar, não "sem opinião". */
     fun setYear(text: String) {
         year = text
-        yearCleared = text.isBlank()
+        // Apagar só é apagamento quando havia ano (original, salvo ou
+        // da sessão): digitar e apagar num álbum sem ano é saldo
+        // zero, não edição — não acende o Pronto à toa.
+        yearCleared = text.isBlank() &&
+            (originalYear != null || savedYear != null ||
+                sessionYear.isNotBlank())
     }
 
     /** Ano parcial (1-3 dígitos): não grava nem acende o Pronto. */
@@ -2092,6 +2097,10 @@ internal fun CoverActionsSheet(
                 },
             )
         }
+    }
+    // Reabrir durante a saída não herda o arrasto da abertura anterior.
+    LaunchedEffect(visible) {
+        if (visible) dragY.snapTo(0f)
     }
     // O véu responde desde o toque, mesmo enquanto a captura corre.
     val veil = remember { Animatable(0f) }
@@ -4269,6 +4278,15 @@ private fun AlbumStyleEditorOverlay(
                     busyDelayed = false
                 }
             }
+            // Congela o último estado ocupado: na saída o conteúdo
+            // recompõe com fontImporting já falso e o chip trocava
+            // para "Salvando…" e saltava de altura no meio do fade.
+            var chipImporting by remember(draft.browseId) {
+                mutableStateOf(false)
+            }
+            SideEffect {
+                if (busy) chipImporting = fontImporting
+            }
             AnimatedVisibility(
                 visible = busy && (busyDelayed || savingChipForced),
                 enter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
@@ -4288,12 +4306,12 @@ private fun AlbumStyleEditorOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (fontImporting) 118.dp else 26.dp)
+                    .padding(bottom = if (chipImporting) 118.dp else 26.dp)
                     .zIndex(4f),
             ) {
                 EditorBusyChip(
                     text = stringResource(
-                        if (fontImporting) {
+                        if (chipImporting) {
                             R.string.album_editor_font_importing
                         } else {
                             R.string.album_editor_saving
@@ -4301,7 +4319,7 @@ private fun AlbumStyleEditorOverlay(
                     ),
                     palette = palette,
                     hazeState = cardHazeState,
-                    onCancel = if (fontImporting) {
+                    onCancel = if (chipImporting) {
                         { fontImportJob?.cancel() }
                     } else {
                         null
@@ -4419,7 +4437,12 @@ private fun AlbumStyleEditorOverlay(
                 enter = fadeIn(tween(0)),
                 // A folha reverte a própria mola; o fade é só o teto
                 // de segurança para ela desmontar depois de deslizar.
-                exit = fadeOut(tween(if (reduceMotion) 0 else 420)),
+                exit = fadeOut(
+                    tween(
+                        if (reduceMotion) 0 else 160,
+                        delayMillis = if (reduceMotion) 0 else 260,
+                    ),
+                ),
             ) {
                 CoverActionsSheet(
                     visible = coverMenuOpen,
@@ -6113,7 +6136,7 @@ private fun EditorBusyChip(
     hazeState: HazeState,
     onCancel: (() -> Unit)?,
 ) {
-    val pageBar = rememberPageBarColors(palette)
+    val pageBar = rememberPageBarColors(palette = palette, active = true)
     Row(
         Modifier
             .heightIn(min = 44.dp)
@@ -6332,13 +6355,23 @@ private fun Modifier.horizontalEdgeFade(
     canScrollForward: Boolean,
 ): Modifier {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Em RTL o "para trás" mora na direita física.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val startAlpha by animateFloatAsState(
-        targetValue = if (canScrollBackward) 0f else 1f,
+        targetValue = if (if (rtl) canScrollForward else canScrollBackward) {
+            0f
+        } else {
+            1f
+        },
         animationSpec = tween(if (reduceMotion) 0 else 180),
         label = "edgeFadeStart",
     )
     val endAlpha by animateFloatAsState(
-        targetValue = if (canScrollForward) 0f else 1f,
+        targetValue = if (if (rtl) canScrollBackward else canScrollForward) {
+            0f
+        } else {
+            1f
+        },
         animationSpec = tween(if (reduceMotion) 0 else 180),
         label = "edgeFadeEnd",
     )
