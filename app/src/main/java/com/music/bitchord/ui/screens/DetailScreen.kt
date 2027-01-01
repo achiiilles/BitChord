@@ -2923,24 +2923,28 @@ internal fun AlbumHeaderBlock(
                 // degrau de 1sp que fazia a quebra oscilar no limiar,
                 // e sem remediar dezenas de vezes por quadro.
                 fun chooseTitleSizeSp(style: TextStyle): Float {
-                    fun breaksWell(sizeSp: Float): Boolean {
-                        val result = textMeasurer.measure(
-                            text = title,
-                            style = style.copy(
-                                fontSize = sizeSp.sp,
-                                lineHeight = (sizeSp * titleLineHeightFactor).sp,
-                                lineHeightStyle = LineHeightStyle(
-                                    LineHeightStyle.Alignment.Proportional,
-                                    titleLineTrim,
-                                ),
+                    fun measureAt(sizeSp: Float) = textMeasurer.measure(
+                        text = title,
+                        style = style.copy(
+                            fontSize = sizeSp.sp,
+                            lineHeight = (sizeSp * titleLineHeightFactor).sp,
+                            lineHeightStyle = LineHeightStyle(
+                                LineHeightStyle.Alignment.Proportional,
+                                titleLineTrim,
                             ),
-                            overflow = TextOverflow.Clip,
-                            softWrap = true,
-                            constraints = Constraints(maxWidth = availableWidthPx),
-                        )
+                        ),
+                        overflow = TextOverflow.Clip,
+                        softWrap = true,
+                        constraints = Constraints(maxWidth = availableWidthPx),
+                    )
+                    fun breaksWell(sizeSp: Float): Boolean {
+                        val result = measureAt(sizeSp)
                         if (result.lineCount > 2) return false
                         if (result.lineCount == 1) return true
-                        val used = result.getLineRight(result.lineCount - 1)
+                        // Largura, não coordenada: em RTL a linha
+                        // encosta na direita e getLineRight leria
+                        // cheia mesmo curta.
+                        val used = result.getLineWidth(result.lineCount - 1)
                         return used >= availableWidthPx * 0.35f
                     }
                     var size = titleMaximumSp
@@ -2948,7 +2952,46 @@ internal fun AlbumHeaderBlock(
                         if (breaksWell(size)) break
                         size -= 0.5f
                     }
-                    return size.coerceAtLeast(titleMinimumSp)
+                    val baseSize = size.coerceAtLeast(titleMinimumSp)
+                    if (!albumScale) return baseSize
+                    // Adaptação de verdade: parar no primeiro tamanho
+                    // que quebra bem deixava buraco gritante à direita
+                    // da primeira linha quando a palavra seguinte quase
+                    // cabia — em manuscrita fina o avanço dos glifos é
+                    // maior que a tinta, então "brighter" não entrava
+                    // no teto mesmo sobrando espaço visível, e só
+                    // entrava encolhendo até virar formiga. Se um
+                    // encolhimento pequeno (até 15%) puxa a palavra e
+                    // enche a primeira linha, ele vale mais que o
+                    // teto com buraco. A guarda de órfã afrouxa só
+                    // aqui: última linha a partir de 28% não é órfã
+                    // ridícula quando a primeira ficou cheia — barrar
+                    // essa quebra era o que prendia a palavra embaixo.
+                    val base = measureAt(baseSize)
+                    if (base.lineCount != 2) return baseSize
+                    val baseFill = base.getLineWidth(0) / availableWidthPx
+                    if (baseFill >= 0.90f) return baseSize
+                    var candidate = baseSize - 0.5f
+                    val floor = maxOf(titleMinimumSp, baseSize * 0.85f)
+                    while (candidate >= floor) {
+                        val result = measureAt(candidate)
+                        if (result.lineCount == 1) return candidate
+                        if (result.lineCount == 2) {
+                            val fill = result.getLineWidth(0) /
+                                availableWidthPx
+                            val lastFill = result.getLineWidth(1) /
+                                availableWidthPx
+                            if (
+                                fill >= 0.88f &&
+                                fill >= baseFill + 0.12f &&
+                                lastFill >= 0.28f
+                            ) {
+                                return candidate
+                            }
+                        }
+                        candidate -= 0.5f
+                    }
+                    return baseSize
                 }
 
                 // O tamanho vivo, no peso que desenha: a quebra
