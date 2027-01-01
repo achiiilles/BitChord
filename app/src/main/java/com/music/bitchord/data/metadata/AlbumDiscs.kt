@@ -454,7 +454,7 @@ object AlbumDiscs {
                 }
         }
         pick(candidates({ titleKey(it.title) }, full), needDuration = false)?.let { return it }
-        if (base.isNotEmpty() && base != full) {
+        if (base.isNotEmpty()) {
             pick(candidates({ baseTitle(it.title) }, base), needDuration = true)?.let { return it }
         }
         return null
