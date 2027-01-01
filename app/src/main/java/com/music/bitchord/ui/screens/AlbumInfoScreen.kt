@@ -109,6 +109,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -7490,14 +7491,26 @@ internal fun Modifier.infoField(onClick: () -> Unit): Modifier {
         ),
         label = "infoFieldPress",
     )
+    // Sem clip e sem Modifier.alpha: era o clip daqui que cortava o
+    // descendente do título no cartão (g/y de manuscrita importada
+    // descem além da caixa de linha), enquanto a página — que não
+    // passa por este modificador — desenhava o transbordo inteiro.
+    // A altura de linha maior nunca resolveu porque o corte não era
+    // falta de espaço, era esta tesoura. O alfa de pressão vai por
+    // ModulateAlpha pelo mesmo motivo: alfa < 1 em camada offscreen
+    // também recorta o conteúdo nos limites da caixa, e o rabinho
+    // sumiria durante o toque. Sem ripple, o clip não servia a nada.
     return this
-        .clip(RoundedCornerShape(6.dp))
         .clickable(
             interactionSource = interaction,
             indication = null,
             onClick = onClick,
         )
-        .alpha(pressAlpha)
+        .graphicsLayer {
+            alpha = pressAlpha
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            clip = false
+        }
 }
 
 /**
