@@ -32,6 +32,35 @@ object MetadataEditStore {
         "heavy" to 800,
     )
 
+    /**
+     * As fontes cortadas na limpa do catálogo (48 → 29 círculos) e a prima
+     * que ficou no lugar de cada uma, com a faixa de peso dela. Álbum que
+     * já usava uma cortada abre com a prima, nunca volta à Padrão de
+     * surpresa, e o próximo salvamento já grava o id novo. Vale para o
+     * JSON gravado e para backup antigo, que lê pelo mesmo decode.
+     */
+    private val CUT_FONT_REMAP = mapOf(
+        "bodoni-sc" to ("bodoni-moda" to 400..900),
+        "lobster" to ("pacifico" to 400..400),
+        "pinyon-script" to ("great-vibes" to 400..400),
+        "metal-mania" to ("pirata-one" to 400..400),
+        "rubik-glitch" to ("silkscreen" to 700..700),
+        "michroma" to ("unbounded" to 200..900),
+        "chakra-petch" to ("audiowide" to 400..400),
+        "megrim" to ("orbitron" to 400..900),
+        "codystar" to ("silkscreen" to 700..700),
+        "marcellus" to ("italiana" to 400..400),
+        "poiret-one" to ("limelight" to 400..400),
+        "fascinate" to ("shrikhand" to 400..400),
+        "keania-one" to ("anton" to 400..400),
+        "knewave" to ("permanent-marker" to 400..400),
+        "monoton" to ("limelight" to 400..400),
+        "six-caps" to ("archivo-condensed" to 100..900),
+        "vast-shadow" to ("rye" to 400..400),
+        "ewert" to ("rye" to 400..400),
+        "black-ops" to ("stardos" to 700..700),
+    )
+
     private lateinit var prefs: SharedPreferences
     private val state = MutableStateFlow(MetadataSnapshot())
 
@@ -228,11 +257,22 @@ object MetadataEditStore {
                                 // só o peso da fonte do app. Ele vira
                                 // fonte padrão (null) com o peso
                                 // equivalente, sem perder a escolha.
+                                // Fonte cortada na limpa do catálogo vira
+                                // a prima que ficou (CUT_FONT_REMAP).
                                 fontFamily = e.optStringOrNull("fontFamily")
-                                    ?.takeUnless { it in LEGACY_FONT_WEIGHTS },
-                                fontWeight = e.optIntOrNull("fontWeight")
-                                    ?: e.optStringOrNull("fontFamily")
-                                        ?.let { LEGACY_FONT_WEIGHTS[it] },
+                                    ?.takeUnless { it in LEGACY_FONT_WEIGHTS }
+                                    ?.let { CUT_FONT_REMAP[it]?.first ?: it },
+                                fontWeight = (
+                                    e.optIntOrNull("fontWeight")
+                                        ?: e.optStringOrNull("fontFamily")
+                                            ?.let { LEGACY_FONT_WEIGHTS[it] }
+                                    )?.let { weight ->
+                                    // Peso preso à faixa da prima: o da
+                                    // cortada pode nem existir nela.
+                                    val range = e.optStringOrNull("fontFamily")
+                                        ?.let { CUT_FONT_REMAP[it]?.second }
+                                    if (range == null) weight else weight.coerceIn(range)
+                                },
                                 // Ausente é 100% (null); valor fora da
                                 // faixa do arrastador (backup editado à
                                 // mão) entra preso nela.
