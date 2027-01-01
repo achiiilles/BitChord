@@ -4773,10 +4773,13 @@ private fun FontsTabControls(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(12.dp))
-            // Largura fixa: "99%" virando "100%" no meio do arrasto
+            // Largura fixa: "99" virando "100" no meio do arrasto
             // encolheria o trilho e deslocaria o valor sob o dedo.
+            // Sem o %: ele empurrava os dígitos e desalinhava a
+            // leitura da do Peso logo acima; o TalkBack continua
+            // anunciando a porcentagem pelo stateText do slider.
             BasicText(
-                text = "${draft.fontScale}%",
+                text = "${draft.fontScale}",
                 style = TextStyle(
                     color = chrome.backdropInk.copy(alpha = 0.92f),
                     fontSize = 13.sp,
