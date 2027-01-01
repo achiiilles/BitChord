@@ -459,11 +459,15 @@ fun ArtistChipsField(
                     }
                     if (groupedResults) {
                         Spacer(Modifier.width(8.dp))
+                        // 20dp na cápsula de 44: a 16 a lupa lia
+                        // pequena demais para o espaço da pílula e
+                        // para o texto ao lado. Vale painel do
+                        // editor e tags, mesmo campo.
                         Icon(
                             BitChordIcons.Search,
                             contentDescription = null,
                             tint = colors.secondary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
